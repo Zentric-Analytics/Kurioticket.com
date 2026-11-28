@@ -16,13 +16,15 @@ The browser integration covers 55 page-specific section entries and seven shared
 | Workspace | Observed selection or opening |
 | --- | --- |
 | Common shell and Overview | Notifications, Admin workspace search and its five search categories, and deliberate opening of Online Users and Active Bot counting information |
-| Users Directory and Activity | Identity tabs on Users Directory, Device & Access and Pages Visited, enabled All Activity categories, individual activity details, About this data, and Bot Management request evidence |
+| Users Directory and Activity | Identity tabs on Users Directory, Device & Access and Pages Visited, enabled All Activity categories, individual activity details, About this data, and Bot Management **View details** |
 | Providers, Cars and Hotels | Provider Health and Referral Attribution tabs, provider attention and directory disclosures, unlinked handoff details, and selected car and hotel search-record details |
 | Trips and fares | Deliberate opening of the delivery-alert disclosure and expansion of a market-readiness record |
 | Support and deletion requests | Ticket status tabs, request context, linked deletion preview and linked support preview |
 | Content, settings and audit | Homepage CMS content families on list, creation and detail routes, CMS health disclosures, recent settings-change details, Team Access member management and Audit Logs record details |
 
 Five section definitions have no independent runtime producer and are excluded from the runtime policy scope. The Trip Monitoring Flight status, Trip confirmations and Confirmation delivery health anchors lead to inline content. Fare Diagnostics refresh execution appears as part of its page. The Team Access member editor opens within the same Manage disclosure as member details and contributes one occurrence. The registry records these decisions individually.
+
+Bot Management report filtering stays outside behavioral activity. The **View details** panel retains its existing section key. **Open in Search Activity** can produce a committed destination under a separately approved employee policy. The bot identity, UTC date range, decisions, activity types and search text stay outside the event payload. [Bot detail reporting change](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7032)
 
 ## Authorization, delivery and storage
 

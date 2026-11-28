@@ -56,7 +56,7 @@ test("hero omits the duplicate cancellation and taxes benefit cards", () => {
 });
 
 test("offer selection immediately falls back to a current offer without effect-driven state updates", () => {
-  const selection = sourceBetween(clientSource, "const fallbackOffer =", "const standaloneSandbox =");
+  const selection = sourceBetween(clientSource, "const fallbackOffer =", "const selectComparisonOffer =");
   const select = new Function("canonicalPrimaryOffer", "comparisonOffers", "selectedOfferId", "presentation", `${selection} return primaryOffer;`);
   const first = { id: "first" };
   const second = { id: "second" };
@@ -158,7 +158,7 @@ test("standalone details use persistent mobile controls with native-ordered hero
   assert.match(clientSource, /data-car-details-mobile-back/);
   assert.match(clientSource, /aria-label="Back to Cars results"/);
   assert.match(clientSource, /or similar/);
-  assert.match(clientSource, /useSavedCar\(car, search\)/);
+  assert.match(clientSource, /useSavedCar\(car, search, requestId\)/);
   assert.match(clientSource, /shareProductLink/);
   assert.match(
     clientSource,

@@ -8,6 +8,8 @@ The workspace supplied a clean older Admin reporting branch. Its reflog, stash, 
 
 PR #7031 includes `dev` revision `40cb8841c05301accacd9bb6ca15b00540261970`, which removes duplicate Bot Management controls. That revision was the last independently verified staging rollout before the follow-up. The existing PR carries the customer browser and API changes, native protocol, reader changes and migration together. [Bot Management cleanup](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7030) · [Activity tracking PR](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7031)
 
+During follow-up verification, `dev` advanced to `2522b5c892a2c9d4bded90e3f2dd1171feb1a435`. PR #7031 includes that merge and its Bot reporting date controls. The coverage inventory reflects the combined source. [Bot reporting update](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7032)
+
 The connected account could not read the private inspection Page, and the original workbook was unavailable. The committed registry retains audited revision `598bef7cbe9dc51aade5923023f7483c479c9a91`, three sheet hashes and the original totals of 598 Admin web, 325 customer web and 162 native records. The 526-row matrix used 350 route and platform rows, 134 section and platform rows, and 42 scenario and platform rows. The follow-up inventories source occurrences and traces runtime control evidence separately. Original workbook row identifiers are needed to verify a one-to-one reconciliation. [Original inspection Page](https://chatgpt.com/space/page_4eaa90872648819186f15da8e0c17ce8) · [Phase 1 architecture](activity-tracking-phase-1.md) · [Initial coverage matrix](activity-tracking-coverage.csv)
 
 ## Confirmed defects and evidence limits

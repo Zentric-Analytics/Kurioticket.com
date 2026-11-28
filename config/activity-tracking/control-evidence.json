@@ -832,5 +832,30 @@
         "Legacy car result selection callback without an active control"
       ]
     ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Intentionally restricted",
+    "writer": "Existing Bot Management report query",
+    "authority": "Existing Admin reporting authorization applies to the report. The filters grant no employee behavioral collection scope.",
+    "evidence": "These controls update the existing report in place. UTC dates, activity types, decisions and typed bot search values stay outside behavioral events.",
+    "controls": [
+      ["src/components/admin/BotReportFilters.tsx", "const rangeControl =", "Change the Bot Activity Summary or directory report range"],
+      ["src/components/admin/BotReportFilters.tsx", "value={from} onValueChange=", "Change the custom Bot report start date"],
+      ["src/components/admin/BotReportFilters.tsx", "value={to} onValueChange=", "Change the custom Bot report end date"],
+      ["src/components/admin/BotReportFilters.tsx", "label=\"Activity type\"", "Filter Bot Activity History by type"],
+      ["src/components/admin/BotReportFilters.tsx", "label=\"Decision\"", "Filter Bot Activity History by decision"],
+      ["src/components/admin/BotReportFilters.tsx", "onChange={event => changeQuery(event.target.value)}", "Search Bot Management by bot name or ID"]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented but disabled pending approval",
+    "writer": "src/components/admin/withAdminBehavioralPage.tsx → src/components/admin/AdminBehavioralObserver.tsx → src/services/adminBehavioralNavigation.ts",
+    "authority": "Independent employee collection policy, permitted destination and verified actor session, separately authorized viewer.",
+    "evidence": "The committed Search Activity destination can be observed under its closed route key. Bot identity and the selected UTC window remain part of the authorized report query.",
+    "controls": [
+      ["src/app/admin/users/bots/[id]/page.tsx", "href={botSearchesHref}", "Open in Search Activity from Bot Activity Summary"]
+    ]
   }
 ]

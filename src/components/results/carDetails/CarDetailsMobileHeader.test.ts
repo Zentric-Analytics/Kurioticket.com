@@ -75,11 +75,11 @@ test("mobile tabs pin below the control zone while desktop keeps top zero", () =
 });
 
 test("save and share stay wired once and desktop actions remain available", () => {
-  assert.match(client, /useSavedCar\(car, search\)/);
+  assert.match(client, /useSavedCar\(car, search, requestId\)/);
   assert.match(client, /onClick=\{toggleSavedCar\}/);
   assert.match(client, /aria-pressed=\{isSaved\}/);
-  assert.match(client, /shareProductLink/);
-  assert.match(client, /shareProductLink/);
+  assert.equal((client.match(/await shareProductLink\(/g) ?? []).length, 1);
+  assert.match(client, /recordCustomerInteraction\(analyticsConsent, \{[\s\S]*?product: "CAR", resultId: car\.id, requestId/);
   assert.match(client, /desktopOverlay=/);
   assert.match(client, /desktop\s*\/\>/);
   assert.match(

@@ -416,8 +416,8 @@
     "src/app/admin/users/bots/[id]/page.tsx#176fd42be59b43d3": {
       "definition": "admin.navigation-proposed"
     },
-    "src/app/admin/users/bots/[id]/page.tsx#fdfed9e812f69a25": {
-      "definition": "admin.navigation-proposed"
+    "src/components/admin/BotReportFilters.tsx#3d242aa75b597ba4": {
+      "exclusion": "Updates the existing Bot report query in place. Date, decision, activity type and bot search text remain reporting filters outside employee navigation telemetry."
     },
     "src/app/admin/users/bots/[id]/page.tsx#4e98162924d2314f": {
       "definition": "admin.navigation-proposed"

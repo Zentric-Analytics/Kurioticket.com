@@ -82,13 +82,22 @@ test("changing the selected Hotel rate clears stale provider handoff feedback", 
     /function selectProviderOffer\(offerId: string\) \{[\s\S]*?setHandoffError\(""\);[\s\S]*?setSelectedId\(offerId\);[\s\S]*?\}/,
   );
   assert.match(mobileDetails, /onSelect=\{selectProviderOffer\}/);
-  const body = mobileDetails.match(/function selectProviderOffer\(offerId: string\) \{([^}]+)\}/)?.[1];
-  assert.ok(body);
+  const start = mobileDetails.indexOf("function selectProviderOffer(");
+  const end = mobileDetails.indexOf("function showRateInfo(", start);
+  assert.ok(start >= 0 && end > start);
+  const handler = mobileDetails.slice(start, end).replace("(offerId: string)", "(offerId)");
   const changes: unknown[] = [];
-  new Function("offerId", "setHandoffError", "setSelectedId", body)(
-    "next-provider", (value: string) => changes.push(value), (value: string) => changes.push(value),
-  );
-  assert.deepEqual(changes, ["", "next-provider"]);
+  const select = new Function("offers", "selected", "journeyEvents", "props", "setHandoffError", "setSelectedId",
+    `${handler} return selectProviderOffer;`)(
+    [{ id: "next-provider", providerName: "Next provider", action: { kind: "provider-handoff", providerOfferId: "offer-id" } }],
+    { id: "initial-provider" }, { offerSelected: (...args: unknown[]) => changes.push(args) },
+    { hotelResultId: "hotel-id", searchRequestId: "server-search" },
+    (value: string) => changes.push(value), (value: string) => changes.push(value),
+  ) as (offerId: string) => void;
+  select("next-provider");
+  assert.deepEqual(changes, [
+    ["hotel", "hotel-id", "Next provider", "server-search", "offer-id"], "", "next-provider",
+  ]);
 });
 
 test("web Hotel provider action stays live-price gated and server-authoritative", () => {
