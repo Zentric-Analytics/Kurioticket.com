@@ -115,6 +115,69 @@ export function botLabel(value: string | null | undefined) {
   return value.charAt(0) + value.slice(1).toLowerCase().replaceAll("_", " ");
 }
 
+/** Human-readable labels for the sanitized destinations recorded by botTarget.
+ * Never infer a specific page, filename, search result, or query string from a
+ * redacted route template. Unrecognized values remain unidentified here. */
+const botDestinationLabels: Readonly<Record<string, string>> = {
+  "/": "Homepage",
+  "/flights": "Flights",
+  "/hotels": "Hotels",
+  "/cars": "Cars",
+  "/packages": "Packages",
+  "/deals": "Deals",
+  "/destinations": "Destinations",
+  "/explore": "Explore",
+  "/guides": "Guides",
+  "/about": "About",
+  "/contact": "Contact",
+  "/how-it-works": "How it works",
+  "/more-service-info": "More service information",
+  "/support": "Support",
+  "/service-guarantee": "Service guarantee",
+  "/faq": "FAQs",
+  "/privacy": "Privacy policy",
+  "/terms": "Terms",
+  "/legal": "Legal",
+  "/legal-center": "Legal center",
+  "/flights/results": "Flight results",
+  "/hotels/results": "Hotel results",
+  "/cars/results": "Car results",
+  "/packages/results": "Package results",
+  "/deals/results": "Deal results",
+  "/robots.txt": "Robots.txt",
+  "/sitemap.xml": "Sitemap",
+  "/favicon.ico": "Site icon",
+  "/manifest.json": "Web app manifest",
+  "/images/:resource": "Image resource",
+  "/brand/:resource": "Brand asset",
+  "/flags/:resource": "Country flag",
+  "/_next/static/:resource": "Static resource",
+  "/api/cms/images/:resource": "CMS image",
+  "/_next/image": "Optimized image",
+  "/flights/:slug": "Flight page",
+  "/hotels/:slug": "Hotel page",
+  "/guides/:slug": "Guide page",
+  "/legal/:slug": "Legal page",
+  "/api/content/faqs": "FAQ content",
+  "/api/content/homepage": "Homepage content",
+  "/api/flights/search": "Flight search",
+  "/api/hotels/search": "Hotel search",
+  "/api/cars/search": "Car search",
+  "/api/packages/search": "Package search",
+  "/api/flights/nearby-fare": "Nearby flight fares",
+  "/api/mobile/v1/hotels/progressive": "Progressive hotel search",
+  "/api/flights/destination-prices": "Destination fares",
+  "/api/flights/home-discovery-fares": "Homepage discovery fares",
+  "/api/deals/v2/flights/inventory/:operation": "Flight deals inventory",
+  "/api/:restricted": "Restricted API",
+  "/:restricted": "Restricted page"
+};
+
+export function botActivityDestination(endpoint: string | null | undefined) {
+  if (!endpoint) return "Not recorded";
+  return Object.hasOwn(botDestinationLabels, endpoint) ? botDestinationLabels[endpoint] : "Not identified";
+}
+
 const utcFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC", day: "2-digit", month: "short", year: "numeric",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",

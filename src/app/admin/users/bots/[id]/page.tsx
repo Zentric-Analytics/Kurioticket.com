@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { BotReportFilters } from "@/components/admin/BotReportFilters";
-import { BOT_DECISIONS, BOT_DIRECTORY, BOT_KINDS, botRecordedAccess, botDirectoryHref, botDirectoryTime, botFilters, botLabel, botName, botTime, botType, botVerification, type BotQuery } from "@/lib/adminBotReport";
+import { BOT_DECISIONS, BOT_DIRECTORY, BOT_KINDS, botActivityDestination, botRecordedAccess, botDirectoryHref, botDirectoryTime, botFilters, botLabel, botName, botTime, botType, botVerification, type BotQuery } from "@/lib/adminBotReport";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { searchActivityReturnHref } from "@/lib/adminSearchActivityNavigation";
 import { readBotDetails } from "@/services/adminBotReportService";
@@ -26,12 +26,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   </section>;
 }
 
-const activityColumns = ["Time (UTC)", "Activity", "Decision", "Outcome / Evidence", "Action"];
+const activityColumns = ["Time (UTC)", "Activity", "Page / Resource", "Decision", "Action"];
 const numberFormat = new Intl.NumberFormat("en-US");
 const decisionStyles: Record<string, string> = {
-  ALLOWED: "bg-emerald-50 text-emerald-800",
-  DENIED: "bg-rose-50 text-rose-800",
-  RATE_LIMITED: "bg-amber-50 text-amber-900",
+  ALLOWED: "text-emerald-800",
+  DENIED: "text-rose-700",
+  RATE_LIMITED: "text-amber-900",
 };
 
 function responseOutcome(status: number | null) {
@@ -143,10 +143,10 @@ export default async function BotDetailsPage({ params, searchParams }: {
                 <ActivityCell column={activityColumns[1]}>
                   <span className="font-medium text-slate-950">{BOT_KINDS.find(item => item.value === event.kind)?.label ?? botLabel(event.kind)}</span>
                 </ActivityCell>
-                <ActivityCell column={activityColumns[2]}>
-                  <span className={"inline-block rounded-full px-2 py-0.5 text-xs font-medium " + (decisionStyles[event.decision] ?? "bg-slate-100 text-slate-700")}>{decision}</span>
+                <ActivityCell column={activityColumns[2]}>{botActivityDestination(event.endpoint)}</ActivityCell>
+                <ActivityCell column={activityColumns[3]}>
+                  <span className={decisionStyles[event.decision] ?? "text-slate-700"}>{decision}</span>
                 </ActivityCell>
-                <ActivityCell column={activityColumns[3]}>{outcome}</ActivityCell>
                 <ActivityCell column={activityColumns[4]}>
                   <RequestEvidence>
                     <Fields entries={[
@@ -178,7 +178,7 @@ export default async function BotDetailsPage({ params, searchParams }: {
                         ["Network check", event.networkEvidence.label],
                         ["Network check basis", event.networkEvidence.detail],
                       ] as [string, ReactNode][] : []),
-                      ["Access decision", decision], ["Reason", botLabel(event.reason)], ["HTTP response status", event.responseStatus],
+                      ["Access decision", decision], ["Request outcome", outcome], ["Reason", botLabel(event.reason)], ["HTTP response status", event.responseStatus],
                       ["Search dispatch (UTC)", event.dispatchedAt && botTime(event.dispatchedAt)],
                       ["Search outcome", event.search ? botLabel(event.search.status) + " · " + event.search.resultCount + " results"
                         : event.executionOutcome ? botLabel(event.executionOutcome) : null],
