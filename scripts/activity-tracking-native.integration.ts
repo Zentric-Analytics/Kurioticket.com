@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { issueMobileSession } from "../src/lib/account-session";
@@ -19,6 +20,26 @@ assert.equal(database.pathname, "/kurioticket_activity_qa");
 const db = getPrisma();
 const visitorPath = "/api/mobile/v1/identity/visitor";
 const travelPreferences = "/api/mobile/v1/travel-preferences";
+
+function nativeHttp(url: URL, method: string, headers: Headers, body?: object): Promise<{ status: number; body: Record<string, unknown> }> {
+  // Node fetch adds a Sec-Fetch-Mode header, which deliberately invalidates
+  // the app-platform assertion used by this synthetic native request.
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(url, { method, headers: Object.fromEntries(headers) }, response => {
+      response.setEncoding("utf8");
+      let raw = "";
+      response.on("data", chunk => { raw += chunk; });
+      response.on("error", reject);
+      response.on("end", () => {
+        try { resolve({ status: response.statusCode ?? 0, body: JSON.parse(raw) }); }
+        catch (error) { reject(error); }
+      });
+    });
+    request.setTimeout(15_000, () => request.destroy(new Error("Local native activity request timed out")));
+    request.on("error", reject);
+    request.end(body && JSON.stringify(body));
+  });
+}
 
 function activityRows(eventId: string) {
   return db.analyticsEvent.findMany({ where: { metadata: { path: ["eventId"], equals: eventId } } });
@@ -42,18 +63,18 @@ for (const platform of ["ios", "android"] as const) {
     try {
       const session = await issueMobileSession(user.id, "PASSWORD", "PRIMARY", { platform, appVersion: "0.3.0" });
       const call = async (path: string, input: { method?: string; token?: string; eventId?: string; body?: object } = {}) => {
-        const headers = new Headers({ "Content-Type": "application/json", "X-Mobile-Platform": platform, "X-Mobile-App-Version": "0.3.0" });
+        const headers = new Headers({ "Content-Type": "application/json", "X-Mobile-Platform": platform, "X-Mobile-App-Version": "0.3.0", "User-Agent": `KurioticketMobile/0.3.0 (${platform}; Native)` });
         headers.set("Authorization", `Bearer ${session.token}`);
         if (input.token) headers.set("X-Kt-Visitor", input.token);
         if (input.eventId) headers.set(customerAccountActivityHeader, input.eventId);
-        const response = await fetch(new URL(path, app), { method: input.method ?? "POST", headers, body: input.body && JSON.stringify(input.body), signal: AbortSignal.timeout(15_000) });
-        return { status: response.status, body: await response.json() };
+        return nativeHttp(new URL(path, app), input.method ?? "POST", headers, input.body);
       };
 
       const accepted = await call(visitorPath, { body: { analytics: true, policyVersion: "analytics-visitor-v2" } });
       assert.equal(accepted.status, 201);
-      assert.match(accepted.body.visitorToken, /^[A-Za-z0-9_-]{43}$/);
-      const token = accepted.body.visitorToken as string;
+      const token = accepted.body.visitorToken;
+      assert.ok(typeof token === "string");
+      assert.match(token, /^[A-Za-z0-9_-]{43}$/);
       const stored = await db.visitor.findUniqueOrThrow({ where: { tokenHash: createHash("sha256").update(token).digest("hex") } });
       visitors.push(stored.id);
 
@@ -76,7 +97,7 @@ for (const platform of ["ios", "android"] as const) {
       const savedEvent = nextEvent();
       const first = await call(travelPreferences, { method: "PATCH", token, eventId: savedEvent, body: { homeAirport: "LHR", preferredAirlines: ["BA"] } });
       assert.equal(first.status, 200);
-      assert.equal(first.body.preferences.homeAirport, "LHR");
+      assert.equal((first.body.preferences as { homeAirport?: string }).homeAirport, "LHR");
       const rows = await waitForActivity(savedEvent);
       assert.equal(rows.length, 1);
       const [activity] = rows;
@@ -115,7 +136,7 @@ for (const platform of ["ios", "android"] as const) {
       const withdrawnEvent = nextEvent();
       const afterWithdrawal = await call(travelPreferences, { method: "PATCH", token, eventId: withdrawnEvent, body: { homeAirport: "SFO" } });
       assert.equal(afterWithdrawal.status, 200);
-      assert.equal(afterWithdrawal.body.preferences.homeAirport, "SFO");
+      assert.equal((afterWithdrawal.body.preferences as { homeAirport?: string }).homeAirport, "SFO");
       await delay(500);
       assert.equal((await activityRows(savedEvent)).length, 1);
       for (const id of [unlinkedEvent, invalidEvent, deniedEvent, withdrawnEvent, noChangeEvent]) assert.deepEqual(await activityRows(id), []);

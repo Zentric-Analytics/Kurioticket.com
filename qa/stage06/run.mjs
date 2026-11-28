@@ -139,7 +139,7 @@ try{
     await page.getByRole('button',{name:'Apply filters'}).click();
     await expect(total).toHaveText('1');
     await expect(searchRows).toHaveCount(1);
-    await expect(searchRows.locator('td[data-label="Identity"]')).toHaveText('Bot');
+    await expect(searchRows.locator('td[data-label="Identity"]')).toHaveAccessibleName('Bot Googlebot');
     await openSearchDetail(searchRows);
     await expect(page.getByText('Googlebot',{exact:true})).toBeVisible();
     await expect(page.getByText('User-Agent identified',{exact:true})).toBeVisible();

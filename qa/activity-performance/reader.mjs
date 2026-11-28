@@ -105,7 +105,9 @@ try {
     const received = await tasks[task]();
     const elapsed = performance.now() - started;
     console.log(JSON.stringify({ benchmarkWorker: true, task, elapsed, statements: queries.length, result: fingerprint(JSON.stringify(received)) }));
-    if (explainFile) for (const statement of queries) statements.set(fingerprint(statement.query), statement);
+    if (explainFile) {
+      for (const statement of queries) statements.set(`${task}:${fingerprint(statement.query)}`, statement);
+    }
   }
   if (explainFile) {
     const db = new Client({ connectionString });
