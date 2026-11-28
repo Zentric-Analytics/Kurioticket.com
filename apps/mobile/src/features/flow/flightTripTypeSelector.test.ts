@@ -70,6 +70,7 @@ test("My Trips segments remain enabled and selectable", () => {
   for (const option of ["Upcoming", "Past", "Cancelled"]) {
     assert.match(tabs, new RegExp(`label: "${option}"`));
   }
-  assert.match(tabs, /<Segments[\s\S]*?onChange=\{setTab\}/);
+  assert.match(tabs, /<Segments[\s\S]*?onChange=\{changeTab\}/);
+  assert.match(tabs, /const changeTab[\s\S]*?if \(next === tab\) return;[\s\S]*?prepareSection\(tripSections\[next\]\);[\s\S]*?setTab\(next\);/);
   assert.doesNotMatch(tabs, /disabled: true/);
 });

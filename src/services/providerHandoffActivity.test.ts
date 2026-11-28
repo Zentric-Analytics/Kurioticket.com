@@ -3,6 +3,9 @@ import test from "node:test";
 import { recordProviderHandoffActivity, type ProviderHandoffActivity } from "./providerHandoffActivity";
 import { createProviderHandoffStore } from "./providerHandoffStore";
 import { prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { issueBrowserActivityConfirmation } from "@/lib/visitor-identity";
+import { analyticsConfirmationHeader, analyticsConfirmationVersion } from "@/lib/visitor-consent-constants";
+import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 
 const handoff: ProviderHandoffActivity = {
   type: "hotel", provider: "Test provider", route: "Lagos", price: 120, currency: "USD",
@@ -39,6 +42,42 @@ test("signed-in and non-consenting handoffs preserve authoritative account attri
   });
   assert.equal(optionalCalls, 0);
   assert.deepEqual(recorded, { ...handoff, type: "flight", userId: "account-123", visitorId: null });
+});
+
+test("a delayed browser handoff keeps operational delivery while stale confirmation cannot touch the replacement Visitor", async () => {
+  const originalToken = "s".repeat(43);
+  const replacementToken = "r".repeat(43);
+  const headers = new Headers({ cookie: `kt_visitor=${replacementToken}`, origin: "https://kurioticket.com" });
+  const negotiate = new Request(request.url, { headers: { [analyticsConfirmationHeader]: analyticsConfirmationVersion } });
+  const old = issueBrowserActivityConfirmation(negotiate, originalToken, "old-account").confirmation!;
+  const current = issueBrowserActivityConfirmation(negotiate, replacementToken, "new-account").confirmation!;
+  let touches = 0;
+  let optional = 0;
+  const owners: Array<{ userId: string | null; visitorId: string | null }> = [];
+  const dependencies = {
+    identity: (incoming: Request) => resolveObservedActivityIdentity(incoming, {
+      web: async () => ({ userId: "new-account" }), mobile: async () => null,
+      visitor: async () => { touches += 1; return "replacement-visitor"; },
+    }),
+    redirect: async ({ userId, visitorId }: { userId: string | null; visitorId: string | null }) => {
+      owners.push({ userId, visitorId });
+      return "verified-handoff";
+    },
+    event: async () => { optional += 1; },
+    journey: async () => { optional += 1; return null; },
+  };
+  for (const proof of [null, old.proof, current.proof]) {
+    if (proof) headers.set(analyticsConfirmationHeader, proof);
+    await recordProviderHandoffActivity(new Request(request.url, { method: "POST", headers }), handoff, dependencies);
+  }
+  assert.deepEqual(owners, [
+    { userId: "new-account", visitorId: null },
+    { userId: "new-account", visitorId: null },
+    { userId: "new-account", visitorId: "replacement-visitor" },
+  ]);
+  assert.equal(touches, 1);
+  assert.equal(optional, 2);
+  assert.doesNotMatch(JSON.stringify(owners), new RegExp(old.proof));
 });
 
 test("an optional analytics failure does not lose the independent handoff record or reject", async () => {
@@ -100,8 +139,8 @@ test("session lookup failure cannot manufacture account ownership", async () => 
   });
 });
 
-test("signed-in handoff journeys carry authoritative accounts and discard page query data", async () => {
-  await recordProviderHandoffActivity(request, { ...handoff, sourcePage: "/hotels/details?token=private#account" }, {
+test("signed-in handoff journeys carry authoritative accounts and only the source route template", async () => {
+  await recordProviderHandoffActivity(request, { ...handoff, sourcePage: "/hotels/details/provider-result?token=private#account" }, {
     identity: async () => ({ userId: "account-a", visitorId: "linked-visitor" }),
     redirect: async () => "redirect-123",
     event: async () => {},
@@ -112,6 +151,33 @@ test("signed-in handoff journeys carry authoritative accounts and discard page q
       return null;
     },
   });
+});
+
+test("an unrecognized source is omitted from the recorded handoff journey and log", async () => {
+  const rows: Array<{ sourcePage: string; destinationUrl: string }> = [];
+  const tx = {
+    $queryRaw: async () => [],
+    visitor: { findUnique: async () => ({ currentUserId: null, trackingDisabledAt: null, identityLinks: [], consentStatus: "GRANTED" }) },
+    redirectLog: { create: async ({ data }: { data: typeof rows[number] }) => {
+      rows.push(data);
+      return { id: "redirect-123" };
+    } },
+  };
+  type Database = NonNullable<ReturnType<Parameters<typeof createProviderHandoffStore>[0]>>;
+  const database = { $transaction: async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx) } as unknown as Database;
+  const store = createProviderHandoffStore(() => database);
+  let journeyMetadata: unknown;
+  await recordProviderHandoffActivity(request, { ...handoff, sourcePage: "/account/private-reference" }, {
+    identity: async () => ({ userId: null, visitorId: "guest-123" }),
+    redirect: store.recordRedirect,
+    event: async () => {},
+    journey: async value => { journeyMetadata = value.metadata; return null; },
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].sourcePage, "unknown");
+  assert.equal(rows[0].destinationUrl, handoff.destinationUrl);
+  assert.deepEqual(journeyMetadata, { applicationSource: "UNKNOWN", resultId: "offer-123" });
 });
 
 test("a validated handoff receipt carries exact search correlation and retries do not duplicate analytics", async () => {

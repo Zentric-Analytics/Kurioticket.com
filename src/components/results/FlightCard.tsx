@@ -35,7 +35,7 @@ import { formatFlightCardPrice } from "@/components/results/flightCardPrice";
 import { MobileFlightCard } from "@/components/results/MobileFlightCard";
 import { formatDesktopBaggageValue } from "@/components/results/flightCardBaggage";
 import { useSavedFlightResult } from "@/components/results/useSavedFlightResult";
-import { recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { beginCustomerInteraction, recordCustomerInteraction } from "@/lib/customerInteractionClient";
 
 type DetailItem = {
   label: string;
@@ -69,16 +69,8 @@ export function FlightCard({
   const journeyEvents = useJourneyEvents();
   const operationalHandoff = useOperationalHandoff();
   const rememberDetailsContext = () => {
-    // A guided selection may have a default details URL yet call onAction
-    // instead of navigating. Never report an unobserved details opening.
-    if (resolvedDetailsHref && !onAction) journeyEvents.workflowDecision("RESULT_DETAILS_OPENED", searchRequestId, { offerId: flight.id, sourcePage: "/flights/results",
-      ...(Number.isFinite(flight.price) && flight.price > 0 && /^[A-Z]{3}$/.test(flight.currency) ? { observedResult: {
-        label: flight.airlineName, provider: flight.provider, amount: flight.price,
-        currency: flight.currency, priceBasis: "total" as const,
-      } } : {}),
-    });
     if (resolvedDetailsHref && !onAction) operationalHandoff.remember("flight", flight.id, searchRequestId ?? null);
-    journeyEvents.rememberDetailsContext("flight", flight.id, searchRequestId ?? null);
+    if (resolvedDetailsHref && !onAction) journeyEvents.rememberDetailsContext("flight", flight.id, searchRequestId ?? null);
     if (typeof window !== "undefined" && window.location.pathname === "/flights/results" &&
       (resolvedDetailsHref?.startsWith("/flights/details/") || resolvedDetailsHref?.startsWith("/sandbox/kayak/details"))) {
       rememberResultsScroll("flight", window.scrollY);
@@ -137,17 +129,18 @@ export function FlightCard({
       : undefined;
 
   async function shareFlight() {
+    const analyticsConsent = beginCustomerInteraction();
     const relativeUrl = resolvedDetailsHref ?? window.location.href;
     const url = new URL(relativeUrl, window.location.origin).toString();
     const route = `${flight.originAirport} → ${flight.destinationAirport}`;
     try {
       if (navigator.share) {
         await navigator.share({ title: route, text: flight.airlineName, url });
-        recordCustomerInteraction({ action: "share_sheet_completed", product: "FLIGHT", resultId: flight.id, requestId: searchRequestId, observedResult: observedShareResult });
+        recordCustomerInteraction(analyticsConsent, { action: "share_sheet_completed", product: "FLIGHT", resultId: flight.id, requestId: searchRequestId, observedResult: observedShareResult });
         return;
       }
       await navigator.clipboard.writeText(url);
-      recordCustomerInteraction({ action: "share_link_copied", product: "FLIGHT", resultId: flight.id, requestId: searchRequestId, observedResult: observedShareResult });
+      recordCustomerInteraction(analyticsConsent, { action: "share_link_copied", product: "FLIGHT", resultId: flight.id, requestId: searchRequestId, observedResult: observedShareResult });
       setShareConfirmation(t("linkCopied") || "Flight link copied");
       window.setTimeout(() => setShareConfirmation(""), 2200);
     } catch (error) {

@@ -100,28 +100,30 @@ test("page directory uses the existing consent, ownership, environment, route an
   const filters = query("pages", { range: "today", tab: "guests", platform: "ios", page: "2" });
   const sql = historyDirectorySql("pages", filters, "staging", now);
   const text = sql.strings.join("?");
-  assert.match(text, /FROM "AnalyticsEvent" a JOIN "Visitor" v ON v\."id" = a\."visitorId"/);
+  assert.match(text, /eligible_visitors AS MATERIALIZED \([\s\S]*?FROM "Visitor" v/);
+  assert.match(text, /FROM "AnalyticsEvent" a JOIN eligible_visitors v ON v\."id" = a\."visitorId"/);
   assert.match(text, /COALESCE\(v\."currentUserId", v\."id"\) AS "id"/);
   assert.match(text, /a\."type" = 'PAGE_VIEW' AND a\."name" = 'page_viewed'/);
   assert.match(text, /a\."metadata"->>'environment' = \?/);
   assert.match(text, /v\."consentStatus" = 'GRANTED' AND v\."trackingDisabledAt" IS NULL/);
-  assert.match(text, /v\."currentUserId" IS NULL AND a\."userId" IS NULL/);
+  assert.match(text, /v\."trackingDisabledAt" IS NULL AND v\."currentUserId" IS NULL/);
   assert.match(text, /NOT EXISTS \(SELECT 1 FROM "VisitorIdentityLink" l WHERE l\."visitorId" = v\."id"\)/);
   assert.match(text, /u\."status" = 'ACTIVE' AND u\."emailVerified" IS NOT NULL/);
   assert.match(text, /\(a\."userId" IS NULL OR a\."userId" = v\."currentUserId"\)/);
   assert.match(text, /EXISTS \(SELECT 1 FROM "VisitorIdentityLink" l WHERE l\."visitorId" = v\."id" AND l\."userId" = v\."currentUserId"\)/);
   assert.match(text, /NOT EXISTS \(SELECT 1 FROM "VisitorIdentityLink" l WHERE l\."visitorId" = v\."id" AND l\."userId" <> v\."currentUserId"\)/);
-  assert.match(text, /a\."metadata"->>'transport' = 'web' AND a\."metadata"->>'pageKey' IN/);
-  assert.match(text, /a\."metadata"->>'transport' = 'native' AND a\."metadata"->>'pageKey' IN/);
+  assert.match(text, /a\."metadata"->>'transport' = \? AND a\."metadata"->>'pageKey' IN/);
   assert.match(text, /AND "kind" = 'guest'/);
   assert.ok(sql.values.includes("staging"));
   assert.ok(sql.values.includes("iOS app") && sql.values.includes("iOS app (reported)"));
   assert.ok(sql.values.includes("support") && sql.values.includes("trips"));
   assert.ok(sql.values.includes("native"));
+  assert.ok(!sql.values.includes("web"));
   assert.deepEqual(sql.values.slice(-2), [HISTORY_DIRECTORY_PAGE_SIZE, 20]);
   const registered = historyDirectorySql("pages", query("pages", { range: "all", tab: "registered" }), "production", now);
   assert.match(registered.strings.join("?"), /AND "kind" = 'user'/);
   assert.ok(registered.values.includes("production"));
+  assert.ok(registered.values.includes("web") && registered.values.includes("native"));
 });
 
 test("both routes require admin authorization before rendering and reuse the existing individual history readers", () => {

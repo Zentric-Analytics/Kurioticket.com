@@ -45,6 +45,7 @@ function nativeHotelOwner(name: string) {
     "./nativeHotelDetailsModel": hotelDetailsModel,
     "./ProviderLogo": { ProviderLogo: () => null },
     "./nativeHotelRatePopoverPlacement": ratePlacement,
+    "../privacy/journeyEvents": { journeyEvents: { captureContext: () => null } },
   };
   const exports: Record<string, unknown> = {};
   const source = readFileSync(`apps/mobile/src/features/search/${name}.tsx`, "utf8");

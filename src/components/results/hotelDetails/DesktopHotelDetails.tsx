@@ -14,8 +14,10 @@ import { HotelReviewsSection } from "./HotelReviewsSection";
 import { RelatedHotelsSection } from "./RelatedHotelsSection";
 import { HotelAmenityList } from "../HotelAmenityList";
 import { HotelPriceAlertControl } from "../HotelPriceAlertControl";
+import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
 import { shareProductLink } from "@/lib/shareProductLink";
-import { recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
 import { buildHotelAddress } from "@/lib/hotels/hotelMap";
 import { buildKurioticketHotelDetailsProviderOffer, isActionableExternalHotelProviderOffer, resolveHotelBookingContinuation, resolveSelectedHotelProviderOfferId } from "./hotelBookingContinuation";
 import { desktopHotelReviewScore } from "./desktopHotelDetailsModel";
@@ -28,6 +30,10 @@ const sections = [
   { id: "hotel-reviews", label: "Review" },
 ] as const;
 type DesktopHotelSection = typeof sections[number]["id"];
+const sectionKeys = {
+  "hotel-compare-prices": "hotel_rates", "hotel-overview": "hotel_overview",
+  "hotel-reviews": "hotel_reviews", "hotel-location": "hotel_location",
+} as const;
 
 function DesktopDialog({ title, close, children, rate = false }: { title: string; close: () => void; children: ReactNode; rate?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -50,6 +56,7 @@ function DesktopDialog({ title, close, children, rate = false }: { title: string
 }
 
 export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
+  const journeyEvents = useJourneyEvents();
   const [activeSection, setActiveSection] = useState<DesktopHotelSection | null>("hotel-compare-prices");
   const detailsRef = useRef<HTMLDivElement>(null);
   const sectionBarRef = useRef<HTMLDivElement>(null);
@@ -124,18 +131,44 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     utilityFocusRef.current = null;
   }, [sectionBarStuck]);
 
-  function goToSection(id: string) {
+  function goToSection(id: keyof typeof sectionKeys, selectedByUser = false) {
     setActiveSection(sections.find(section => section.id === id)?.id ?? "hotel-compare-prices");
     const target = document.getElementById(id);
+    if (target && selectedByUser) recordCustomerSectionVisit(activeSection ? sectionKeys[activeSection] : "hotel_details", sectionKeys[id]);
     target?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
     const heading = target?.querySelector<HTMLElement>("h2");
     if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
   }
 
+  function selectProviderOffer(offerId: string) {
+    const offer = offers.find(candidate => candidate.id === offerId);
+    if (offer?.action.kind === "provider-handoff" && selectedId !== offerId) {
+      journeyEvents.offerSelected("hotel", props.hotelResultId, offer.providerName, props.searchRequestId, offer.action.providerOfferId);
+    }
+    setSelectedOfferId(offerId);
+  }
+
+  function showRateInfo(offer: HotelDetailsProviderOffer, anchor: HTMLButtonElement) {
+    const next = rateInfo?.id === offer.id && rateAnchor === anchor ? null : offer;
+    setRateAnchor(anchor);
+    setRateInfo(next);
+    if (next?.action.kind === "provider-handoff") {
+      journeyEvents.workflowDecision("RATE_DETAILS_OPENED", props.searchRequestId, { offerId: next.action.providerOfferId });
+    }
+  }
+
+  function recordStayEdit(nextParams: URLSearchParams) {
+    const editFields = changedJourneySearchFields("HOTEL", new URLSearchParams(window.location.search), nextParams);
+    if (!editFields.length) return;
+    journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
+    journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
+  }
+
   async function sharePage() {
+    const analyticsConsent = beginCustomerInteraction();
     const outcome = await shareProductLink({ title: props.hotelName, url: window.location.href });
     if (outcome === "shared" || outcome === "copied") {
-      recordCustomerInteraction({
+      recordCustomerInteraction(analyticsConsent, {
         action: outcome === "shared" ? "share_sheet_completed" : "share_link_copied",
         product: "HOTEL", resultId: props.hotelResultId, requestId: props.searchRequestId,
       });
@@ -151,7 +184,12 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     if (handoffPending.current) return;
     const decision = resolveHotelBookingContinuation({ selectedOfferId: offerId, offers, internalRoomFlowAvailable });
     setSelectedOfferId(offerId);
-    if (decision.kind === "internal-room-flow") { trigger.focus(); setOverlay("rooms"); return; }
+    if (decision.kind === "internal-room-flow") {
+      trigger.focus();
+      setOverlay("rooms");
+      recordCustomerSectionVisit("hotel_rates", "hotel_rooms");
+      return;
+    }
     if (decision.kind !== "provider-handoff" || !props.onProviderOfferHandoff) return;
     const providerWindow = window.open("about:blank", "_blank");
     if (providerWindow) providerWindow.opener = null;
@@ -181,8 +219,8 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     <header className={styles.identity}>
       <div className={styles.identityText}>
         <div className={styles.titleRow}><h1>{props.hotelName}</h1>{props.starRating ? <span className={styles.stars} aria-label={props.starRatingAriaLabel}><span aria-hidden="true">{"★".repeat(props.starRating)}</span></span> : null}</div>
-        {canonicalAddress ? <button type="button" className={styles.address} onClick={() => goToSection("hotel-location")}><MapPin size={15} aria-hidden="true" />{canonicalAddress}</button> : null}
-        {props.reviewScore ? <button type="button" className={styles.reviewIdentity} onClick={() => goToSection("hotel-reviews")}><strong aria-label={reviewScore}>{props.reviewScore}</strong><b>{props.reviewLabel}</b><span>{props.reviewCountText}</span></button> : null}
+        {canonicalAddress ? <button type="button" className={styles.address} onClick={() => goToSection("hotel-location", true)}><MapPin size={15} aria-hidden="true" />{canonicalAddress}</button> : null}
+        {props.reviewScore ? <button type="button" className={styles.reviewIdentity} onClick={() => goToSection("hotel-reviews", true)}><strong aria-label={reviewScore}>{props.reviewScore}</strong><b>{props.reviewLabel}</b><span>{props.reviewCountText}</span></button> : null}
       </div>
     </header>
     {shareStatus ? <p className={styles.status} role="status">{shareStatus}</p> : null}
@@ -193,7 +231,7 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     </div>
     <div ref={sectionBarRef} className={styles.sectionBar} data-desktop-section-bar>
       <nav className={styles.tabs} aria-label="Hotel details sections">
-        {sections.map(section => <a key={section.id} href={`#${section.id}`} aria-current={activeSection === section.id ? "location" : undefined} onClick={event => { event.preventDefault(); goToSection(section.id); }}>{section.label}</a>)}
+        {sections.map(section => <a key={section.id} href={`#${section.id}`} aria-current={activeSection === section.id ? "location" : undefined} onClick={event => { event.preventDefault(); goToSection(section.id, true); }}>{section.label}</a>)}
       </nav>
       <div className={styles.sectionActions}>
         {props.priceAlert ? <HotelPriceAlertControl compactDesktop search={props.priceAlert.search} hotel={props.priceAlert.hotel} /> : null}
@@ -202,11 +240,11 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     </div>
 
     <div data-desktop-section="rate">
-    <HotelPriceComparisonSection variant="desktop" stayEditor={<DesktopHotelStayEditor context={context} />}
+    <HotelPriceComparisonSection variant="desktop" stayEditor={<DesktopHotelStayEditor context={context} onSearch={recordStayEdit} />}
       stayContext={props.staySummary ? `${props.staySummary.dateText} · ${props.staySummary.occupancyText}` : undefined}
       perNightText={props.perNightText} offers={offers} selectedOfferId={selectedId}
       selectableOfferIds={new Set(offers.map(offer => offer.id))} providerHandoffError={providerHandoffError}
-      onSelectOffer={setSelectedOfferId} onInfoOffer={(offer, anchor) => { setRateAnchor(anchor); setRateInfo(current => current?.id === offer.id && rateAnchor === anchor ? null : offer); }} onContinueOffer={(id, trigger) => void continueOffer(id, trigger)}
+      onSelectOffer={selectProviderOffer} onInfoOffer={showRateInfo} onContinueOffer={(id, trigger) => void continueOffer(id, trigger)}
       pendingOfferId={pendingProviderOfferId} totalLabel="Stay total" continueLabel={props.labels.continueBooking} />
     </div>
 

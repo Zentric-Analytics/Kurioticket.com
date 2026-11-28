@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { createSearchJourneyService, type SearchJourneyDatabase, type SearchHistoryInput } from "./searchJourneyService";
+import { getPublicEnvironment } from "../lib/stagingSafety";
 
 import {
   getJourneyActivityCutoff,
@@ -127,7 +128,7 @@ function fixture(countryLookup?: (ip: string) => Promise<string | null>) {
     return row;
   }
   function search(visitorId: string | null, requestId: string = randomUUID(), userId: string | null = null) {
-    const row: History = { id: `history-${histories.length + 1}`, visitorId, userId, requestId, type: "FLIGHT", resultCount: 5, latencyMs: 1, status: "SUCCESS", query: {} };
+    const row: History = { id: `history-${histories.length + 1}`, visitorId, userId, requestId, type: "FLIGHT", resultCount: 5, latencyMs: 1, status: "SUCCESS", query: { environment: getPublicEnvironment() } };
     histories.push(row);
     return row;
   }
@@ -173,6 +174,28 @@ test("linked visitors require their validated account and reject mixed historica
   assert.equal(f.events.length, 1);
 });
 
+test("all client journey stages require exact environment and an exclusive registered claim", async () => {
+  const f = fixture();
+  const visitor = f.visitor();
+  const search = f.search(visitor.id);
+  const event = client(visitor.id, search.requestId);
+  const environment = getPublicEnvironment();
+  for (const query of [{}, { environment: environment === "staging" ? "production" : "staging" }]) {
+    search.query = query;
+    assert.deepEqual(await f.service.recordClientJourneyEvent(event), { accepted: false });
+  }
+  search.query = { environment };
+  assert.deepEqual(await f.service.recordClientJourneyEvent({ ...event, userId: "account-a" }), { accepted: false });
+  assert.deepEqual(await f.service.recordClientJourneyEvent(event), { accepted: true });
+  assert.equal((f.events[0].metadata as { originalIdentity?: string }).originalIdentity, "guest");
+  visitor.currentUserId = "account-a";
+  visitor.identityLinks = [{ userId: "account-a" }];
+  assert.deepEqual(await f.service.recordClientJourneyEvent({ ...event, userId: "account-a" }), { accepted: false });
+  assert.deepEqual(await f.service.recordClientJourneyEvent({ ...event, eventId: randomUUID(), userId: "account-a" }), { accepted: true });
+  assert.equal((f.events[1].metadata as { originalIdentity?: string }).originalIdentity, "registered");
+  assert.equal(search.userId, null);
+});
+
 test("wrong-visitor, unowned, and other-account searches are permanent rejections", async () => {
   const f = fixture();
   const visitor = f.visitor();
@@ -181,6 +204,33 @@ test("wrong-visitor, unowned, and other-account searches are permanent rejection
     assert.deepEqual(await f.service.recordClientJourneyEvent(client(visitor.id, search.requestId)), { accepted: false });
   }
   assert.equal(f.events.length, 0);
+});
+
+test("filter actions keep approved selections and omit unverified facet text", async () => {
+  const f = fixture();
+  const visitor = f.visitor();
+  const flight = f.search(visitor.id);
+  const hotel = f.search(visitor.id);
+  hotel.type = "HOTEL";
+  for (const [search, sourcePage, approved, unverified] of [
+    [flight, "/flight-results", [{ group: "stops", option: "twoPlus" }, { group: "toAirports", option: "JFK" }], { group: "airlines", option: "Unverified personal text" }],
+    [hotel, "/hotel-results", [{ group: "facilities", option: "wifi" }, { group: "stars", option: "5" }], { group: "roomTypes", option: "provider-room:unverified label" }],
+  ] as const) {
+    for (const filterSelections of [[...approved], [...approved, unverified]]) {
+      const response = await f.service.recordClientJourneyEvent({
+        ...client(visitor.id, search.requestId), type: "SEARCH_FILTER_APPLIED", sourcePage,
+        filterGroup: "all", filterSelections,
+      });
+      assert.deepEqual(response, { accepted: true });
+    }
+  }
+  const metadata = f.events.map(row => row.metadata as Record<string, unknown>);
+  assert.deepEqual(metadata.map(row => row.filterSelections), [
+    [{ group: "stops", option: "twoPlus" }, { group: "toAirports", option: "JFK" }], undefined,
+    [{ group: "facilities", option: "wifi" }, { group: "stars", option: "5" }], undefined,
+  ]);
+  assert.ok(metadata.every(row => row.filterGroup === "all"));
+  assert.doesNotMatch(JSON.stringify(metadata), /unverified/i);
 });
 
 test("flight details, fare and provider selections remain distinct exact-search canonical stages", async () => {

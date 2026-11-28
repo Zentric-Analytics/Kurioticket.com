@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { reportLink, reportPanel } from "../report-ui";
 
@@ -7,6 +8,7 @@ export function RequestEvidence({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [open, setOpen] = useState(false);
+  useAdminBehavioralSection("request-evidence", open);
 
   return <>
     <button type="button" className={reportLink + " whitespace-nowrap"} aria-haspopup="dialog"

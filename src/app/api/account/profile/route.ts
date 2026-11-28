@@ -3,6 +3,7 @@ import { requireWebApiSession } from "@/lib/web-api-auth";
 import { ZodError } from "zod";
 import { getPrisma } from "@/lib/prisma";
 import { serializeUserProfile, userProfileSchema } from "@/lib/userProfile";
+import { recordCustomerAccountActivity } from "@/services/customerAccountActivityService";
 
 export const runtime = "nodejs";
 
@@ -98,7 +99,9 @@ export async function PATCH(request: Request) {
       return savedProfile;
     });
 
-    return NextResponse.json({ profile: serializeUserProfile(profile) });
+    const response = NextResponse.json({ profile: serializeUserProfile(profile) });
+    recordCustomerAccountActivity(request, userId, "profile_details_saved");
+    return response;
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json(

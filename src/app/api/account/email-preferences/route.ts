@@ -4,6 +4,7 @@ import { requireWebApiSession } from "@/lib/web-api-auth";
 import { z, ZodError } from "zod";
 import type { InputJsonValue } from "@prisma/client/runtime/client";
 import { getPrisma } from "@/lib/prisma";
+import { recordCustomerAccountActivity } from "@/services/customerAccountActivityService";
 import {
   emailPreferenceLabels,
   emailPreferenceDefaults,
@@ -241,9 +242,11 @@ export async function handleEmailPreferencesPatch(userId: string | null, request
       }
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       preferences: getSavedEmailPreferences(preferences.notificationPreferences).preferences,
     });
+    if (changes.length) recordCustomerAccountActivity(request, userId, "email_preferences_saved");
+    return response;
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json({ error: "Please check your email preferences and try again." }, { status: 400 });

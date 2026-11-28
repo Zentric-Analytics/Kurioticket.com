@@ -287,9 +287,11 @@ test("Cars quick sheets keep changes local until Apply and discard them when clo
   assert.match(cars, /setQuickSortDraft\(sort\)/);
   assert.match(cars, /setQuickFilterDraft\(\(current\) =>/);
   assert.match(cars, /setQuickSortDraft\(option\.value\)/);
-  assert.match(cars, /startFilterResultsTransition\(\); if \(quickFilterGroupId === "sort"\) \{[\s\S]*setSort\(quickSortDraft\)/);
+  assert.match(cars, /if \(quickFilterGroupId === "sort"\) \{\s*if \(sort !== quickSortDraft\) \{\s*journeyEvents\.workflowDecision\("SEARCH_SORT_CHANGED", requestId,[^\n]*\);\s*startFilterResultsTransition\(\);\s*setSort\(quickSortDraft\)/);
   assert.doesNotMatch(cars, /setCurrentPage/);
   assert.match(cars, /next\[quickFilterGroupId\] = \[\.\.\.quickFilterDraft\]/);
+  assert.match(cars, /else delete next\[quickFilterGroupId\];\s*applyCarFilters\(next, "other"\);\s*\}\s*closeQuickFilter\(\);/);
+  assert.match(cars, /const applyCarFilters = [^\n]*\n\s*if \(getSelectedCarFiltersSignature\(selectedCarFilters\) === getSelectedCarFiltersSignature\(next\)\) return;[\s\S]*?setSelectedCarFilters\(next\);/);
   assert.match(cars, /onClick=\{closeQuickFilter\}/);
   assert.match(cars, /if \(quickFilterGroupId\) closeQuickFilter\(\)/);
   assert.match(cars, /setQuickSortDraft\("recommended"\)/);

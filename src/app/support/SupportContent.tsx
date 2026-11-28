@@ -1,5 +1,7 @@
 "use client";
 
+import { recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
+
 import { HelpCircle } from "lucide-react";
 import { AccountDetailShell } from "@/components/dashboard/AccountDetailShell";
 
@@ -130,6 +132,9 @@ export function SupportContent({
                 <details
                   key={item.question}
                   className="group border-b border-border py-4"
+                  onToggle={event => {
+                    if (event.currentTarget.open) recordCustomerSectionVisit("support", "support_faq_panel");
+                  }}
                 >
                   <summary className="flex cursor-pointer list-none items-start justify-between gap-4 text-sm font-semibold leading-6 text-navy marker:hidden sm:text-base">
                     <span>{question}</span>

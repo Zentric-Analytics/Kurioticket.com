@@ -26,7 +26,8 @@ function rateStyle(name: string, nextName?: string) {
 test("mobile web reference renders dedicated Hotel provider offers from shared offer data", () => {
   assert.match(webMobileDetails, /import \{ MobileProviderOffer \} from "\.\/HotelPriceComparisonSection"/);
   assert.match(webMobileDetails, /offers\.map\(offer => <MobileProviderOffer/);
-  assert.match(webMobileDetails, /onInfo=\{anchor => \{ setRateAnchor\(anchor\); setRateInfo\(current =>/);
+  assert.match(webMobileDetails, /onInfo=\{anchor => showRateInfo\(offer, anchor\)\}/);
+  assert.match(webMobileDetails, /function showRateInfo[\s\S]*?rateInfo\?\.id === offer\.id && rateAnchor === anchor \? null : offer;\s*setRateAnchor\(anchor\);\s*setRateInfo\(next\);/);
   assert.match(webMobileDetails, /perNightText=\{props\.perNightText\}/);
   assert.match(webMobileDetails, /totalPrice: total/);
   const rateListStart = webMobileDetails.indexOf('<div aria-label="Hotel rates" className={styles.rateList}>');

@@ -140,6 +140,7 @@ enum AnalyticsEventType {
   SIGNUP
   SUPPORT_TICKET
   PROVIDER_FAILURE
+  ACCOUNT_ACTION
 }
 
 enum VisitorConsentPurpose {

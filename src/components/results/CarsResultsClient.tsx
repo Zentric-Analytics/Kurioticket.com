@@ -3,6 +3,7 @@ import { resultIdKey, VirtualResultsList } from "./VirtualResultsList";
 import { useKayakResults } from "./KayakResultsContext";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { normalizeJourneySortMode, normalizeJourneySortChoice } from "@/lib/search-journey";
+import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
 import { CombinedSearchEmpty } from "./CombinedSearchEmpty";
 import { kayakCarCardModel } from "./kayakCardModels";
 import { groupKayakCarResults } from "@/lib/cars/carResults";
@@ -536,6 +537,7 @@ export function CarsResultsClient({
   sharedCarId?: string | null;
 }) {
   const { locale, t: dictionary } = useLocale();
+  const journeyEvents = useJourneyEvents();
   const router = useRouter();
   const t = useCallback((key: string) => dictionary[key] ?? enTranslations[key] ?? "", [dictionary]);
   const searchKey = JSON.stringify(values);
@@ -1038,6 +1040,13 @@ export function CarsResultsClient({
     [],
   );
 
+  const recordCarSearchEdit = useCallback((href: string) => {
+    if (!requestId) return;
+    const nextParams = new URL(href, window.location.origin).searchParams;
+    const editFields = changedJourneySearchFields("CAR", new URLSearchParams(window.location.search), nextParams);
+    if (editFields.length) journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", requestId, { editFields });
+  }, [journeyEvents, requestId]);
+
   const submitMobileSearch = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -1073,9 +1082,10 @@ export function CarsResultsClient({
 
       if (isSameSearch) return;
 
+      recordCarSearchEdit(href);
       router.push(href, { scroll: true });
     },
-    [router, validateCurrentPickupTime],
+    [recordCarSearchEdit, router, validateCurrentPickupTime],
   );
 
   useEffect(() => {
@@ -1186,6 +1196,7 @@ export function CarsResultsClient({
             return;
           }
 
+          recordCarSearchEdit(buildCarsResultsHref(new FormData(event.currentTarget)));
           setDesktopStickySearchSection(null);
         }}
       >
@@ -2158,23 +2169,26 @@ export function CarsResultsExperience({
     [],
   );
 
-  const toggleCarFilter = (groupId: string, option: string) => {
-    startFilterResultsTransition();
-    setSelectedCarFilters((current) => {
-      const currentGroupSelections = current[groupId] ?? [];
-      const nextGroupSelections = currentGroupSelections.includes(option)
-        ? currentGroupSelections.filter((selected) => selected !== option)
-        : [...currentGroupSelections, option];
-      const nextFilters = { ...current };
-      if (nextGroupSelections.length > 0)
-        nextFilters[groupId] = nextGroupSelections;
-      else delete nextFilters[groupId];
-      return nextFilters;
+  const applyCarFilters = (next: Record<string, string[]>, group: "all" | "other") => {
+    if (getSelectedCarFiltersSignature(selectedCarFilters) === getSelectedCarFiltersSignature(next)) return;
+    journeyEvents.workflowDecision("SEARCH_FILTER_APPLIED", requestId, {
+      filterGroup: group, filterSelections: carJourneyFilterSelections(next),
     });
+    startFilterResultsTransition();
+    setSelectedCarFilters(next);
+  };
+  const toggleCarFilter = (groupId: string, option: string) => {
+    const currentOptions = selectedCarFilters[groupId] ?? [];
+    const nextOptions = currentOptions.includes(option)
+      ? currentOptions.filter(selected => selected !== option)
+      : [...currentOptions, option];
+    const next = { ...selectedCarFilters };
+    if (nextOptions.length) next[groupId] = nextOptions;
+    else delete next[groupId];
+    applyCarFilters(next, "other");
   };
   const clearCarFilters = () => {
-    startFilterResultsTransition();
-    setSelectedCarFilters({});
+    applyCarFilters({}, "all");
   };
   const toggleMobileDrawerCarFilter = (groupId: string, option: string) => {
     setSelectedCarFilters((current) => {
@@ -3235,10 +3249,21 @@ export function CarsResultsExperience({
               style={{ paddingBottom: "max(12px, calc(env(safe-area-inset-bottom, 0px) - 12px))" }}
             >
               <button type="button" onClick={() => { if (quickFilterGroupId === "sort") setQuickSortDraft("recommended"); else setQuickFilterDraft([]); }} className="h-11 w-[32%] shrink-0 rounded-lg border border-[#D8DEE8] bg-[#F2F4F8] px-4 text-sm font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/35">Reset</button>
-              <button type="button" onClick={() => { startFilterResultsTransition(); if (quickFilterGroupId === "sort") { if (sort !== quickSortDraft) journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", requestId, { sortMode: normalizeJourneySortMode(quickSortDraft), sortChoice: normalizeJourneySortChoice(quickSortDraft) }); setSort(quickSortDraft); } else { journeyEvents.workflowDecision("SEARCH_FILTER_APPLIED", requestId, {
-                filterGroup: "other",
-                filterSelections: carJourneyFilterSelections({ ...selectedCarFilters, [quickFilterGroupId ?? ""]: quickFilterDraft }),
-              }); setSelectedCarFilters((current) => { const next = { ...current }; if (quickFilterDraft.length) next[quickFilterGroupId] = [...quickFilterDraft]; else delete next[quickFilterGroupId]; return next; }); } closeQuickFilter(); }} className="h-11 w-[32%] shrink-0 rounded-lg bg-[#004BB8] px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/35 focus-visible:ring-offset-2">
+              <button type="button" onClick={() => {
+                if (quickFilterGroupId === "sort") {
+                  if (sort !== quickSortDraft) {
+                    journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", requestId, { sortMode: normalizeJourneySortMode(quickSortDraft), sortChoice: normalizeJourneySortChoice(quickSortDraft) });
+                    startFilterResultsTransition();
+                    setSort(quickSortDraft);
+                  }
+                } else {
+                  const next = { ...selectedCarFilters };
+                  if (quickFilterDraft.length) next[quickFilterGroupId] = [...quickFilterDraft];
+                  else delete next[quickFilterGroupId];
+                  applyCarFilters(next, "other");
+                }
+                closeQuickFilter();
+              }} className="h-11 w-[32%] shrink-0 rounded-lg bg-[#004BB8] px-4 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/35 focus-visible:ring-offset-2">
                 Apply
               </button>
             </footer>

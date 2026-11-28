@@ -60,14 +60,16 @@ export function parseStoredVisitorIdentity(value: unknown): StoredVisitorIdentit
 // used for visitors who have not expressly opted in.
 export const nativeJourneySearchPaths = new Set([
   "/api/flights/search", "/api/hotels/search", "/api/cars/search",
-  "/api/mobile/v1/hotels/progressive",
+  "/api/mobile/v1/hotels/progressive", "/api/packages/search",
 ]);
 export const nativeSearchIdentityWaitMs = 750;
 
 /** Only these first-party producers receive the optional visitor reference. */
 export function isVisitorTrackedPath(path: string) {
-  return ["/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/mobile/v1/hotels/progressive", "/api/redirect", "/api/journey/events", "/api/activity/interactions", "/api/activity/page-views"].includes(path);
+  return nativeJourneySearchPaths.has(path) || ["/api/redirect", "/api/journey/events", "/api/activity/interactions", "/api/activity/page-views"].includes(path);
 }
+
+const nativeAccountActivityPath = /^\/api\/mobile\/v1\/(?:profile|travel-preferences|customization-preferences|email-preferences|security\/preferences|notifications(?:\/[A-Za-z0-9_-]+)?)$/;
 
 export class VisitorIdentityCoordinator {
   private state = empty();
@@ -221,8 +223,8 @@ export class VisitorIdentityCoordinator {
     await this.refresh();
   }
 
-  async headers(path: string, session: IdentitySession): Promise<Record<string, string>> {
-    if (!isVisitorTrackedPath(path)) return {};
+  async headers(path: string, session: IdentitySession, accountActivity = false): Promise<Record<string, string>> {
+    if (!isVisitorTrackedPath(path) && !(accountActivity && session && nativeAccountActivityPath.test(path))) return {};
     await this.load();
     if (!this.loaded) return {};
     const changed = this.adoptSession(session);

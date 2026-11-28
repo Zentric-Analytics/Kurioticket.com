@@ -19,11 +19,19 @@ import { FlowIcon, type FlowIconName } from "./FlowIcon";
 import { ScreenHeader, Segments } from "./FlowPrimitives";
 import { flowColors, flowStyles, useFlowTheme } from "./flowStyles";
 import { signInHref } from "../auth/signInIntent";
+import { useNativeSectionTracking } from "../privacy/useNativePageViews";
 
 type TripTab = "upcoming" | "past" | "cancelled";
+const tripSections = { upcoming: "upcoming_trips", past: "past_trips", cancelled: "cancelled_trips" } as const;
 export function MyTripsFlowScreen() {
   const ft = useFlowTheme();
   const [tab, setTab] = useState<TripTab>("upcoming");
+  const prepareSection = useNativeSectionTracking(tripSections[tab]);
+  const changeTab = (next: TripTab) => {
+    if (next === tab) return;
+    prepareSection(tripSections[next]);
+    setTab(next);
+  };
   const [trips, setTrips] = useState<MobileTrip[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -64,7 +72,7 @@ export function MyTripsFlowScreen() {
         <View style={[ft.styles.card, ft.styles.shadow]}>
           <Segments
             value={tab}
-            onChange={setTab}
+            onChange={changeTab}
             options={[
               { value: "upcoming", label: "Upcoming" },
               { value: "past", label: "Past" },

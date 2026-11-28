@@ -16,7 +16,7 @@ export function DealsStableFlightResultsStage({
   onSelectFlight,
 }: {
   search: DealsSearch;
-  onSelectFlight: (selection: DealsTripPlanFlight) => void;
+  onSelectFlight: (selection: DealsTripPlanFlight, requestId?: string | null) => void;
 }) {
   const { t: dictionary } = useLocale();
   const { selectedOption } = useRegion();
@@ -29,14 +29,14 @@ export function DealsStableFlightResultsStage({
     [search, selectedOption.currency],
   );
   const select = useCallback(
-    (flight: PublicFlightResult) => {
+    (flight: PublicFlightResult, requestId?: string | null) => {
       const selection = buildDealsFlightDetailsSelection({
         flight,
         requestedFlightId: flight.id,
         search,
         resultReceivedAt: Date.now(),
       });
-      if (selection) onSelectFlight(selection);
+      if (selection) onSelectFlight(selection, requestId);
     },
     [onSelectFlight, search],
   );

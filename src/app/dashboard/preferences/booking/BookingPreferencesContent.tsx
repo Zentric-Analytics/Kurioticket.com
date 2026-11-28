@@ -1,5 +1,6 @@
 "use client";
 
+import { customerAccountActivityHeaders } from "@/lib/customerAccountActivityClient";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   PreferencesActions,
@@ -164,7 +165,7 @@ export function BookingPreferencesContent() {
     try {
       const response = await fetch("/api/account/travel-preferences", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...customerAccountActivityHeaders() },
         body: JSON.stringify(projectTravelPreferences(preferences)),
       });
       const data = await response.json();

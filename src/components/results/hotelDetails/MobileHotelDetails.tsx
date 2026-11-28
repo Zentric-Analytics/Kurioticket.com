@@ -14,14 +14,17 @@ import type { StandaloneHotelDetailsProps } from "./StandaloneHotelDetails";
 import { formatMobileHotelPrice, mobileHotelAbout, mobileHotelAmenityGroups, mobileHotelStay } from "./mobileHotelDetailsPresentation";
 import { MobileHotelStayEditor } from "./MobileHotelStayEditor";
 import { HotelPriceAlertControl } from "../HotelPriceAlertControl";
+import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
 import { shareProductLink } from "@/lib/shareProductLink";
-import { recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
 import type { HotelDetailsProviderOffer } from "./hotelDetailsPresentation";
 import { MobileProviderOffer } from "./HotelPriceComparisonSection";
 import { acquireMobileResultsScrollLock } from "@/lib/search/mobileResultsScrollLock";
 import styles from "./HotelDetailsMobile.module.css";
 
 type Tab = "rates" | "overview" | "reviews";
+const sectionKeys = { rates: "hotel_rates", overview: "hotel_overview", reviews: "hotel_reviews" } as const;
 type Overlay = "gallery" | "photo" | "amenities" | "stay" | "rooms" | "map" | null;
 
 function DetailsDialog({ title, onClose, children, full = false, back, compact = false, preserveStickyPage = false }: { title: string; onClose: () => void; children: ReactNode; full?: boolean; back?: () => void; compact?: boolean; preserveStickyPage?: boolean }) {
@@ -48,6 +51,7 @@ function DetailsDialog({ title, onClose, children, full = false, back, compact =
 }
 
 export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
+  const journeyEvents = useJourneyEvents();
   const [rateAnchor, setRateAnchor] = useState<HTMLButtonElement | null>(null);
   const [rateInfo, setRateInfo] = useState<HotelDetailsProviderOffer | null>(null);
   const router = useRouter();
@@ -113,13 +117,15 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
     offsets.current[tab] = window.scrollY;
     const target = offsets.current[next] ?? window.scrollY;
     setTab(next);
+    recordCustomerSectionVisit(sectionKeys[tab], sectionKeys[next]);
     requestAnimationFrame(() => window.scrollTo({ top: target, behavior: "instant" }));
   }
 
   async function share() {
+    const analyticsConsent = beginCustomerInteraction();
     const outcome = await shareProductLink({ title: props.hotelName, url: window.location.href });
     if (outcome === "shared" || outcome === "copied") {
-      recordCustomerInteraction({
+      recordCustomerInteraction(analyticsConsent, {
         action: outcome === "shared" ? "share_sheet_completed" : "share_link_copied",
         product: "HOTEL", resultId: props.hotelResultId, requestId: props.searchRequestId,
       });
@@ -132,14 +138,44 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
   }
 
   function selectProviderOffer(offerId: string) {
+    const offer = offers.find(candidate => candidate.id === offerId);
+    if (offer?.action.kind === "provider-handoff" && selected?.id !== offerId) {
+      journeyEvents.offerSelected("hotel", props.hotelResultId, offer.providerName, props.searchRequestId, offer.action.providerOfferId);
+    }
     setHandoffError("");
     setSelectedId(offerId);
   }
 
+  function showRateInfo(offer: HotelDetailsProviderOffer, anchor: HTMLButtonElement) {
+    const next = rateInfo?.id === offer.id && rateAnchor === anchor ? null : offer;
+    setRateAnchor(anchor);
+    setRateInfo(next);
+    if (next?.action.kind === "provider-handoff") {
+      journeyEvents.workflowDecision("RATE_DETAILS_OPENED", props.searchRequestId, { offerId: next.action.providerOfferId });
+    }
+  }
+  function submitStayEdit(next: { checkIn: string; checkOut: string; guests: number; rooms: number }) {
+    const url = new URL(window.location.href);
+    const previous = new URLSearchParams(url.search);
+    url.searchParams.set("hotelStayEditor", "1");
+    for (const [key, value] of Object.entries(next)) url.searchParams.set(key, String(value));
+    const editFields = changedJourneySearchFields("HOTEL", previous, url.searchParams);
+    if (editFields.length) {
+      journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
+      journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
+    }
+    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+  }
+
   async function viewDeal(offer: HotelDetailsProviderOffer) {
     if (pending) return;
-    selectProviderOffer(offer.id);
-    if (offer.action.kind === "internal-room-flow") { setOverlay("rooms"); return; }
+    setHandoffError("");
+    setSelectedId(offer.id);
+    if (offer.action.kind === "internal-room-flow") {
+      setOverlay("rooms");
+      recordCustomerSectionVisit("hotel_rates", "hotel_rooms");
+      return;
+    }
 
     const providerWindow = window.open("about:blank", "_blank");
     if (providerWindow) providerWindow.opener = null;
@@ -205,7 +241,7 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
         </div>
         <div aria-label="Hotel rates" className={styles.rateList}>
           {offers.map(offer => <MobileProviderOffer
-            onInfo={anchor => { setRateAnchor(anchor); setRateInfo(current => current?.id === offer.id && rateAnchor === anchor ? null : offer); }}
+            onInfo={anchor => showRateInfo(offer, anchor)}
             key={offer.id}
             offer={offer}
             perNightText={props.perNightText}
@@ -253,6 +289,6 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
       {overlay === "map" && mapUrl ? <iframe className={styles.fullMap} title={`Full map for ${props.hotelName}`} src={mapUrl} referrerPolicy="strict-origin-when-cross-origin" /> : null}
       {overlay === "rooms" ? <div className={styles.sheetBody}><p>Indicative planning choices. Final prices, availability, and terms are confirmed before booking.</p>{props.roomChoices.map(room => <article className={styles.room} key={room.id}><h3>{room.name}</h3><p>{room.details}</p><strong>{room.total} total</strong><p>{room.nightly}</p><small>Planning option · indicative price</small></article>)}</div> : null}
     </DetailsDialog> : null}
-    {overlay === "stay" ? <MobileHotelStayEditor checkIn={context?.checkIn ?? ""} checkOut={context?.checkOut ?? ""} guests={Number(context?.guests) || 1} rooms={Number(context?.rooms) || 1} onClose={closeStay} onCommit={next => { const url = new URL(window.location.href); url.searchParams.set("hotelStayEditor", "1"); for (const [key, value] of Object.entries(next)) url.searchParams.set(key, String(value)); router.replace(`${url.pathname}${url.search}`, { scroll: false }); }} /> : null}
+    {overlay === "stay" ? <MobileHotelStayEditor checkIn={context?.checkIn ?? ""} checkOut={context?.checkOut ?? ""} guests={Number(context?.guests) || 1} rooms={Number(context?.rooms) || 1} onClose={closeStay} onCommit={submitStayEdit} /> : null}
   </div>;
 }

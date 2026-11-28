@@ -66,5 +66,7 @@ test("native Hotel rate interactions keep rows independent and the popup data cu
   assert.match(screen, /dealsOpeningRef\.current\.delete\(rateId\)/);
   assert.match(screen, /if \(!onTrigger &&/);
   assert.match(screen, /rateInfoRef\.current\?\.id === row\.id/);
-  assert.match(screen, /row=\{rateRows\.find\(row => row\.id === rateInfo\.id\)!\}/);
+  assert.match(screen, /const visibleRate = rateInfo && activeHotelTab === "deals" \? rateRows\.find\(row => row\.id === rateInfo\.id\) : undefined/);
+  assert.match(screen, /row=\{visibleRate\}/);
+  assert.match(screen, /pending\.context !== journeyEvents\.captureContext\(\)[\s\S]*?workflowDecision\("RATE_DETAILS_OPENED", journeyRequestId, "\/hotel-details"/);
 });

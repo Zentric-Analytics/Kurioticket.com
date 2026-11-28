@@ -15,7 +15,8 @@ test("fare categories and active content form one connected horizontally scrolla
   assert.match(deck,/<View accessibilityRole="tablist" accessibilityLabel="Fare information" style=\{s\.fareTabList\}>/);
   assert.match(deck,/accessibilityRole="tab"/);
   assert.match(deck,/accessibilityState=\{\{selected:tab===key\}\}/);
-  assert.match(deck,/onPress=\{\(\)=>setTab\(key\)\}/);
+  assert.match(deck,/onPress=\{\(\)=>selectFareTab\(key\)\}/);
+  assert.match(source, /const selectFareTab[\s\S]*?if \(next === tab\) return;[\s\S]*?prepareFareSection\(fareSections\[next\]\);[\s\S]*?setTab\(next\);/);
   assert.match(deck,/<Text numberOfLines=\{1\}/);
   assert.match(deck,/tab===key\?<View style=\{s\.fareTabIndicator\}/);
   assert.match(deck,/<View testID="fare-information-active-content" style=\{s\.fareInfoBody\}><FareSurface tab=\{tab\}/);

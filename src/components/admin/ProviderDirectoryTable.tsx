@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import { Fragment, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
@@ -66,6 +67,7 @@ function Fact({ label, value }: { label: string; value: string | { text: string;
  * only after explicit disclosure, without navigating away from the table. */
 export function ProviderDirectoryTable({ rows }: { rows: ProviderDirectoryRecord[] }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  useAdminBehavioralSection("provider-directory-details", expanded !== null, expanded);
   return <div className="admin-responsive-records mt-2 min-w-0 overflow-x-auto" role="region"
     aria-labelledby="provider-directory" tabIndex={0}>
     <table className="w-full min-w-[820px] table-fixed text-left text-[13px]">

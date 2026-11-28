@@ -50,7 +50,9 @@ test("email preference screen uses immediate UI with coalesced persistence", asy
   assert.match(screen, /requireAccount\("\/email-preferences"\)/);
   assert.match(screen, /travelApi\.emailPreferences\(\)/);
   assert.equal((screen.match(/travelApi\.updateEmailPreferences\(/g) ?? []).length, 1);
-  assert.match(screen, /pendingEmailPreferences=useRef<EmailPreferences\|null>\(null\)/);
+  assert.match(screen, /pendingEmailPreferences=useRef<\{ preferences: EmailPreferences; activity\?: NativeAccountActivityIntent \}\|null>\(null\)/);
+  assert.match(screen, /pendingEmailPreferences\.current=\{preferences:next,activity:captureNativeAccountActivity\(\)\}/);
+  assert.match(screen, /travelApi\.updateEmailPreferences\(started\.value,next\.activity\)/);
   assert.match(screen, /persistTimer=useRef<ReturnType<typeof setTimeout>\|null>\(null\)/);
   assert.match(screen, /const schedulePersist=.*editDraft/s);
   assert.match(screen, /setTimeout\(\(\)=>\{persistTimer\.current=null;void flushPending\(\);\},500\)/);

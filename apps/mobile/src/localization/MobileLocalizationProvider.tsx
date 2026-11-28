@@ -2,7 +2,7 @@ import { createContext,useContext,useEffect,useMemo,useRef,useState,type ReactNo
 import { AppState,Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { resolveMarketplaceContext,type MarketplaceContext } from "../../../../src/shared/marketplace/marketplaceContext";
-import { travelApi,type CustomizationPreferences } from "../api/travelApi";
+import { captureNativeAccountActivity, travelApi,type CustomizationPreferences } from "../api/travelApi";
 import { readGuestCurrencyPreference,writeCurrency,writeGuestCurrency } from "../storage/preferenceStorage";
 import { readSession,subscribeSession } from "../storage/sessionStorage";
 import { dictionaries,mobileLocales,normalizeMobileLocale,type MobileLocale,type MobileTranslationKey } from "./mobileLocalizationCatalog";
@@ -46,18 +46,18 @@ export function MobileLocalizationProvider({children}:{children:ReactNode}){
   if(!coordinator.current)coordinator.current=new CustomizationCoordinator({
     readGuest,writeGuest,readAccountCache:readCache,writeAccountCache:async(userId,value)=>set(accountKey(userId),JSON.stringify(value)),
     fetchAccount:async(expectedUserId)=>{const response=await travelApi.customizationPreferences(expectedUserId);return{hasPreferences:response.hasPreferences,preferences:{locale:normalizeMobileLocale(response.preferences.locale),currency:response.preferences.currency,region:response.preferences.region,marketplaceSource:"ACCOUNT",hasExplicitMarket:true,hasExplicitCurrency:true}};},
-    patchAccount:async (patch,expectedUserId,initializeIfAbsent)=>{
+    patchAccount:async (patch,expectedUserId,initializeIfAbsent,activity)=>{
       const accountPatch:Partial<CustomizationPreferences>={};
       if(patch.locale)accountPatch.locale=patch.locale;
       if(patch.currency)accountPatch.currency=patch.currency;
       if(patch.region)accountPatch.region=patch.region;
-      const response=await travelApi.updateCustomizationPreferences({...accountPatch,...(initializeIfAbsent?{initializeIfAbsent:true}:{})},expectedUserId);
+      const response=await travelApi.updateCustomizationPreferences({...accountPatch,...(initializeIfAbsent?{initializeIfAbsent:true}:{})},expectedUserId,activity);
       return{locale:normalizeMobileLocale(response.preferences.locale),currency:response.preferences.currency,region:response.preferences.region,marketplaceSource:"ACCOUNT",hasExplicitMarket:true,hasExplicitCurrency:true};
     }
   },value=>{setState(value);void writeCurrency(value.currency);});
   useEffect(()=>{const transition=(session:Awaited<ReturnType<typeof readSession>>)=>void coordinator.current!.transition({userId:session?.user.id||null});void readSession().then(transition);const unsubscribe=subscribeSession(transition);const appState=AppState.addEventListener("change",next=>{if(next==="active")void coordinator.current!.refresh();});return()=>{unsubscribe();appState.remove();};},[]);
   const marketplace=useMemo(()=>resolveMarketplaceContext({locale:mobileLocales.find(option=>option.code===state.locale)!.intl,accountMarket:state.marketplaceSource==="ACCOUNT"?state.region:null,selectedMarket:state.marketplaceSource==="USER"?state.region:null,detectedMarket:state.marketplaceSource==="DETECTED"?state.region:null,accountCurrency:state.marketplaceSource==="ACCOUNT"?state.currency:null,explicitCurrency:state.hasExplicitCurrency?state.currency:null}),[state]);
-  const value=useMemo<Value>(()=>({locale:state.locale,currency:marketplace.displayCurrency,direction:mobileLocales.find(option=>option.code===state.locale)!.direction,marketplace,t:key=>translatedMobileValue(state.locale,key,dictionaries[state.locale][key]),setLocale:async locale=>coordinator.current!.mutate({locale}),setCurrency:async currency=>coordinator.current!.mutate({currency,hasExplicitCurrency:true}),setMarket:async region=>{const next=resolveMarketplaceContext({locale:marketplace.locale,selectedMarket:region,explicitCurrency:state.hasExplicitCurrency?state.currency:null});await coordinator.current!.mutate({region:next.marketCountryCode,currency:next.displayCurrency,marketplaceSource:"USER",hasExplicitMarket:true});},refresh:()=>coordinator.current!.refresh()}),[marketplace,state]);
+  const value=useMemo<Value>(()=>({locale:state.locale,currency:marketplace.displayCurrency,direction:mobileLocales.find(option=>option.code===state.locale)!.direction,marketplace,t:key=>translatedMobileValue(state.locale,key,dictionaries[state.locale][key]),setLocale:async locale=>coordinator.current!.mutate({locale},captureNativeAccountActivity()),setCurrency:async currency=>coordinator.current!.mutate({currency,hasExplicitCurrency:true},captureNativeAccountActivity()),setMarket:async region=>{const next=resolveMarketplaceContext({locale:marketplace.locale,selectedMarket:region,explicitCurrency:state.hasExplicitCurrency?state.currency:null});await coordinator.current!.mutate({region:next.marketCountryCode,currency:next.displayCurrency,marketplaceSource:"USER",hasExplicitMarket:true},captureNativeAccountActivity());},refresh:()=>coordinator.current!.refresh()}),[marketplace,state]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function useMobileLocalization(){const value=useContext(Context);if(!value)throw new Error("Missing MobileLocalizationProvider");return value;}

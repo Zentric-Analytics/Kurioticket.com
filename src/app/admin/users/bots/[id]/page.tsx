@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -52,7 +53,7 @@ function ActivityCell({ column, children }: { column: string; children: ReactNod
   </td>;
 }
 
-export default async function BotDetailsPage({ params, searchParams }: {
+async function BotDetailsPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<BotQuery>;
 }) {
@@ -203,3 +204,5 @@ export default async function BotDetailsPage({ params, searchParams }: {
     }} />
   </div>;
 }
+
+export default withAdminBehavioralPage("/admin/users/bots/[id]", BotDetailsPage);

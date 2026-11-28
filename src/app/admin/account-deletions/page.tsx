@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
@@ -20,7 +21,7 @@ const statusPresentation: Record<string, { label: string; dot: string; text: str
   COMPLETED: { label: "Completed", dot: "bg-emerald-500", text: "text-emerald-700" },
 };
 
-export default async function AdminAccountDeletionsPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminAccountDeletionsPage({ searchParams }: { searchParams: SearchParams }) {
   const [raw, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const now = new Date();
   const timeZoneLabel = formatAdminTimeZoneLabel(timeZone, now);
@@ -171,3 +172,5 @@ function cursorHref(raw: RawFilters, cursor: string) {
   params.set("limit", one(raw.limit) || "50");
   return "/admin/account-deletions?" + params.toString();
 }
+
+export default withAdminBehavioralPage("/admin/account-deletions", AdminAccountDeletionsPage);

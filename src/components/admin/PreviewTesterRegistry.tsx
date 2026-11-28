@@ -94,7 +94,7 @@ export function PreviewTesterRegistry({ testers }: { testers: Tester[] }) {
           {testers.map((tester) => {
             const effectiveStatus = tester.expiresAt && new Date(tester.expiresAt) <= new Date() ? "EXPIRED" : tester.status;
             return (
-              <details key={tester.id} data-team-member={tester.id} className="group min-w-0">
+              <details key={tester.id} data-team-member={tester.id} className="group min-w-0" data-admin-behavioral-disclosure="team-member-details">
                 <summary className="grid min-w-0 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 hover:bg-[#FAFBFD] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8] md:grid-cols-[minmax(0,2fr)_minmax(110px,0.7fr)_minmax(0,1.3fr)_90px] [&::-webkit-details-marker]:hidden">
                   <span className="min-w-0 break-all text-[13px] font-semibold text-[#020617]">{tester.email}</span>
                   <span className="text-right text-[12px] font-semibold text-[#004BB8] md:order-last">

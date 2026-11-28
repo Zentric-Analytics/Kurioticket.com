@@ -11,6 +11,7 @@ import type { NativeHotelOffer } from "./nativeHotelDetailsModel";
 import { nativeHotelProviderUrl } from "./nativeHotelDetailsModel";
 import { ProviderLogo } from "./ProviderLogo";
 import { placeHotelRatePopover, type HotelRateInfoAnchor } from "./nativeHotelRatePopoverPlacement";
+import { journeyEvents } from "../privacy/journeyEvents";
 
 type Theme = {
   dark: boolean;
@@ -162,7 +163,7 @@ export function NativeHotelRatesSection({
 }: {
   rows: NativeHotelRateRow[];
   onViewDeal: (rateId: string) => void;
-  onRateInfo: (row: NativeHotelRateRow, anchor: HotelRateInfoAnchor) => void;
+  onRateInfo: (row: NativeHotelRateRow, anchor: HotelRateInfoAnchor, context: number | null) => void;
   stayDateText: string | null;
   nightText: string | null;
   detailsStatus: DetailsStatus;
@@ -173,8 +174,9 @@ export function NativeHotelRatesSection({
   const narrow = width < 350;
   const infoRefs = useRef<Map<string, View>>(new Map());
   const openRateInfo = (row: NativeHotelRateRow) => {
+    const context = journeyEvents.captureContext();
     infoRefs.current.get(row.id)?.measureInWindow((x, y, anchorWidth, anchorHeight) => {
-      onRateInfo(row, { x, y, width: anchorWidth, height: anchorHeight });
+      onRateInfo(row, { x, y, width: anchorWidth, height: anchorHeight }, context);
     });
   };
   if (detailsStatus === "loading") return null;

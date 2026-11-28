@@ -20,7 +20,7 @@ test("desktop has exactly Rates, Overview and Review anchor links for continuous
   assert.match(navigation, /aria-label="Hotel details sections"/);
   assert.match(navigation, /<a\b[^>]*href=\{`#\$\{section\.id\}`\}/);
   assert.match(navigation, /aria-current=\{activeSection === section\.id \? "location" : undefined\}/);
-  assert.match(navigation, /goToSection\(section\.id\)/);
+  assert.match(navigation, /goToSection\(section\.id, true\)/);
   assert.doesNotMatch(navigation, /tabIndex=|aria-selected=|aria-controls=/);
   assert.doesNotMatch(desktop, /role="tab(?:list|panel)?"|activeTab|setActiveTab/);
   for (const component of ["HotelPriceComparisonSection", "HotelReviewsSection", "HotelLocationSection", "RelatedHotelsSection"]) assert.equal(desktop.match(new RegExp(`<${component}\\b`, "g"))?.length, 1, component);
@@ -40,7 +40,7 @@ test("desktop keeps complete Rate, Overview and Review visible before standalone
   for (const content of ["About this hotel", "<HotelLocationSection", "<HotelAmenityList", "Room &amp; comfort", "Accessibility"]) assert.ok(overview.includes(content), content);
   assert.doesNotMatch(overview, /<HotelPriceComparisonSection|<HotelReviewsSection/);
   assert.match(rate, /<HotelPriceComparisonSection/);
-  assert.match(rate, /stayEditor=\{<DesktopHotelStayEditor context=\{context\} \/>\}/);
+  assert.match(rate, /stayEditor=\{<DesktopHotelStayEditor context=\{context\} onSearch=\{recordStayEdit\} \/>\}/);
   assert.doesNotMatch(rate, /<HotelLocationSection|<HotelReviewsSection|<RelatedHotelsSection/);
   assert.match(review, /<HotelReviewsSection/);
   assert.doesNotMatch(review, /<HotelPriceComparisonSection|<HotelLocationSection|<RelatedHotelsSection/);
@@ -79,8 +79,8 @@ test("desktop section links and identity shortcuts scroll and focus with reduced
   assert.match(navigate, /\? "instant" : "smooth"/);
   assert.match(navigate, /const heading = target\?\.querySelector<HTMLElement>\("h2"\)/);
   assert.match(navigate, /heading\.tabIndex = -1; heading\.focus\(\{ preventScroll: true \}\)/);
-  assert.match(desktop, /goToSection\("hotel-location"\)/);
-  assert.match(desktop, /goToSection\("hotel-reviews"\)/);
+  assert.match(desktop, /goToSection\("hotel-location", true\)/);
+  assert.match(desktop, /goToSection\("hotel-reviews", true\)/);
   assert.match(desktop, /goToSection\("hotel-compare-prices"\)/);
 });
 
@@ -123,7 +123,7 @@ test("desktop rate section receives resolved selection and pending handoff state
   assert.match(desktop, /resolveSelectedHotelProviderOfferId\(\{ selectedOfferId, offers, internalRoomFlowAvailable \}\)/);
   assert.match(desktop, /offers=\{offers\} selectedOfferId=\{selectedId\}/);
   assert.match(desktop, /selectableOfferIds=\{new Set\(offers\.map\(offer => offer\.id\)\)\}/);
-  assert.match(desktop, /onSelectOffer=\{setSelectedOfferId\}/);
+  assert.match(desktop, /onSelectOffer=\{selectProviderOffer\}/);
   assert.match(desktop, /pendingOfferId=\{pendingProviderOfferId\}/);
   assert.match(desktop, /providerHandoffError=\{providerHandoffError\}/);
 });

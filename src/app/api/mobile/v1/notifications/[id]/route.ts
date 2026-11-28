@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMobileSession } from "@/lib/mobile-auth";
 import { deleteNotification, markNotificationRead } from "@/services/notificationService";
+import { recordCustomerAccountActivity } from "@/services/customerAccountActivityService";
 
 type Session = { user: { id: string; status: string } } | null;
 type Dependencies = { session: (request: Request) => Promise<Session>; markRead: typeof markNotificationRead; remove: typeof deleteNotification };
@@ -22,6 +23,7 @@ export function createNotificationItemHandlers(deps: Dependencies = { session: g
       if (!id) return NextResponse.json({ error: "Invalid notification ID." }, { status: 400 });
       const result = await deps.markRead(userId, id);
       if (!result.notification) return NextResponse.json({ error: "Notification not found." }, { status: 404 });
+      if (result.changed) recordCustomerAccountActivity(request, userId, "notification_marked_read");
       return NextResponse.json({ notification: result.notification, changed: result.changed });
     },
     DELETE: async (request: Request, context: { params: Promise<{ id: string }> }) => {
@@ -31,6 +33,7 @@ export function createNotificationItemHandlers(deps: Dependencies = { session: g
       if (!id) return NextResponse.json({ error: "Invalid notification ID." }, { status: 400 });
       const result = await deps.remove(userId, id);
       if (!result.found) return NextResponse.json({ error: "Notification not found." }, { status: 404 });
+      if (result.deleted) recordCustomerAccountActivity(request, userId, "notification_removed");
       return NextResponse.json({ deleted: true, changed: result.deleted });
     },
   };

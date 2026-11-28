@@ -1,10 +1,12 @@
 "use client";
 
 import { savedFlightTimeFields, SavedFlightTimeError } from "@/shared/flights/savedFlightTime";
-import { recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
+import { browserActivityConfirmationHeaders } from "@/lib/analyticsConsentClient";
 import { shareProductLink } from "@/lib/shareProductLink";
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { useObservedResultDetails } from "@/components/privacy/useObservedResultDetails";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 
 import Image from "next/image";
@@ -57,6 +59,10 @@ const fareTabs: Array<{ id: FareTab; label: string }> = [
   { id: "conditions", label: "Fare conditions" },
   { id: "extras", label: "Optional extras" },
 ];
+const fareTabSections = {
+  deals: "flight_compare_deals", details: "flight_fare_details",
+  conditions: "flight_fare_conditions", extras: "flight_optional_extras",
+} as const;
 
 export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resultsHref: string }) {
   const journeyEvents = useJourneyEvents();
@@ -64,11 +70,13 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   const searchParams = useSearchParams();
   const { status: sessionStatus } = useSession();
   const detailsQuery = searchParams.toString();
+  const detailContext = JSON.stringify([id, detailsQuery]);
   const { locale, t: dictionary } = useLocale();
   const t = (key: string) => dictionary[key] ?? enTranslations[key] ?? "";
   const { selectedOption } = useRegion();
   const currencyRates = useCurrencyRates();
   const [response, setResponse] = useState<FlightDetailsResponse | null>(null);
+  const [loadedDetailContext, setLoadedDetailContext] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [redirecting, setRedirecting] = useState(false);
@@ -96,7 +104,9 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
         return data;
       })
       .then((data) => {
+        if (controller.signal.aborted) return;
         setResponse(data);
+        setLoadedDetailContext(detailContext);
         setError("");
         setSelectedFareKey((current) =>
           data.fareChoices.some((fare) => fare.key === current)
@@ -110,9 +120,17 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
         }
       });
     return () => controller.abort();
-  }, [detailsQuery, id, reloadToken]);
+  }, [detailContext, detailsQuery, id, reloadToken]);
 
   const available = response?.status === "available" ? response : null;
+  const openedFlight = available && loadedDetailContext === detailContext ? available.flight : null;
+  useObservedResultDetails("flight", id, openedFlight ? {
+    resultId: openedFlight.id,
+    ...(Number.isFinite(openedFlight.price) && openedFlight.price > 0 && /^[A-Z]{3}$/.test(openedFlight.currency) ? {
+      observedResult: { label: openedFlight.airlineName, provider: openedFlight.provider,
+        amount: openedFlight.price, currency: openedFlight.currency, priceBasis: "total" },
+    } : {}),
+  } : null);
   const fareChoices = useMemo(() => available?.fareChoices ?? [], [available]);
   const selectedFare = fareChoices.find((fare) => fare.key === selectedFareKey) ?? fareChoices[0];
   const selectedOffer = selectedFare?.offer ?? available?.flight;
@@ -156,9 +174,17 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
     if (!fare) return;
     setSelectedDealOfferId(null);
     setSelectedFareKey(fare.key);
+    if (fare.key !== selectedFare?.key || selectedDeal) {
+      journeyEvents.offerSelected("flight", id, fare.offer.provider, undefined, fare.offer.id);
+    }
   }
 
-  function selectDeal(offerId: string, _forHandoff = false) {
+  function selectDeal(offerId: string, forHandoff = false) {
+    const deal = selectedFare?.deals.find(candidate => candidate.offerId === offerId);
+    if (!forHandoff && deal && selectedDeal?.offerId !== offerId) {
+      const requestId = journeyEvents.interactionRequestId("flight", id);
+      journeyEvents.providerDealSelected(requestId, offerId, deal.providerName);
+    }
     setSelectedDealOfferId(offerId);
   }
 
@@ -182,8 +208,6 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
 
   async function continueToOffer(offerId: string) {
     if (redirecting) return;
-    const deal = fareChoices.flatMap(fare => fare.deals).find(candidate => candidate.offerId === offerId);
-    journeyEvents.offerSelected("flight", id, deal?.providerName ?? activeOffer?.provider);
     const providerWindow = window.open("about:blank", "_blank");
     if (!providerWindow) {
       setError("Allow pop-ups to open this provider link in a new tab.");
@@ -201,7 +225,8 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
     try {
       const result = await fetch("/api/redirect", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        referrerPolicy: "origin",
+        headers: { "Content-Type": "application/json", ...browserActivityConfirmationHeaders() },
         body: JSON.stringify({ id: offerId, type: "flight", sourcePage: "flight_details", ...handoff(), ...operationalReference() }),
       });
       const data = (await result.json()) as { url?: string; error?: string; code?: string };
@@ -240,16 +265,22 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   const tripLine = `${tripType} • ${new Intl.NumberFormat(locale).format(travelers.count)} ${t(travelers.count === 1 ? "deals.travelerSingular" : "deals.travelerPlural")}`;
   const nativeTripType = available.search.tripType === "round-trip" ? "Round-trip" : available.search.tripType === "multi-city" ? "Multi-city" : "One-way";
   const nativeTripLine = `${nativeTripType} · ${available.search.travelers} traveler${available.search.travelers === 1 ? "" : "s"} · ${titleCase(available.search.cabinClass)}`;
+  const selectFareTab = (next: FareTab) => {
+    if (next === activeTab) return;
+    setActiveTab(next);
+    recordCustomerSectionVisit(fareTabSections[activeTab], fareTabSections[next]);
+  };
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (!offset) return;
     event.preventDefault();
     const next = (index + offset + fareTabs.length) % fareTabs.length;
-    setActiveTab(fareTabs[next].id);
+    selectFareTab(fareTabs[next].id);
     tabRefs.current[next]?.focus();
   };
 
   async function toggleSavedFlight() {
+    const analyticsConsent = beginCustomerInteraction();
     if (!selectedOffer || savedFlightPending || sessionStatus === "loading") return;
     setSavedFlightPending(true);
     setSavedFlightError(null);
@@ -269,7 +300,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
           if (response.ok) {
             setSavedFlightBackendId(null);
             invalidateSavedFlightsClientCache();
-            recordCustomerInteraction({ action: "saved_item_removed", product: "FLIGHT", resultId: savedFlightKey,
+            recordCustomerInteraction(analyticsConsent, { action: "saved_item_removed", product: "FLIGHT", resultId: savedFlightKey,
               requestId: journeyEvents.interactionRequestId("flight", id) });
           }
           return;
@@ -302,7 +333,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
           const data = await response.json() as { item?: { id?: string } };
           setSavedFlightBackendId(data.item?.id ?? selectedOffer.id);
           invalidateSavedFlightsClientCache();
-          if (data.item?.id) recordCustomerInteraction({ action: "saved_item_confirmed", product: "FLIGHT", resultId: savedFlightKey,
+          if (data.item?.id) recordCustomerInteraction(analyticsConsent, { action: "saved_item_confirmed", product: "FLIGHT", resultId: savedFlightKey,
             requestId: journeyEvents.interactionRequestId("flight", id) });
         } else if (response.status === 409) {
           const existing = await fetch("/api/dashboard/saved?type=flight", {
@@ -325,11 +356,12 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   }
 
   async function shareFlight() {
+    const analyticsConsent = beginCustomerInteraction();
     const outcome = await shareProductLink({
       title: route, text: `${route} · ${tripLine}`, url: window.location.href,
     });
     if (outcome === "shared" || outcome === "copied") {
-      recordCustomerInteraction({
+      recordCustomerInteraction(analyticsConsent, {
         action: outcome === "shared" ? "share_sheet_completed" : "share_link_copied",
         product: "FLIGHT", resultId: savedFlightKey,
         requestId: journeyEvents.interactionRequestId("flight", id),
@@ -451,7 +483,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
             ) : null}
             <MobileNativeFareInformationDeck
               activeTab={activeTab}
-              onTabChange={setActiveTab}
+              onTabChange={selectFareTab}
               fare={selectedFare}
               activeOffer={activeOffer}
               selectedDealOfferId={selectedDeal?.offerId ?? null}
@@ -464,7 +496,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
               redirecting={redirecting}
               onViewDeal={continueToOffer}
             />
-            <div data-desktop-fare-information-tabs className="mt-5 hidden min-w-0 sm:flex lg:sticky lg:top-0 lg:z-40 lg:border-b lg:border-slate-200 lg:bg-white" role="tablist" aria-label="Fare information">{fareTabs.map((tab, index) => <button key={tab.id} ref={(element) => { tabRefs.current[index] = element; }} id={`fare-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`fare-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => setActiveTab(tab.id)} onKeyDown={(event) => handleTabKeyDown(event, index)} className={`min-h-11 flex-1 whitespace-nowrap border-b-[3px] px-1 text-center text-sm font-semibold text-[#536B92] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#075EE8]/35 ${activeTab === tab.id ? "border-[#075EE8]" : "border-transparent"}`}>{tab.label}</button>)}</div>
+            <div data-desktop-fare-information-tabs className="mt-5 hidden min-w-0 sm:flex lg:sticky lg:top-0 lg:z-40 lg:border-b lg:border-slate-200 lg:bg-white" role="tablist" aria-label="Fare information">{fareTabs.map((tab, index) => <button key={tab.id} ref={(element) => { tabRefs.current[index] = element; }} id={`fare-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`fare-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => selectFareTab(tab.id)} onKeyDown={(event) => handleTabKeyDown(event, index)} className={`min-h-11 flex-1 whitespace-nowrap border-b-[3px] px-1 text-center text-sm font-semibold text-[#536B92] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#075EE8]/35 ${activeTab === tab.id ? "border-[#075EE8]" : "border-transparent"}`}>{tab.label}</button>)}</div>
             <div className="hidden sm:block">
               {error || notice ? (
                 <p

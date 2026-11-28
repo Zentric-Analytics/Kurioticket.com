@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsRetryButton } from "@/components/admin/CmsRetryButton";
 import { CmsScopeUnavailable } from "@/components/admin/CmsScopeUnavailable";
 import { notFound } from "next/navigation";
@@ -24,7 +25,7 @@ type PageProps = { params: Promise<{ section: string }>; searchParams: SearchPar
 
 const validStatuses = new Set<CmsContentStatus>(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"]);
 
-export default async function HomepageCmsSectionPage({ params, searchParams }: PageProps) {
+async function HomepageCmsSectionPage({ params, searchParams }: PageProps) {
   const { section: rawSection } = await params;
   const section = getHomepageCmsSection(rawSection);
   if (!section) notFound();
@@ -140,3 +141,5 @@ export default async function HomepageCmsSectionPage({ params, searchParams }: P
 function one(value: string | string[] | undefined) {
   return typeof value === "string" ? value : "";
 }
+
+export default withAdminBehavioralPage("/admin/content/homepage/[section]", HomepageCmsSectionPage);

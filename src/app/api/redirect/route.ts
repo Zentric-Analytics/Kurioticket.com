@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   if (productionSandboxHost() && process.env.DUFFEL_API_KEY?.startsWith("duffel_test_")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
   const staging = isStagingEnvironment();
   const body = await request.json().catch(() => ({})) as {
-    id?: string; type?: "flight" | "hotel"; sourcePage?: string; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown;
+    id?: string; type?: "flight" | "hotel"; sourcePage?: unknown; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown;
   };
   if (productionSandboxHost() && body.id?.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
   if (staging && !previewAllowsKayakSandboxHandoff(body)) {
@@ -139,7 +139,8 @@ export async function POST(request: Request) {
   const mayUseClientReference = !operationalHotelSnapshotId && (!hotelTarget || hotelTarget.id === body.id);
   const activity = {
     type: body.type, provider, route, price, currency,
-    destinationUrl: url.toString(), sourcePage: body.sourcePage || "unknown", resultId: body.id,
+    destinationUrl: url.toString(), resultId: body.id,
+    sourcePage: typeof body.sourcePage === "string" ? body.sourcePage : undefined,
     requestId: operationalHotelSnapshotId || mayUseClientReference ? handoffTrackingId(body.requestId) : undefined,
     // Scoped hotel inventory must not fall back to a caller-supplied reference.
     operationalRequestId: mayUseClientReference ? handoffTrackingId(body.operationalRequestId) : undefined,

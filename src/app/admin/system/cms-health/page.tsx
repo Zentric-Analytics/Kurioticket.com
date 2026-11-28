@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsRetryButton } from "@/components/admin/CmsRetryButton";
 
 import { AdminPageShell } from "@/components/admin/AdminPageShell";
@@ -31,7 +32,7 @@ function getCmsLocaleName(locale: string) {
   }
 }
 
-export default async function AdminCmsHealthPage() {
+async function AdminCmsHealthPage() {
   const overview = await getCmsHealthOverview();
   const cmsHealthHotelOptions = overview.available ? await getAdminCmsHotelOptions().catch(() => null) : [];
 
@@ -117,7 +118,7 @@ export default async function AdminCmsHealthPage() {
                   const fallbackRetired = entries.filter((entry) => entry.integrity.legacyFallbackRetired).length;
 
                   return (
-                    <details
+                    <details data-admin-behavioral-disclosure="content-scope-details"
                       key={group.id}
                       className="group border-b border-[#E7ECF5] last:border-b-0"
                       open={needsAttention > 0}
@@ -207,3 +208,5 @@ function CmsStatusIndicator({ label, tone }: { label: string; tone: "good" | "wa
     </span>
   );
 }
+
+export default withAdminBehavioralPage("/admin/system/cms-health", AdminCmsHealthPage);

@@ -30,11 +30,38 @@ test("selected mobile deal drives the booking offer used by the dock", () => {
   );
   assert.match(details, /selectedOfferId=\{primaryOffer\.id\}/);
   assert.match(details, /actionForOffer=\{actionForOffer\}/);
-  assert.match(details, /onSelectOffer=\{setSelectedOfferId\}/);
+  assert.match(details, /onSelectOffer=\{selectComparisonOffer\}/);
   assert.match(
     details,
     /<MobileBookingDock[\s\S]*?offer=\{primaryOffer\}/,
   );
+});
+
+test("only a changed comparison offer is selected independently of handoff", () => {
+  const start = details.indexOf("const selectComparisonOffer =");
+  const end = details.indexOf("const standaloneSandbox =", start);
+  assert.ok(start >= 0 && end > start);
+  const source = details.slice(start, end).replace("(offerId: string,", "(offerId,");
+  const calls: unknown[][] = [];
+  const first = { id: "first", bookingProviderName: "First provider" };
+  const second = { id: "second", bookingProviderName: "Second provider" };
+  const select = new Function("comparisonOffers", "primaryOffer", "car", "setSelectedOfferId", "journeyEvents", "requestId",
+    `${source} return selectComparisonOffer;`)(
+    [first, second], first, { id: "car" },
+    (offerId: string) => calls.push(["state", offerId]),
+    { offerSelected: (...args: unknown[]) => calls.push(["event", ...args]) },
+    "server-search",
+  ) as (offerId: string, forHandoff?: boolean) => void;
+  select("missing");
+  select("first");
+  assert.deepEqual(calls, []);
+  select("second");
+  assert.deepEqual(calls.splice(0), [
+    ["state", "second"],
+    ["event", "car", "car", "Second provider", "server-search", "second"],
+  ]);
+  select("second", true);
+  assert.deepEqual(calls, [["state", "second"]]);
 });
 
 

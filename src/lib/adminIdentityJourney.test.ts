@@ -59,10 +59,12 @@ test("explicit native flight fare, provider-deal and detail stages have distinct
     assert.equal(event?.label, label);
     assert.doesNotMatch(event?.detail ?? "", /secret|private/);
   }
-  const fare = toAdminJourneyActivity({ ...sample, type: "OFFER_SELECTED",
-    metadata: { resultId: "fare_01", sourcePage: "/flight-details" },
-  }, "guest", "visitor-1");
-  assert.equal(fare?.label, "Fare selected");
+  for (const sourcePage of ["/flight-details", "/flights/details"]) {
+    const fare = toAdminJourneyActivity({ ...sample, type: "OFFER_SELECTED",
+      metadata: { resultId: "fare_01", sourcePage },
+    }, "guest", "visitor-1");
+    assert.equal(fare?.label, "Fare selected");
+  }
   const legacy = toAdminJourneyActivity({ ...sample, type: "OFFER_SELECTED",
     metadata: { sourcePage: "/flight-details" },
   }, "guest", "visitor-1");

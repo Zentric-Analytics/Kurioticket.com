@@ -123,7 +123,7 @@ test("all five overview counters display the current filtered scope without clic
   assert.match(page, /label="Upcoming" value=\{directory\.statusCounts\.upcoming\}/);
   assert.match(page, /label="Past" value=\{directory\.statusCounts\.past\}/);
   assert.match(page, /label="Cancelled" value=\{directory\.statusCounts\.cancelled\}/);
-  const metric = page.slice(page.indexOf("function TripMetric({"), page.indexOf("export default async function AdminConfirmedTripsPage("));
+  const metric = page.slice(page.indexOf("function TripMetric({"), page.indexOf("async function AdminConfirmedTripsPage("));
   assert.match(metric, /index: number/);
   assert.match(metric, /border-slate-200\/80 px-3 py-2\.5/);
   assert.match(metric, /index < 4 \? "border-b lg:border-b-0 "/);

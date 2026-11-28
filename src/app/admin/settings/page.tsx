@@ -1,7 +1,10 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { SettingsFeatureSection } from "@/components/admin/SettingsFeatureSection";
 
 export const metadata = { title: "Admin Settings - Product Availability" };
 
-export default function AdminSettingsPage() {
+function AdminSettingsPage() {
   return <SettingsFeatureSection category="Travel Search" />;
 }
+
+export default withAdminBehavioralPage("/admin/settings", AdminSettingsPage);

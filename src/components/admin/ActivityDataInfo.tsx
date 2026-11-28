@@ -3,9 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Info } from "lucide-react";
 
-export function ActivityDataInfo({ children, label = "About activity data" }: {
+export function ActivityDataInfo({ children, label = "About activity data", behavioralSection }: {
   children: React.ReactNode;
   label?: string;
+  behavioralSection?: string;
 }) {
   const tooltipId = useId();
   const [open, setOpen] = useState(false);
@@ -30,6 +31,7 @@ export function ActivityDataInfo({ children, label = "About activity data" }: {
     }}
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); pinned.current = false; setOpen(false); event.currentTarget.querySelector("button")?.focus(); } }}>
     <button type="button" aria-label={label} aria-describedby={tooltipId}
+      data-admin-behavioral-control={behavioralSection}
       aria-expanded={open} onClick={() => { pinned.current = true; setOpen(true); }}
       className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded-full text-[#475569] hover:text-[#004BB8]">
       <Info size={16} aria-hidden="true" />

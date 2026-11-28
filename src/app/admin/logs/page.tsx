@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 
 import { AdminAuditLogsToolbar } from "@/components/admin/AdminAuditLogsToolbar";
@@ -26,7 +27,7 @@ const actionLabels: Record<string, string> = {
   ADMIN_NOTIFICATION_PREFERENCE_UPDATED: "Notification preference updated",
 };
 
-export default async function AdminLogsPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminLogsPage({ searchParams }: { searchParams: SearchParams }) {
   const [raw, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const now = new Date();
   const range = normalizeRange(one(raw.range));
@@ -135,7 +136,7 @@ function AuditRow({ log, timeZone }: { log: AdminAuditRead; timeZone: string }) 
   );
 
   return (
-    <details data-audit-row={log.id} className="group">
+    <details data-audit-row={log.id} className="group" data-admin-behavioral-disclosure="audit-log-details">
       <summary
         title="View audit details"
         className={"grid cursor-pointer list-none gap-2 px-3 py-3 transition-colors hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8] md:items-start md:gap-4 [&::-webkit-details-marker]:hidden " + rowGrid}
@@ -272,3 +273,5 @@ function newestHref(raw: Record<string, string | string[] | undefined>, range: A
   params.delete("cursor");
   return "/admin/logs?" + params.toString();
 }
+
+export default withAdminBehavioralPage("/admin/logs", AdminLogsPage);

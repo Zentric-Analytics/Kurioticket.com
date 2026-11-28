@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
@@ -53,7 +54,7 @@ function priorityStyle(priority: AdminSupportPriority) {
   return "text-[#475569]";
 }
 
-export default async function AdminSupportPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminSupportPage({ searchParams }: { searchParams: SearchParams }) {
   const [raw, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const now = new Date();
   const timeZoneLabel = formatAdminTimeZoneLabel(timeZone, now);
@@ -175,3 +176,5 @@ export default async function AdminSupportPage({ searchParams }: { searchParams:
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/support", AdminSupportPage);

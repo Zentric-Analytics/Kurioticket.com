@@ -34,17 +34,30 @@ test("opening flight or hotel details does not count as selecting an offer", () 
   assert.match(recorder, /rememberJourneySelection\(product, resultId, valid, actor, window\.sessionStorage\)/);
 });
 
-test("normal flight and hotel detail handoffs record the selected offer independently of server handoff logging", () => {
+test("flight and hotel detail selection is observed independently of the provider handoff", () => {
   const flight = source("./flightDetails/StandaloneFlightDetails.tsx");
   const mobileFare = source("./flightDetails/MobileNativeFareInformationDeck.tsx");
   const hotel = source("./HotelDetailsClient.tsx");
-  assert.doesNotMatch(flight.slice(flight.indexOf("function selectFare("), flight.indexOf("function handleFareKeyDown(")), /journeyEvents\.offerSelected/);
-  assert.match(flight, /async function continueToOffer[\s\S]*?journeyEvents.offerSelected[\s\S]*?fetch\("\/api\/redirect"/);
-  assert.doesNotMatch(flight.slice(flight.indexOf("function selectDeal("), flight.indexOf("function handleFareKeyDown(")), /journeyEvents\.offerSelected/);
+  const selectFare = flight.slice(flight.indexOf("function selectFare("), flight.indexOf("function selectDeal("));
+  assert.match(selectFare, /if \(fare\.key !== selectedFare\?\.key \|\| selectedDeal\)[\s\S]*?journeyEvents\.offerSelected\("flight", id, fare\.offer\.provider, undefined, fare\.offer\.id\)/);
+  const selectDeal = flight.slice(flight.indexOf("function selectDeal("), flight.indexOf("function handleFareKeyDown("));
+  assert.match(selectDeal, /if \(!forHandoff && deal && selectedDeal\?\.offerId !== offerId\)[\s\S]*?journeyEvents\.providerDealSelected\(requestId, offerId, deal\.providerName\)/);
   assert.match(flight, /onSelectDeal\(deal.offerId, true\);\s*onViewDeal\(deal.offerId\)/);
   assert.match(mobileFare, /onSelectDeal\(deal.offerId, true\);\s*onViewDeal\(deal.offerId\)/);
-  assert.match(hotel, /async function runProviderRedirect[\s\S]*?journeyEvents.offerSelected\("hotel", id, selectedOffer.provider\)[\s\S]*?fetch\("\/api\/redirect"/);
-  assert.match(hotel, /onSelect=\{\(\) => setSelectedRoomId\(option.id\)\}/, "indicative planning-room choices are not actual provider offers");
+  for (const handoff of [
+    flight.slice(flight.indexOf("async function continueToOffer("), flight.indexOf("if (!response && !error)")),
+    hotel.slice(hotel.indexOf("async function runProviderRedirect("), hotel.indexOf("async function continueToProvider(")),
+  ]) {
+    assert.match(handoff, /fetch\("\/api\/redirect"/);
+    assert.doesNotMatch(handoff, /journeyEvents\.(?:offerSelected|providerDealSelected)/);
+  }
+  for (const layout of ["./hotelDetails/DesktopHotelDetails.tsx", "./hotelDetails/MobileHotelDetails.tsx"]) {
+    const details = source(layout);
+    const selection = details.slice(details.indexOf("function selectProviderOffer("), details.indexOf("function showRateInfo("));
+    assert.match(selection, /offer\?\.action.kind === "provider-handoff"/);
+    assert.match(selection, /journeyEvents\.offerSelected\("hotel", props\.hotelResultId, offer\.providerName, props\.searchRequestId, offer\.action\.providerOfferId\)/);
+  }
+  assert.match(hotel, /onSelect=\{\(\) => setSelectedRoomId\(option.id\)\}/, "room planning precedes a confirmed plan selection");
   assert.match(source("./FlightDetailsClient.tsx"), /journeyEvents.offerSelected\("flight", flight.id, flight.provider\)/);
 });
 

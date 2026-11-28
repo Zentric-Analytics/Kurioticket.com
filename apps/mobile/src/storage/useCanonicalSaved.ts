@@ -6,6 +6,7 @@ import { favoriteAction } from "./favoriteAccess";
 import { showFavoriteSignInPrompt } from "./favoriteSignInPrompt";
 import { carSavedSignature, mapHotelToSaved } from "./savedMapping";
 import { recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
+import { visitorIdentity } from "../features/privacy/visitorIdentity";
 
 const emptySnapshot = (): SavedSnapshot => ({ destinationIds: new Set(), flights: new Map(), cars: new Map(), pendingFlightKeys: new Set(), items: [], loading: true, error: "" });
 
@@ -26,6 +27,7 @@ export function useCanonicalSaved() {
   return {
     ...value,
     toggleHotel: async (hotel: import("../api/travelApi").HotelResult, params: Record<string, unknown>, journeyRequestId?: string | null) => {
+      const context = visitorIdentity.trackingContext();
       if (favoriteAction(userId) === "sign-in" || !userId) {
         showFavoriteSignInPrompt("/saved");
         return;
@@ -38,9 +40,10 @@ export function useCanonicalSaved() {
       void recordNativeSavedInteraction({ action: wasSaved ? "saved_item_removed" : "saved_item_confirmed",
         product: "HOTEL", resultId: hotel.id, requestId: journeyRequestId,
         observedResult: typeof hotel.currency === "string" ? { label: hotel.name, provider: hotel.provider,
-          amount: Number(hotel.totalPrice), currency: hotel.currency, priceBasis: "total" } : undefined });
+          amount: Number(hotel.totalPrice), currency: hotel.currency, priceBasis: "total" } : undefined }, context);
     },
     toggleCar: async (car: import("../api/travelApi").CarResult, params: Record<string, unknown>, journeyRequestId?: string | null) => {
+      const context = visitorIdentity.trackingContext();
       if (favoriteAction(userId) === "sign-in" || !userId) {
         showFavoriteSignInPrompt("/saved");
         return;
@@ -54,7 +57,7 @@ export function useCanonicalSaved() {
         product: "CAR", resultId: car.id, requestId: journeyRequestId,
         observedResult: car.offers[0] ? { label: car.modelName,
           provider: car.offers[0].bookingProviderName || car.offers[0].rentalCompanyName || car.rentalCompanyName || "",
-          amount: car.offers[0].totalPrice, currency: car.offers[0].currency, priceBasis: "total" } : undefined });
+          amount: car.offers[0].totalPrice, currency: car.offers[0].currency, priceBasis: "total" } : undefined }, context);
     },
     remove: async (type: "flight" | "hotel" | "car" | "search", id: string) => { if (userId) await savedRepositoryFor(userId).remove(type, id); },
     refresh: async () => { if (userId) await savedRepositoryFor(userId).refresh(); },

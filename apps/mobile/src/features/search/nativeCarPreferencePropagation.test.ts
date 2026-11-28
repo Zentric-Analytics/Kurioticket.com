@@ -43,7 +43,7 @@ test("native Cars display pricing consumes canonical currency across results and
 test("new users inherit detected-market currency until they explicitly choose another currency", () => {
   assert.match(localization, /detectedMarket=\(await travelApi\.location\(\)\)\.countryCode/);
   assert.match(localization, /resolveMarketplaceContext\(\{locale,selectedMarket,detectedMarket,explicitCurrency\}\)/);
-  assert.match(localization, /setCurrency:async currency=>coordinator\.current!\.mutate\(\{currency,hasExplicitCurrency:true\}\)/);
+  assert.match(localization, /setCurrency:async currency=>coordinator\.current!\.mutate\(\{currency,hasExplicitCurrency:true\},captureNativeAccountActivity\(\)\)/);
 
   const detectedNigeria = resolveMarketplaceContext({ locale: "en-US", detectedMarket: "NG" });
   assert.equal(detectedNigeria.source, "DETECTED");

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import { ChevronDown } from "lucide-react";
 import React, { useEffect, useId, useState } from "react";
 
@@ -42,6 +43,7 @@ function Field({ label, value }: { label: string; value: string }) {
 export function LinkedCasePreview({ origin, sourceId }: Props) {
   const panelId = useId();
   const [expanded, setExpanded] = useState(false);
+  useAdminBehavioralSection(origin === "deletion" ? "linked-support-preview" : "linked-deletion-preview", expanded);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<LinkedCasePreviewResult | null>(null);
 

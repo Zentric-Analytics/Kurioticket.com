@@ -1,7 +1,7 @@
 "use client";
 
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 
 import { useCurrencyRates } from "@/components/currency/CurrencyRatesProvider";
@@ -9,6 +9,7 @@ import { useLocale } from "@/components/layout/LocaleProvider";
 import { formatDisplayPrice } from "@/lib/currency/formatCurrency";
 import { translations as enTranslations } from "@/lib/i18n/en";
 import { cn } from "@/lib/utils";
+import type { JourneyFilterGroup, JourneyFilterSelectionGroup } from "@/lib/search-journey";
 
 type FilterOption = {
   value: string;
@@ -66,6 +67,7 @@ export type DesktopFlightFiltersProps = {
   setFlexibleOnly: (value: boolean) => void;
   onFilterChange: () => void;
   onFilterCommit: () => void;
+  onFilterDecision?: (group: JourneyFilterGroup, options?: Array<{ group: JourneyFilterSelectionGroup; options: string[] }>) => void;
   onClear: () => void;
 };
 
@@ -152,6 +154,7 @@ export function DesktopFlightFilters({
   setFlexibleOnly,
   onFilterChange,
   onFilterCommit,
+  onFilterDecision,
   onClear,
 }: DesktopFlightFiltersProps) {
   const { t: dictionary, locale } = useLocale();
@@ -161,6 +164,39 @@ export function DesktopFlightFilters({
   const [airlineSearch, setAirlineSearch] = useState("");
   const [showAllAirlines, setShowAllAirlines] = useState(false);
   const [openCompactSection, setOpenCompactSection] = useState<string | null>(null);
+  const rangeChange = useRef<{ group: JourneyFilterGroup; before: number; after: number } | null>(null);
+  function changeRange(group: JourneyFilterGroup, before: number, after: number, apply: (value: number) => void) {
+    rangeChange.current = { group, before: rangeChange.current?.group === group ? rangeChange.current.before : before, after };
+    onFilterChange();
+    apply(after);
+  }
+  function commitRange() {
+    const change = rangeChange.current;
+    rangeChange.current = null;
+    if (!change || change.before === change.after) return;
+    onFilterCommit();
+    onFilterDecision?.(change.group);
+  }
+  function toggleOption(
+    group: JourneyFilterGroup,
+    selectionGroup: JourneyFilterSelectionGroup,
+    value: string,
+    current: string[],
+    update: Dispatch<SetStateAction<string[]>>,
+  ) {
+    onFilterChange();
+    toggleFilterValue(value, update);
+    onFilterCommit();
+    const options = current.includes(value) ? current.filter(option => option !== value) : [...current, value];
+    onFilterDecision?.(group, [{ group: selectionGroup, options }]);
+  }
+  function toggleInclusion(group: "baggage" | "other", value: boolean, update: (value: boolean) => void) {
+    onFilterChange();
+    update(!value);
+    onFilterCommit();
+    onFilterDecision?.(group, [{ group: group === "baggage" ? "baggage" : "quality",
+      options: value ? [] : [group === "baggage" ? "included" : "refundable"] }]);
+  }
 
   const formatFilterPrice = (amount: number) =>
     priceLabelCurrency
@@ -261,7 +297,7 @@ export function DesktopFlightFilters({
               <span className="min-w-0">{priceBounds.max && priceLabelCurrency ? formatFilterPrice(priceBounds.min) : "—"}</span>
               <span className="min-w-0 text-right">{priceBounds.max && priceLabelCurrency ? formatFilterPrice(priceBounds.max) : "—"}</span>
             </div>
-            <input aria-label={t("price")} className={rangeClass} type="range" min={priceBounds.min || 0} max={priceBounds.max || 0} step={25} value={priceBounds.max ? Math.min(maxPrice, priceBounds.max) : 0} disabled={!priceBounds.max} onPointerUp={onFilterCommit} onMouseUp={onFilterCommit} onTouchEnd={onFilterCommit} onKeyUp={onFilterCommit} onBlur={onFilterCommit} onChange={(event) => { onFilterChange(); setMaxPrice(Number(event.target.value)); }} />
+            <input aria-label={t("price")} className={rangeClass} type="range" min={priceBounds.min || 0} max={priceBounds.max || 0} step={25} value={priceBounds.max ? Math.min(maxPrice, priceBounds.max) : 0} disabled={!priceBounds.max} onPointerUp={commitRange} onKeyUp={commitRange} onBlur={commitRange} onChange={(event) => changeRange("price", maxPrice, Number(event.target.value), setMaxPrice)} />
             {priceBounds.max && priceLabelCurrency ? <p className="mt-2 text-[13px] font-semibold leading-5 text-slate-950">{t("price")}: {formatFilterPrice(Math.min(maxPrice, priceBounds.max))}</p> : null}
           </CompactFilterSection>
 
@@ -279,7 +315,7 @@ export function DesktopFlightFilters({
               <span className="min-w-0 font-medium text-[#334155]">{timeFilterMode === "takeoff" ? `${t("takeoffTimeFromOrigin")} (${airportCode || "—"})` : `${t("landingTimeAtDestination")} (${airportCode || "—"})`}</span>
               <span className="shrink-0 font-semibold tabular-nums text-slate-950">{timeBoundsForMode ? formatTimeFromMinutes(maxTimeForMode ?? timeBoundsForMode.max, calendarLocale) : "—"}</span>
             </div>
-            <input aria-label={timeFilterMode === "takeoff" ? t("takeoff") : t("landing")} className={rangeClass} type="range" min={timeBoundsForMode?.min ?? 0} max={timeBoundsForMode?.max ?? 0} step={15} value={maxTimeForMode ?? timeBoundsForMode?.max ?? 0} disabled={!timeBoundsForMode} onPointerUp={onFilterCommit} onMouseUp={onFilterCommit} onTouchEnd={onFilterCommit} onKeyUp={onFilterCommit} onBlur={onFilterCommit} onChange={(event) => { onFilterChange(); setMaxTimeForMode(Number(event.target.value)); }} />
+            <input aria-label={timeFilterMode === "takeoff" ? t("takeoff") : t("landing")} className={rangeClass} type="range" min={timeBoundsForMode?.min ?? 0} max={timeBoundsForMode?.max ?? 0} step={15} value={maxTimeForMode ?? timeBoundsForMode?.max ?? 0} disabled={!timeBoundsForMode} onPointerUp={commitRange} onKeyUp={commitRange} onBlur={commitRange} onChange={(event) => changeRange("other", maxTimeForMode ?? timeBoundsForMode?.max ?? 0, Number(event.target.value), setMaxTimeForMode)} />
           </CompactFilterSection>
 
           <CompactFilterSection
@@ -293,34 +329,34 @@ export function DesktopFlightFilters({
               <span className="font-medium text-[#334155]">{t("duration")}</span>
               <span className="shrink-0 font-semibold tabular-nums text-slate-950">{durationBounds ? formatDurationFromMinutes(maxDurationMinutes ?? durationBounds.max, t) : "—"}</span>
             </div>
-            <input aria-label={t("duration")} className={rangeClass} type="range" min={durationBounds?.min ?? 0} max={durationBounds?.max ?? 0} step={15} value={maxDurationMinutes ?? durationBounds?.max ?? 0} disabled={!durationBounds} onPointerUp={onFilterCommit} onMouseUp={onFilterCommit} onTouchEnd={onFilterCommit} onKeyUp={onFilterCommit} onBlur={onFilterCommit} onChange={(event) => { onFilterChange(); setMaxDurationMinutes(Number(event.target.value)); }} />
+            <input aria-label={t("duration")} className={rangeClass} type="range" min={durationBounds?.min ?? 0} max={durationBounds?.max ?? 0} step={15} value={maxDurationMinutes ?? durationBounds?.max ?? 0} disabled={!durationBounds} onPointerUp={commitRange} onKeyUp={commitRange} onBlur={commitRange} onChange={(event) => changeRange("duration", maxDurationMinutes ?? durationBounds?.max ?? 0, Number(event.target.value), setMaxDurationMinutes)} />
           </CompactFilterSection>
 
           <CompactFilterSection id={`${idPrefix}-stops-panel`} title={t("stops")} open={openCompactSection === "stops"} selectedCount={compactSections.stops} onToggle={() => toggleCompactSection("stops")}>
-            <div className="grid gap-0.5">{stopOptions.length ? stopOptions.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedStops.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedStops); onFilterCommit(); }} />) : <p className="py-1 text-[12px] font-medium text-[#526174]">{t("stopsAppearAfterResultsLoad")}</p>}</div>
+            <div className="grid gap-0.5">{stopOptions.length ? stopOptions.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedStops.includes(option.value)} onChange={() => toggleOption("stops", "stops", option.value, selectedStops, setSelectedStops)} />) : <p className="py-1 text-[12px] font-medium text-[#526174]">{t("stopsAppearAfterResultsLoad")}</p>}</div>
           </CompactFilterSection>
 
           <CompactFilterSection id={`${idPrefix}-airlines-panel`} title={t("airlines")} open={openCompactSection === "airlines"} selectedCount={compactSections.airlines} onToggle={() => toggleCompactSection("airlines")}>
             <label className="sr-only" htmlFor={`${idPrefix}-airline-search`}>{t("accountDashboard.preferences.booking.searchAirlines")}</label>
             <input id={`${idPrefix}-airline-search`} className="mb-2.5 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-900 placeholder:text-slate-600 focus:border-[#004BB8] focus:outline-none focus:ring-2 focus:ring-[#004BB8]/20" placeholder={t("accountDashboard.preferences.booking.searchAirlines")} type="search" value={airlineSearch} onChange={(event) => setAirlineSearch(event.target.value)} />
-            {visibleAirlines.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedAirlines.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedAirlines); onFilterCommit(); }} />)}
+            {visibleAirlines.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedAirlines.includes(option.value)} onChange={() => toggleOption("airlines", "airlines", option.value, selectedAirlines, setSelectedAirlines)} />)}
             {!airlineSearch.trim() && airlineOptions.length > 5 ? <button type="button" className="mx-auto mt-2 flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#004BB8] transition hover:bg-[#EAF2FB]" onClick={() => setShowAllAirlines((current) => !current)}>{showAllAirlines ? t("hotelResults.showLess") : t("showMoreResults")}<ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 transition", showAllAirlines && "rotate-180")} /></button> : null}
           </CompactFilterSection>
 
           <CompactFilterSection id={`${idPrefix}-airports-panel`} title={t("airports")} open={openCompactSection === "airports"} selectedCount={compactSections.airports} onToggle={() => toggleCompactSection("airports")}>
-            <div className="grid gap-0.5">{airportOptions.length ? airportOptions.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedAirports.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedAirports); onFilterCommit(); }} />) : <p className="py-1 text-[12px] font-medium text-[#526174]">{t("airportsAppearAfterResultsLoad")}</p>}</div>
+            <div className="grid gap-0.5">{airportOptions.length ? airportOptions.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedAirports.includes(option.value)} onChange={() => toggleOption("airports", "airports", option.value, selectedAirports, setSelectedAirports)} />) : <p className="py-1 text-[12px] font-medium text-[#526174]">{t("airportsAppearAfterResultsLoad")}</p>}</div>
           </CompactFilterSection>
 
           <CompactFilterSection id={`${idPrefix}-baggage-panel`} title={`${t("baggage")} / ${t("flexibleRefundable")}`} open={openCompactSection === "baggage"} selectedCount={compactSections.baggage} onToggle={() => toggleCompactSection("baggage")}>
             <div className="grid gap-0.5">
-              <FacetRow compact label={t("baggageIncluded")} checked={baggageIncludedOnly} onChange={() => { onFilterChange(); setBaggageIncludedOnly(!baggageIncludedOnly); onFilterCommit(); }} />
-              <FacetRow compact label={t("flexibleRefundable")} checked={flexibleOnly} onChange={() => { onFilterChange(); setFlexibleOnly(!flexibleOnly); onFilterCommit(); }} />
+              <FacetRow compact label={t("baggageIncluded")} checked={baggageIncludedOnly} onChange={() => toggleInclusion("baggage", baggageIncludedOnly, setBaggageIncludedOnly)} />
+              <FacetRow compact label={t("flexibleRefundable")} checked={flexibleOnly} onChange={() => toggleInclusion("other", flexibleOnly, setFlexibleOnly)} />
             </div>
           </CompactFilterSection>
 
           {renderQualitySection ? (
             <CompactFilterSection id={`${idPrefix}-quality-panel`} title={t("flightQuality")} open={openCompactSection === "quality"} selectedCount={compactSections.quality} onToggle={() => toggleCompactSection("quality")}>
-              <div className="grid gap-0.5">{flightQualityOptions.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedFlightQuality.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedFlightQuality); onFilterCommit(); }} />)}</div>
+              <div className="grid gap-0.5">{flightQualityOptions.map((option) => <FacetRow compact key={option.value} label={option.label} count={option.count} checked={selectedFlightQuality.includes(option.value)} onChange={() => toggleOption("other", "quality", option.value, selectedFlightQuality, setSelectedFlightQuality)} />)}</div>
             </CompactFilterSection>
           ) : null}
         </div>
@@ -360,7 +396,7 @@ export function DesktopFlightFilters({
             <span aria-hidden="true" className="shrink-0 text-slate-400">—</span>
             <span className="min-w-0 truncate">{priceBounds.max && priceLabelCurrency ? formatFilterPrice(Math.min(maxPrice, priceBounds.max)) : "—"}</span>
           </div>
-          <input aria-label={t("price")} className={rangeClass} type="range" min={priceBounds.min || 0} max={priceBounds.max || 0} step={25} value={priceBounds.max ? Math.min(maxPrice, priceBounds.max) : 0} disabled={!priceBounds.max} onPointerUp={onFilterCommit} onMouseUp={onFilterCommit} onTouchEnd={onFilterCommit} onKeyUp={onFilterCommit} onBlur={onFilterCommit} onChange={(event) => { onFilterChange(); setMaxPrice(Number(event.target.value)); }} />
+          <input aria-label={t("price")} className={rangeClass} type="range" min={priceBounds.min || 0} max={priceBounds.max || 0} step={25} value={priceBounds.max ? Math.min(maxPrice, priceBounds.max) : 0} disabled={!priceBounds.max} onPointerUp={commitRange} onKeyUp={commitRange} onBlur={commitRange} onChange={(event) => changeRange("price", maxPrice, Number(event.target.value), setMaxPrice)} />
         </HotelStyleFilterSection>
 
         <HotelStyleFilterSection title={`${t("takeoff")} / ${t("landing")}`}>
@@ -376,7 +412,7 @@ export function DesktopFlightFilters({
             </span>
             <span className="shrink-0 font-medium tabular-nums text-slate-600">{timeBoundsForMode ? formatTimeFromMinutes(maxTimeForMode ?? timeBoundsForMode.max, calendarLocale) : "—"}</span>
           </div>
-          <input aria-label={timeFilterMode === "takeoff" ? t("takeoff") : t("landing")} className={rangeClass} type="range" min={timeBoundsForMode?.min ?? 0} max={timeBoundsForMode?.max ?? 0} step={15} value={maxTimeForMode ?? timeBoundsForMode?.max ?? 0} disabled={!timeBoundsForMode} onPointerUp={onFilterCommit} onMouseUp={onFilterCommit} onTouchEnd={onFilterCommit} onKeyUp={onFilterCommit} onBlur={onFilterCommit} onChange={(event) => { onFilterChange(); setMaxTimeForMode(Number(event.target.value)); }} />
+          <input aria-label={timeFilterMode === "takeoff" ? t("takeoff") : t("landing")} className={rangeClass} type="range" min={timeBoundsForMode?.min ?? 0} max={timeBoundsForMode?.max ?? 0} step={15} value={maxTimeForMode ?? timeBoundsForMode?.max ?? 0} disabled={!timeBoundsForMode} onPointerUp={commitRange} onKeyUp={commitRange} onBlur={commitRange} onChange={(event) => changeRange("other", maxTimeForMode ?? timeBoundsForMode?.max ?? 0, Number(event.target.value), setMaxTimeForMode)} />
         </HotelStyleFilterSection>
 
         <HotelStyleFilterSection title={t("duration")}>
@@ -388,28 +424,28 @@ export function DesktopFlightFilters({
             <span aria-hidden="true" className="text-slate-400">—</span>
             <span className="font-medium text-slate-600">{durationBounds ? formatDurationFromMinutes(maxDurationMinutes ?? durationBounds.max, t) : "—"}</span>
           </div>
-          <input aria-label={t("duration")} className={rangeClass} type="range" min={durationBounds?.min ?? 0} max={durationBounds?.max ?? 0} step={15} value={maxDurationMinutes ?? durationBounds?.max ?? 0} disabled={!durationBounds} onPointerUp={onFilterCommit} onMouseUp={onFilterCommit} onTouchEnd={onFilterCommit} onKeyUp={onFilterCommit} onBlur={onFilterCommit} onChange={(event) => { onFilterChange(); setMaxDurationMinutes(Number(event.target.value)); }} />
+          <input aria-label={t("duration")} className={rangeClass} type="range" min={durationBounds?.min ?? 0} max={durationBounds?.max ?? 0} step={15} value={maxDurationMinutes ?? durationBounds?.max ?? 0} disabled={!durationBounds} onPointerUp={commitRange} onKeyUp={commitRange} onBlur={commitRange} onChange={(event) => changeRange("duration", maxDurationMinutes ?? durationBounds?.max ?? 0, Number(event.target.value), setMaxDurationMinutes)} />
         </HotelStyleFilterSection>
 
-        <OptionSection title={t("stops")} emptyText={t("stopsAppearAfterResultsLoad")}>{stopOptions.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedStops.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedStops); onFilterCommit(); }} />)}</OptionSection>
+        <OptionSection title={t("stops")} emptyText={t("stopsAppearAfterResultsLoad")}>{stopOptions.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedStops.includes(option.value)} onChange={() => toggleOption("stops", "stops", option.value, selectedStops, setSelectedStops)} />)}</OptionSection>
 
         <OptionSection title={t("airlines")} emptyText={t("airlinesAppearAfterResultsLoad")}>
           <label className="sr-only" htmlFor={`${idPrefix}-airline-search`}>{t("accountDashboard.preferences.booking.searchAirlines")}</label>
           <input id={`${idPrefix}-airline-search`} className="mb-2 h-8 w-full rounded-md border border-slate-300 bg-white px-3 text-[13px] text-slate-950 placeholder:text-slate-500 focus:border-[#004BB8] focus:outline-none focus:ring-2 focus:ring-[#004BB8]/20" placeholder={t("accountDashboard.preferences.booking.searchAirlines")} type="search" value={airlineSearch} onChange={(event) => setAirlineSearch(event.target.value)} />
-          {visibleAirlines.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedAirlines.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedAirlines); onFilterCommit(); }} />)}
+          {visibleAirlines.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedAirlines.includes(option.value)} onChange={() => toggleOption("airlines", "airlines", option.value, selectedAirlines, setSelectedAirlines)} />)}
           {!airlineSearch.trim() && airlineOptions.length > 5 ? <button type="button" className="mx-auto mt-2 flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#004BB8] transition hover:bg-[#EAF2FB]" onClick={() => setShowAllAirlines((current) => !current)}>{showAllAirlines ? t("hotelResults.showLess") : t("showMoreResults")}<ChevronDown aria-hidden="true" className={cn("h-3.5 w-3.5 transition", showAllAirlines && "rotate-180")} /></button> : null}
         </OptionSection>
 
-        <OptionSection title={t("airports")} emptyText={t("airportsAppearAfterResultsLoad")}>{airportOptions.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedAirports.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedAirports); onFilterCommit(); }} />)}</OptionSection>
+        <OptionSection title={t("airports")} emptyText={t("airportsAppearAfterResultsLoad")}>{airportOptions.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedAirports.includes(option.value)} onChange={() => toggleOption("airports", "airports", option.value, selectedAirports, setSelectedAirports)} />)}</OptionSection>
 
         <HotelStyleFilterSection title={`${t("baggage")} / ${t("flexibleRefundable")}`}>
           <div className="grid gap-0.5">
-            <FacetRow label={t("baggageIncluded")} checked={baggageIncludedOnly} onChange={() => { onFilterChange(); setBaggageIncludedOnly(!baggageIncludedOnly); onFilterCommit(); }} />
-            <FacetRow label={t("flexibleRefundable")} checked={flexibleOnly} onChange={() => { onFilterChange(); setFlexibleOnly(!flexibleOnly); onFilterCommit(); }} />
+            <FacetRow label={t("baggageIncluded")} checked={baggageIncludedOnly} onChange={() => toggleInclusion("baggage", baggageIncludedOnly, setBaggageIncludedOnly)} />
+            <FacetRow label={t("flexibleRefundable")} checked={flexibleOnly} onChange={() => toggleInclusion("other", flexibleOnly, setFlexibleOnly)} />
           </div>
         </HotelStyleFilterSection>
 
-        {renderQualitySection ? <HotelStyleFilterSection title={t("flightQuality")}><div className="grid gap-0.5">{flightQualityOptions.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedFlightQuality.includes(option.value)} onChange={() => { onFilterChange(); toggleFilterValue(option.value, setSelectedFlightQuality); onFilterCommit(); }} />)}</div></HotelStyleFilterSection> : null}
+        {renderQualitySection ? <HotelStyleFilterSection title={t("flightQuality")}><div className="grid gap-0.5">{flightQualityOptions.map((option) => <FacetRow key={option.value} label={option.label} count={option.count} checked={selectedFlightQuality.includes(option.value)} onChange={() => toggleOption("other", "quality", option.value, selectedFlightQuality, setSelectedFlightQuality)} />)}</div></HotelStyleFilterSection> : null}
       </div>
     </div>
   );

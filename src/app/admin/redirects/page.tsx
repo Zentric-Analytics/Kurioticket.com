@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 
 import { AdminButton, AdminDataTable, AdminEmptyState, AdminFilterBar, AdminInput, AdminSelect, AdminStatusBadge } from "@/components/admin/AdminPageShell";
@@ -19,7 +20,7 @@ export const metadata = { title: "Admin Provider Handoffs" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-export default async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded?: boolean; searchParams: SearchParams }) {
+async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded?: boolean; searchParams: SearchParams }) {
   const supplied = await searchParams;
   const now = new Date();
   const timeZone = await getAdminViewerTimeZone();
@@ -262,3 +263,5 @@ function cursorHref(path: string, raw: Record<string, string | string[] | undefi
   params.set("limit", "50");
   return path + "?" + params.toString();
 }
+
+export default withAdminBehavioralPage("/admin/redirects", AdminRedirectsPage);

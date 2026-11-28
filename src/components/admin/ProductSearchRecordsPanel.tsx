@@ -1,4 +1,5 @@
 "use client";
+import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import { hotelResultSummary } from "@/lib/hotels/hotelResultAccounting";
 
 import * as React from "react";
@@ -78,6 +79,7 @@ export function ProductSearchRecordsPanel({ product, timeZone = "UTC" }: { produ
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<ProductSearchResult<ProductSearchPage> | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useAdminBehavioralSection("product-search-record-details", selectedId !== null, selectedId);
   const [detail, setDetail] = useState<ProductSearchResult<ProductSearchDetails> | null>(null);
   const cursor = cursors[pageIndex] ?? null;
   const detailLoading = selectedId !== null && detail === null;

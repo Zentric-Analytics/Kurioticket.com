@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { journeyRequestId } from "@/lib/journeyEventClient";
 import { CarsResultsExperience } from "@/components/results/CarsResultsClient";
 import { useLocale } from "@/components/layout/LocaleProvider";
 import { translations as en } from "@/lib/i18n/en";
@@ -34,8 +36,9 @@ export function DealsCarResultsStage({
   onSelectCar,
 }: {
   search: DealsSearch;
-  onSelectCar: (car: DealsTripPlanCar) => void;
+  onSelectCar: (car: DealsTripPlanCar, requestId?: string | null, offerId?: string) => void;
 }) {
+  const journeyEvents = useJourneyEvents();
   const { t: dictionary } = useLocale();
   const t = useCallback(
     (key: string) => dictionary[key] ?? en[key] ?? key,
@@ -54,6 +57,9 @@ export function DealsCarResultsStage({
   const [results, setResults] = useState<NormalizedCarResult[]>([]);
   const [error, setError] = useState("");
   const [resultReceivedAt, setResultReceivedAt] = useState<number | null>(null);
+  const [searchReceipt, setSearchReceipt] = useState<{ lifecycleId: string; requestId: string | null } | null>(null);
+  const lifecycleId = `${requestIdentity}::${retryGeneration}`;
+  const searchRequestId = state === "available" && searchReceipt?.lifecycleId === lifecycleId ? searchReceipt.requestId : null;
   const latestRequestRef = useRef("");
   const loadingRef = useRef<HTMLDivElement | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -63,7 +69,6 @@ export function DealsCarResultsStage({
 
   useEffect(() => {
     const controller = new AbortController();
-    const lifecycleId = `${requestIdentity}::${retryGeneration}`;
     latestRequestRef.current = lifecycleId;
     queueMicrotask(() => {
       if (controller.signal.aborted || latestRequestRef.current !== lifecycleId)
@@ -100,6 +105,7 @@ export function DealsCarResultsStage({
         if (!response.ok || !data || !Array.isArray(data.results))
           throw new Error("unavailable");
         const validResults = data.results.filter(isNormalizedCarResult);
+        setSearchReceipt({ lifecycleId, requestId: journeyRequestId(data.requestId) });
         setResults(validResults);
         setResultReceivedAt(validResults.length ? Date.now() : null);
         setState(validResults.length ? "available" : "empty");
@@ -116,7 +122,11 @@ export function DealsCarResultsStage({
         setState("error");
       });
     return () => controller.abort();
-  }, [payloadJson, requestIdentity, retryGeneration]);
+  }, [lifecycleId, payloadJson, retryGeneration]);
+
+  useEffect(() => {
+    if (results.length) journeyEvents.resultsViewed(searchRequestId);
+  }, [journeyEvents, results.length, searchRequestId]);
 
   useEffect(() => {
     if (!retryFocusRef.current || state === "loading") return;
@@ -224,6 +234,7 @@ export function DealsCarResultsStage({
         driverAge: String(search.carDriverAge),
       }}
       inventoryStatus="available"
+      requestId={searchRequestId}
       hasSearchContext
       resultHeadingId="guided-car-results-heading"
       embedded
@@ -232,7 +243,7 @@ export function DealsCarResultsStage({
       isCarSelectable={(car) => buildSelection(car) !== null}
       onSelectCar={(car) => {
         const selection = buildSelection(car);
-        if (selection) onSelectCar(selection);
+        if (selection) onSelectCar(selection, searchRequestId, getPrimaryCarOffer(car)?.id);
       }}
       actionLabel={t("deals.guided.carResults.actionLabel")}
       resultHeadingRef={resultsHeadingRef}

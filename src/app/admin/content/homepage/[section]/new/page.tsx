@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsScopeUnavailable } from "@/components/admin/CmsScopeUnavailable";
 import { ContentPageFrame } from "@/components/admin/ContentWorkspace";
 import { notFound } from "next/navigation";
@@ -14,7 +15,7 @@ type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default async function NewHomepageCmsContentPage({ params, searchParams }: PageProps) {
+async function NewHomepageCmsContentPage({ params, searchParams }: PageProps) {
   const { section: rawSection } = await params;
   const section = getHomepageCmsSection(rawSection);
   if (!section) notFound();
@@ -72,3 +73,5 @@ export default async function NewHomepageCmsContentPage({ params, searchParams }
 function one(value: string | string[] | undefined) {
   return typeof value === "string" ? value : "";
 }
+
+export default withAdminBehavioralPage("/admin/content/homepage/[section]/new", NewHomepageCmsContentPage);

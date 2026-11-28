@@ -19,6 +19,9 @@ import { colors } from "../../theme/tokens";
 import { appFonts } from "../../theme/typography";
 import { hotelStaySummary } from "./nativeHotelDetailsModel";
 import { rebuildHotelStayNavigationState } from "./hotelDetailReturnNavigation";
+import { journeyEvents } from "../privacy/journeyEvents";
+import { journeyResponseContext } from "../privacy/journeyResponseContext";
+import { nativeChangedJourneySearchFields } from "../privacy/journeyEventCoordinator";
 
 type StayValues = {
   checkIn: string;
@@ -92,6 +95,17 @@ export function HotelStayEditor({
       && next.guests === guests
       && next.rooms === rooms
     ) return "unchanged";
+    const originalReference = Array.isArray(routeParams.journeyRequestId) ? routeParams.journeyRequestId[0] : routeParams.journeyRequestId;
+    const context = journeyEvents.captureContext();
+    const sharedStayParams = {
+      destination,
+      checkIn: next.checkIn,
+      checkOut: next.checkOut,
+      guests: String(next.guests),
+      rooms: String(next.rooms),
+    };
+    const editFields = nativeChangedJourneySearchFields("HOTEL", { destination, checkIn, checkOut, guests: String(guests), rooms: String(rooms) }, sharedStayParams);
+    if (editFields.length) journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", originalReference, "/hotel-details", { editFields });
     setUpdating(true);
     try {
       const response = await travelApi.searchHotels({
@@ -114,16 +128,13 @@ export function HotelStayEditor({
         return "failed";
       }
 
-      const sharedStayParams = {
-        destination,
-        checkIn: next.checkIn,
-        checkOut: next.checkOut,
-        guests: String(next.guests),
-        rooms: String(next.rooms),
-      };
+      const responseContext = journeyResponseContext(response);
+      const journeyRequestId = context !== null && responseContext === context && journeyEvents.captureContext() === context ? response.requestId : undefined;
+      journeyEvents.rememberSearch(journeyRequestId, context);
       const detailParams = {
         ...sharedStayParams,
         result: JSON.stringify(refreshed),
+        journeyRequestId: journeyRequestId ?? "",
         hotelDisplayPrices: "",
         displayCurrencyContext: "",
         hotelStayEditor: reopenEditorAfterUpdate ? "1" : "",

@@ -1,10 +1,12 @@
 import { AdminHorizontalShell } from "@/components/admin/AdminHorizontalShell";
+import { AdminBehavioralObserver } from "@/components/admin/AdminBehavioralObserver";
 import { AdminReportingTimeZoneProvider } from "@/components/admin/AdminSearchTimeZoneSync";
 import { getSafeSystemStatus } from "@/lib/admin-data";
 import { getCurrentDatabaseOutageAdminToken } from "@/lib/adminDatabaseOutageAccess";
 import { getAdminReportingTimeZonePreference } from "@/lib/adminViewerTimeZone.server";
 import { requireAdminSession } from "@/lib/auth-guards";
 import { isStagingEnvironment } from "@/lib/stagingSafety";
+import { getAdminBehavioralCollectionScope } from "@/services/adminBehavioralPolicy";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   let session;
@@ -41,17 +43,22 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </AdminHorizontalShell>
     );
   }
-  const reportingTimeZone = await getAdminReportingTimeZonePreference(session.user.id);
+  const [reportingTimeZone, scope] = await Promise.all([
+    getAdminReportingTimeZonePreference(session.user.id), getAdminBehavioralCollectionScope(),
+  ]);
+  const shell = (
+    <AdminHorizontalShell
+      adminEmail={session.user.email}
+      adminName={session.user.name}
+      adminRole={session.user.role}
+      showPreviewTesters={isStagingEnvironment()}
+    >
+      {children}
+    </AdminHorizontalShell>
+  );
   return (
     <AdminReportingTimeZoneProvider preference={reportingTimeZone}>
-      <AdminHorizontalShell
-        adminEmail={session.user.email}
-        adminName={session.user.name}
-        adminRole={session.user.role}
-        showPreviewTesters={isStagingEnvironment()}
-      >
-        {children}
-      </AdminHorizontalShell>
+      {scope ? <AdminBehavioralObserver context={scope.context} destinationKeys={scope.destinationKeys}>{shell}</AdminBehavioralObserver> : shell}
     </AdminReportingTimeZoneProvider>
   );
 }

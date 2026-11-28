@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { Building2, CircleHelp, MapPin, Plane } from "lucide-react";
 
 import { ContentPageFrame } from "@/components/admin/ContentWorkspace";
@@ -19,7 +20,7 @@ function publishedContentCount(summary: CmsScopeSummary) {
   return summary?.available && summary.active ? summary.publishedInScope : "—";
 }
 
-export default async function AdminContentPage() {
+async function AdminContentPage() {
   const [faqSummary, destinationSummary, flightSummary, hotelSummary] = await Promise.all([
     getCmsContentScopeSummary("FAQ", faqCmsScope.market, faqCmsScope.locale).catch(() => null),
     getCmsContentMarketOverview("HOMEPAGE_DESTINATION", homepageCmsMarkets, homepageCmsLocale).catch(() => null),
@@ -100,3 +101,5 @@ export default async function AdminContentPage() {
     </ContentPageFrame>
   );
 }
+
+export default withAdminBehavioralPage("/admin/content", AdminContentPage);

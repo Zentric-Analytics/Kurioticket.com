@@ -10,6 +10,7 @@ import { searchWorkspaceHref } from "@/lib/adminSearchWorkspace";
 test("Platform Health page guards both canonical session and strict API admin access before any monitoring read", async () => {
     let session = true, api = true, reads = 0;
     const modules: Record<string, unknown> = {
+        "@/components/admin/withAdminBehavioralPage": { withAdminBehavioralPage: (_template: string, page: unknown) => page },
         "next/navigation": { redirect: () => { throw Error("redirect"); } }, "next/link": { default: () => null }, "react/jsx-runtime": { jsx: () => null, jsxs: () => null },
         "@/lib/auth-guards": { requireAdminSession: async () => { if (!session)
                 throw Error("denied"); } }, "@/lib/admin": { requireAdminApiSession: async () => api ? { session: {} } : { response: Response.json({}, { status: 403 }) } },

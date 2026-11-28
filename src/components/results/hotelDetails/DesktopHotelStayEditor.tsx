@@ -179,7 +179,8 @@ function OccupancyPopup({ draft, onChange }: { draft: Draft; onChange: (field: "
   </div>;
 }
 
-function StayEditor({ context }: { context?: HotelDetailsSearchContext }) {
+type StayEditorProps = { context?: HotelDetailsSearchContext; onSearch?: (query: URLSearchParams) => void };
+function StayEditor({ context, onSearch }: StayEditorProps) {
   const id = useId();
   const [draft, setDraft] = useState<Draft>(() => ({ checkIn: context?.checkIn ?? "", checkOut: context?.checkOut ?? "", guests: parseHotelDetailsSearchCount(context?.guests, 1, 12) ?? 1, rooms: parseHotelDetailsSearchCount(context?.rooms, 1, 6) ?? 1 }));
   const [popup, setPopup] = useState<Popup>(null);
@@ -223,6 +224,7 @@ function StayEditor({ context }: { context?: HotelDetailsSearchContext }) {
     url.searchParams.set("checkOut", draft.checkOut);
     url.searchParams.set("guests", String(draft.guests));
     url.searchParams.set("rooms", String(draft.rooms));
+    onSearch?.(url.searchParams);
     // A changed stay must discard the previous detail session and reload its inventory.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`${url.pathname}${url.search}${url.hash}`);
@@ -248,6 +250,6 @@ function StayEditor({ context }: { context?: HotelDetailsSearchContext }) {
   </div>;
 }
 
-export function DesktopHotelStayEditor({ context }: { context?: HotelDetailsSearchContext }) {
-  return <StayEditor key={`${context?.checkIn}|${context?.checkOut}|${context?.guests}|${context?.rooms}`} context={context} />;
+export function DesktopHotelStayEditor({ context, onSearch }: StayEditorProps) {
+  return <StayEditor key={`${context?.checkIn}|${context?.checkOut}|${context?.guests}|${context?.rooms}`} context={context} onSearch={onSearch} />;
 }

@@ -232,7 +232,7 @@ test("provider attention uses a single dropdown and safely bounded date selectio
 });
 
 test("provider issue link expands inline and cannot jump to the bottom", () => {
-  assert.match(providersPage, /<details className="group py-2\.5">/);
+  assert.match(providersPage, /<details\b[^>]*className="group py-2\.5"[^>]*>/);
   assert.match(providersPage, /View details ›/);
   assert.match(providersPage, /Hide details ‹/);
   assert.match(providersPage, /service\.failureReasons/);
@@ -323,7 +323,7 @@ test("Task 1: incident details show compact facts and aligned per-service diagno
   assert.match(providersPage, /service\.failureReasons\.map\(reason =>/);
   assert.match(providersPage, /service\.attemptedCalls === 0 \? "No attempts"/);
   assert.match(providersPage, /border-l-\[3px\]/);
-  assert.match(providersPage, /<details className="group py-2\.5">/);
+  assert.match(providersPage, /<details\b[^>]*className="group py-2\.5"[^>]*>/);
 });
 
 test("Task 2: breakdown reasons are stacked with aligned counts, not comma-joined sentences", () => {

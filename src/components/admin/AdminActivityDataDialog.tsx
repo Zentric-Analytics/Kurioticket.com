@@ -10,11 +10,12 @@ export function AdminActivityDataDialog({ coverage = "registered" }: { coverage?
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   return <>
-    <button type="button" onClick={() => dialog.current?.showModal()}
+    <button type="button" onClick={() => dialog.current?.showModal()} aria-controls={heading + "-dialog"}
+      data-admin-behavioral-control="activity-data-information"
       className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-[#475569] hover:bg-[#F8FAFC] hover:text-[#004BB8]">
       <Info size={16} aria-hidden="true"/> About this data
     </button>
-    <dialog ref={dialog} aria-labelledby={heading}
+    <dialog ref={dialog} id={heading + "-dialog"} aria-labelledby={heading}
       onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}
       className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-0 text-[#0F172A] shadow-xl backdrop:bg-slate-950/35">
       <div className="p-5 sm:p-6">

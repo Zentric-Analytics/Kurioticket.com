@@ -59,6 +59,7 @@ export function AdminFullActivityWorkspace({
     {categories.map(category => category.href
       ? <Link key={category.value} href={category.href} prefetch={prefetch}
         aria-current={activeCategory === category.value ? "page" : undefined}
+        data-admin-behavioral-active-category={category.value}
         className={"focus-ring inline-flex min-h-11 items-center whitespace-nowrap border-b-2 px-1 py-2 text-[13px] font-medium " +
           (activeCategory === category.value ? "border-[#004BB8] text-[#004BB8]" : "border-transparent text-[#475569]")}>
         {category.label}

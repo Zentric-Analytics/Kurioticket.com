@@ -1,5 +1,7 @@
 "use client";
 
+import { customerAccountActivityHeaders } from "@/lib/customerAccountActivityClient";
+
 import { useEffect, useMemo, useState } from "react";
 import {
   PreferencesActions,
@@ -214,7 +216,7 @@ export function EmailPreferencesContent() {
     try {
       const response = await fetch("/api/account/email-preferences", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...customerAccountActivityHeaders() },
         body: JSON.stringify(preferences),
       });
       const data = await response.json();

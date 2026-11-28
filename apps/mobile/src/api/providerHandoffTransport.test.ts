@@ -7,6 +7,7 @@ import test from "node:test";
 import ts from "typescript";
 import { createSearchDiagnostics } from "../../../../src/shared/search/diagnostics";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
+import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
 const searchId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
@@ -40,6 +41,7 @@ function fixture() {
     "../features/privacy/journeyResponseContext": { rememberJourneyResponseContext: () => undefined },
     "../features/auth/authApi": {},
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata },
+    "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("./travelApi.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

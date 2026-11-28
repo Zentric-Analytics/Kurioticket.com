@@ -16,10 +16,10 @@ test("confirmed native Flight Hotel and Car saves emit one optional search-linke
   const flight = read("src/storage/useSavedFlights.ts");
   const saved = read("src/storage/useCanonicalSaved.ts");
   const api = read("src/api/travelApi.ts");
-  assert.match(flight, /await repository\.toggleFlight\(flight, searchParams\)/);
+  assert.match(flight, /const context = visitorIdentity\.trackingContext\(\);[\s\S]*?await repository\.toggleFlight\(flight, searchParams\)[\s\S]*?recordNativeSavedInteraction\(\{[\s\S]*?\}, context\)/);
   assert.match(flight, /void recordNativeSavedInteraction/);
-  assert.match(saved, /await repository\.toggleHotel\(hotel, params\)/);
-  assert.match(saved, /await repository\.toggleCar\(car, params\)/);
+  assert.match(saved, /const context = visitorIdentity\.trackingContext\(\);[\s\S]*?await repository\.toggleHotel\(hotel, params\)[\s\S]*?recordNativeSavedInteraction\(\{[\s\S]*?\}, context\)/);
+  assert.match(saved, /toggleCar:[\s\S]*?const context = visitorIdentity\.trackingContext\(\);[\s\S]*?await repository\.toggleCar\(car, params\)[\s\S]*?recordNativeSavedInteraction\(\{[\s\S]*?\}, context\)/);
   assert.match(saved, /void recordNativeSavedInteraction/);
   assert.match(api, /"saved_item_confirmed" \| "saved_item_removed"/);
 });

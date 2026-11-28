@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Clock3 } from "lucide-react";
@@ -45,7 +46,7 @@ function VerifiedDeviceStatus({ session, observedAt, onlineSessionIds, validSess
   </span>;
 }
 
-export default async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
+async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
   const { kind, id } = await params;
   if (!validActivityIdentity(kind, id)) notFound();
   const path = "/admin/users/" + kind + "/" + encodeURIComponent(id);
@@ -172,3 +173,5 @@ export default async function AdminDeviceHistoryPage({ params, searchParams }: P
     </section>
   </div>;
 }
+
+export default withAdminBehavioralPage("/admin/users/[kind]/[id]/devices", AdminDeviceHistoryPage);

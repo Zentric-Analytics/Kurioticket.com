@@ -19,6 +19,7 @@ import type { JourneyEvent, JourneyEventResponse } from "../features/privacy/jou
 import { rememberJourneyResponseContext } from "../features/privacy/journeyResponseContext";
 import { reconcileOrdinarySession } from "../features/auth/authApi";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
+import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 
 export class TravelApiError extends Error {
   constructor(message: string, public status = 0, public code: TravelFailureCode = "network", public details?: Record<string, unknown>) { super(message); }
@@ -41,7 +42,7 @@ export type MobileHotelDetailsResponse = { hotel: PublicHotelResult; propertyDet
 export type MobileHotelDetailsRequest = { id: string; destination: string; checkIn: string; checkOut: string; guests: number; rooms: number };
 export type CarResult = ContractResult<NormalizedCarResult>;
 export type PackageComponent = { status: "success" | "empty" | "unavailable"; results: (FlightResult | HotelResult | CarResult)[]; warnings: string[]; source: string; requestId: string };
-export type PackageSearchResponse = { mode: string; status: "success" | "partial" | "empty" | "unavailable"; components: Partial<Record<"flight" | "hotel" | "car", PackageComponent>>; packageOffers: unknown[] };
+export type PackageSearchResponse = { mode: string; status: "success" | "partial" | "empty" | "unavailable"; requestId?: string; components: Partial<Record<"flight" | "hotel" | "car", PackageComponent>>; packageOffers: unknown[] };
 export type MobileTrip = { id: string; providerConfirmationCode: string; providerName: string; tripType: string; status: "upcoming" | "past" | "cancelled"; origin: string | null; destination: string; departureDate: string; returnDate: string | null; travelerCount: number; currency: string; totalAmount: number | null; providerAction: { url: string; label: string; external: true } | null; providerConfirmed: boolean; providerConfirmedAt: string | null };
 export type MobileFlightStatus =
   | { dataAvailable: false; providerName: string }
@@ -177,7 +178,19 @@ subscribeSession?.(session => {
   }
 });
 
-async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; sandboxDisplay?: boolean; visitorContext?: number; body?: () => unknown; expectedUserId?: string; session?: StoredSession } = {}) {
+export type NativeAccountActivityIntent = { context: number; eventId: string };
+
+/** Capture optional account activity before an explicit action enters any
+ * debounce or synchronization queue. No analytics choice blocks the mutation. */
+export function captureNativeAccountActivity(): NativeAccountActivityIntent | undefined {
+  if (Platform.OS !== "ios" && Platform.OS !== "android") return;
+  const context = visitorIdentity.trackingContext();
+  if (context === null) return;
+  try { return { context, eventId: randomUUID() }; }
+  catch { return; }
+}
+
+async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; body?: () => unknown; expectedUserId?: string; session?: StoredSession } = {}) {
   const requestStartedAt = Date.now();
   const product = path === "/api/flights/search" ? "flight" : path === "/api/cars/search" ? "car" : "hotel";
   const diagnosticId = operationalSearchPaths.has(path) ? options.requestId : undefined;
@@ -186,6 +199,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   trace("initiation");
   const base = getApiBaseUrl(Platform.OS, __DEV__);
   if (!base.ok) { trace("terminal", { category: "configuration" }); throw new TravelApiError(base.message, 0, "configuration"); }
+  const startingEpoch = accountEpoch;
   const session = options.session ?? await readSession().catch(() => null);
   const ordinarySession = session?.recovery ? null : session;
   const actor = ordinarySession?.user?.id ?? null;
@@ -193,16 +207,24 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const epoch = accountEpoch;
   const accountOwned = accountPath.test(path);
   if (options.expectedUserId && actor !== options.expectedUserId) throw new TravelApiError("Account changed. Refresh before trying again.", 0, "cancelled");
+  if (options.visitorContext !== undefined && (startingEpoch !== epoch || (ordinarySession?.token ?? null) !== observedSessionToken)) {
+    throw new TravelApiError("Account changed. Discarding the previous activity.", 0, "cancelled");
+  }
   if (operationalSearchActor !== actor) {
     operationalSearchActor = actor;
     setOperationalSearchCredential(null);
     operationalSearchReferences.clear();
   }
-  const visitorHeaders = await visitorIdentity.headers(path, ordinarySession).catch(() => ({}));
+  const accountActivity = options.accountActivity;
+  const prepareAccountActivity = Boolean(accountActivity && accountOwned && actor && startingEpoch === epoch
+    && ordinarySession?.token === observedSessionToken && visitorIdentity.trackingContext() === accountActivity.context);
+  const visitorHeaders = await visitorIdentity.headers(path, ordinarySession, prepareAccountActivity).catch(() => ({}));
   const requestVisitorContext = "x-kt-visitor" in visitorHeaders ? visitorIdentity.trackingContext() : null;
+  const confirmedAccountActivity = accountActivity && prepareAccountActivity && epoch === accountEpoch && requestVisitorContext === accountActivity.context
+    ? accountActivity.eventId : undefined;
   // Session/storage work may have changed consent or account ownership since an
   // optional event was queued. Never send it under the replacement identity.
-  if (options.signal?.aborted || (options.visitorContext !== undefined && visitorIdentity.trackingContext() !== options.visitorContext)) {
+  if (options.signal?.aborted || (options.visitorContext !== undefined && (requestVisitorContext !== options.visitorContext || epoch !== accountEpoch))) {
     trace("terminal", { category: "cancelled" });
     throw new TravelApiError("Request cancelled.", 0, "cancelled");
   }
@@ -229,7 +251,8 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...(operationalPaths.has(path) && (Platform.OS === "android" || Platform.OS === "ios") ? { "X-Kt-Search-Protocol": "v2" } : {}),
         ...(Constants.expoConfig?.version ? { "X-Mobile-App-Version": Constants.expoConfig.version } : {}),
         ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
-        ...visitorHeaders,
+        ...(!accountOwned || confirmedAccountActivity ? visitorHeaders : {}),
+        ...(confirmedAccountActivity ? { [customerAccountActivityHeader]: confirmedAccountActivity } : {}),
         ...(sentOperationalCredential ? { "X-Kt-Search-Session": sentOperationalCredential } : {}),
         ...(options.requestId ? { "X-Search-Request-Id": options.requestId } : {}),
         ...init.headers,
@@ -297,10 +320,8 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       const mobileRoundTripMs = Date.now() - requestStartedAt;
       data.mobileRoundTripMs = mobileRoundTripMs;
     }
-    if (operationalSearchPaths.has(path)) {
-      rememberOperationalSearchResponse(data.requestId, epoch, responseOperationalCredential);
-      rememberJourneyResponseContext(data, requestVisitorContext);
-    }
+    if (operationalSearchPaths.has(path)) rememberOperationalSearchResponse(data.requestId, epoch, responseOperationalCredential);
+    if (operationalSearchPaths.has(path) || path === "/api/packages/search") rememberJourneyResponseContext(data, requestVisitorContext);
     trace("terminal", { category: "success", count: Array.isArray(data.results) ? data.results.length : undefined, completed: data.completed !== false && !data.nextCursor });
     return data as T;
   } catch (error) {
@@ -350,12 +371,12 @@ export const travelApi = {
   pageView: (body: { eventId: string; pageKey: string; previousPageKey?: string; requestId?: string }, options: { visitorContext: number; signal?: AbortSignal }) =>
     request<{ accepted: boolean; retryable?: boolean }>("/api/activity/page-views", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: 4000 }),
   customerInteraction: (body: {
-    action: "share_sheet_completed" | "saved_item_confirmed" | "saved_item_removed"; product: "FLIGHT" | "HOTEL" | "CAR";
+    action: "share_sheet_completed" | "share_sheet_requested" | "saved_item_confirmed" | "saved_item_removed"; product: "FLIGHT" | "HOTEL" | "CAR";
     resultId: string; eventId: string; requestId?: string;
     observedResult?: { label: string; provider: string; amount: number; currency: string;
       priceBasis: "total" | "per_night" | "per_day"; totalAmount?: number };
-  }, options: { visitorContext: number }) =>
-    request<{ accepted: boolean }>("/api/activity/interactions", {
+  }, options: { visitorContext: number; signal?: AbortSignal }) =>
+    request<{ accepted: boolean; retryable?: boolean }>("/api/activity/interactions", {
       method: "POST", body: JSON.stringify(body),
     }, { ...options, timeoutMs: 4000 }),
   searchFlights: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<FlightSearchResponse>("/api/flights/search", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
@@ -388,7 +409,7 @@ export const travelApi = {
   verifyPasskeyRegistration: (body:{name:string;response:Record<string,unknown>}) => request<{ok:true}>("/api/mobile/v1/security/passkeys/register/verify",{method:"POST",body:JSON.stringify(body)}),
   renamePasskey: (id:string,name:string) => request<{ok:true}>(`/api/mobile/v1/security/passkeys/${encodeURIComponent(id)}`,{method:"PATCH",body:JSON.stringify({name})}),
   removePasskey: (id:string,reauthToken:string) => request<{ok:true}>(`/api/mobile/v1/security/passkeys/${encodeURIComponent(id)}`,{method:"DELETE",body:JSON.stringify({reauthToken})}),
-  updateSecurityPreference: (securityEmailAlerts:boolean) => request<{preferences:{securityEmailAlerts:boolean}}>("/api/mobile/v1/security/preferences",{method:"PATCH",body:JSON.stringify({securityEmailAlerts})}),
+  updateSecurityPreference: (securityEmailAlerts:boolean) => request<{preferences:{securityEmailAlerts:boolean}}>("/api/mobile/v1/security/preferences",{method:"PATCH",body:JSON.stringify({securityEmailAlerts})}, { accountActivity: captureNativeAccountActivity() }),
   changePassword: (body:{currentPassword:string;newPassword:string;confirmPassword:string}) => request<{success:true}>("/api/mobile/v1/security/password",{method:"PATCH",body:JSON.stringify(body)}),
   requestAccountPasswordReset: () => request<{ok:true}>("/api/mobile/v1/security/password",{method:"POST"}),
   securitySessions: () => request<{sessions:SecuritySession[]}>("/api/mobile/v1/security/sessions"),
@@ -432,18 +453,18 @@ export const travelApi = {
     }
     return result;
   },
-  updateProfile: (profile: MobileProfile) => request<{ profile: MobileProfile }>("/api/mobile/v1/profile", { method: "PATCH", body: JSON.stringify(profile) }),
+  updateProfile: (profile: MobileProfile) => request<{ profile: MobileProfile }>("/api/mobile/v1/profile", { method: "PATCH", body: JSON.stringify(profile) }, { accountActivity: captureNativeAccountActivity() }),
   requestCurrentEmailCode: () => request<{ cooldownSeconds: number; resendLimitReached?: boolean }>("/api/mobile/v1/email-change/current-request", { method: "POST", body: JSON.stringify({}) }),
   verifyCurrentEmailCode: (code: string) => request<{ ownershipProof: string }>("/api/mobile/v1/email-change/current-confirm", { method: "POST", body: JSON.stringify({ code }) }),
   requestEmailChange: (newEmail: string, ownershipProof: string) => request<{ cooldownSeconds: number; resendLimitReached?: boolean }>("/api/mobile/v1/email-change/request", { method: "POST", body: JSON.stringify({ newEmail, ownershipProof }) }),
   confirmEmailChange: (newEmail: string, code: string, ownershipProof: string) => request<{ email: string; userId: string }>("/api/mobile/v1/email-change/confirm", { method: "POST", body: JSON.stringify({ newEmail, code, ownershipProof }) }),
   customizationPreferences: (expectedUserId?: string) => request<{ hasPreferences: boolean; preferences: CustomizationPreferences }>("/api/mobile/v1/customization-preferences", {}, { expectedUserId }),
-  updateCustomizationPreferences: (preferences: Partial<CustomizationPreferences> & { initializeIfAbsent?: boolean }, expectedUserId?: string) => request<{ preferences: CustomizationPreferences }>("/api/mobile/v1/customization-preferences", { method: "PATCH", body: JSON.stringify(preferences) }, { expectedUserId }),
+  updateCustomizationPreferences: (preferences: Partial<CustomizationPreferences> & { initializeIfAbsent?: boolean }, expectedUserId?: string, accountActivity?: NativeAccountActivityIntent) => request<{ preferences: CustomizationPreferences }>("/api/mobile/v1/customization-preferences", { method: "PATCH", body: JSON.stringify(preferences) }, { expectedUserId, accountActivity: preferences.initializeIfAbsent ? undefined : accountActivity }),
   createSupportTicket: (input: SupportTicketInput) => request<{ ticket: { id: string; subject: string } }>("/api/mobile/v1/support/tickets", { method: "POST", body: JSON.stringify(input) }),
   emailPreferences: () => request<{ hasPreferences: boolean; preferences: EmailPreferences }>("/api/mobile/v1/email-preferences"),
-  updateEmailPreferences: (preferences: EmailPreferences) => request<{ preferences: EmailPreferences }>("/api/mobile/v1/email-preferences", { method: "PATCH", body: JSON.stringify(preferences) }),
+  updateEmailPreferences: (preferences: EmailPreferences, accountActivity?: NativeAccountActivityIntent) => request<{ preferences: EmailPreferences }>("/api/mobile/v1/email-preferences", { method: "PATCH", body: JSON.stringify(preferences) }, { accountActivity }),
   travelPreferences: () => request<{ hasPreferences: boolean; preferences: TravelPreferences }>("/api/mobile/v1/travel-preferences"),
-  updateTravelPreferences: (preferences: TravelPreferencesPatch) => request<{ preferences: TravelPreferences }>("/api/mobile/v1/travel-preferences", { method: "PATCH", body: JSON.stringify(preferences) }),
+  updateTravelPreferences: (preferences: TravelPreferencesPatch) => request<{ preferences: TravelPreferences }>("/api/mobile/v1/travel-preferences", { method: "PATCH", body: JSON.stringify(preferences) }, { accountActivity: captureNativeAccountActivity() }),
   savedItems: (expectedUserId?: string) => request<{ items: MobileSavedItem[]; summary: Record<string, number> }>("/api/mobile/v1/saved", {}, { expectedUserId }),
   createSavedItem: (input: CreateMobileSavedItem, expectedUserId?: string) => request<{ item: MobileSavedItem }>("/api/mobile/v1/saved", { method: "POST", body: JSON.stringify(input) }, { expectedUserId }),
   deleteSavedItem: (type: MobileSavedItem["type"], id: string, expectedUserId?: string) => request<{ success: true }>("/api/mobile/v1/saved", { method: "DELETE", body: JSON.stringify({ type, id }) }, { expectedUserId }),
@@ -457,9 +478,9 @@ export const travelApi = {
   deletePriceAlert: (id: string) => request<{ deleted: true; id: string }>(`/api/mobile/v1/price-alerts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   notifications: (cursor?: string) => request<MobileNotificationPage>(`/api/mobile/v1/notifications${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`),
   notificationUnreadCount: () => request<{ count: number }>("/api/mobile/v1/notifications/unread-count"),
-  markNotificationRead: (id: string) => request<{ notification: MobileNotification; changed: boolean }>(`/api/mobile/v1/notifications/${encodeURIComponent(id)}`, { method: "PATCH" }),
-  deleteNotification: (id: string) => request<{ deleted: true; changed: boolean }>(`/api/mobile/v1/notifications/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  markAllNotificationsRead: () => request<{ updated: number }>("/api/mobile/v1/notifications", { method: "PATCH" }),
+  markNotificationRead: (id: string) => request<{ notification: MobileNotification; changed: boolean }>(`/api/mobile/v1/notifications/${encodeURIComponent(id)}`, { method: "PATCH" }, { accountActivity: captureNativeAccountActivity() }),
+  deleteNotification: (id: string) => request<{ deleted: true; changed: boolean }>(`/api/mobile/v1/notifications/${encodeURIComponent(id)}`, { method: "DELETE" }, { accountActivity: captureNativeAccountActivity() }),
+  markAllNotificationsRead: () => request<{ updated: number }>("/api/mobile/v1/notifications", { method: "PATCH" }, { accountActivity: captureNativeAccountActivity() }),
   location: () => request<MobileLocation>("/api/location"),
   currencyRates: () => request<CurrencyRates>("/api/currency/rates"),
   exploreCatalogue: fetchExploreCatalogue,

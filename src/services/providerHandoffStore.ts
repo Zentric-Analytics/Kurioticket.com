@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
-import { journeySourcePath } from "@/lib/search-journey";
+import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
@@ -14,7 +14,7 @@ export type ProviderHandoffActivity = {
   price?: number;
   currency?: string;
   destinationUrl: string;
-  sourcePage: string;
+  sourcePage?: string;
   resultId: string;
   /** Optional journey reference; never substitute the operational reference for it. */
   requestId?: string;
@@ -60,10 +60,11 @@ async function correlate(tx: Prisma.TransactionClient, input: AttributedHandoff,
   });
   if (!search) return { searchHistoryId: null, correlation: "pending" as const };
   const searchQuery = metadataObject(search.query);
+  if (searchQuery.environment !== getPublicEnvironment()) return { searchHistoryId: null, correlation: "rejected" as const };
   const sameOperationalSession = Boolean(input.operationalSessionId && searchQuery.operationalSessionId === input.operationalSessionId);
   const sameConsentedVisitor = Boolean(visitorId && search.visitorId === visitorId);
   if (input.operationalHotelSnapshotId && (!sameOperationalSession || search.userId !== input.userId ||
-      searchQuery.environment !== getPublicEnvironment() || searchQuery.operationalHotelSnapshotId !== input.operationalHotelSnapshotId ||
+      searchQuery.operationalHotelSnapshotId !== input.operationalHotelSnapshotId ||
       requestId !== input.operationalRequestId)) return { searchHistoryId: null, correlation: "rejected" as const };
   if ((!sameOperationalSession && !sameConsentedVisitor)
     || (sameOperationalSession && search.userId !== input.userId)
@@ -100,7 +101,7 @@ export function createProviderHandoffStore(
         const existing = handoffKey ? await tx.redirectLog.findUnique({ where: { handoffKey } }) : null;
         if (existing) {
           const metadata = metadataObject(existing.metadata);
-          if (existing.visitorId !== visitorId || (existing.userId && existing.userId !== input.userId)
+          if (metadata.environment !== getPublicEnvironment() || existing.visitorId !== visitorId || (existing.userId && existing.userId !== input.userId)
             || existing.type !== (input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR")
             || existing.provider !== input.provider || metadata.resultId !== input.resultId
             || (visitorId && requestId && metadata.requestId !== requestId)
@@ -118,7 +119,7 @@ export function createProviderHandoffStore(
           type: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
           provider: input.provider, route: input.route, price: input.price, currency: input.currency,
           destinationUrl: input.destinationUrl, userType: input.userId ? "user" : "guest",
-          sourcePage: journeySourcePath(input.sourcePage) ?? "unknown",
+          sourcePage: providerHandoffSourcePage(input.type, input.sourcePage) ?? "unknown",
           metadata: withEnvironmentMetadata({ ...applicationMetadata(input), resultId: input.resultId, ...(requestId && (visitorId || (!operationalHotelSnapshotId && input.operationalSessionId)) ? { requestId } : {}), ...(operationalRequestId ? { operationalRequestId } : {}), ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}), ...(input.operationalSessionId ? { operationalSessionId: input.operationalSessionId, ...(Number.isSafeInteger(input.operationalSessionExpiresAtMs) ? { operationalSessionExpiresAtMs: input.operationalSessionExpiresAtMs } : {}) } : {}),
             ...(!input.userId && !visitorId && input.operationalSessionId && getPublicEnvironment() === "staging" && input.guestAccess ? { guestAccess: input.guestAccess } : {}) }),
         }, select: { id: true } });

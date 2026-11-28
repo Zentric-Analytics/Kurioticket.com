@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { customerAccountActivityHeaders } from "@/lib/customerAccountActivityClient";
+import { recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { AuthenticatorQrCode } from "./AuthenticatorQrCode";
 import { useRouter } from "next/navigation";
@@ -1666,6 +1668,7 @@ function PersonalDetailsSection(props: DashboardOverviewProps) {
     getPersonalDetailsInitialValues(props),
   );
   const [isEditing, setIsEditing] = useState(false);
+  const editorObserved = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
   const [draft, setDraft] = useState<PersonalDetailsDraft>(savedValues);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1720,6 +1723,11 @@ function PersonalDetailsSection(props: DashboardOverviewProps) {
     setEmailChangeErrorMessage(null);
     setIsEmailVerificationModalOpen(false);
   };
+
+  useEffect(() => {
+    if (isEditing && !editorObserved.current) recordCustomerSectionVisit("dashboard", "personal_details_editor");
+    editorObserved.current = isEditing;
+  }, [isEditing]);
 
   useEffect(() => {
     if (emailCodeResendCooldownSeconds <= 0) return;
@@ -1967,7 +1975,7 @@ function PersonalDetailsSection(props: DashboardOverviewProps) {
       const response = await fetch("/api/account/profile", {
         method: "PATCH",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...customerAccountActivityHeaders() },
         body: JSON.stringify(profilePayload),
       });
 
@@ -2993,7 +3001,7 @@ export function SecurityDashboardPage() {
       const response = await fetch("/api/account/security/preferences", {
         method: "PATCH",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...customerAccountActivityHeaders() },
         body: JSON.stringify({ securityEmailAlerts: enabled }),
       });
       const data = await response.json().catch(() => ({}));

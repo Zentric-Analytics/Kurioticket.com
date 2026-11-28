@@ -50,7 +50,8 @@ test("native consent requires an explicit choice and leaves unsupported categori
 test("native policy uses shared copy and a read-only viewer inside the existing popup", () => {
   assert.match(sheet, /details \? cookieConsentCopy\.details : cookieConsentCopy\.banner/);
   assert.match(sheet, /\{details \? <>\s*<Pressable accessibilityRole="link" accessibilityLabel="Cookie policy"/);
-  assert.match(sheet, /onPress=\{\(\) => setPolicyOpen\(true\)\}/);
+  assert.match(sheet, /onPress=\{openPolicy\}/);
+  assert.match(sheet, /const openPolicy = \(\) => \{\s*if \(!initial\) preparePolicySection\("profile_cookie_policy_reader"\);\s*setPolicyOpen\(true\);/);
   assert.match(sheet, /if \(policyOpen\) \{ setPolicyOpen\(false\); return; \}/);
   assert.match(sheet, /accessibilityElementsHidden=\{policyOpen\}/);
   assert.match(sheet, /<CookiePolicyReader onClose=\{\(\) => setPolicyOpen\(false\)\} \/>/);

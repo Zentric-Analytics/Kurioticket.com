@@ -105,7 +105,7 @@ test("guided cards stay scoped to guided Hotel Details and retain global confirm
   assert.match(clientSource, /mode === "guided" \? \(/);
   assert.match(clientSource, /<GuidedHotelRoomCard/);
   assert.match(clientSource, /<HotelDetailsBookingPanel/);
-  assert.match(clientSource, /onGuidedSelection\?\.\(guidedSelection\)/);
+  assert.match(clientSource, /onGuidedSelection\?\.\(guidedSelection, journeyEvents\.interactionRequestId\("hotel", id\)\)/);
   assert.match(clientSource, /"room-options-unavailable"/);
   assert.match(clientSource, /guidedPriceState === "selection-required"/);
 });

@@ -36,7 +36,7 @@ test("desktop Flight Hotel-style filter keeps Clear all and locale-safe unique p
   const hotelSection = source.slice(hotelSectionStart, hotelSectionEnd);
 
   assert.match(primary, /hasActiveFilters[\s\S]*?aria-label="Reset filters"[\s\S]*?onClick=\{onClear\}[\s\S]*?\{t\("clearAll"\)\}/);
-  assert.match(source, /import \{ useId, useMemo, useState \} from "react"/);
+  assert.match(source, /import \{[^}]*\buseId\b[^}]*\} from "react"/);
   assert.match(hotelSection, /const panelId = useId\(\)/);
   assert.match(hotelSection, /aria-controls=\{panelId\}/);
   assert.doesNotMatch(hotelSection, /title\.toLowerCase\(\)/);

@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -14,7 +15,7 @@ export const metadata = { title: "Admin Other Recorded Activity" };
 type RawQuery = Record<string, string | string[] | undefined>;
 const linkClass = "focus-ring inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 text-[13px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
 
-export default async function AdminIdentityOtherActivityPage({
+async function AdminIdentityOtherActivityPage({
   params, searchParams,
 }: {
   params: Promise<{kind: string; id: string}>;
@@ -62,3 +63,5 @@ export default async function AdminIdentityOtherActivityPage({
       returnHref={backHref} clearHref={activityPath}/>
   </div>;
 }
+
+export default withAdminBehavioralPage("/admin/users/[kind]/[id]/other", AdminIdentityOtherActivityPage);

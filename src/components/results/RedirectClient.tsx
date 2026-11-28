@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { Card } from "@/components/ui/Card";
+import { browserActivityConfirmationHeaders, getConfirmedBrowserAnalyticsSignal } from "@/lib/analyticsConsentClient";
 import { useLocale } from "@/components/layout/LocaleProvider";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
@@ -27,13 +28,15 @@ export function RedirectClient() {
 
   useEffect(() => {
     if (missingTarget) return;
+    const analyticsConsent = getConfirmedBrowserAnalyticsSignal();
 
     const timeout = window.setTimeout(async () => {
       const key = JSON.stringify([id, type]);
       if (action.current?.key !== key) action.current = { key, metadata: handoffFactory.current(type, id), operational: operationalFactory.current(type, id) };
       const response = await fetch("/api/redirect", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        referrerPolicy: "origin",
+        headers: { "Content-Type": "application/json", ...browserActivityConfirmationHeaders(analyticsConsent) },
         body: JSON.stringify({ id, type, sourcePage: "redirect_confirmation", ...action.current.metadata(), ...action.current.operational() }),
       });
       const data = (await response.json()) as { url?: string; error?: string };

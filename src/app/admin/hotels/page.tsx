@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import {
   AdminEmptyState,
   AdminPageShell,
@@ -11,7 +12,7 @@ import { getProviderIntegrationStatuses } from "@/services/travel/providerIntegr
 
 export const metadata = { title: "Admin Hotel Operations" };
 
-export default async function AdminHotelsPage() {
+async function AdminHotelsPage() {
   const timeZone = await getAdminViewerTimeZone();
   const timeZoneLabel = formatAdminTimeZoneLabel(timeZone);
   const [operations, integrations] = await Promise.all([
@@ -125,3 +126,5 @@ export default async function AdminHotelsPage() {
 function Stat({ label, value }: { label: string; value: string }) {
   return <div className="min-w-0 border-b border-[#E7ECF5] py-2"><p className="text-[11px] font-medium text-[#64748B]">{label}</p><p className="mt-1 break-words text-[12px] font-semibold text-[#020617]">{value}</p></div>;
 }
+
+export default withAdminBehavioralPage("/admin/hotels", AdminHotelsPage);

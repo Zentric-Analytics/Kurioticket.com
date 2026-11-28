@@ -10,6 +10,7 @@ import { KurioticketLogo } from "@/components/brand/KurioticketLogo";
 import { AdminWorkspaceSearchProvider, AdminSearchTrigger, AdminSearchHeader, AdminSearchContent } from "./AdminWorkspaceSearch";
 
 import { AdminNotificationsPanel } from "./AdminNotificationsPanel";
+import { useAdminBehavioralSection } from "./AdminBehavioralObserver";
 
 type HeaderGroup = ReturnType<typeof getAdminHeaderGroups>[number];
 type HeaderEntry = HeaderGroup["links"][number];
@@ -119,6 +120,7 @@ function AdminHeaderMenus({ adminEmail, adminName, role, headerRef }: {
   headerRef: RefObject<HTMLElement | null>;
 }) {
   const [openMenu, setOpenMenu] = useState<"profile" | "notifications" | null>(null);
+  useAdminBehavioralSection("notifications", openMenu === "notifications");
   const rootRef = useRef<HTMLDivElement>(null);
   const notificationTriggerRef = useRef<HTMLButtonElement>(null);
   const profileTriggerRef = useRef<HTMLButtonElement>(null);

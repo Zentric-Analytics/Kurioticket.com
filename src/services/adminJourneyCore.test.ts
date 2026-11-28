@@ -20,7 +20,7 @@ function event(id = "event-001") {
     id, type: "PROVIDER_HANDOFF_STARTED", createdAt: at, product: "FLIGHT", provider: "Example Air", sourcePage: "/flights/details/example?email=secret@example.test#private",
     searchHistoryId: "search-001", requestId: "74dd7c72-15e7-4b9f-bcba-b6f2b91b1956", searchProduct: "FLIGHT",
     origin: "LHR", destination: "JFK", checkIn: null, checkOut: null, searchStatus: "SUCCESS", resultCount: 4, latencyMs: 100,
-    redirectLogId: "redirect-001", redirectProvider: "Example Air", route: "LHR-JFK", destinationUrl: "https://user:secret@provider.example/checkout?token=private",
+    redirectLogId: "redirect-001", redirectProduct: "FLIGHT", redirectProvider: "Example Air", route: "LHR-JFK", destinationUrl: "https://user:secret@provider.example/checkout?token=private",
     tokenHash: "must-not-escape", query: { email: "private@example.test" }, metadata: { private: "must-not-escape" },
   };
 }
@@ -130,16 +130,24 @@ test("list pages expose a bounded safe DTO and continue from the last included t
 });
 
 test("detail redacts URLs and metadata while keeping exact versus legacy handoff correlation explicit", async () => {
-  const f = fixture([[journey()], [event(), { ...event("event-002"), searchHistoryId: null, sourcePage: "https://attacker.example/private" }]]);
+  const f = fixture([[journey()], [
+    event(),
+    { ...event("event-002"), searchHistoryId: null, sourcePage: "https://attacker.example/private" },
+    { ...event("event-003"), product: null, searchHistoryId: null, sourcePage: "native_flight_details" },
+    { ...event("event-004"), searchHistoryId: null, sourcePage: "/account/private-reference" },
+  ]]);
   const result = await f.service.detail("journey-002");
   assert.equal(result.status, "ok");
   if (result.status !== "ok") return;
-  assert.equal(result.data.events[0].sourcePage, "/flights/details/example");
+  assert.equal(result.data.events[0].sourcePage, "/flights/details");
   assert.equal(result.data.events[0].handoff?.destinationDomain, "provider.example");
   assert.equal(result.data.events[0].handoff?.searchCorrelation, "exact");
   assert.equal(result.data.events[1].handoff?.searchCorrelation, "unavailable");
   assert.equal(result.data.events[1].search, null);
   assert.equal(result.data.events[1].sourcePage, null);
+  assert.equal(result.data.events[2].sourcePage, "/native_flight_details");
+  assert.equal(result.data.events[3].sourcePage, null);
+  assert.equal(result.data.events[3].handoff?.searchCorrelation, "unavailable");
   assert.doesNotMatch(JSON.stringify(result), /tokenHash|destinationUrl|metadata|query|secret|private|attacker/);
 });
 
@@ -162,6 +170,22 @@ test("verified save and share details retain exact event order and redact unsafe
   assert.equal(result.data.events[1].action, "share_link_copied");
   assert.equal(result.data.events[1].resultReference, null);
   assert.doesNotMatch(JSON.stringify(result), /private@provider|sensitive|tokenHash/);
+});
+
+test("historical journey filter detail exposes only exact approved selection sets", async () => {
+  const valid = [{ group: "facilities", option: "wifi" }];
+  const filter = { ...event(), type: "SEARCH_FILTER_APPLIED", product: "HOTEL", filterGroup: "facilities" };
+  const f = fixture([[journey()], [
+    { ...filter, id: "known", filterSelections: valid },
+    { ...filter, id: "unverified", filterSelections: [...valid, { group: "facilities", option: "private guest text" }] },
+    { ...filter, id: "wrong-product", filterSelections: [{ group: "airports", option: "JFK" }] },
+  ]]);
+  const result = await f.service.detail("journey-002");
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.deepEqual(result.data.events.map(row => row.filterSelections), [valid, null, null]);
+  assert.ok(result.data.events.every(row => row.filterGroup === "facilities"));
+  assert.doesNotMatch(JSON.stringify(result), /private guest text/);
 });
 
 test("new flight stages are preserved separately from offer selection and expose only safe references", async () => {

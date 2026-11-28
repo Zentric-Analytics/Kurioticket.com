@@ -5,6 +5,7 @@ import { CarFront, ChevronRight, IdCard, Info, MapPin, ShieldCheck, Wallet, X } 
 
 import { useCurrencyRates } from "@/components/currency/CurrencyRatesProvider";
 import { useRegion } from "@/components/region/RegionProvider";
+import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import {
   getCarDealPickerGroups,
   type CarProviderOfferGroup,
@@ -111,6 +112,7 @@ export function CarDealPicker({
   onExpandedChange,
 }: Props) {
   const { selectedOption } = useRegion();
+  const journeyEvents = useJourneyEvents();
   const currencyRates = useCurrencyRates();
   const groups = useMemo(() => getCarDealPickerGroups(car), [car]);
   // Only overflow cards reserve a three-row preview and a disclosure control.
@@ -129,13 +131,21 @@ export function CarDealPicker({
     if (!dialog) return;
     if (selectedOffer && !dialog.open) {
       dialog.showModal();
+      journeyEvents.workflowDecision("RATE_DETAILS_OPENED", requestId, {
+        offerId: selectedOffer.id,
+        ...(Number.isFinite(selectedOffer.pricePerDay) && selectedOffer.pricePerDay > 0
+          && /^[A-Z]{3}$/.test(selectedOffer.currency) ? {
+            observedResult: { label: car.modelName, provider: selectedOffer.bookingProviderName,
+              amount: selectedOffer.pricePerDay, currency: selectedOffer.currency, priceBasis: "per_day" },
+          } : {}),
+      });
       // Prevent Safari from auto-focusing the first button (X) and drawing a
       // persistent focus circle on a touch-opened sheet. Announce the heading
       // instead; keyboard Tab still reaches the close button normally.
       dialogHeadingRef.current?.focus({ preventScroll: true });
     }
     if (!selectedOffer && dialog.open) dialog.close();
-  }, [selectedOffer]);
+  }, [car.modelName, journeyEvents, requestId, selectedOffer]);
 
   const formatOfferPrice = (offer: CarOffer) =>
     formatDisplayPrice({

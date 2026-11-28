@@ -16,6 +16,7 @@ const searches: AdminSearchActivityRead[] = (["WEB", "IOS", "ANDROID", "BOT", un
         id: "search_qa00" + index,
         applicationSource,
         appVersion: applicationSource === "IOS" ? "1.2.3" : undefined,
+        crawlerName: applicationSource === "BOT" ? "GOOGLEBOT" : undefined,
         requestId: null,
         operationalSessionId: null,
         identity: {
@@ -72,7 +73,7 @@ export const stage06SearchActivityReads = {
         if (!row) return { status: "not_found" };
         return { status: "ok", data: {
             ...row,
-            crawler: row.identity.kind === "bot" ? { name: "GOOGLEBOT", evidence: "DECLARED_USER_AGENT" } : null,
+            crawler: row.crawlerName ? { name: row.crawlerName, evidence: "DECLARED_USER_AGENT" } : null,
             diagnostic: { outcome: "SUCCESS", reasonCode: "SEARCH_SUCCEEDED", reason: "QA fixture successful search.", retryable: false, correlation: "exact", providers: [] },
             searcher: row.identity.userId
                 ? { name: "QA customer", email: null, activity: { kind: "user", id: row.identity.userId } }

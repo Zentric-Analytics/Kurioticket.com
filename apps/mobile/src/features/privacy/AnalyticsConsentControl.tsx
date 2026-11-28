@@ -9,6 +9,7 @@ import { ChevronRight, Minus, Plus, X } from "lucide-react-native";
 import { useAppTheme } from "../../theme/AppTheme";
 import { appFonts } from "../../theme/typography";
 import { visitorIdentity } from "./visitorIdentity";
+import { useNativeSectionTracking } from "./useNativePageViews";
 
 function useConsentSnapshot() {
   const [state, setState] = useState(visitorIdentity.snapshot);
@@ -70,6 +71,11 @@ function PrivacySheet({ visible, initial, editing, onOpen, onClose, onDone, curr
   const { height } = useWindowDimensions();
   const [draft, setDraft] = useState(current);
   const [policyOpen, setPolicyOpen] = useState(false);
+  const preparePolicySection = useNativeSectionTracking(!initial && visible && policyOpen ? "profile_cookie_policy_reader" : null);
+  const openPolicy = () => {
+    if (!initial) preparePolicySection("profile_cookie_policy_reader");
+    setPolicyOpen(true);
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const savingRef = useRef(false);
@@ -115,7 +121,7 @@ function PrivacySheet({ visible, initial, editing, onOpen, onClose, onDone, curr
         <ScrollView bounces={false} overScrollMode="never" style={styles.scroll} contentContainerStyle={styles.content}>
           <Text style={[styles.body, { color: theme.muted }]}>{details ? cookieConsentCopy.details : cookieConsentCopy.banner}</Text>
           {details ? <>
-            <Pressable accessibilityRole="link" accessibilityLabel="Cookie policy" disabled={saving} onPress={() => setPolicyOpen(true)} style={styles.policyLink}>
+            <Pressable accessibilityRole="link" accessibilityLabel="Cookie policy" disabled={saving} onPress={openPolicy} style={styles.policyLink}>
               <Text style={[styles.policyLinkText, { color: theme.dark ? "#8EB7FF" : "#004BB8" }]}>Cookie policy</Text>
             </Pressable>
             <Action label="Accept all" disabled={saving} onPress={() => void choose(true)} />
@@ -177,6 +183,11 @@ export function AnalyticsConsentControl() {
   const { theme } = useAppTheme();
   const state = useConsentSnapshot();
   const [editing, setEditing] = useState(false);
+  const preparePreferences = useNativeSectionTracking(editing ? "profile_analytics_preferences" : null);
+  const openPreferences = () => {
+    preparePreferences("profile_analytics_preferences");
+    setEditing(true);
+  };
   const enabled = state.choice === "granted";
   const status = state.reviewRequired && state.loaded ? "Review your privacy choice before optional analytics can connect." : state.error
     ? enabled ? "Analytics sharing is on, but this device is not connected. Try again." : state.pending ? "Analytics sharing is off. Withdrawal will finish when connected." : "Unable to save analytics sharing. Please try again."
@@ -186,7 +197,7 @@ export function AnalyticsConsentControl() {
 
   return <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }}>
     <Pressable accessibilityRole="button" accessibilityLabel="Manage analytics consent" disabled={!state.loaded}
-      accessibilityState={{ disabled: !state.loaded }} onPress={() => setEditing(true)} style={styles.settingsRow}>
+      accessibilityState={{ disabled: !state.loaded }} onPress={openPreferences} style={styles.settingsRow}>
       <View style={styles.flex}>
         <Text style={[styles.label, { color: theme.text }]}>Manage analytics consent</Text>
         <Text style={[styles.subtitle, { color: theme.muted }]}>{!state.loaded ? "Loading preferences…" : state.reviewRequired ? "Review your choice" : enabled ? "Optional analytics on" : "Optional analytics off"}</Text>

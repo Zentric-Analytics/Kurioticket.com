@@ -4,7 +4,7 @@ import { applicationMetadata } from "@/lib/application-source";
 import { handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffEvidenceRow } from "./adminHandoffEvidence";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { eligibleGuestVisitorWhere, eligibleLinkedVisitorWhere } from "@/lib/adminIdentityJourney";
-import { isJourneySourcePath, journeySourcePath } from "@/lib/search-journey";
+import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { classifyProviderIssue, providerSearchService } from "@/services/searchFailureDiagnostics";
 import { recordedBotSearchRows } from "./recordedBotSearchHistory";
@@ -139,11 +139,6 @@ function safeDomain(value: string) {
   } catch {
     return null;
   }
-}
-
-function safePath(value: string) {
-  const path = journeySourcePath(value);
-  return path && isJourneySourcePath(path) ? path : null;
 }
 
 function safeSource(value: Prisma.JsonValue | null) {
@@ -617,7 +612,7 @@ function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSea
     route: text(row.route, 200),
     price: row.price ? row.price.toString() : null,
     currency: text(row.currency, 12) ?? "USD",
-    sourcePage: safePath(row.sourcePage),
+    sourcePage: providerHandoffSourcePage(row.type, row.sourcePage) ?? null,
     destinationDomain: safeDomain(row.destinationUrl),
     environment,
     searchCorrelation: { kind: searchHistoryId ? "exact" : "unavailable", searchHistoryId },
@@ -988,7 +983,6 @@ export type AdminOperationalReadService = ReturnType<typeof createAdminOperation
 
 export const __adminOperationalReadCoreTest = {
   safeDomain,
-  safePath,
   safeSource,
   identity,
   attributableVisitorId,

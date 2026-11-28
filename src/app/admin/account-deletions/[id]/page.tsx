@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -45,7 +46,7 @@ function daysRemaining(scheduledAt: string) {
   return Math.ceil((new Date(scheduledAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
 }
 
-export default async function AdminAccountDeletionDetailPage({ params, searchParams }: PageProps) {
+async function AdminAccountDeletionDetailPage({ params, searchParams }: PageProps) {
   const [{ id }, query, timeZone] = await Promise.all([params, searchParams, getAdminViewerTimeZone()]);
   const result = await getAdminAccountDeletionDetail(id);
   if (result.status === "not_found") notFound();
@@ -139,3 +140,5 @@ export default async function AdminAccountDeletionDetailPage({ params, searchPar
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/account-deletions/[id]", AdminAccountDeletionDetailPage);

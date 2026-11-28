@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsRetryButton } from "@/components/admin/CmsRetryButton";
 import Link from "next/link";
 import { ContentPageFrame, ContentEmptyState } from "@/components/admin/ContentWorkspace";
@@ -10,7 +11,7 @@ import { faqCmsListNavigation } from "@/lib/adminContentNavigation";
 
 export const metadata = { title: "New Admin FAQ" };
 
-export default async function NewAdminFaqPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+async function NewAdminFaqPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const nav = faqCmsListNavigation(await searchParams);
   const summary = await getCmsContentScopeSummary("FAQ", faqCmsScope.market, faqCmsScope.locale)
     .catch(() => ({ available: false, active: false }));
@@ -34,3 +35,5 @@ export default async function NewAdminFaqPage({ searchParams }: { searchParams: 
     </ContentPageFrame>
   );
 }
+
+export default withAdminBehavioralPage("/admin/content/faqs/new", NewAdminFaqPage);

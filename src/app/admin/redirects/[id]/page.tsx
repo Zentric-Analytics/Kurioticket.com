@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -10,7 +11,7 @@ import { adminOperationalReads } from "@/services/adminOperationalReadService";
 
 export const metadata = { title: "Admin Provider Handoff Detail" };
 
-export default async function AdminHandoffDetailPage({
+async function AdminHandoffDetailPage({
   params,
   searchParams,
 }: {
@@ -99,3 +100,5 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
     </div>
   );
 }
+
+export default withAdminBehavioralPage("/admin/redirects/[id]", AdminHandoffDetailPage);

@@ -6,6 +6,8 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { sourceActivitySeek } from "./adminIdentityActivity";
+import { pageViewInfo } from "./pageViewCatalog";
 
 type Row = Record<string, any>;
 const baseTime = new Date("2026-10-28T09:00:00.000Z");
@@ -21,7 +23,9 @@ function loadProduction(relative: string, overrides: Record<string, unknown> = {
   const requireSource = (id: string): unknown => {
     if (Object.hasOwn(overrides, id)) return overrides[id];
     if (id.startsWith("@/")) return loadProduction("src/" + id.slice(2) + ".ts", overrides);
-    if (id.startsWith(".")) return loadProduction(resolve(dirname(filename), id + ".ts"), overrides);
+    if (id.startsWith(".")) return id.endsWith(".json")
+      ? JSON.parse(readFileSync(resolve(dirname(filename), id), "utf8"))
+      : loadProduction(resolve(dirname(filename), id + ".ts"), overrides);
     throw new Error("Unmocked runtime dependency: " + id);
   };
   new Function("require", "module", "exports", "console", output)(requireSource, loadedModule, loadedModule.exports, { error() {} });
@@ -102,7 +106,7 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
       { ...sample, id: "qa-page-foreign", userId: "other-account", visitorId: "other-visitor",
         visitor: { ...visitor, id: "other-visitor", currentUserId: "other-account", identityLinks: [{ userId: "other-account" }] } },
       { ...sample, id: "qa-page-production", metadata: { ...sample.metadata, environment: "production" } },
-      { ...sample, id: "qa-page-bad-route", metadata: { ...sample.metadata, pageKey: "trips", transport: "web" } },
+      { ...sample, id: "qa-page-bad-route", metadata: { ...sample.metadata, pageKey: "notifications", transport: "web" } },
     );
   }
   const journeyRows: Row[] = [];
@@ -218,6 +222,32 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     } },
     async $queryRaw(query?: Row) {
       historyReads++;
+      if (query?.customerPageOwner) {
+        const { customerPageOwner: owner, visibility, page } = query;
+        const ownerFilter = owner.kind === "user" ? {
+          OR: [{ userId: null }, { userId: owner.id }],
+          visitor: { is: { currentUserId: owner.id, consentStatus: "GRANTED", trackingDisabledAt: null,
+            identityLinks: { some: { userId: owner.id }, none: { userId: { not: owner.id } } },
+            currentUser: { is: { status: "ACTIVE", emailVerified: { not: null } } } } },
+        } : { userId: null, visitorId: owner.id, visitor: { is: { currentUserId: null, consentStatus: "GRANTED", trackingDisabledAt: null,
+          identityLinks: { none: {} } } } };
+        const candidates = analyticsRows.filter(row => {
+          const meta = row.metadata;
+          const info = visibility.keys.includes(meta.pageKey) ? pageViewInfo(meta.pageKey) : null;
+          return row.type === "PAGE_VIEW" && row.name === "page_viewed" && meta.environment === visibility.environment
+            && matches(row, ownerFilter) && matches(row.createdAt, visibility.window)
+            && Boolean(meta.transport === "web" ? info?.webPath : meta.transport === "native" && info?.nativePath)
+            && (!visibility.transport || meta.transport === visibility.transport)
+            && (!visibility.platforms.length || visibility.platforms.includes(meta.platform));
+        });
+        const total = BigInt(candidates.length);
+        if (!page) return [{ total }];
+        const selected = await delegate("customer-pages", candidates).findMany({
+          where: sourceActivitySeek(page.cursor, "e", page.order),
+          orderBy: [{ createdAt: page.order === "oldest" ? "asc" : "desc" }, { id: "asc" }], take: page.take, skip: page.skip,
+        });
+        return page.total ? (selected.length ? selected.map(row => ({ ...row, total })) : [{ id: null, total }]) : selected;
+      }
       if (query?.activityHandoffIds) {
         const firstMatchingSearch = searchRows.find(row => row.type === handoffProduct);
         return kind === "operational" && firstMatchingSearch && query.activityHandoffIds.includes(handoffRows[0].id)
@@ -240,6 +270,7 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     "@/services/adminHandoffEvidence": { handoffEvidenceForActivitySql: (ids: string[], environment: string) => { assert.equal(environment, "staging"); assert.ok(ids.length <= 500 && ids.every(id => handoffRows.some(row => row.id === id))); return { activityHandoffIds: ids }; } },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
     "@/lib/adminIdentityDirectory": { escapePrismaContainsQuery: (value: string) => value },
+    "@/lib/adminCustomerPageHistorySql": { customerPageOwnerHistorySql: (customerPageOwner: Row, visibility: Row, page: Row | null) => ({ customerPageOwner, visibility, page }) },
   };
   const service = loadProduction("src/services/adminIdentityActivityService.ts", productionOverrides);
   return {
@@ -250,6 +281,8 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
       const unified = loadProduction("src/services/adminUnifiedActivityService.ts", {
         ...productionOverrides,
         "@/services/adminIdentityActivityService": service,
+        "@/services/adminAuditReadService": { canReadAdminAudit: async () => false },
+        "@/services/adminBehavioralPolicy": { getAdminBehavioralViewerScope: async () => null },
         "@/lib/adminGuestAccessSql": { guestAccessRecordsSql: unexpectedAccess, accessDatePredicate: unexpectedAccess },
         "@/lib/guestAccessObservation": {},
       });
@@ -460,10 +493,10 @@ for (const kind of ["guest", "user", "operational"] as const) {
 }
 
 for (const kind of ["guest", "user", "operational"] as const) {
-  test(kind + " product counts reconcile including cars and other searches", async () => {
+  test(kind + " product counts reconcile including packages and unknown products", async () => {
     const result = await setup(kind, 10, ["FLIGHT", "HOTEL", "CAR", "PACKAGE", "UNKNOWN"]).load();
     assert.equal(result.status, "ok");
-    assert.deepEqual(result.data.summary.searchProducts, { flights: 2, hotels: 2, cars: 2, other: 4 });
+    assert.deepEqual(result.data.summary.searchProducts, { flights: 2, hotels: 2, cars: 2, packages: 2, other: 2 });
     assert.equal(Object.values(result.data.summary.searchProducts).reduce((sum: number, n) => sum + Number(n), 0), result.data.summary.searches);
   });
 }
@@ -502,7 +535,7 @@ test("overview page visits retain exact totals while separate history pages matc
     const recent = summary.data.events.filter((event: Row) => event.stage === "PAGE_VIEW");
     assert.equal(recent.length, 1);
     assert.deepEqual(recent.map((row: Row) => row.id), ["e-qa-page-000000"]);
-    assert.ok(scenario.calls.some(call => call.source === "analytics" && call.take === 45));
+    assert.ok(scenario.calls.some(call => call.source === "customer-pages" && call.take === 5));
     const pageFilters = { ...allFilters, tab: "pages" };
     const full = await scenario.load(pageFilters, undefined, "all");
     assert.equal(full.data.events.length, 46);
@@ -515,7 +548,7 @@ test("overview page visits retain exact totals while separate history pages matc
       ids.push(...history.data.events.map((row: Row) => row.id));
     }
     assert.deepEqual(ids, full.data.events.map((row: Row) => row.id));
-    assert.ok(scenario.calls.some(call => call.source === "analytics" && call.skip === 40 && call.take === 20));
+    assert.ok(scenario.calls.some(call => call.source === "customer-pages" && call.skip === 40 && call.take === 20));
     const filtered = await scenario.load({ ...pageFilters, q: "Support" }, undefined, "page", { page: 1, platform: "ios" });
     assert.equal(filtered.status, "ok");
     assert.equal(filtered.data.summary.pagesVisited, 24);
@@ -690,6 +723,50 @@ test("text search matches the displayed edit, filter and sort action labels", as
       assert.equal(result.data.summary.recordedActions, 1, q);
     }
   }
+});
+
+test("share filters find both linked and unlinked observations by their displayed action", async () => {
+  const scenario = setup("guest", 1);
+  const source = scenario.records.journeys[0];
+  const canonical = { ...source, id: "qa-linked-share", type: "RESULT_SHARED",
+    metadata: { environment: "staging", action: "share_sheet_requested" } };
+  const direct = { ...scenario.records.analytics[0], id: "qa-unlinked-share", type: "SHARE", name: "share_sheet_requested",
+    metadata: { environment: "staging", product: "FLIGHT" } };
+  scenario.records.journeys.push(canonical);
+  scenario.records.analytics.push(direct, { ...direct, id: "qa-direct-linked-duplicate", metadata: {
+    ...direct.metadata, linkedJourneyId: source.journey.id, linkedSearchHistoryId: source.searchHistoryId,
+  } });
+  const result = await scenario.load({ ...allFilters, tab: "interactions", stage: "RESULT_SHARED", q: "Share sheet requested" }, undefined, "page");
+  assert.equal(result.status, "ok");
+  assert.equal(result.data.summary.recordedActions, 2);
+  assert.deepEqual(result.data.events.map((row: Row) => row.id).sort(), ["e-qa-unlinked-share", "j-qa-linked-share"]);
+  assert.ok(result.data.events.every((row: Row) => row.label === "Share sheet requested"));
+});
+
+test("the interactions tab excludes unrelated signup, support and provider-failure audits", async () => {
+  const scenario = setup("user", 1);
+  const sample = scenario.records.analytics[0];
+  const related = [
+    { type: "SAVE", name: "saved_item_confirmed", label: "Save confirmed" },
+    { type: "SHARE", name: "share_link_copied", label: "Result link copied" },
+    { type: "ALERT_CREATED", name: "price_alert_created", label: "Price alert enabled" },
+  ];
+  const unrelated = [
+    { type: "SIGNUP", name: "password_signup", label: "Account signup" },
+    { type: "SUPPORT_TICKET", name: "support_ticket_created", label: "Support ticket" },
+    { type: "PROVIDER_FAILURE", name: "provider_issue", label: "Provider issue" },
+  ];
+  scenario.records.analytics.splice(0, scenario.records.analytics.length, ...[...related, ...unrelated].map(({ type, name }) => ({
+    ...sample, id: "qa-account-event-" + name, type, name,
+  })));
+  const broad = await scenario.load({ ...allFilters, stage: "ACCOUNT_ACTIVITY" }, undefined, "page");
+  assert.equal(broad.status, "ok");
+  assert.equal(broad.data.summary.recordedActions, related.length + unrelated.length);
+  assert.deepEqual(broad.data.events.map((row: Row) => row.label).sort(), [...related, ...unrelated].map(row => row.label).sort());
+  const interactions = await scenario.load({ ...allFilters, tab: "interactions" }, undefined, "page");
+  assert.equal(interactions.status, "ok");
+  assert.equal(interactions.data.summary.recordedActions, related.length);
+  assert.deepEqual(interactions.data.events.map((row: Row) => row.label).sort(), related.map(row => row.label).sort());
 });
 
 test("invalid canonical references preserve eligible guest and account legacy actions, counts and pages", async () => {
@@ -935,11 +1012,22 @@ async function essentialWriterLinkerScenario() {
     "@/lib/prisma": { getOptionalPrisma: () => db, getPrisma: () => db },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging",
       withEnvironmentMetadata: (metadata: Row) => ({ ...metadata, environment: "staging" }) },
-    "@/services/requestActivityIdentity": { resolveRequestActivityIdentity: async () => ({ userId, visitorId: visitor.id, applicationSource: "WEB" }) },
+    "@/services/requestActivityIdentity": {
+      resolveRequestActivityIdentity: async () => ({ userId, visitorId: visitor.id, applicationSource: "WEB" }),
+      resolveObservedActivityIdentity: async (request: Request) => ({ userId,
+        visitorId: matchesBrowserActivityConfirmation(request, userId) ? visitor.id : null, applicationSource: "WEB" }),
+    },
     "@/lib/feature-controls/service": { isFeatureEnabled: async (key: string) => { assert.equal(key, "PRICE_ALERTS_ENABLED"); return true; } },
   };
   const savedService = loadProduction("src/services/savedRecentService.ts", overrides);
   const interactions = loadProduction("src/app/api/activity/interactions/route.ts", overrides);
+  const { analyticsConfirmationHeader, analyticsConfirmationVersion } = loadProduction("src/lib/visitor-consent-constants.ts");
+  const { createVisitorToken, issueBrowserActivityConfirmation, matchesBrowserActivityConfirmation, visitorCookieName } = loadProduction("src/lib/visitor-identity.ts", overrides);
+  const visitorToken = createVisitorToken();
+  const url = "https://essential.fixture/api/activity/interactions";
+  const { confirmation } = issueBrowserActivityConfirmation(new Request(url, {
+    headers: { [analyticsConfirmationHeader]: analyticsConfirmationVersion },
+  }), visitorToken, userId);
   const input = savedService.createSavedItemInputSchema.parse({ type: "flight", provider: "synthetic-partner",
     airlineName: "Synthetic Air", originAirport: "LOS", destinationAirport: "LHR",
     departureTime: "2026-12-12T10:00:00Z", arrivalTime: "2026-12-12T17:00:00Z", price: 100, currency: "USD",
@@ -947,8 +1035,9 @@ async function essentialWriterLinkerScenario() {
   const item = await savedService.createSavedItemWriter(() => db, true)(userId, input, { applicationSource: "WEB" });
   for (const action of ["saved_item_confirmed", "saved_item_removed"]) {
     if (action === "saved_item_removed") await savedService.createSavedItemRemover(() => db)(userId, { type: "flight", id: item.id }, { applicationSource: "WEB" });
-    const response = await interactions.POST(new Request("https://essential.fixture/api/activity/interactions", {
-      method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json" },
+    const response = await interactions.POST(new Request(url, {
+      method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json",
+        cookie: visitorCookieName + "=" + visitorToken, [analyticsConfirmationHeader]: confirmation.proof },
       body: JSON.stringify({ action, product: "FLIGHT", resultId: "synthetic-flight-offer", requestId, eventId: crypto.randomUUID() }),
     }));
     assert.deepEqual(await response.json(), { accepted: true });
@@ -1172,17 +1261,30 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
       return result;
     },
   };
-  const { POST } = loadProduction("src/app/api/activity/page-views/route.ts", {
+  const overrides = {
     "next/server": runtimeRequire("next/server"), zod: runtimeRequire("zod"), "node:crypto": runtimeRequire("node:crypto"),
     "@/lib/prisma": { getOptionalPrisma: () => db },
     "@/lib/guestAccessObservation": { consentedGuestAccessObservation: () => undefined },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging",
       withEnvironmentMetadata: (metadata: Row) => ({ ...metadata, environment: "staging" }) },
-    "@/services/requestActivityIdentity": { resolveRequestActivityIdentity: async () => ({ ...identity }) },
-  });
-  const send = async (eventId: string, extra?: Row) => {
-    const response = await POST(new Request("https://pages.fixture/api/activity/page-views", {
-      method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json" },
+    "@/services/requestActivityIdentity": {
+      resolveRequestActivityIdentity: async () => ({ ...identity }),
+      resolveObservedActivityIdentity: async (request: Request) => ({ ...identity,
+        visitorId: matchesBrowserActivityConfirmation(request, identity.userId) ? identity.visitorId : null }),
+    },
+  };
+  const { POST } = loadProduction("src/app/api/activity/page-views/route.ts", overrides);
+  const { analyticsConfirmationHeader, analyticsConfirmationVersion } = loadProduction("src/lib/visitor-consent-constants.ts");
+  const { createVisitorToken, issueBrowserActivityConfirmation, matchesBrowserActivityConfirmation, visitorCookieName } = loadProduction("src/lib/visitor-identity.ts", overrides);
+  const visitorToken = createVisitorToken();
+  const url = "https://pages.fixture/api/activity/page-views";
+  const send = async (eventId: string, extra?: Row, confirmedUserId = identity.userId) => {
+    const { confirmation } = issueBrowserActivityConfirmation(new Request(url, {
+      headers: { [analyticsConfirmationHeader]: analyticsConfirmationVersion },
+    }), visitorToken, confirmedUserId);
+    const response = await POST(new Request(url, {
+      method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json",
+        cookie: visitorCookieName + "=" + visitorToken, [analyticsConfirmationHeader]: confirmation.proof },
       body: JSON.stringify({ eventId, pageKey: "home", ...extra }),
     }));
     return { status: response.status, ...await response.json() };
@@ -1199,6 +1301,7 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
 
   Object.assign(visitor, { currentUserId: account.id, identityLinks: [{ userId: account.id }] });
   identity.userId = account.id;
+  assert.equal((await send(crypto.randomUUID(), undefined, null)).accepted, false);
   assert.equal((await send(guestEventId)).accepted, false);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].metadata.originalIdentity, "guest");
@@ -1212,7 +1315,7 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
   assert.equal(rows[1].metadata.interface, "customer");
   assert.equal((await send(crypto.randomUUID(), { userId: "qa-customer-subject" })).status, 400);
   assert.equal((await send(crypto.randomUUID(), { pageKey: "admin_users" })).status, 400);
-  assert.equal((await send(crypto.randomUUID(), { previousPageKey: "home_hotels" })).status, 400);
+  assert.equal((await send(crypto.randomUUID(), { previousPageKey: "notifications" })).status, 400);
   identity.visitorId = "qa-other-visitor";
   assert.deepEqual(await send(accountEventId), { status: 409, accepted: false, retryable: false });
   identity.visitorId = "qa-page-visitor";
