@@ -260,9 +260,8 @@ function toBackendParams(raw: Record<string, string | string[] | undefined>, ran
   }
 
   if (range !== "all" && range !== "custom") {
-    const window = adminRollingRange(range, now, timeZone);
-    params.set("from", window.from);
-    if (botScoped) params.set("to", window.to);
+    params.set("from", adminRollingRange(range, now, timeZone).from);
+    if (botScoped) params.set("to", now.toISOString());
   } else if (range === "custom") {
     for (const key of ["from", "to"] as const) {
       const value = raw[key];
