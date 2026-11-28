@@ -11,7 +11,8 @@ import { createAdminBehavioralPolicy, readAdminBehavioralPolicy, type ApprovedAd
 
 const template = "/admin/users/[kind]/[id]/activity";
 const sourceToTemplate = (source: string) => source.replace(/^src\/app/, "").replace(/\/page\.[jt]sx?$/, "");
-const origin = "https://behavioral.example.invalid";
+const origin = new URL(process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "https://behavioral.example.invalid").origin;
+const foreignOrigin = ["https://other.example.invalid", "https://alternate.example.invalid"].find(value => value !== origin)!;
 const firstVisit = { routeTemplate: template, eventId: "e7a68b36-6729-4a63-8b11-0bfdc7892aa1" };
 const nextEventId = "211f5fef-9468-4d82-90e0-b0afaf0b06e9";
 const activeAt = new Date("2026-11-28T09:30:00Z");
@@ -65,10 +66,10 @@ function harness(policy: ApprovedAdminBehavioralPolicy | null = authorizedPolicy
   };
 }
 
-function request(context: string, event: object = firstVisit, site = origin) {
+function request(context: string, event: object = firstVisit, site: string | null = origin) {
   return new Request(`${origin}/api/admin/behavioral-activity`, {
     method: "POST",
-    headers: { origin: site, [adminBehavioralContextHeader]: context, "Content-Type": "application/json", "Sec-CH-UA-Mobile": "?1" },
+    headers: { ...(site === null ? {} : { origin: site }), [adminBehavioralContextHeader]: context, "Content-Type": "application/json", "Sec-CH-UA-Mobile": "?1" },
     body: JSON.stringify(event),
   });
 }
@@ -155,7 +156,7 @@ test("unavailable employee policy or canonical authentication fails closed", asy
   }
 });
 
-test("requests cannot contain a subject, raw destination URL or other site's origin", async () => {
+test("requests reject missing or foreign origins, a subject and raw destination URLs", async () => {
   const h = harness();
   const proof = (await h.access.collectionScope())!.context;
   for (const payload of [
@@ -165,7 +166,8 @@ test("requests cannot contain a subject, raw destination URL or other site's ori
     { ...firstVisit, section: "activity-details&q=someone@example.invalid" },
     { ...firstVisit, eventId: "not-an-occurrence-id" },
   ]) assert.equal((await h.post(request(proof, payload))).status, 400);
-  assert.equal((await h.post(request(proof, firstVisit, "https://other.example.invalid"))).status, 403);
+  assert.equal((await h.post(request(proof, firstVisit, foreignOrigin))).status, 403);
+  assert.equal((await h.post(request(proof, firstVisit, null))).status, 403);
   assert.equal((await h.post(request(proof, { ...firstVisit, routeTemplate: "/admin/logs" }))).status, 404);
   h.setActor({ userId: "synthetic-other-actor", accountSessionId: "another-session" });
   assert.equal((await h.post(request(proof))).status, 404);
