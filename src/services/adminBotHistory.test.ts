@@ -3,8 +3,27 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { botFilters, botRecordedAccess, botRecordedVerification } from "@/lib/adminBotReport";
+import { botActivityDestination, botFilters, botRecordedAccess, botRecordedVerification } from "@/lib/adminBotReport";
 import { botHistoryWindow, botSearchNetwork, combinedBotHistory, historicalBotSearches, historicalVerificationLabel, type HistoricalBotSearch, type BotHistoryPointer } from "./adminBotHistory";
+
+test("activity history displays recorded destinations without inventing or exposing redacted resource details", () => {
+  for (const [endpoint, label] of [
+    ["/", "Homepage"], ["/flights/results", "Flight results"], ["/cars/results", "Car results"],
+    ["/robots.txt", "Robots.txt"], ["/sitemap.xml", "Sitemap"],
+    ["/_next/static/:resource", "Static resource"], ["/images/:resource", "Image resource"],
+    ["/_next/image", "Optimized image"], ["/api/cms/images/:resource", "CMS image"],
+    ["/guides/:slug", "Guide page"], ["/api/flights/search", "Flight search"],
+    ["/api/flights/nearby-fare", "Nearby flight fares"], ["/api/:restricted", "Restricted API"],
+    ["/:restricted", "Restricted page"],
+  ] as const) {
+    assert.equal(botActivityDestination(endpoint), label);
+  }
+  for (const endpoint of ["/unknown", "/images/private-file.jpg?token=secret", "/guides/private-title", "__proto__", "constructor"]) {
+    assert.equal(botActivityDestination(endpoint), "Not identified");
+  }
+  assert.equal(botActivityDestination(null), "Not recorded");
+  assert.equal(botActivityDestination(""), "Not recorded");
+});
 
 test("historical evidence is display-only, and All time has no date cutoff", () => {
   assert.equal(botFilters({ range: "all", from: "2026-11-01", to: "2026-11-02" }).window, undefined);
