@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { createProviderHandoffStore, handoffTrackingId, providerHandoffKey } from "./providerHandoffStore";
 
 test("handoff tracking accepts only opaque UUIDs without manufacturing missing search context", () => {
@@ -9,6 +10,20 @@ test("handoff tracking accepts only opaque UUIDs without manufacturing missing s
   for (const invalid of [undefined, null, "", "search-for-lagos", "/hotels?token=secret", {}, 12]) {
     assert.equal(handoffTrackingId(invalid), undefined);
   }
+});
+
+test("handoff sources preserve published client aliases and normalize reviewed product routes", () => {
+  assert.equal(providerHandoffSourcePage("flight", "flight_details"), "/flight_details");
+  assert.equal(providerHandoffSourcePage("flight", "native_flight_details"), "/native_flight_details");
+  assert.equal(providerHandoffSourcePage("hotel", "hotel_details"), "/hotel_details");
+  assert.equal(providerHandoffSourcePage("hotel", "native_hotel_details"), "/native_hotel_details");
+  assert.equal(providerHandoffSourcePage("hotel", "redirect_confirmation"), "/redirect_confirmation");
+  assert.equal(providerHandoffSourcePage("car", "car-results"), "/car-results");
+  assert.equal(providerHandoffSourcePage("car", "car-details"), "/car-details");
+  assert.equal(providerHandoffSourcePage("flight", "/flights/details/provider-result?token=private"), "/flights/details");
+  assert.equal(providerHandoffSourcePage("flight", "/hotels/details"), undefined);
+  assert.equal(providerHandoffSourcePage("hotel", "/account/customer-reference"), undefined);
+  assert.equal(providerHandoffSourcePage("hotel", { path: "/hotels/details" }), undefined);
 });
 
 test("handoff retry keys are scoped to the verified visitor or account", () => {

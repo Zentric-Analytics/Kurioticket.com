@@ -177,6 +177,28 @@ async function waitForBlockedAccountWriters(expected: number) {
   return false;
 }
 
+test("an exact eligible filter action persists the group without unknown supplier text", async () => {
+  const guest = await visitor();
+  const requestId = randomUUID();
+  const history = await search(guest.id, requestId);
+  const observations = [
+    [{ group: "stars", option: "5" }],
+    [{ group: "roomTypes", option: "provider-room:unverified name" }],
+  ] as const;
+  for (const choices of observations) {
+    assert.deepEqual(await journey.recordClientJourneyEvent({
+      visitorId: guest.id, eventId: randomUUID(), requestId, type: "SEARCH_FILTER_APPLIED",
+      sourcePage: "/hotels/results", filterGroup: "all", filterSelections: [...choices],
+    }), { accepted: true });
+  }
+  const rows = await db.journeyEvent.findMany({ where: { searchHistoryId: history.id, type: "SEARCH_FILTER_APPLIED" } });
+  assert.equal(rows.length, 2);
+  const metadata = rows.map(row => row.metadata as Record<string, unknown>);
+  assert.ok(metadata.every(row => row.filterGroup === "all"));
+  assert.deepEqual(metadata.flatMap(row => row.filterSelections ?? []), observations[0]);
+  assert.doesNotMatch(JSON.stringify(metadata), /unverified name/);
+});
+
 test("a result event arriving before deferred history is retryable and saves exactly once", async () => {
   const guest = await visitor();
   const event = {

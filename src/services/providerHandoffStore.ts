@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
-import { journeySourcePath } from "@/lib/search-journey";
+import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
@@ -14,7 +14,7 @@ export type ProviderHandoffActivity = {
   price?: number;
   currency?: string;
   destinationUrl: string;
-  sourcePage: string;
+  sourcePage?: string;
   resultId: string;
   /** Optional journey reference; never substitute the operational reference for it. */
   requestId?: string;
@@ -119,7 +119,7 @@ export function createProviderHandoffStore(
           type: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
           provider: input.provider, route: input.route, price: input.price, currency: input.currency,
           destinationUrl: input.destinationUrl, userType: input.userId ? "user" : "guest",
-          sourcePage: journeySourcePath(input.sourcePage) ?? "unknown",
+          sourcePage: providerHandoffSourcePage(input.type, input.sourcePage) ?? "unknown",
           metadata: withEnvironmentMetadata({ ...applicationMetadata(input), resultId: input.resultId, ...(requestId && (visitorId || (!operationalHotelSnapshotId && input.operationalSessionId)) ? { requestId } : {}), ...(operationalRequestId ? { operationalRequestId } : {}), ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}), ...(input.operationalSessionId ? { operationalSessionId: input.operationalSessionId, ...(Number.isSafeInteger(input.operationalSessionExpiresAtMs) ? { operationalSessionExpiresAtMs: input.operationalSessionExpiresAtMs } : {}) } : {}),
             ...(!input.userId && !visitorId && input.operationalSessionId && getPublicEnvironment() === "staging" && input.guestAccess ? { guestAccess: input.guestAccess } : {}) }),
         }, select: { id: true } });

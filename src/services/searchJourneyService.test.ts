@@ -206,6 +206,33 @@ test("wrong-visitor, unowned, and other-account searches are permanent rejection
   assert.equal(f.events.length, 0);
 });
 
+test("filter actions keep approved selections and omit unverified facet text", async () => {
+  const f = fixture();
+  const visitor = f.visitor();
+  const flight = f.search(visitor.id);
+  const hotel = f.search(visitor.id);
+  hotel.type = "HOTEL";
+  for (const [search, sourcePage, approved, unverified] of [
+    [flight, "/flight-results", [{ group: "stops", option: "twoPlus" }, { group: "toAirports", option: "JFK" }], { group: "airlines", option: "Unverified personal text" }],
+    [hotel, "/hotel-results", [{ group: "facilities", option: "wifi" }, { group: "stars", option: "5" }], { group: "roomTypes", option: "provider-room:unverified label" }],
+  ] as const) {
+    for (const filterSelections of [[...approved], [...approved, unverified]]) {
+      const response = await f.service.recordClientJourneyEvent({
+        ...client(visitor.id, search.requestId), type: "SEARCH_FILTER_APPLIED", sourcePage,
+        filterGroup: "all", filterSelections,
+      });
+      assert.deepEqual(response, { accepted: true });
+    }
+  }
+  const metadata = f.events.map(row => row.metadata as Record<string, unknown>);
+  assert.deepEqual(metadata.map(row => row.filterSelections), [
+    [{ group: "stops", option: "twoPlus" }, { group: "toAirports", option: "JFK" }], undefined,
+    [{ group: "facilities", option: "wifi" }, { group: "stars", option: "5" }], undefined,
+  ]);
+  assert.ok(metadata.every(row => row.filterGroup === "all"));
+  assert.doesNotMatch(JSON.stringify(metadata), /unverified/i);
+});
+
 test("flight details, fare and provider selections remain distinct exact-search canonical stages", async () => {
   const f = fixture();
   const visitor = f.visitor();

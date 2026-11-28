@@ -139,8 +139,8 @@ test("session lookup failure cannot manufacture account ownership", async () => 
   });
 });
 
-test("signed-in handoff journeys carry authoritative accounts and discard page query data", async () => {
-  await recordProviderHandoffActivity(request, { ...handoff, sourcePage: "/hotels/details?token=private#account" }, {
+test("signed-in handoff journeys carry authoritative accounts and only the source route template", async () => {
+  await recordProviderHandoffActivity(request, { ...handoff, sourcePage: "/hotels/details/provider-result?token=private#account" }, {
     identity: async () => ({ userId: "account-a", visitorId: "linked-visitor" }),
     redirect: async () => "redirect-123",
     event: async () => {},
@@ -151,6 +151,33 @@ test("signed-in handoff journeys carry authoritative accounts and discard page q
       return null;
     },
   });
+});
+
+test("an unrecognized source is omitted from the recorded handoff journey and log", async () => {
+  const rows: Array<{ sourcePage: string; destinationUrl: string }> = [];
+  const tx = {
+    $queryRaw: async () => [],
+    visitor: { findUnique: async () => ({ currentUserId: null, trackingDisabledAt: null, identityLinks: [], consentStatus: "GRANTED" }) },
+    redirectLog: { create: async ({ data }: { data: typeof rows[number] }) => {
+      rows.push(data);
+      return { id: "redirect-123" };
+    } },
+  };
+  type Database = NonNullable<ReturnType<Parameters<typeof createProviderHandoffStore>[0]>>;
+  const database = { $transaction: async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx) } as unknown as Database;
+  const store = createProviderHandoffStore(() => database);
+  let journeyMetadata: unknown;
+  await recordProviderHandoffActivity(request, { ...handoff, sourcePage: "/account/private-reference" }, {
+    identity: async () => ({ userId: null, visitorId: "guest-123" }),
+    redirect: store.recordRedirect,
+    event: async () => {},
+    journey: async value => { journeyMetadata = value.metadata; return null; },
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].sourcePage, "unknown");
+  assert.equal(rows[0].destinationUrl, handoff.destinationUrl);
+  assert.deepEqual(journeyMetadata, { applicationSource: "UNKNOWN", resultId: "offer-123" });
 });
 
 test("a validated handoff receipt carries exact search correlation and retries do not duplicate analytics", async () => {

@@ -2,9 +2,9 @@ import { trackAnalyticsEvent } from "@/services/analyticsService";
 import { readOperationalSearchSession, operationalSessionMetadata } from "@/lib/operationalSearchSession";
 import { applicationMetadata } from "@/lib/application-source";
 import { operationalGuestDeviceObservation } from "@/lib/operationalGuestDeviceObservation";
+import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 import { journeyEventKey, recordJourneyEvent } from "@/services/searchJourneyService";
-import { journeySourcePath } from "@/lib/search-journey";
 import { kayakHotelSnapshot, resolveHotelOperationalBinding } from "@/services/travel/hotelOperationalBinding";
 import { recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
 
@@ -65,7 +65,7 @@ export async function recordProviderHandoffActivity(
 
   const redirectLogId = receipt?.id ?? (typeof redirect === "string" ? redirect : null);
   if (redirectLogId) {
-    const sourcePage = journeySourcePath(input.sourcePage);
+    const sourcePage = providerHandoffSourcePage(input.type, input.sourcePage);
     await record.journey?.({
       ...attribution,
       type: "PROVIDER_HANDOFF_STARTED",

@@ -17,11 +17,9 @@ test("authorization happens before query validation or storage", async () => {
   assert.equal(databaseTouched, false);
 });
 
-test("safe provider helpers remove URL details and unsafe source paths", () => {
+test("safe provider domains remove URL details", () => {
   assert.equal(__adminOperationalReadCoreTest.safeDomain("https://provider.example/deal?secret=1#x"), "provider.example");
   assert.equal(__adminOperationalReadCoreTest.safeDomain("javascript:alert(1)"), null);
-  assert.equal(__adminOperationalReadCoreTest.safePath("/hotels/results?token=abc"), "/hotels/results");
-  assert.equal(__adminOperationalReadCoreTest.safePath("https://staging.kurioticket.com/hotels/results?token=abc"), null);
 });
 
 test("support source context only returns allowlisted bounded text", () => {
@@ -797,6 +795,7 @@ test("unverified and withdrawn handoff visitors never gain fabricated identities
   const unknown = handoffDto(row as never, "staging");
   assert.equal(unknown.identity.kind, "unattributed");
   assert.equal(unknown.searchCorrelation.kind, "unavailable");
+  assert.equal(unknown.sourcePage, "/hotel_details");
   const realGuest = handoffDto({
     ...row, metadata: { environment: "staging", operationalSessionId: operationalSession },
   } as never, "staging");
@@ -807,8 +806,14 @@ test("unverified and withdrawn handoff visitors never gain fabricated identities
   } as never, "staging");
   assert.equal(withdrawn.identity.kind, "unattributed");
   assert.equal(withdrawn.identity.visitorId, null);
-  const registered = handoffDto({ ...row, userId: "registered-account" } as never, "staging");
+  const registered = handoffDto({ ...row, userId: "registered-account", sourcePage: "/hotels/details/private-reference?token=secret#account" } as never,
+    "staging", "search-verified");
   assert.equal(registered.identity.kind, "registered");
+  assert.equal(registered.sourcePage, "/hotels/details");
+  assert.deepEqual(registered.searchCorrelation, { kind: "exact", searchHistoryId: "search-verified" });
+  const redacted = handoffDto({ ...row, sourcePage: "/account/private-reference" } as never, "staging", "search-verified");
+  assert.equal(redacted.sourcePage, null);
+  assert.deepEqual(redacted.searchCorrelation, registered.searchCorrelation);
 });
 
 test("unfiltered Search Activity lists and totals exclude reconciled nearby-date child rows", () => {

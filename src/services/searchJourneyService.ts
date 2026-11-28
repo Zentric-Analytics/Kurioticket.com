@@ -21,7 +21,7 @@ import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafe
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
 import { completeSearchNetworkObservation, recordedSearchNetwork } from "@/lib/searchNetworkObservation";
-import { carFilterGroups } from "@/lib/cars/carFilterPresentation";
+import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { customerPageProvenance, optionalAnalyticsPurpose, type customerObservedPlatform } from "@/lib/activityTrackingContract";
 import { customerJourneySourcePath } from "@/lib/pageViewCatalog";
 
@@ -238,9 +238,8 @@ export function createSearchJourneyService(
           && journeyDecisionSourceProduct(sourcePage) !== search.type) return { accepted: false };
         const editFields = safeJourneySearchEditFields(input.editFields, search.type);
         if (input.editFields && editFields.length !== input.editFields.length) return { accepted: false };
-        if (search.type === "CAR" && input.filterSelections?.some(choice =>
-          !carFilterGroups.some(group => group.id === choice.group && group.options.some(option => option.id === choice.option))
-        )) return { accepted: false };
+        const filterSelections = safeJourneyFilterSelections(input.filterSelections, search.type);
+        if (search.type === "CAR" && input.filterSelections && !filterSelections) return { accepted: false };
         // These stages are specific to native flight navigation. Do not allow
         // other product searches to be recast as a flight action.
         if ((input.type === "FLIGHT_DETAILS_VIEWED" || input.type === "PROVIDER_DEAL_SELECTED")
@@ -260,7 +259,7 @@ export function createSearchJourneyService(
             ...(input.filterGroup ? { filterGroup: input.filterGroup } : {}),
             ...(input.sortMode ? { sortMode: input.sortMode } : {}),
             ...(input.sortChoice ? { sortChoice: input.sortChoice } : {}),
-            ...(input.filterSelections ? { filterSelections: input.filterSelections } : {}),
+            ...(filterSelections ? { filterSelections } : {}),
             ...(input.type === "SEARCH_EDIT_APPLIED" && editFields.length ? { editFields } : {}),
             ...(input.observedResult ? { observedResult: input.observedResult, observedSource: "customer_display" } : {}) },
         }, now());

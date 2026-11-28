@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     price: offer.totalPrice,
     currency: offer.currency,
     destinationUrl: destination.href,
-    sourcePage: body.sourcePage === "car-results" ? "car-results" : "car-details",
+    sourcePage: typeof body.sourcePage === "string" ? body.sourcePage : undefined,
     resultId: car.id,
     ...(handoffTrackingId(body.requestId) ? { requestId: handoffTrackingId(body.requestId) } : {}),
     ...(handoffTrackingId(body.handoffId) ? { handoffId: handoffTrackingId(body.handoffId) } : {}),

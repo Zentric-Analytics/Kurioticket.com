@@ -3,6 +3,8 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { isJourneySourcePath, journeySourcePath, safeJourneySearchEditFields } from "@/lib/search-journey";
 import { toAdminPageView } from "@/lib/adminPageView";
 import { safeObservedResult } from "@/lib/adminObservedResult";
+import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
+import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { safeAdminJourneySearchDetails } from "./adminJourneySearchDetails";
 import {
   adminJourneyProducts,
@@ -51,7 +53,8 @@ type EventRecord = {
   searchHistoryId: string | null; requestId: string | null; searchProduct: AdminJourneyProduct | null;
   origin: string | null; destination: string | null; checkIn: Date | null; checkOut: Date | null; searchQuery?: unknown;
   searchStatus: "SUCCESS" | "PARTIAL" | "FAILED" | null; resultCount: number | null; latencyMs: number | null;
-  redirectLogId: string | null; redirectProvider: string | null; route: string | null; destinationUrl: string | null;
+  redirectLogId: string | null; redirectProduct: AdminJourneyProduct | null;
+  redirectProvider: string | null; route: string | null; destinationUrl: string | null;
 };
 type SummaryRecord = {
   identities: Count; guests: Count; registered: Count; registeredAccounts: Count; journeys: Count; rawEvents: Count;
@@ -94,7 +97,7 @@ function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
         e."metadata"->>'alertTargetPrice' AS "alertTargetPrice", e."metadata"->>'alertBaselinePrice' AS "alertBaselinePrice", j."visitorId", v."currentUserId" AS "userId", j."startedAt",
         s."id" AS "searchHistoryId", s."requestId", s."type"::text AS "searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."query" AS "searchQuery", s."status"::text AS "searchStatus", s."resultCount", s."latencyMs",
-        r."id" AS "redirectLogId", r."provider" AS "redirectProvider", r."route", r."destinationUrl"
+        r."id" AS "redirectLogId", r."type"::text AS "redirectProduct", r."provider" AS "redirectProvider", r."route", r."destinationUrl"
       FROM "JourneyEvent" e
       JOIN "SearchJourney" j ON j."id" = e."journeyId"
       JOIN "Visitor" v ON v."id" = j."visitorId"
@@ -191,7 +194,7 @@ function detailSql(query: AdminJourneyQuery, journeyId: string) {
         s."visitorId", s."userId", s."startedAt",
         s."searchHistoryId", s."requestId", s."searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."searchQuery", s."searchStatus", s."resultCount", s."latencyMs",
-        NULL, NULL, NULL, NULL, a."metadata", a."userId"
+        NULL, NULL, NULL, NULL, NULL, a."metadata", a."userId"
       FROM "AnalyticsEvent" a
       JOIN exact_searches s ON s."visitorId" = a."visitorId"
         AND s."journeyId" = a."metadata"->>'linkedJourneyId'
@@ -339,14 +342,8 @@ function eventDto(row: EventRecord): AdminJourneyEvent {
     sortMode: row.type === "SEARCH_SORT_CHANGED" && ["price", "best", "fastest", "stops", "rating", "recommended", "other"].includes(row.sortMode ?? "") ? row.sortMode : null,
     sortChoice: row.type === "SEARCH_SORT_CHANGED" && ["best", "cheapest", "fastest", "stops", "bestValue", "topRated", "recommended", "lowestTotal", "price", "duration", "departure-asc", "departure-desc"].includes(row.sortChoice ?? "") ? row.sortChoice : null,
     ...(row.type === "SEARCH_EDIT_APPLIED" ? { editFields: safeJourneySearchEditFields(row.editFields, row.product ?? row.searchProduct) } : {}),
-    filterSelections: row.type === "SEARCH_FILTER_APPLIED" && Array.isArray(row.filterSelections)
-      ? row.filterSelections.slice(0, 20).flatMap((choice: unknown) => {
-          if (!choice || typeof choice !== "object" || Array.isArray(choice)) return [];
-          const entry = choice as Record<string, unknown>;
-          if (typeof entry.group !== "string" || typeof entry.option !== "string") return [];
-          if (!/^[A-Za-z][A-Za-z0-9]{0,30}$/.test(entry.group) || !/^[\p{L}\p{N} ._:+\-']{1,72}$/u.test(entry.option)) return [];
-          return [{ group: entry.group, option: entry.option }];
-        }) : null,
+    filterSelections: row.type === "SEARCH_FILTER_APPLIED"
+      ? safeJourneyFilterSelections(row.filterSelections, row.product ?? row.searchProduct) ?? null : null,
     ...(row.type === "PRICE_ALERT_CREATED" && /^(TARGET|AUTOMATIC)$/.test(row.alertMode ?? "")
       && /^[A-Z]{3}$/.test(row.alertCurrency ?? "")
       ? { alertDetails: {
@@ -359,7 +356,10 @@ function eventDto(row: EventRecord): AdminJourneyEvent {
         ? row.action as AdminJourneyEvent["action"] : null,
       resultReference: row.resultReference && /^[A-Za-z0-9._:+~=-]{1,128}$/.test(row.resultReference) ? row.resultReference : null,
     } : {}),
-    provider: text(row.provider, 100), sourcePage: safePath(row.sourcePage),
+    provider: text(row.provider, 100),
+    sourcePage: row.type === "PROVIDER_HANDOFF_STARTED"
+      ? providerHandoffSourcePage(row.redirectProduct ?? row.product, row.sourcePage) ?? null
+      : safePath(row.sourcePage),
     search: row.searchHistoryId && row.searchProduct && row.searchStatus ? {
       id: row.searchHistoryId, requestId: row.requestId, product: row.searchProduct,
       origin: text(row.origin), destination: text(row.destination), checkIn: row.checkIn?.toISOString() ?? null, checkOut: row.checkOut?.toISOString() ?? null,
