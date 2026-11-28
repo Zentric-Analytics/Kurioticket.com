@@ -52,6 +52,11 @@ export function journeyWindow(raw: JourneyDateParams, now: Date, timeZone = "UTC
     if (calendarZone && !calendar) return {};
     const from = calendar ? calendar.from.toISOString() : fromValue && activityCustomDateBound(fromValue, "from", timeZone);
     const to = calendar ? calendar.to.toISOString() : toValue && activityCustomDateBound(toValue, "to", timeZone, now);
+    const asOf = one(raw.asOf);
+    if (calendar && from && to && validActivityUtcInstant(asOf) && asOf > from && asOf <= to
+        && adminLocalDate(new Date(asOf), timeZone) === toValue) {
+      return { from, to: asOf };
+    }
     // A continuation already carries the fixed upper cutoff of a partial present day.
     const useCursorCutoff = cursor && to !== toValue && to === now.toISOString();
     return {
@@ -66,16 +71,4 @@ export function journeyWindow(raw: JourneyDateParams, now: Date, timeZone = "UTC
     : range === "90d" ? new Date(now.getTime() - 90 * dayMs).toISOString()
     : adminRollingRange(range, now, timeZone).from;
   return { from, to };
-}
-
-/** A detail opened from a partial day keeps the observed upper bound of its list. */
-export function journeyDetailCalendarWindow(raw: JourneyDateParams, now: Date, timeZone: string) {
-  const window = journeyWindow(raw, now, timeZone);
-  const asOf = one(raw.asOf);
-  if (!journeyCalendarTimeZone(raw, timeZone) || !validActivityUtcInstant(asOf) || !window.from
-      || asOf <= window.from || asOf > now.toISOString() || raw.to !== adminLocalDate(now, timeZone)
-      || adminLocalDate(new Date(asOf), timeZone) !== raw.to) {
-    return window;
-  }
-  return { ...window, to: asOf };
 }

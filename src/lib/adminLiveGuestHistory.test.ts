@@ -55,27 +55,35 @@ test("visitor and operational ownership retain their verified source without inf
   assert.equal(resolve({ ...row, liveReference: undefined, locationLabel: "Nigeria" }, [visitor]), null);
 });
 
-test("slow database reads cannot extend live presence or ownership expiry", async () => {
-  for (const phase of ["candidates", "target"] as const) {
-    let at = now;
-    const result = await resolveVerifiedLiveGuestHistory(row, "staging", now, secret, {
-      clock: () => at,
-      readCandidates: async () => {
-        if (phase === "candidates") at = new Date(+now + 90_000);
-        return [{ ...candidate, guestActivityExpiresAt: new Date(+now + 20 * 60_000) }];
-      },
-      targetEligible: async () => { at = new Date(+now + 90_000); return true; },
-    });
-    assert.equal(result, null, phase);
-  }
-  let at = now;
-  const nearExpiry = { ...candidate, guestActivityExpiresAt: new Date(+now + 1000) };
-  assert.equal(await resolveVerifiedLiveGuestHistory(row, "staging", now, secret, {
-    clock: () => at, readCandidates: async () => [nearExpiry],
-    targetEligible: async () => { at = new Date(+now + 1000); return true; },
-  }), null, "signed ownership expires during the final read");
+test("delayed authorization cannot extend old presence or expiry", async () => {
+  let at = new Date(+now + 90_000);
+  const ampleExpiry = new Date(+now + 20 * 60_000);
+  assert.equal(await resolveVerifiedLiveGuestHistory(row, [{ ...candidate, guestActivityExpiresAt: ampleExpiry }], "staging", now, secret, {
+    clock: () => at,
+    confirmTarget: async () => assert.fail("never checks an already expired roster observation"),
+  }), null);
   at = now;
-  assert.deepEqual(await resolveVerifiedLiveGuestHistory(row, "staging", now, secret, {
-    clock: () => at, readCandidates: async () => [candidate], targetEligible: async () => true,
+  assert.equal(await resolveVerifiedLiveGuestHistory(row, [{ ...candidate, guestActivityExpiresAt: ampleExpiry }], "staging", now, secret, {
+    clock: () => at,
+    confirmTarget: async () => { at = new Date(+now + 90_000); return { lastSeenAt: now, guestActivityExpiresAt: ampleExpiry }; },
+  }), null);
+  at = now;
+  const nearExpiry = { ...candidate, guestActivityExpiresAt: new Date(+now + 1000) };
+  assert.equal(await resolveVerifiedLiveGuestHistory(row, [nearExpiry], "staging", now, secret, {
+    clock: () => at,
+    confirmTarget: async () => { at = new Date(+now + 1000); return nearExpiry; },
+  }), null, "signed ownership expires during the final read");
+});
+
+test("a same-owner renewal during authorization uses its confirmed observation and lease", async () => {
+  const original = { ...candidate, guestActivityExpiresAt: new Date(+now + 1000) };
+  const confirmation = { lastSeenAt: new Date(+now + 500), guestActivityExpiresAt: new Date(+now + 60_000) };
+  let at = now;
+  assert.equal(await resolveVerifiedLiveGuestHistory(row, [original], "staging", now, secret, {
+    clock: () => at, confirmTarget: async () => confirmation,
+  }), null, "a future heartbeat cannot establish current ownership");
+  assert.deepEqual(await resolveVerifiedLiveGuestHistory(row, [original], "staging", now, secret, {
+    clock: () => at,
+    confirmTarget: async () => { at = new Date(+now + 1100); return confirmation; },
   }), { kind: "operational", id: candidate.guestActivityId });
 });

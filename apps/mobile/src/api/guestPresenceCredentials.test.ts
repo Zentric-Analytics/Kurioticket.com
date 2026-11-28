@@ -31,6 +31,26 @@ test("presence reads the exact existing guest search credential without making a
   }
 });
 
+test("a first package search supplies presence proof without changing the native package response", async () => {
+  for (const platform of ["ios", "android"]) {
+    const token = credential(platform);
+    const packageResults = { mode: "hotel-flight", status: "success", components: { flight: { results: ["fixture"] } }, packageOffers: [] };
+    const h = nativeTravelApiHarness(platform, "0.3.0", staging, async url =>
+      url.endsWith("/api/packages/search") ? Response.json(packageResults, { headers: { "X-Kt-Search-Session": token } })
+        : response(token), { registered: false });
+    const observed: Array<string | null> = [];
+    h.subscribeOperationalCredential(() => observed.push(h.existingOperationalCredential()));
+    assert.equal(h.existingOperationalCredential(), null);
+    assert.deepEqual(await h.api.searchPackages({ mode: "hotel-flight" }), packageResults);
+    const first = new Headers(h.calls[0].init.headers);
+    assert.equal(first.get("X-Kt-Search-Protocol"), "v2");
+    assert.equal(first.has("X-Kt-Search-Session"), false);
+    assert.deepEqual(observed, [token]);
+    await h.api.searchFlights({});
+    assert.equal(new Headers(h.calls[1].init.headers).get("X-Kt-Search-Session"), token);
+  }
+});
+
 test("presence cannot reuse production, legacy, expired, account-owned or wrong-platform credentials", async () => {
   const valid = credential();
   const cases = [

@@ -221,11 +221,12 @@ export function SearchPerformanceSummary({ data }: { data: OverviewData }) {
   );
 }
 
-export function AdminOverviewDashboard({ data, system, activity, incidents }: {
+export function AdminOverviewDashboard({ data, system, activity, incidents, visitorJourneysHref }: {
   data: OverviewData;
   system: SystemStatus;
   activity: AuditActivity;
   incidents: AdminAlertSnapshot | null;
+  visitorJourneysHref: string;
 }) {
   const stages = data.journeys.stages;
   const attention = summarizeAttentionRequired(data);
@@ -275,9 +276,13 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
         {/* Customer activity and actual outbound provider handoffs share the snapshot row. */}
         <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
           <AdminOverviewRangeSensitive fill>
-            <Section title="Visitor Activity" href="/admin/journeys">
+            <Section title="Visitor Activity" href={visitorJourneysHref} action={(
+              <ActivityDataInfo label="How Visitor Activity is counted">
+                Recorded events in eligible consented journeys for the selected period. Search Performance also includes operational searches.
+              </ActivityDataInfo>
+            )}>
               <div className="grid grid-cols-2 gap-1.5">
-                <MiniMetric label="Search events" value={stages.SEARCH_COMPLETED.events} />
+                <MiniMetric label="Search completions" value={stages.SEARCH_COMPLETED.events} />
                 <MiniMetric label="Results views" value={stages.RESULTS_VIEWED.events} />
                 <MiniMetric label="Offer selections" value={stages.OFFER_SELECTED.events} />
                 <MiniMetric label="Provider handoffs" value={stages.PROVIDER_HANDOFF_STARTED.events} />

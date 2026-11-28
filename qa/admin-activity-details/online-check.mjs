@@ -94,7 +94,7 @@ try {
     const metrics=card.getByTestId("activity-metric-value");
     await expect(metrics).toHaveCount(0);
     await expect(card.getByTestId("activity-events-fact")).toHaveCount(0);
-    await expect(card.getByRole("status")).toHaveText("Recorded activity history is unavailable for this temporary guest session. Current access information is shown when it can be verified.");
+    await expect(card.getByRole("status")).toHaveText("No recorded activity history could be verified for this guest session.");
     await expect(card.getByRole("link",{name:"View all activity",exact:true})).toHaveCount(0);
     const liveLayout=await layout();
     assert.deepEqual(liveLayout.facts,["First observed","Last seen"]);

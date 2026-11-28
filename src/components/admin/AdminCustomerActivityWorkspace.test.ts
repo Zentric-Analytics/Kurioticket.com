@@ -38,12 +38,13 @@ test("essential guests retain measurable actions and clearly mark unsupported me
 });
 
 test("temporary live sessions show available context without empty metrics or invented history",()=>{
-  const document=render({...common,title:"Guest session",badge:"Live session",coverage:"live",firstLabel:"First observed",firstSeenAt:null,eventCount:null,summary:null});
+  const message = "No recorded activity history could be verified for this guest session.";
+  const document=render({...common,title:"Guest session",badge:"Live session",coverage:"live",firstLabel:"First observed",firstSeenAt:null,eventCount:null,summary:null,historyMessage:message});
   assert.equal(document.querySelectorAll('[data-testid="activity-metric-value"]').length,0);
   assert.equal(document.querySelectorAll('[aria-label="Unavailable"]').length,1);
   assert.equal(document.querySelectorAll('[data-testid="activity-metric"][href]').length,0);
   assert.ok(document.querySelector('[data-testid="activity-info-grid"]'));
   assert.equal(document.querySelector('[data-testid="activity-events-fact"]'),null);
-  assert.match(document.querySelector('[role="status"]')?.textContent ?? "",/Recorded activity history is unavailable for this temporary guest session/);
+  assert.equal(document.querySelector('[role="status"]')?.textContent,message);
   assert.doesNotMatch(document.body.textContent ?? "",/Copy guest ID|Manage account|Manage guest/);
 });

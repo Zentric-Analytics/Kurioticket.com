@@ -332,6 +332,9 @@ test("observed stage metrics handle progressive ordering, repeated selections, m
 });
 
 test("environment tags isolate staging, production and unlabelled records including linked search mismatches", async () => {
+  const production = createAdminJourneyService({
+    authorize: async () => true, database: () => db, environment: () => "production", now: () => now,
+  });
   const v = await visitor();
   const j = await journey(v.id, time(9));
   for (const environment of ["staging", "production", null]) {
@@ -343,9 +346,11 @@ test("environment tags isolate staging, production and unlabelled records includ
   const unknown = await search(v.id, time(9), { query: {} });
   await event(j.id, time(9), "RESULTS_VIEWED", { searchHistoryId: unknown.id });
   assert.equal(ok(await service.summary(window(9))).rawEvents, 1);
-  assert.equal(ok(await service.summary({ ...window(9), environment: "production" })).rawEvents, 1);
+  assert.equal(ok(await production.summary(window(9))).rawEvents, 1);
   assert.equal(ok(await service.summary(window(9))).operationalSearches.total, 1);
-  assert.equal(ok(await service.summary({ ...window(9), environment: "production" })).operationalSearches.total, 2);
+  assert.equal(ok(await production.summary(window(9))).operationalSearches.total, 2);
+  assert.equal((await service.summary({ ...window(9), environment: "production" })).status, "invalid");
+  assert.equal((await production.summary({ ...window(9), environment: "staging" })).status, "invalid");
   assert.equal((await service.summary({ ...window(9), environment: "all" })).status, "invalid");
 });
 

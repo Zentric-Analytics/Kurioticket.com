@@ -1,6 +1,7 @@
 // Synthetic live roster only. No live provider, credential, session, or network data.
 import { buildAdminOnlineUsersSnapshot } from "@/lib/adminOnlineUsersSnapshot";
 import { adminLiveGuestReference } from "@/lib/adminLiveGuestReference";
+import { resolveVerifiedLiveGuestHistory } from "@/lib/adminLiveGuestHistory";
 const secret="synthetic-fixture-only-key-not-a-real-credential";
 export async function readAdminOnlineUsers(environment, now=new Date()) {
   const guest=(digit,platform,seconds,details)=>{
@@ -17,14 +18,27 @@ export async function readAdminOnlineUsers(environment, now=new Date()) {
   ],now);
 }
 
-// Simulate the server-only resolver decision, never adding recorded IDs to the
-// roster. Production ownership/expiry/consent checks have separate service tests.
-export async function resolveAdminLiveGuestHistory(row, environment) {
-  if (environment !== "staging" || row.kind !== "guest") return null;
+export async function readAdminOnlineUsersWithGuestActivity(environment, now=new Date()) {
+  const snapshot = await readAdminOnlineUsers(environment, now);
   const owners = [
     { source: "e", kind: "visitor", id: "qa-page-history-guest" },
     { source: "f", kind: "operational", id: "12345678-1234-4123-8123-123456789abc" },
   ];
-  const owner = owners.find(candidate => row.liveReference === adminLiveGuestReference(environment, candidate.source.repeat(64), secret));
-  return owner ? { kind: owner.kind, id: owner.id } : null;
+  const candidates = owners.flatMap(owner => {
+    const sourceId = owner.source.repeat(64);
+    const row = snapshot.rows.find(record => record.liveReference === adminLiveGuestReference(environment, sourceId, secret));
+    if (!row) return [];
+    const lastSeenAt = new Date(row.lastSeenAt);
+    return [{ sourceId, platform: row.platforms[0], lastSeenAt, guestActivityKind: owner.kind, guestActivityId: owner.id,
+      guestActivityObservedAt: lastSeenAt, guestActivityExpiresAt: new Date(+now + 60_000) }];
+  });
+  return { snapshot, candidates };
+}
+
+// Exercise the actual server-side match. Storage and final-owner checks run in PostgreSQL integration tests.
+export function resolveAdminLiveGuestHistory(row, candidates, environment, now) {
+  return resolveVerifiedLiveGuestHistory(row, candidates, environment, now, secret, {
+    clock: () => new Date(),
+    confirmTarget: async candidate => candidate,
+  });
 }

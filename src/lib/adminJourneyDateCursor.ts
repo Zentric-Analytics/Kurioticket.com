@@ -1,6 +1,6 @@
 import { decodeAdminJourneyCursor } from "@/services/adminJourneyContract";
 import { isActivityCalendarValue } from "./adminActivityDateQuery";
-import { journeyDetailCalendarWindow, journeyWindow, selectedJourneyRange, type JourneyDateParams } from "./adminJourneyDateRange";
+import { journeyWindow, selectedJourneyRange, type JourneyDateParams } from "./adminJourneyDateRange";
 import { adminLocalDate } from "./adminLocalTime";
 import { activityCursorWindow } from "./adminIdentityActivity";
 
@@ -19,7 +19,7 @@ export function resetStaleJourneyDateCursor(raw: JourneyDateParams, now: Date, t
   const range = selectedJourneyRange(raw);
   if (range !== "today" && range !== "custom") return raw;
   const selection = { ...raw, cursor: undefined, activityCursor: undefined };
-  const window = journeyId ? journeyDetailCalendarWindow(selection, now, timeZone) : journeyWindow(selection, now, timeZone);
+  const window = journeyWindow(selection, now, timeZone);
   if (range === "today" && typeof raw.activityCursor === "string" && typeof raw.from === "string"
       && window.from && raw.from !== window.from) {
     const next = { ...raw };

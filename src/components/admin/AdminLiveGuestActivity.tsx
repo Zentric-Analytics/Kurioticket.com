@@ -6,7 +6,7 @@ import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { safeLiveGuestReference } from "@/lib/guestFirstAccessObservation";
 import { resolveLiveGuestActivity } from "@/lib/adminOnlineUsersSnapshot";
 import { recordedGuestActivityHref } from "@/lib/adminLiveGuestActivityNavigation";
-import { readAdminOnlineUsers } from "@/services/adminOnlineUsersService";
+import { readAdminOnlineUsersWithGuestActivity } from "@/services/adminOnlineUsersService";
 import { resolveAdminLiveGuestHistory } from "@/services/adminLiveGuestHistoryService";
 import { AdminCustomerActivityWorkspace } from "./AdminCustomerActivityWorkspace";
 import { AdminFullActivityWorkspace, FULL_ACTIVITY_CATEGORIES } from "./AdminFullActivityWorkspace";
@@ -18,7 +18,7 @@ import { activityHref } from "@/lib/adminIdentityActivity";
 const platformNames = {desktop_web:"Desktop web",mobile_web:"Mobile web",ios:"iOS app",android:"Android app",unclassified:"Unknown"};
 const linkClass = "focus-ring inline-flex items-center gap-1.5 text-[13px] font-medium text-[#004BB8] hover:underline";
 const unavailable = "This live guest session is no longer available or cannot be verified.";
-const historyNote = "Historical activity cannot be attributed to this temporary session. Unavailable values are not zero.";
+const historyUnavailable = "No recorded activity history could be verified for this guest session.";
 
 /** Verified recorded owners use the canonical Users Directory activity route.
  * A temporary session without that evidence retains the same visual workspace. */
@@ -37,10 +37,10 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
   const navigation = {range:"all",...(usersReturn ? {usersReturn} : {}),...(directory ? {directory} : {})};
   const overviewHref = activityHref(path,navigation,{});
   const fullHref = activityHref(path + "/all",navigation,{});
-  const snapshot = safeReference && environment === "staging" ? await readAdminOnlineUsers(environment) : null;
+  const observation = safeReference && environment === "staging" ? await readAdminOnlineUsersWithGuestActivity(environment) : null;
   const now = new Date();
-  const row = resolveLiveGuestActivity(snapshot, reference, now);
-  const history = row ? await resolveAdminLiveGuestHistory(row, environment, now) : null;
+  const row = resolveLiveGuestActivity(observation?.snapshot ?? null, reference, now);
+  const history = row && observation ? await resolveAdminLiveGuestHistory(row, observation.candidates, environment, now) : null;
   const recordedHref = history ? recordedGuestActivityHref(history.id, full, input) : null;
   // redirect throws to end this route; never catch it as a failed history read.
   if (recordedHref) redirect(recordedHref);
@@ -59,7 +59,6 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
       && (input.usersReturn === undefined || Boolean(usersReturn))
       && (input.directory === undefined || Boolean(directory));
     const active = input.tab === "access" ? "access" : "all";
-    const historyUnavailable = "Recorded history is unavailable for this temporary guest session.";
     return <AdminFullActivityWorkspace backHref={overviewHref} title="Guest session" coverage="live"
       identityType={row ? "Live session" : "Unavailable"} prefetch={false}
       identityDetails={row && valid ? <p data-testid="live-guest-location" className="mt-1 text-[12px] text-[#475569]">Current location: {row.locationLabel ?? "Unavailable"}</p> : null}
@@ -72,7 +71,7 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
         ? {href:activityHref(path + "/all",navigation,{tab:tab.value === "access" ? "access" : null})}
         : {unavailableReason:row ? historyUnavailable : unavailable})}))}>
       {row && valid ? <>
-        <p className="text-[12px] text-[#64748B]">{historyNote} Only the current verified access is available.</p>
+        <p className="text-[12px] text-[#64748B]">{historyUnavailable}</p>
         <AdminUnifiedActivityList events={[]} access={access} timeZone={timeZone} environment={environment}/>
       </> : <p role="status" className="text-[13px] text-[#64748B]">{!row ? unavailable : "This filter is unavailable for a temporary guest session."}</p>}
       {row && !valid ? <Link prefetch={false} href={fullHref} className={linkClass}>Reset filters</Link> : null}
@@ -84,8 +83,7 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
     firstSeenAt={row?.liveAccess ? new Date(row.liveAccess.firstSeenAt) : null}
     lastSeenAt={row ? new Date(row.lastSeenAt) : null} lastSeenAvailable={Boolean(row)}
     eventCount={null} summary={null} timeZone={timeZone} periodLabel="History unavailable"
+    historyMessage={row ? historyUnavailable : unavailable}
     accessContext={row ? <AdminActivityAccessSummary access={access} timeZone={timeZone}
-      location={<p data-testid="live-guest-location" className="text-[12px] text-[#64748B]">Current location: {row.locationLabel ?? "Unavailable"}</p>}/> : null}>
-    {!row ? <p role="status" className="text-[13px] text-[#64748B]">{unavailable}</p> : null}
-  </AdminCustomerActivityWorkspace>;
+      location={<p data-testid="live-guest-location" className="text-[12px] text-[#64748B]">Current location: {row.locationLabel ?? "Unavailable"}</p>}/> : null}/>;
 }

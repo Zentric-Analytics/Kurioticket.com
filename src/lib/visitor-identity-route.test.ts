@@ -258,6 +258,16 @@ test("consent grants require explicit true and reject injected account identifie
   assert.equal(f.calls.length, 0);
 });
 
+test("native requests with revoked authorization cannot get guest consent status or grant a guest credential", async () => {
+  const f = fixture("native");
+  const auth = { authorization: "Bearer revoked" };
+  const status = await f.handlers.GET(request("GET", undefined, auth));
+  assert.deepEqual(await status.json(), { analyticsTracking: "disabled", linked: false });
+  const grant = await f.handlers.POST(request("POST", { analytics: true }, auth));
+  assert.equal(grant.status, 401);
+  assert.equal(f.calls.length, 0);
+});
+
 test("status is read-only and scoped to the authoritative current account", async () => {
   const f = fixture();
   f.setUser("account-a");
@@ -318,13 +328,23 @@ test("browser denial stops status and merge immediately while withdrawal still r
   assert.deepEqual(f.calls, [{ operation: "withdraw", value: browserToken }]);
 });
 
-test("browser denial permits explicit regrant and never changes native identity status or merging", async () => {
+test("browser denial blocks a stale grant and explicit opt-in works once the marker is cleared", async () => {
   const headers = { cookie: `${visitorCookieName}=${browserToken}; ${visitorDenialCookieName}=1` };
   const web = fixture();
-  assert.equal((await web.handlers.POST(request("POST", { analytics: true }, headers))).status, 201);
+  const denied = await web.handlers.POST(request("POST", { analytics: true }, headers));
+  assert.equal(denied.status, 409);
+  assert.deepEqual(await denied.json(), { analyticsTracking: "disabled" });
+  assert.equal(denied.headers.get("set-cookie"), null);
+  assert.equal(web.calls.length, 0);
+  assert.equal((await web.handlers.POST(request("POST", { analytics: true }, { cookie: "" }))).status, 201);
   assert.equal(web.calls[0].operation, "register");
+});
+
+test("browser denial cookies do not change native visitor operations", async () => {
+  const headers = { cookie: `${visitorCookieName}=${browserToken}; ${visitorDenialCookieName}=1` };
   const native = fixture("native");
   native.setUser("account-a");
+  assert.equal((await native.handlers.POST(request("POST", { analytics: true }, headers))).status, 201);
   assert.deepEqual(await (await native.handlers.GET(request("GET", undefined, headers))).json(), { analyticsTracking: "enabled", linked: false });
   assert.deepEqual(await (await native.handlers.MERGE(request("POST", undefined, headers))).json(), { merged: true, visitorToken: issuedToken });
 });

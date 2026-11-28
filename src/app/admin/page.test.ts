@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { compile } from "tailwindcss";
-import { overviewPeriodHref, resolveOverviewRange } from "@/lib/adminOverviewRange";
+import { overviewPeriodHref, overviewVisitorJourneysHref, resolveOverviewRange } from "@/lib/adminOverviewRange";
+import { journeyCalendarTimeZone, journeyWindow, selectedJourneyRange } from "@/lib/adminJourneyDateRange";
+import { parseAdminJourneyQuery } from "@/services/adminJourneyContract";
 
 const page = readFileSync("src/app/admin/page.tsx", "utf8");
 const dashboard = readFileSync("src/components/admin/AdminOverviewDashboard.tsx", "utf8");
@@ -180,7 +182,9 @@ test("visitor cards display exactly four real consented action-event counts", ()
   assert.doesNotMatch(visitor, /Events can repeat/);
   assert.doesNotMatch(visitor, /Handoffs are not confirmed bookings/);
   assert.doesNotMatch(visitor, /\.journeys\}/);
-  assert.match(visitor, /href="\/admin\/journeys"/);
+  assert.match(visitor, /href=\{visitorJourneysHref\}/);
+  assert.match(visitor, /Recorded events in eligible consented journeys for the selected period/);
+  assert.match(page, /overviewVisitorJourneysHref\(reporting\.period, overview\.data\.journeys\.scope\)/);
 });
 
 test("all recorded searches are separate from consented search events", () => {
@@ -328,7 +332,6 @@ test("all summary destinations have actual administrator pages", () => {
   const destinations = [
     "/admin/users",
     "/admin/searches/activity",
-    "/admin/journeys",
     "/admin/redirects",
     "/admin/providers",
     "/admin/support",
@@ -340,6 +343,7 @@ test("all summary destinations have actual administrator pages", () => {
     assert.ok(existsSync("src/app" + href + "/page.tsx"), href + " destination must exist");
     assert.ok(dashboard.includes('href="' + href + '"'), href + " must be linked from Overview");
   }
+  assert.ok(existsSync("src/app/admin/journeys/page.tsx"));
   assert.match(dashboard, /aria-label=\{"View " \+ title \+ " details"\}/);
   assert.match(dashboard, /focus-ring/);
 });
@@ -436,6 +440,54 @@ test("reporting presets and custom UTC dates resolve to their exact bounds", () 
   const today = resolveOverviewRange({ range: "custom", from: "2026-11-17", to: "2026-11-18" }, now);
   assert.equal(today.from.toISOString(), "2026-11-17T00:00:00.000Z");
   assert.equal(today.to.toISOString(), now.toISOString());
+});
+
+test("Visitor Activity drill-down keeps the selected preset and counted window", () => {
+  const capturedAt = new Date("2026-11-24T23:45:00.000Z");
+  const openedAt = new Date("2026-11-25T00:05:00.000Z");
+  const timeZone = "Africa/Lagos";
+  for (const range of ["today", "24h", "7d", "30d", "custom"]) {
+    const reporting = resolveOverviewRange({ range, from: "2026-11-20", to: "2026-11-25" }, capturedAt, timeZone);
+    const scope = { from: reporting.from.toISOString(), to: reporting.to.toISOString() };
+    const url = new URL(overviewVisitorJourneysHref(reporting.period, scope), "https://admin.example");
+    const raw = Object.fromEntries(url.searchParams);
+    assert.equal(url.pathname, "/admin/journeys");
+    assert.equal(selectedJourneyRange(raw), range);
+    const { from, to } = { ...raw, ...journeyWindow(raw, openedAt, timeZone) };
+    assert.deepEqual({ from, to }, scope);
+  }
+});
+
+test("a custom Visitor Activity snapshot preserves its cutoff across local midnight and fall-back", () => {
+  const capturedAt = new Date("2026-11-05T04:55:00.000Z");
+  const openedAt = new Date("2026-11-05T05:05:00.000Z");
+  const timeZone = "America/New_York";
+  const reporting = resolveOverviewRange({ range: "custom", from: "2026-08-07", to: "2026-11-04" }, capturedAt, timeZone);
+  assert.equal(reporting.period.range, "custom");
+  const scope = { from: reporting.from.toISOString(), to: reporting.to.toISOString() };
+  const url = new URL(overviewVisitorJourneysHref(reporting.period, scope), "https://admin.example");
+  const raw = Object.fromEntries(url.searchParams);
+  const reopened = journeyWindow(raw, openedAt, timeZone);
+  assert.deepEqual(reopened, scope);
+  const calendarZone = journeyCalendarTimeZone(raw, timeZone);
+  assert.equal(parseAdminJourneyQuery(reopened, "list", openedAt, "staging", undefined, calendarZone).status, "ok");
+  assert.equal(parseAdminJourneyQuery(reopened, "list", openedAt, "staging").status, "invalid");
+  assert.equal(journeyWindow({ ...raw, asOf: openedAt.toISOString() }, openedAt, timeZone).to, "2026-11-05T05:00:00.000Z");
+});
+
+test("Today starts a new window at the administrator's next local midnight", () => {
+  const timeZone = "America/Los_Angeles";
+  const capturedAt = new Date("2026-11-28T07:59:59.999Z");
+  const openedAt = new Date("2026-11-28T08:00:00.001Z");
+  const reporting = resolveOverviewRange(undefined, capturedAt, timeZone);
+  const url = new URL(overviewVisitorJourneysHref(reporting.period, {
+    from: reporting.from.toISOString(), to: reporting.to.toISOString(),
+  }), "https://admin.example");
+  const raw = Object.fromEntries(url.searchParams);
+  const nextDay = resolveOverviewRange(undefined, openedAt, timeZone);
+  assert.deepEqual(journeyWindow(raw, openedAt, timeZone), {
+    from: nextDay.from.toISOString(), to: nextDay.to.toISOString(),
+  });
 });
 
 test("invalid or overly wide custom reports fall back to Today in the reporting zone with a visible error", () => {

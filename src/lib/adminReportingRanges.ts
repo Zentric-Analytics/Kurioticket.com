@@ -82,6 +82,5 @@ export function adminReportingWindowExceedsLimit(from: Date, to: Date, now: Date
   const firstDay = adminLocalDate(from, zone);
   const lastDay = adminLocalDate(new Date(to.getTime() - 1), zone);
   const bounds = adminCustomDateRange(firstDay, lastDay, now, zone);
-  if (!bounds || bounds.from.getTime() !== from.getTime() || to > bounds.to) return true;
-  return to.getTime() !== bounds.to.getTime() && lastDay !== adminLocalDate(now, zone);
+  return !bounds || bounds.from.getTime() !== from.getTime() || to > bounds.to;
 }

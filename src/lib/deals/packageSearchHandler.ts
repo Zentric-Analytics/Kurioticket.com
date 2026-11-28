@@ -3,9 +3,13 @@ import { getIncludedProducts, parseDealsSearchParams, validateDealsSearch } from
 import { searchPackage } from "@/services/travel/packageOrchestrator";
 import { isFeatureEnabled as resolveFeatureEnabled } from "@/lib/feature-controls/service";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { attachOperationalSearchSession, operationalSessionMetadata, prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { withOperationalGuestDevice } from "@/lib/operationalGuestDeviceObservation";
 import { searchCrawlerMetadata } from "@/lib/searchCrawlerGate";
+import { resolveSearchRequestId } from "@/lib/search-journey";
 import { after } from "next/server";
 import { logProviderCall, logSearchHistory } from "@/services/operationalActivityService";
+import { resolveRequestActivityIdentity } from "@/services/requestActivityIdentity";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -13,7 +17,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
 return async function POST(request: Request) {
  return withBotSearch(request, async bot => {
   const crawler = bot?.crawler ?? null;
-  const requestId = bot?.requestId ?? (request.headers.get("x-search-request-id")?.trim() || crypto.randomUUID());
+  const requestId = bot?.requestId ?? resolveSearchRequestId(request.headers.get("x-search-request-id"));
   if (!(await isFeatureEnabled("DEALS_ENABLED"))) return Response.json({ error: "Package search is temporarily unavailable.", status: "unavailable", requestId }, { status: 503, headers: noStore });
   const rate = bot ? null : checkRateLimit(`package-search:${getClientIp(request)}`, 25, 60_000);
   if (rate && !rate.allowed) return Response.json({ error: "Too many searches. Please pause for a moment.", requestId }, { status: 429, headers: noStore });
@@ -28,12 +32,14 @@ return async function POST(request: Request) {
     if (["string", "number", "boolean"].includes(typeof value)) params.set(key, String(value));
   }
   const query = parseDealsSearchParams(params);
-  if (journey === "staged" && !getIncludedProducts(query.mode).hotel) return Response.json({ error: "Hotel-first search requires a hotel component." }, { status: 400, headers: noStore });
+  const included = getIncludedProducts(query.mode);
+  if (journey === "staged" && !included.hotel) return Response.json({ error: "Hotel-first search requires a hotel component." }, { status: 400, headers: noStore });
   const errors = validateDealsSearch(query);
   if (Object.keys(errors).length) return Response.json({ error: "Package search needs more detail.", issues: errors }, { status: 400, headers: noStore });
   const started = performance.now();
   const botDenial = await bot?.reserve();
   if (botDenial) return botDenial;
+  const operationalSession = crawler ? null : prepareOperationalSearchSession(request);
   const scope = journey === "staged" ? "hotel-only" : "all";
   const result = await searchPackage(query, requestId, {}, scope, bot ? (product, providers) => {
     after(async () => {
@@ -47,20 +53,28 @@ return async function POST(request: Request) {
     });
   } : undefined);
   bot?.outcome(result.status.toUpperCase());
-  if (crawler) {
-    // Count only a completed package-search execution. Internal flight/hotel/car
-    // fan-out belongs to this one parent search, not three new bot searches.
-    after(async () => {
-      await logSearchHistory({
-        applicationSource: "BOT", userId: null, visitorId: null, requestId,
-        type: "PACKAGE", query: { mode: query.mode, ...searchCrawlerMetadata(crawler), searchPurpose: "package" },
-        resultCount: Object.values(result.components).reduce((sum, component) => sum + (component?.results.length ?? 0), 0),
-        latencyMs: Math.max(0, Math.round(performance.now() - started)),
-        status: result.status === "unavailable" ? "FAILED" : result.status === "partial" ? "PARTIAL" : "SUCCESS",
-      });
-    });
-  }
-  return Response.json(result, { headers: noStore });
+  // Attribute the parent execution once. Components already belong to it.
+  const latencyMs = Math.max(0, Math.round(performance.now() - started));
+  const flightRoute = !crawler && included.flight && scope === "all"
+    ? { origin: query.flightOriginCode, destination: query.flightDestinationCode }
+    : {};
+  after(async () => {
+    const identity = crawler
+      ? { applicationSource: "BOT" as const, userId: null, visitorId: null }
+      : await resolveRequestActivityIdentity(request, undefined, operationalSession);
+    await logSearchHistory(withOperationalGuestDevice(request, {
+      ...identity, requestId, type: "PACKAGE",
+      ...flightRoute,
+      query: {
+        mode: query.mode, ...searchCrawlerMetadata(crawler), searchPurpose: "package",
+        ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+      },
+      resultCount: Object.values(result.components).reduce((sum, component) => sum + (component?.results.length ?? 0), 0),
+      latencyMs,
+      status: result.status === "unavailable" ? "FAILED" : result.status === "partial" ? "PARTIAL" : "SUCCESS",
+    }));
+  });
+  return attachOperationalSearchSession(Response.json(result, { headers: noStore }), operationalSession);
  });
 }
 }

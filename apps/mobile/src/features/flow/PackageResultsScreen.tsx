@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
+import { randomUUID } from "expo-crypto";
 import { travelApi, type PackageSearchResponse } from "../../api/travelApi";
 import { createPackageSearch, includedProducts, packageApiPayload, packageRouteParams, validatePackageSearch, type PackageSearch } from "./packageSearchModel";
 import { buildRecentSearch, recordRecentSearchBestEffort } from "../recent/recentSearch";
@@ -46,7 +47,7 @@ export function PackageResultsScreen() {
     if (!validatePackageSearch(search)) { router.replace({ pathname: "/packages", params: { destination: search.destination } }); return; }
     const controller = new AbortController();
     setError("");
-    void travelApi.searchPackages(packageApiPayload(search), { signal: controller.signal, requestId: `mobile-package-${Date.now().toString(36)}` }).then(value => { setResponse(value); void recordRecentSearchBestEffort(buildRecentSearch("package", search)); }).catch((reason: unknown) => {
+    void travelApi.searchPackages(packageApiPayload(search), { signal: controller.signal, requestId: randomUUID() }).then(value => { setResponse(value); void recordRecentSearchBestEffort(buildRecentSearch("package", search)); }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Package search failed.");
     });
     return () => controller.abort();

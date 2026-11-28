@@ -15,10 +15,11 @@ test("journey metrics are scoped to one returned list reporting window", () => {
   assert.doesNotMatch(list, /Promise\.all\(\[\s*adminJourneys\.list/);
 });
 test("headline metrics report recorded funnel stages, not correlation as a journey stage", () => {
-  for (const key of ["RESULTS_VIEWED", "OFFER_SELECTED", "PROVIDER_HANDOFF_STARTED"]) {
+  for (const key of ["SEARCH_COMPLETED", "RESULTS_VIEWED", "OFFER_SELECTED", "PROVIDER_HANDOFF_STARTED"]) {
     assert.ok(list.includes("summary.data.stages." + key + ".events"));
   }
   assert.match(list, /Only eligible consented journeys are included/);
+  assert.match(list, /label="Distinct linked searches" value=\{summary\.data\.recordedSearches\.total\}/);
   assert.doesNotMatch(list, /<AdminMetricCard/);
 });
 test("detail back link preserves scoped filters, not an untrusted destination", () => {
@@ -125,7 +126,7 @@ test("Visitor Journeys keeps all eight records fields and the Action link visibl
   assert.doesNotMatch(list, /admin-responsive-records min-w-0 max-w-full overflow-x-auto/);
   assert.match(list, /<table className="w-full min-w-0 table-fixed text-left/);
   assert.doesNotMatch(list, /min-w-\[1060px\]/);
-  for (const name of ["Last activity", "Identity", "Products", "Providers", "Searches", "Observed stages", "Events", "Action"]) {
+  for (const name of ["Last activity", "Identity", "Products", "Providers", "Searches", "Observed stages", "Journey events", "Action"]) {
     assert.ok(list.includes(`data-label="${name}"`), `Journey rows need responsive ${name} data`);
   }
   assert.match(list, /href=\{detailHref\(journey\.id, list\.data\.scope, range, calendarDates, partialLastDay\)\}/);

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSameOriginRequest, readVisitorToken, visitorCookieName, visitorCookieOptions, visitorTrackingDenied } from "@/lib/visitor-identity";
-import type { createVisitorIdentityService } from "@/services/visitorIdentityCore";
+import { VisitorGrantWithdrawnError, type createVisitorIdentityService } from "@/services/visitorIdentityCore";
 
 const consentSchema = z.object({
   analytics: z.literal(true),
@@ -43,6 +43,9 @@ export function createIdentityHandlers({ transport, authenticate, identity, rate
       const token = readVisitorToken(request, transport);
       if (!token) return json({ analyticsTracking: "disabled", linked: false });
       const account = await authenticate(request);
+      if (transport === "native" && request.headers.has("authorization") && !account) {
+        return json({ analyticsTracking: "disabled", linked: false });
+      }
       return json(await identity.getAnalyticsVisitorStatus(token, account?.userId ?? null));
     } catch {
       return unavailable();
@@ -52,10 +55,15 @@ export function createIdentityHandlers({ transport, authenticate, identity, rate
   async function POST(request: Request) {
     const denied = originError(request) ?? limited(request, "consent", 10);
     if (denied) return denied;
+    // The browser clears its current refusal marker on explicit opt-in.
+    if (visitorTrackingDenied(request, transport)) return json({ analyticsTracking: "disabled" }, 409);
     const parsed = consentSchema.safeParse(await readBoundedJsonBody(request, 2048).catch(() => null));
     if (!parsed.success) return json({ error: "Analytics consent is required to enable visitor tracking." }, 400);
     try {
       const account = await authenticate(request);
+      if (transport === "native" && request.headers.has("authorization") && !account) {
+        return json({ error: "Authentication required." }, 401);
+      }
       const visitor = await identity.registerAnalyticsVisitor({
         token: readVisitorToken(request, transport),
         userId: account?.userId ?? null,
@@ -64,7 +72,8 @@ export function createIdentityHandlers({ transport, authenticate, identity, rate
       const response = json({ analyticsTracking: "enabled", ...(transport === "native" ? { visitorToken: visitor.token } : {}) }, visitor.created ? 201 : 200);
       if (transport === "web") response.cookies.set(visitorCookieName, visitor.token, visitorCookieOptions());
       return response;
-    } catch {
+    } catch (error) {
+      if (error instanceof VisitorGrantWithdrawnError) return json({ analyticsTracking: "disabled" }, 409);
       return unavailable();
     }
   }

@@ -66,6 +66,7 @@ on:
       - src/app/api/admin/users/live-refresh/**
       - src/app/admin/searches/**
       - src/app/admin/journeys/**
+      - src/services/adminJourneyCore*
       - src/lib/adminIdentityActivity*
       - src/lib/adminIdentityJourney.ts
       - src/services/adminIdentityActivityService.ts
@@ -115,6 +116,10 @@ jobs:
           src/lib/adminGuestAccessPostgres.test.ts
           src/lib/liveGuestHistoryPostgres.test.ts
           src/services/adminDeviceSessionsPostgres.test.ts
+      - name: Verify Overview and Visitor Journeys against recorded activity
+        run: >-
+          ADMIN_JOURNEYS_TEST_DATABASE_URL="$DATABASE_URL"
+          node --test --import jiti/register src/services/adminJourneyCore.postgres.test.ts
 
   customer-activity:
     name: Validate customer activity page and capture real screenshots

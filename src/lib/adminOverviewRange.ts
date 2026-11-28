@@ -37,3 +37,16 @@ export function overviewPeriodHref(period: OverviewPeriod) {
   }
   return "/admin?" + params.toString();
 }
+
+export function overviewVisitorJourneysHref(period: OverviewPeriod, scope: { from: string; to: string }) {
+  const params = new URLSearchParams({ range: period.range });
+  if (period.range === "custom") {
+    params.set("from", period.fromDate);
+    params.set("to", period.toDate);
+    params.set("asOf", scope.to);
+  } else {
+    params.set("from", scope.from);
+    params.set("to", scope.to);
+  }
+  return "/admin/journeys?" + params.toString();
+}

@@ -1,7 +1,10 @@
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { pageViewDevicePlatform, type RecordedDevicePlatform } from "@/lib/adminDevicePlatform";
 import { isJourneySourcePath, journeySourcePath } from "@/lib/search-journey";
 import { toAdminPageView } from "@/lib/adminPageView";
+import { countryCodeToCountryName, isIsoCountryCode, normalizeCountryCode } from "@/lib/geo/context";
+import { recordedGuestAccessLocation } from "@/lib/guestAccessObservation";
 import { safeAdminJourneySearchDetails } from "./adminJourneySearchDetails";
 import {
   adminJourneyProducts,
@@ -34,8 +37,11 @@ type Dependencies = {
 type Count = number | bigint;
 type JourneyRecord = {
   id: string; visitorId: string; userId: string | null;
+  userName: string | null; userEmail: string | null;
+  applicationSources: string[]; pageViewPlatforms: Array<{ platform: string | null; transport: string }> | null;
+  guestLocation: string | null; searchCountry: string | null;
   startedAt: Date; firstEventAt: Date; lastEventAt: Date;
-  products: string[]; providers: string[]; providerCount: Count; eventCount: Count; searchCount: Count;
+  products: string[]; providers: string[]; providerCount: Count; eventCount: Count; linkedPageViewCount: Count; searchCount: Count;
   searchCompleted: Count; resultsViewed: Count; flightDetailsViewed: Count; offerSelected: Count; providerDealSelected: Count; handoffStarted: Count;
 };
 type EventRecord = {
@@ -91,7 +97,9 @@ function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
         e."metadata"->>'alertTargetPrice' AS "alertTargetPrice", e."metadata"->>'alertBaselinePrice' AS "alertBaselinePrice", j."visitorId", v."currentUserId" AS "userId", j."startedAt",
         s."id" AS "searchHistoryId", s."requestId", s."type"::text AS "searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."query" AS "searchQuery", s."status"::text AS "searchStatus", s."resultCount", s."latencyMs",
-        r."id" AS "redirectLogId", r."provider" AS "redirectProvider", r."route", r."destinationUrl"
+        r."id" AS "redirectLogId", r."provider" AS "redirectProvider", r."route", r."destinationUrl",
+        coalesce(nullif(e."metadata"->>'applicationSource', 'UNKNOWN'), nullif(r."metadata"->>'applicationSource', 'UNKNOWN'),
+          s."query"->>'applicationSource') AS "applicationSource", s."createdAt" AS "searchCreatedAt"
       FROM "JourneyEvent" e
       JOIN "SearchJourney" j ON j."id" = e."journeyId"
       JOIN "Visitor" v ON v."id" = j."visitorId"
@@ -164,42 +172,79 @@ function listSql(query: AdminJourneyQuery, journeyId?: string) {
       ${journeyId ? Prisma.sql`AND "id" = ${journeyId}` : Prisma.empty}
       ${cursor && !journeyId ? Prisma.sql`AND ("lastEventAt", "id") < (${new Date(cursor.at)}, ${cursor.id})` : Prisma.empty}
     ORDER BY "lastEventAt" DESC, "id" DESC LIMIT ${journeyId ? 1 : limit + 1}
-  ) SELECT p.*, ARRAY(
-    SELECT DISTINCT e."provider" FROM scoped_events e
-    WHERE e."journeyId" = p."id" AND e."provider" IS NOT NULL ORDER BY e."provider" LIMIT 10
-  ) AS "providers" FROM page p ORDER BY p."lastEventAt" DESC, p."id" DESC`;
+  ) ${linkedPageViews(scope, true)}
+  SELECT p.*, u."name" AS "userName", u."email" AS "userEmail",
+    ARRAY(
+      SELECT DISTINCT e."provider" FROM scoped_events e
+      WHERE e."journeyId" = p."id" AND e."provider" IS NOT NULL ORDER BY e."provider" LIMIT 10
+    ) AS "providers",
+    ARRAY(
+      SELECT DISTINCT e."applicationSource" FROM scoped_events e
+      WHERE e."journeyId" = p."id" AND e."applicationSource" IN ('WEB', 'IOS', 'ANDROID')
+      ORDER BY e."applicationSource"
+    ) AS "applicationSources",
+    (SELECT e."searchQuery"#>>'{searchNetwork,countryCode}' FROM scoped_events e
+      WHERE e."journeyId" = p."id" AND e."searchQuery"#>>'{searchNetwork,countryCode}' ~ '^[A-Za-z]{2}$'
+      ORDER BY e."searchCreatedAt" DESC, e."searchHistoryId" DESC LIMIT 1
+    ) AS "searchCountry",
+    (SELECT v."pageViewMetadata"#>>'{guestAccess,locationLabel}' FROM linked_page_views v
+      WHERE v."journeyId" = p."id" AND p."userId" IS NULL AND ${scope.environment} = 'staging'
+        AND v."pageViewMetadata"#>'{guestAccess,version}' = '1'::jsonb
+        AND v."pageViewMetadata"#>>'{guestAccess,locationLabel}' IS NOT NULL
+      ORDER BY v."createdAt" DESC, v."id" DESC LIMIT 1
+    ) AS "guestLocation",
+    visits."linkedPageViewCount", visits."pageViewPlatforms"
+  FROM page p LEFT JOIN "User" u ON u."id" = p."userId"
+  CROSS JOIN LATERAL (
+    SELECT count(*) AS "linkedPageViewCount",
+      jsonb_agg(DISTINCT jsonb_build_object('transport', v."pageViewMetadata"->>'transport',
+        'platform', CASE WHEN v."pageViewMetadata"->>'platform' IN (
+          'iOS app', 'iOS app (reported)', 'Android app', 'Android app (reported)',
+          'Mobile web', 'Mobile web (reported)', 'Desktop web', 'Desktop web (reported)'
+        ) THEN v."pageViewMetadata"->>'platform' END)) AS "pageViewPlatforms"
+    FROM linked_page_views v WHERE v."journeyId" = p."id"
+  ) visits
+  ORDER BY p."lastEventAt" DESC, p."id" DESC`;
 }
 
-function detailSql(query: AdminJourneyQuery, journeyId: string) {
+function linkedPageViews(scope: AdminJourneyScope, onlyPage = false) {
   // Navigation observations remain single AnalyticsEvent records. Include
   // only those with an exact canonical search link in this authorized
   // journey; never inflate the existing funnel rollups or guess a match.
-  return Prisma.sql`${scopedEvents(query.scope, journeyId)},
-    exact_searches AS (
-      SELECT DISTINCT ON ("journeyId", "searchHistoryId") *
-      FROM scoped_events WHERE "type" = 'SEARCH_COMPLETED'
-      ORDER BY "journeyId", "searchHistoryId", "createdAt", "id"
-    ), detail_events AS (
-      SELECT *, NULL::jsonb AS "pageViewMetadata", NULL::text AS "pageViewUserId" FROM scoped_events
-      UNION ALL
-      SELECT 'pv-' || a."id", s."journeyId", 'PAGE_VIEW', s."product", NULL, a."createdAt",
-        NULL, NULL, NULL, NULL::jsonb, NULL, NULL::jsonb, NULL, NULL, NULL, NULL, NULL, NULL,
-        s."visitorId", s."userId", s."startedAt",
-        s."searchHistoryId", s."requestId", s."searchProduct", s."origin", s."destination",
-        s."checkIn", s."checkOut", s."searchQuery", s."searchStatus", s."resultCount", s."latencyMs",
-        NULL, NULL, NULL, NULL, a."metadata", a."userId"
+  return Prisma.sql`, exact_searches AS (
+      SELECT DISTINCT ON (e."journeyId", e."searchHistoryId") e.*
+      FROM scoped_events e ${onlyPage ? Prisma.sql`JOIN page p ON p."id" = e."journeyId"` : Prisma.empty}
+      WHERE e."type" = 'SEARCH_COMPLETED'
+      ORDER BY e."journeyId", e."searchHistoryId", e."createdAt", e."id"
+    ), linked_page_views AS (
+      SELECT 'pv-' || a."id" AS "id", s."journeyId", a."createdAt", a."metadata" AS "pageViewMetadata",
+        a."userId" AS "pageViewUserId", s."searchHistoryId"
       FROM "AnalyticsEvent" a
       JOIN exact_searches s ON s."visitorId" = a."visitorId"
         AND s."journeyId" = a."metadata"->>'linkedJourneyId'
         AND s."searchHistoryId" = a."metadata"->>'linkedSearchHistoryId'
       WHERE a."type" = 'PAGE_VIEW' AND a."name" = 'page_viewed'
         AND (a."userId" IS NULL OR a."userId" = s."userId")
-        AND a."metadata"->>'environment' = ${query.scope.environment}
-        AND a."createdAt" >= ${new Date(query.scope.from)} AND a."createdAt" < ${new Date(query.scope.to)}
+        AND a."metadata"->>'environment' = ${scope.environment}
+        AND a."createdAt" >= ${new Date(scope.from)} AND a."createdAt" < ${new Date(scope.to)}
         AND a."metadata"->>'transport' IN ('web', 'native')
         AND ((s."product" = 'FLIGHT' AND a."metadata"->>'pageKey' IN ('flight_results', 'flight_details'))
           OR (s."product" = 'HOTEL' AND a."metadata"->>'pageKey' IN ('hotel_results', 'hotel_details'))
           OR (s."product" = 'CAR' AND a."metadata"->>'pageKey' IN ('car_results', 'car_details')))
+    )`;
+}
+
+function detailSql(query: AdminJourneyQuery, journeyId: string) {
+  return Prisma.sql`${scopedEvents(query.scope, journeyId)} ${linkedPageViews(query.scope)}, detail_events AS (
+      SELECT *, NULL::jsonb AS "pageViewMetadata", NULL::text AS "pageViewUserId" FROM scoped_events
+      UNION ALL
+      SELECT a."id", s."journeyId", 'PAGE_VIEW', s."product", NULL, a."createdAt",
+        NULL, NULL, NULL, NULL::jsonb, NULL, NULL::jsonb, NULL, NULL, NULL, NULL, NULL, NULL,
+        s."visitorId", s."userId", s."startedAt",
+        s."searchHistoryId", s."requestId", s."searchProduct", s."origin", s."destination",
+        s."checkIn", s."checkOut", s."searchQuery", s."searchStatus", s."resultCount", s."latencyMs",
+        NULL, NULL, NULL, NULL, NULL, NULL, a."pageViewMetadata", a."pageViewUserId"
+      FROM linked_page_views a JOIN exact_searches s USING ("journeyId", "searchHistoryId")
     ) SELECT * FROM detail_events
     WHERE "journeyId" = ${journeyId}
       ${query.cursor ? Prisma.sql`AND ("createdAt", "id") > (${new Date(query.cursor.at)}, ${query.cursor.id})` : Prisma.empty}
@@ -312,13 +357,35 @@ function safeDomain(value: string | null) {
   } catch { return null; }
 }
 function journeyDto(row: JourneyRecord): AdminJourneyRow {
+  const platforms = new Set<Exclude<RecordedDevicePlatform, "unknown">>();
+  for (const source of row.applicationSources) {
+    if (source === "IOS") platforms.add("ios");
+    if (source === "ANDROID") platforms.add("android");
+    if (source === "WEB") platforms.add("web");
+  }
+  for (const observation of row.pageViewPlatforms ?? []) {
+    const platform = pageViewDevicePlatform(observation.platform, observation.transport);
+    if (platform !== "unknown") platforms.add(platform);
+  }
+  // A broad transport signal cannot supply a desktop/mobile or native OS label.
+  if (platforms.has("desktop") || platforms.has("mobile")) platforms.delete("web");
+  if (platforms.has("ios") || platforms.has("android")) platforms.delete("native");
+  const country = normalizeCountryCode(row.searchCountry);
+  const guestLocation = row.userId ? null : recordedGuestAccessLocation({
+    guestSource: "consented", evidence: "page", locationLabel: row.guestLocation,
+  });
   return {
     id: row.id,
-    identity: { kind: row.userId ? "registered" : "guest", visitorId: row.visitorId, userId: row.userId },
+    identity: row.userId
+      ? { kind: "registered", visitorId: row.visitorId, userId: row.userId, name: text(row.userName), email: text(row.userEmail, 254) }
+      : { kind: "guest", visitorId: row.visitorId, userId: null, name: null, email: null },
+    platforms: [...platforms].sort(),
+    recordedLocation: guestLocation ?? (isIsoCountryCode(country) ? countryCodeToCountryName(country) ?? null : null),
     startedAt: row.startedAt.toISOString(), firstEventAt: row.firstEventAt.toISOString(), lastEventAt: row.lastEventAt.toISOString(),
     products: (row.products ?? []).filter((product): product is AdminJourneyProduct => adminJourneyProducts.includes(product as AdminJourneyProduct)),
     providers: row.providers.slice(0, 10).map(provider => text(provider, 100)).filter((provider): provider is string => Boolean(provider)),
-    providerCount: count(row.providerCount), eventCount: count(row.eventCount), searchCount: count(row.searchCount),
+    providerCount: count(row.providerCount), eventCount: count(row.eventCount),
+    linkedPageViewCount: count(row.linkedPageViewCount), searchCount: count(row.searchCount),
     stages: { SEARCH_COMPLETED: count(row.searchCompleted), RESULTS_VIEWED: count(row.resultsViewed),
       FLIGHT_DETAILS_VIEWED: count(row.flightDetailsViewed), OFFER_SELECTED: count(row.offerSelected),
       PROVIDER_DEAL_SELECTED: count(row.providerDealSelected), PROVIDER_HANDOFF_STARTED: count(row.handoffStarted) },
@@ -446,8 +513,12 @@ export function createAdminJourneyService(dependencies: Dependencies) {
     try {
       // Authorization precedes validation and storage, including for direct server-component callers.
       if (!(await dependencies.authorize())) return { status: "forbidden" };
-      const parsed = parseAdminJourneyQuery(input, kind, (dependencies.now ?? (() => new Date()))(), dependencies.environment(), journeyId, calendarTimeZone);
+      const environment = dependencies.environment();
+      const parsed = parseAdminJourneyQuery(input, kind, (dependencies.now ?? (() => new Date()))(), environment, journeyId, calendarTimeZone);
       if (parsed.status !== "ok") return parsed;
+      if (parsed.data.scope.environment !== environment) {
+        return { status: "invalid", issues: [{ field: "environment", message: "Select the current deployment environment." }] };
+      }
       const database = dependencies.database();
       if (!database) return { status: "unavailable" };
       return await database.$transaction(async tx => {

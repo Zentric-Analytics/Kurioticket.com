@@ -2,16 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prisma } from "@/generated/prisma/client";
 import { resolveOverviewRange } from "@/lib/adminOverviewRange";
-import { journeyCalendarTimeZone, journeyDetailCalendarWindow, journeyWindow } from "@/lib/adminJourneyDateRange";
+import { journeyCalendarTimeZone, journeyWindow } from "@/lib/adminJourneyDateRange";
 import { createAdminJourneyService, type AdminJourneyDatabase } from "./adminJourneyCore";
-import { parseAdminJourneyQuery } from "./adminJourneyContract";
+import { encodeAdminJourneyCursor, parseAdminJourneyQuery } from "./adminJourneyContract";
 
 const now = new Date("2026-10-22T12:00:00Z");
 const at = new Date("2026-10-22T10:00:00Z");
 function journey(id = "journey-002") {
   return {
     id, visitorId: "visitor-001", userId: null, startedAt: at, firstEventAt: at, lastEventAt: at,
-    products: ["FLIGHT"], providers: ["Example Air"], providerCount: BigInt(1), eventCount: BigInt(4), searchCount: BigInt(1),
+    userName: null, userEmail: null, applicationSources: [], pageViewPlatforms: null, guestLocation: null, searchCountry: null,
+    products: ["FLIGHT"], providers: ["Example Air"], providerCount: BigInt(1), eventCount: BigInt(4),
+    linkedPageViewCount: BigInt(0), searchCount: BigInt(1),
     searchCompleted: BigInt(1), resultsViewed: BigInt(1), flightDetailsViewed: BigInt(0), offerSelected: BigInt(1), providerDealSelected: BigInt(0), handoffStarted: BigInt(1),
   };
 }
@@ -89,6 +91,22 @@ test("strict validation rejects bad filters before a database connection is requ
   assert.equal(f.calls().databaseCalls, 0);
 });
 
+test("journey reads reject explicit and cursor-supplied cross-deployment environments before storage", async () => {
+  const f = fixture();
+  const scope = { from: "2026-10-22T00:00:00.000Z", to: now.toISOString(), environment: "production", identity: "all" } as const;
+  const cursor = encodeAdminJourneyCursor({ version: 1, kind: "list", at: at.toISOString(), id: "journey-002", scope });
+  const detailCursor = encodeAdminJourneyCursor({ version: 1, kind: "detail", at: at.toISOString(), id: "event-001", journeyId: "journey-002", scope });
+  for (const result of [
+    await f.service.list({ environment: "production" }), await f.service.list({ cursor }),
+    await f.service.detail("journey-002", { environment: "production" }), await f.service.detail("journey-002", { cursor: detailCursor }),
+    await f.service.summary({ environment: "production" }),
+  ]) {
+    assert.equal(result.status, "invalid");
+    if (result.status === "invalid") assert.equal(result.issues[0]?.field, "environment");
+  }
+  assert.equal(f.calls().databaseCalls, 0);
+});
+
 test("empty, unavailable storage, and an inaccessible journey are distinct results", async () => {
   const f = fixture();
   const empty = await f.service.list();
@@ -117,7 +135,7 @@ test("list pages expose a bounded safe DTO and continue from the last included t
   assert.equal(result.data.items.length, 1);
   assert.equal(result.data.items[0].id, "journey-002");
   assert.equal(result.data.items[0].eventCount, 4);
-  assert.deepEqual(result.data.items[0].identity, { kind: "guest", visitorId: "visitor-001", userId: null });
+  assert.deepEqual(result.data.items[0].identity, { kind: "guest", visitorId: "visitor-001", userId: null, name: null, email: null });
   assert.doesNotMatch(JSON.stringify(result), /tokenHash|metadata|private/);
   const continuation = parseAdminJourneyQuery({ cursor: result.data.nextCursor! }, "list", now, "staging");
   assert.equal(continuation.status, "ok");
@@ -127,6 +145,42 @@ test("list pages expose a bounded safe DTO and continue from the last included t
     assert.equal(continuation.data.scope.product, "FLIGHT");
   }
   assert.deepEqual(f.transactionOptions[0], { isolationLevel: "RepeatableRead", maxWait: 1000, timeout: 10000 });
+});
+
+test("resolved account fields and recorded platform/location are bounded journey projections", async () => {
+  const registered = {
+    ...journey(), userId: "account-001", userName: "  Fixture Person  ", userEmail: "fixture@example.test",
+    applicationSources: ["WEB", "ANDROID", "unrecorded"],
+    pageViewPlatforms: [{ platform: "Mobile web (reported)", transport: "web" }, { platform: "iOS app", transport: "native" }],
+    guestLocation: "Unrelated location", searchCountry: "GB", linkedPageViewCount: BigInt(2),
+  };
+  const guest = {
+    ...journey("journey-001"), userName: "Unrelated account", userEmail: "private@example.test",
+    pageViewPlatforms: [{ platform: "Desktop web (reported)", transport: "web" }],
+    guestLocation: "Lagos, Nigeria", searchCountry: "NG", linkedPageViewCount: BigInt(1),
+  };
+  const malformedGuestLocation = { ...guest, id: "journey-003", guestLocation: "Private Alpha" };
+  const f = fixture([[registered, guest, malformedGuestLocation], [registered], [event(), event("event-002")]]);
+  const list = await f.service.list();
+  assert.equal(list.status, "ok");
+  if (list.status !== "ok") return;
+  assert.deepEqual(list.data.items[0].identity, {
+    kind: "registered", visitorId: "visitor-001", userId: "account-001", name: "Fixture Person", email: "fixture@example.test",
+  });
+  assert.deepEqual(list.data.items[0].platforms, ["android", "ios", "mobile"]);
+  assert.equal(list.data.items[0].recordedLocation, "United Kingdom");
+  assert.deepEqual(list.data.items[1].platforms, ["desktop"]);
+  assert.equal(list.data.items[1].recordedLocation, "Lagos, Nigeria");
+  assert.equal(list.data.items[2].recordedLocation, "Nigeria");
+  assert.doesNotMatch(JSON.stringify(list), /Unrelated|private@example|Private Alpha/);
+  const detail = await f.service.detail("journey-002", { limit: "1" });
+  assert.equal(detail.status, "ok");
+  if (detail.status !== "ok") return;
+  assert.deepEqual(detail.data.journey, list.data.items[0]);
+  assert.equal(detail.data.journey.eventCount, 4);
+  assert.equal(detail.data.journey.linkedPageViewCount, 2);
+  assert.equal(detail.data.events.length, 1);
+  assert.ok(detail.data.nextCursor);
 });
 
 test("detail redacts URLs and metadata while keeping exact versus legacy handoff correlation explicit", async () => {
@@ -355,10 +409,10 @@ test("opening Journey details keeps the list's cutoff while the final local day 
   const zone = "America/New_York";
   const clock = new Date("2026-11-05T04:55:00.000Z");
   const selection = { range: "custom", from: "2026-08-07", to: "2026-11-04", asOf: "2026-11-05T04:45:00.000Z" };
-  assert.deepEqual(journeyDetailCalendarWindow(selection, clock, zone), {
+  assert.deepEqual(journeyWindow(selection, clock, zone), {
     from: "2026-08-07T04:00:00.000Z", to: selection.asOf,
   });
-  assert.equal(journeyDetailCalendarWindow({ ...selection, asOf: "2026-11-04T03:00:00.000Z" }, clock, zone).to, clock.toISOString());
+  assert.equal(journeyWindow({ ...selection, asOf: "2026-11-04T03:00:00.000Z" }, clock, zone).to, clock.toISOString());
 });
 
 test("All time cursor preserves consent-aware environment and original historical window", async () => {

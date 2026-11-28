@@ -129,11 +129,11 @@ test("live reference validates current presence before resolving recorded owners
   assert.match(live,/await requireAdminSession\("\/admin\/users"\)/);
   assert.match(live,/safeReference && environment === "staging"/);
   assert.match(live,/const now = new Date\(\)/);
-  assert.match(live,/resolveLiveGuestActivity\(snapshot, reference, now\)/);
-  assert.match(live,/const history = row \? await resolveAdminLiveGuestHistory\(row, environment, now\) : null/);
+  assert.match(live,/resolveLiveGuestActivity\(observation\?\.snapshot \?\? null, reference, now\)/);
+  assert.match(live,/const history = row && observation \? await resolveAdminLiveGuestHistory\(row, observation.candidates, environment, now\) : null/);
   const authentication = live.indexOf('await requireAdminSession("/admin/users")');
   const currentPresence = live.indexOf("const row = resolveLiveGuestActivity");
-  const historyResolver = live.indexOf("const history = row ? await resolveAdminLiveGuestHistory");
+  const historyResolver = live.indexOf("await resolveAdminLiveGuestHistory");
   const canonicalRedirect = live.indexOf("if (recordedHref) redirect(recordedHref)");
   assert.ok(authentication < currentPresence && currentPresence < historyResolver && historyResolver < canonicalRedirect);
   assert.match(live,/history \? recordedGuestActivityHref\(history\.id, full, input\) : null/);
@@ -145,7 +145,7 @@ test("live reference validates current presence before resolving recorded owners
   assert.match(liveOverview,/eventCount=\{null\} summary=\{null\}/);
   assert.match(liveOverview,/accessContext=\{row \? <AdminActivityAccessSummary/);
   assert.doesNotMatch(liveOverview,/allHref=|fullHref|<AdminUnifiedActivityList/, "temporary sessions must not advertise a full history they cannot provide");
-  assert.match(workspace,/summary === null \? <p role="status"[^>]*>Recorded activity history is unavailable for this temporary guest session/);
+  assert.match(workspace,/summary === null \? <p role="status"[^>]*>\{historyMessage/);
   assert.doesNotMatch(live,/loadAdminIdentityActivity|loadAdminUnifiedActivity|loadAdminGuestAccessHistory|CopyIdentityId|GuestTrackingActions/);
   assert.match(workspace,/aria-label="Unavailable"/);
 });

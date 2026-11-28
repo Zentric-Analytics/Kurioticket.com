@@ -58,7 +58,8 @@ export const adminJourneys = {
     if (!rows.length) return { status: "not_found" };
     return { status: "ok", data: {
       scope: { environment: "staging" }, nextCursor: null,
-      journey: { id, identity: {kind:"guest",visitorId:"qa-guest-activity-0001",userId:null},
+      journey: { id, identity: {kind:"guest",visitorId:"qa-guest-activity-0001",userId:null,name:null,email:null},
+        platforms: ["desktop"], recordedLocation: null, linkedPageViewCount: 0,
         startedAt: rows[0].at.toISOString(), firstEventAt: rows[0].at.toISOString(), lastEventAt: rows.at(-1).at.toISOString(),
         products: [...new Set(rows.map(row => row.product))], providers: [...new Set(rows.map(row => row.provider).filter(Boolean))],
         searchCount: rows.filter(row => row.stage === "SEARCH_COMPLETED").length, eventCount: rows.length },

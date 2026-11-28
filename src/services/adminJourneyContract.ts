@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RecordedDevicePlatform } from "@/lib/adminDevicePlatform";
 import { adminReportingWindowExceedsLimit } from "@/lib/adminReportingRanges";
 
 export const adminJourneyStages = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED"] as const;
@@ -8,7 +9,9 @@ export type AdminJourneyEventType = AdminJourneyStage | "RESULT_SAVED" | "RESULT
   | "SEARCH_EDIT_APPLIED" | "SEARCH_FILTER_APPLIED" | "SEARCH_SORT_CHANGED" | "RESULT_DETAILS_OPENED" | "RATE_DETAILS_OPENED" | "PAGE_VIEW";
 export type AdminJourneyProduct = (typeof adminJourneyProducts)[number];
 export type AdminJourneyEnvironment = "staging" | "production";
-export type AdminJourneyIdentity = { kind: "guest" | "registered"; visitorId: string; userId: string | null };
+export type AdminJourneyIdentity =
+  | { kind: "guest"; visitorId: string; userId: null; name: null; email: null }
+  | { kind: "registered"; visitorId: string; userId: string; name: string | null; email: string | null };
 export type AdminJourneyIssue = { field: string; message: string };
 
 export type AdminJourneyResult<T> =
@@ -31,6 +34,8 @@ export type AdminJourneyScope = {
 export type AdminJourneyRow = {
   id: string;
   identity: AdminJourneyIdentity;
+  platforms: Exclude<RecordedDevicePlatform, "unknown">[];
+  recordedLocation: string | null;
   startedAt: string;
   firstEventAt: string;
   lastEventAt: string;
@@ -38,6 +43,7 @@ export type AdminJourneyRow = {
   providers: string[];
   providerCount: number;
   eventCount: number;
+  linkedPageViewCount: number;
   searchCount: number;
   stages: Record<AdminJourneyStage, number>;
 };

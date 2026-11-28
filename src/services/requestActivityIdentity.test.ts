@@ -74,17 +74,16 @@ test("one verified account retains independent iOS and Android search identities
   }
 });
 
-test("a revoked native bearer cannot fall back to a different web account", async () => {
+test("a revoked native bearer cannot borrow a web account or write as a consented guest", async () => {
+  let visitorLookups = 0;
   const identity = await resolveRequestActivityIdentity(new Request("https://kurioticket.com/api/redirect", {
     headers: { authorization: "Bearer revoked", "x-kt-visitor": token },
   }), {
     web: async () => { throw new Error("must not borrow a web session"); },
     mobile: async () => null,
-    visitor: async (_value, userId) => {
-      assert.equal(userId, null, "the visitor service must reject an account-bound token without its account");
-      return null;
-    },
+    visitor: async () => { visitorLookups += 1; return "consented-guest"; },
   });
+  assert.equal(visitorLookups, 0);
   assert.deepEqual(identity, { userId: null, visitorId: null, applicationSource: "UNKNOWN" });
 });
 

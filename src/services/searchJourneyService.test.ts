@@ -173,6 +173,19 @@ test("linked visitors require their validated account and reject mixed historica
   assert.equal(f.events.length, 1);
 });
 
+test("a registered search with an unlinked credential records only operational history", async () => {
+  const f = fixture();
+  const visitor = f.visitor();
+  const requestId = randomUUID();
+  const history = await f.service.recordSearchHistory({ visitorId: visitor.id, userId: "account-a", requestId,
+    type: "FLIGHT", query: {}, resultCount: 1, latencyMs: 10, status: "SUCCESS" });
+  assert.ok(history);
+  assert.deepEqual(f.histories.map(row => [row.userId, row.visitorId]), [["account-a", null]]);
+  assert.deepEqual(await f.service.recordClientJourneyEvent({ ...client(visitor.id, requestId), userId: "account-a" }), { accepted: false });
+  assert.equal(f.events.length, 0);
+  assert.equal(f.journeys.length, 0);
+});
+
 test("wrong-visitor, unowned, and other-account searches are permanent rejections", async () => {
   const f = fixture();
   const visitor = f.visitor();

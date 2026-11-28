@@ -12,7 +12,7 @@ import { AdminReportingTimeZoneControl } from "@/components/admin/AdminSearchTim
 import { requireAdminApiSession } from "@/lib/admin";
 import { getRecentAdminActivity, getSafeSystemStatus } from "@/lib/admin-data";
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
-import { resolveOverviewRange } from "@/lib/adminOverviewRange";
+import { overviewVisitorJourneysHref, resolveOverviewRange } from "@/lib/adminOverviewRange";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { requireAdminSession } from "@/lib/auth-guards";
 import { getAdminOverview } from "@/services/adminOverviewService";
@@ -81,7 +81,8 @@ export default async function AdminPage({ searchParams }: PageProps) {
             )}
           </div>
           {overview.status === "ok" ? (
-            <AdminOverviewDashboard data={overview.data} system={system} activity={activity} incidents={incidents} />
+            <AdminOverviewDashboard data={overview.data} system={system} activity={activity} incidents={incidents}
+              visitorJourneysHref={overviewVisitorJourneysHref(reporting.period, overview.data.journeys.scope)} />
           ) : (
             <>
               <section role="status" className="border-b border-slate-200/90 py-5">

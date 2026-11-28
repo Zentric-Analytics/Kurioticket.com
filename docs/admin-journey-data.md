@@ -47,7 +47,7 @@ Parameters are strings both in the URL and when passing a plain object to the se
 | --- | --- | --- |
 | `from` | ISO timestamp with `Z` or an explicit numeric offset; inclusive | Seven days before `to` |
 | `to` | ISO timestamp with `Z` or an explicit numeric offset; exclusive; cannot be in the future | Server time at the first request |
-| `environment` | `staging` or `production`; no mixed or unknown-environment option | `getPublicEnvironment()` from existing staging-safety configuration |
+| `environment` | The configured deployment environment, `staging` or `production` | `getPublicEnvironment()` from existing staging-safety configuration |
 | `identity` | `all`, `guest`, or `registered` | `all` |
 | `visitorId` | Exact consenting visitor ID | Unfiltered |
 | `userId` | Exact current linked account ID; incompatible with `identity=guest` | Unfiltered |
@@ -65,7 +65,7 @@ The window selects **event creation timestamps**, including events in journeys t
 
 Identity filters apply to the current consented visitor/account relationship. Product, provider, and stage filters choose journeys containing an eligible matching event in that window. Each filter is an independent presence condition: a `RESULTS_VIEWED` event need not itself carry the provider found on a later handoff. After a journey matches, its detail events and summary counts include **all eligible events for that journey in the same window**, including other searches or products. These are journey-cohort filters, not event-row filters.
 
-The selected `environment` must match `JourneyEvent.metadata.environment`. Linked search rows must also match `SearchHistory.query.environment`. Existing writers add these tags using `withEnvironmentMetadata`. Unknown/unlabelled legacy events and searches are excluded from these read models. An explicit conflicting `RedirectLog.metadata.environment` also excludes the handoff. Older redirect rows lack that tag: they may appear only through an explicitly environment-tagged journey event whose visitor/account ownership checks pass. This compatibility exception does not infer search correlation. Explicitly selecting another environment never combines its records with the default environment.
+The deployment's `environment` must match `JourneyEvent.metadata.environment`. Linked search rows must also match `SearchHistory.query.environment`. Existing writers add these tags using `withEnvironmentMetadata`. Unknown/unlabelled legacy events and searches are excluded from these read models. An explicit conflicting `RedirectLog.metadata.environment` also excludes the handoff. Older redirect rows can appear through an explicitly environment-tagged journey event whose visitor/account ownership checks pass. A request or cursor naming a different deployment is rejected before storage is read.
 
 ### Cursor semantics
 
@@ -86,7 +86,7 @@ Every listed visitor must have `consentStatus=GRANTED` and `trackingDisabledAt=n
 - Search-related stages require an existing owned `SearchHistory` row. A handoff stage requires an existing owned `RedirectLog` row. Missing, inconsistent, or mixed-owner references are excluded.
 - Prior consented visitors retained during an ordinary account switch remain eligible under their original exclusive account. A rotated token by itself is not a reason to hide a valid historical account relationship.
 
-The DTO exposes internal visitor/account IDs sufficient to link to the existing admin identity view. It does not expose visitor tokens, token hashes, account credentials, raw search JSON, raw analytics metadata, full destination URLs, URL query strings, or fragments. Search summaries use explicit columns. Provider destinations are reduced to a hostname, and source pages to a bounded path. Provider previews contain at most ten names; `providerCount` identifies whether more distinct names exist.
+The DTO projects the verified linked account's name and email for authorized administrators and retains the visitor and account IDs for diagnostics. A guest row is a consented visitor. Recorded platforms come from eligible journey events, linked searches or exact linked page visits. The coarse location comes from a recorded search country or, for eligible staging guests, a verified linked page visit's permitted coarse location. The DTO excludes visitor tokens, token hashes, account credentials, IP addresses, raw search JSON, raw analytics metadata and private URLs. Provider destinations are reduced to a hostname, and source pages to a bounded path. Provider previews contain at most ten names, with `providerCount` recording the number of distinct names.
 
 These readers do not revive withdrawn identity links. The operational all-search aggregate below can include unattributed or no-longer-consented searches, but contains only counts, not identity details.
 
@@ -101,14 +101,17 @@ Type definitions live in `src/services/adminJourneyContract.ts` and can be impor
   scope: AdminJourneyScope;
   items: Array<{
     id: string;
-    identity: { kind: "guest" | "registered"; visitorId: string; userId: string | null };
+    identity: AdminJourneyIdentity; // Kind, IDs, and authorized account name/email.
+    platforms: Array<"desktop" | "mobile" | "ios" | "android" | "web" | "native">;
+    recordedLocation: string | null;
     startedAt: string;   // Stored journey start, possibly before the requested window.
     firstEventAt: string;
     lastEventAt: string; // Eligible event bounds inside the window.
     products: AdminJourneyProduct[];
     providers: string[]; // Up to ten names.
     providerCount: number;
-    eventCount: number;
+    eventCount: number; // Eligible JourneyEvent rows.
+    linkedPageViewCount: number; // Exact linked AnalyticsEvent page visits in the same window.
     searchCount: number; // Distinct linked SearchHistory IDs.
     stages: Record<AdminJourneyStage, number>; // Raw event counts, not boolean progression.
   }>;
@@ -116,7 +119,7 @@ Type definitions live in `src/services/adminJourneyContract.ts` and can be impor
 }
 ```
 
-`detail` returns `{ scope, journey, events, nextCursor }`. The `journey` has the same list-row shape and covers the whole eligible window, independent of the current event page. Each event contains its ID, observed type, timestamp, product, provider, safe source path, optional safe search summary, and optional safe handoff summary.
+`detail` returns `{ scope, journey, events, nextCursor }`. The `journey` has the same list-row shape and covers the whole eligible window, independent of the current event page. Event History displays both eligible journey events and page visits with an exact search and journey link. Its full count is `eventCount + linkedPageViewCount`. Each event contains its ID, observed type, timestamp and permitted product, provider, source, search, page visit or handoff details. Linked page visits preserve the recorded actor classification if the visitor was subsequently linked to a registered account.
 
 Search summaries contain ID, request ID, product, origin/destination, check-in/out, current status/result count/latency. Handoff summaries contain redirect ID, provider, route, destination domain, and `searchCorrelation`:
 

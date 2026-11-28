@@ -22,11 +22,21 @@ export async function lockVisitorCredential(tx: Prisma.TransactionClient, tokenH
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('visitor-identity'), hashtext(${tokenHash}))`;
 }
 
+export function hasConsentedVisitorIdentity(visitor: {
+  currentUserId: string | null;
+  consentStatus: string;
+  trackingDisabledAt: Date | null;
+  identityLinks: ReadonlyArray<{ userId: string }>;
+} | null, userId: string | null): boolean {
+  if (!visitor || visitor.consentStatus !== "GRANTED" || visitor.trackingDisabledAt !== null
+    || visitor.currentUserId !== userId) return false;
+  return userId === null
+    ? visitor.identityLinks.length === 0
+    : visitor.identityLinks.length === 1 && visitor.identityLinks[0].userId === userId;
+}
+
 /** Hold these locks until the consented activity has been written in this transaction. */
-export async function lockConsentedVisitor(
-  tx: Prisma.TransactionClient, visitorId: string, userId: string | null,
-  options?: { requireExclusiveLink: boolean },
-): Promise<boolean> {
+export async function lockConsentedVisitor(tx: Prisma.TransactionClient, visitorId: string, userId: string | null): Promise<boolean> {
   if (userId && !isEligibleVisitorAccount(await lockVisitorAccount(tx, userId))) return false;
 
   await tx.$queryRaw`SELECT "id" FROM "Visitor" WHERE "id" = ${visitorId} FOR UPDATE`;
@@ -34,10 +44,5 @@ export async function lockConsentedVisitor(
     where: { id: visitorId },
     select: { currentUserId: true, consentStatus: true, trackingDisabledAt: true, identityLinks: { select: { userId: true } } },
   });
-  return Boolean(visitor
-    && visitor.consentStatus === "GRANTED" && visitor.trackingDisabledAt === null
-    && (!visitor.currentUserId || visitor.currentUserId === userId)
-    && visitor.identityLinks.every(link => link.userId === userId)
-    && (!options?.requireExclusiveLink || userId === null
-      || (visitor.currentUserId === userId && visitor.identityLinks.length > 0)));
+  return hasConsentedVisitorIdentity(visitor, userId);
 }

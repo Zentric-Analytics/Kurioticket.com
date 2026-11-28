@@ -35,16 +35,17 @@ type Props = {
   eventCount: number | null;
   /** null means historical ownership is unavailable, not a measured zero. */
   summary: IdentityActivitySummary | null;
+  historyMessage?: string;
   metricLinks?: Partial<Record<ActivityMetricKey, string>>;
   unavailableMetrics?: Partial<Record<ActivityMetricKey, string>>;
   periodControl?: ReactNode; periodLabel?: string; accessContext?: ReactNode;
-  coverage?: ActivityCoverage; timeZone: string; children: ReactNode;
+  coverage?: ActivityCoverage; timeZone: string; children?: ReactNode;
 };
 
 /** The same identity, summary and activity hierarchy for accounts and guests. */
 export function AdminCustomerActivityWorkspace({
   backHref, backLabel = "Users", title, badge, avatar, accountStatus, identityDetails, management,
-  firstLabel, firstSeenAt, lastSeenAt, lastSeenAvailable, eventCount, summary, metricLinks = {},
+  firstLabel, firstSeenAt, lastSeenAt, lastSeenAvailable, eventCount, summary, historyMessage, metricLinks = {},
   unavailableMetrics = {}, periodControl, periodLabel = "Today", accessContext, coverage,
   timeZone, children,
 }: Props) {
@@ -89,7 +90,7 @@ export function AdminCustomerActivityWorkspace({
           </div>
           {periodControl ? <div className="w-full min-w-0 sm:w-auto sm:min-w-[300px]">{periodControl}</div> : null}
         </div>
-        {summary === null ? <p role="status" className="text-[13px] leading-6 text-[#64748B]">Recorded activity history is unavailable for this temporary guest session. Current access information is shown when it can be verified.</p> : <div data-testid="activity-metrics-grid" className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {summary === null ? <p role="status" className="text-[13px] leading-6 text-[#64748B]">{historyMessage ?? "Activity history is unavailable."}</p> : <div data-testid="activity-metrics-grid" className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {metrics.map(({key,label}) => {
             const reason = unavailableMetrics[key];
             const count = reason || summary === null ? null : summary[key] ?? (key === "pagesVisited" ? 0 : null);

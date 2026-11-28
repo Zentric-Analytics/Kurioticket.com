@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prisma } from "@/generated/prisma/client";
 import { createVisitorToken, hashVisitorToken } from "@/lib/visitor-identity";
-import { createVisitorIdentityService, type VisitorIdentityDatabase } from "./visitorIdentityCore";
+import { createVisitorIdentityService, VisitorGrantWithdrawnError, type VisitorIdentityDatabase } from "./visitorIdentityCore";
 import { retireAccountVisitors } from "./visitorAccountRetirement";
 import type { LockedVisitorAccount } from "./visitorActivityIdentity";
 
@@ -19,6 +19,7 @@ type Visitor = {
   redirectLogs: Array<{ userId: string | null }>;
   analyticsEvents: Array<{ userId: string | null }>;
 };
+type ActivityWhere = { some?: { userId: string }; none?: { userId: { not: string } } };
 type Where = {
   id?: string;
   tokenHash?: string;
@@ -27,9 +28,9 @@ type Where = {
   trackingDisabledAt?: null;
   OR?: Where[];
   identityLinks?: { none?: { userId?: { not: string } }; some?: { userId: string } };
-  searchHistory?: { some: { userId: string } };
-  redirectLogs?: { some: { userId: string } };
-  analyticsEvents?: { some: { userId: string } };
+  searchHistory?: ActivityWhere;
+  redirectLogs?: ActivityWhere;
+  analyticsEvents?: ActivityWhere;
 };
 
 function fixture() {
@@ -54,7 +55,10 @@ function fixture() {
     if (none && row.identityLinks.some(link => !none.userId || link.userId !== none.userId.not)) return false;
     if (where.identityLinks?.some && !row.identityLinks.some(link => link.userId === where.identityLinks!.some!.userId)) return false;
     for (const field of ["searchHistory", "redirectLogs", "analyticsEvents"] as const) {
-      if (where[field] && !row[field].some(activity => activity.userId === where[field]!.some.userId)) return false;
+      const some = where[field]?.some;
+      const none = where[field]?.none;
+      if (some && !row[field].some(activity => activity.userId === some.userId)) return false;
+      if (none && row[field].some(activity => activity.userId !== null && activity.userId !== none.userId.not)) return false;
     }
     return true;
   }
@@ -187,6 +191,49 @@ test("an anonymous visitor can be claimed once, and signed-out or other accounts
   assert.deepEqual(await f.service.getAnalyticsVisitorStatus(visitor.token), { analyticsTracking: "disabled", linked: false });
 });
 
+test("an authenticated grant durably links only that account before the credential can record activity", async () => {
+  const f = fixture();
+  const guest = await f.service.registerAnalyticsVisitor({ policyVersion: "v1" });
+  assert.equal(await f.service.resolveConsentedVisitorId(guest.token, null), guest.id);
+  assert.equal(await f.service.resolveConsentedVisitorId(guest.token, "account-a"), null);
+  assert.deepEqual(await f.service.getAnalyticsVisitorStatus(guest.token, "account-a"), { analyticsTracking: "disabled", linked: false });
+  f.rows()[0].searchHistory.push({ userId: null }, { userId: "account-a" });
+
+  const claimed = await f.service.registerAnalyticsVisitor({ token: guest.token, userId: "account-a", policyVersion: "v1" });
+  assert.deepEqual(claimed, { id: guest.id, token: guest.token, created: false });
+  assert.deepEqual(f.rows()[0].identityLinks, [{ userId: "account-a" }]);
+  assert.equal(f.rows()[0].consentRecords.length, 1);
+  assert.equal(await f.service.resolveConsentedVisitorId(claimed.token, "account-a"), claimed.id);
+  assert.equal(await f.service.resolveConsentedVisitorId(claimed.token, "account-b"), null);
+  assert.equal(await f.service.resolveConsentedVisitorId(claimed.token, null), null);
+
+  const otherDevice = await f.service.registerAnalyticsVisitor({ userId: "account-a" });
+  assert.notEqual(otherDevice.id, claimed.id);
+  assert.equal(await f.service.resolveConsentedVisitorId(otherDevice.token, "account-a"), otherDevice.id);
+  const switched = await f.service.registerAnalyticsVisitor({ token: claimed.token, userId: "account-b" });
+  assert.notEqual(switched.id, claimed.id);
+  assert.equal(await f.service.resolveConsentedVisitorId(switched.token, "account-b"), switched.id);
+  const signedOut = await f.service.registerAnalyticsVisitor({ token: switched.token });
+  assert.notEqual(signedOut.id, switched.id);
+  assert.equal(await f.service.resolveConsentedVisitorId(signedOut.token, null), signedOut.id);
+  assert.equal(await f.service.resolveConsentedVisitorId(signedOut.token, "account-b"), null);
+});
+
+test("new grants and legacy merges rotate a guest credential with conflicting explicit account evidence", async () => {
+  for (const source of ["searchHistory", "redirectLogs", "analyticsEvents"] as const) {
+    const f = fixture();
+    const guest = await f.service.registerAnalyticsVisitor({});
+    f.rows()[0][source].push({ userId: "account-a" });
+    const switched = await f.service.registerAnalyticsVisitor({ token: guest.token, userId: "account-b" });
+    const merged = await f.service.mergeAnalyticsVisitor({ token: guest.token, userId: "account-b", source: "SIGN_IN" });
+    assert.notEqual(switched.id, guest.id, source);
+    assert.notEqual(merged?.id, guest.id, source);
+    assert.equal(f.rows()[0].currentUserId, null, source);
+    assert.deepEqual(f.rows()[0].identityLinks, [], source);
+    assert.equal(await f.service.resolveConsentedVisitorId(switched.token, "account-b"), switched.id);
+  }
+});
+
 test("competing account claims cannot attach one visitor to both accounts", async () => {
   const f = fixture();
   const visitor = await f.service.registerAnalyticsVisitor({});
@@ -236,8 +283,13 @@ test("withdrawal disables, unlinks and records once; regrant never revives old h
   assert.deepEqual(f.rows()[0].identityLinks, []);
   assert.equal(await f.service.resolveConsentedVisitorId(visitor.token, "account-a"), null);
   assert.equal(await f.service.mergeAnalyticsVisitor({ token: visitor.token, userId: "account-b", source: "ACCOUNT_API" }), null);
-  const regranted = await f.service.registerAnalyticsVisitor({ token: visitor.token });
+  for (const userId of [null, "account-a", "account-b"]) {
+    await assert.rejects(f.service.registerAnalyticsVisitor({ token: visitor.token, userId }), VisitorGrantWithdrawnError);
+  }
+  assert.equal(f.rows().length, 1);
+  const regranted = await f.service.registerAnalyticsVisitor({ userId: "account-a" });
   assert.notEqual(regranted.id, visitor.id);
+  assert.equal(await f.service.resolveConsentedVisitorId(regranted.token, "account-a"), regranted.id);
   assert.equal(f.rows()[0].consentStatus, "WITHDRAWN");
 });
 
@@ -301,7 +353,8 @@ test("permanent deletion retires the old credential before its account links are
   assert.equal(f.rows()[0].consentRecords.filter(record => record.status === "WITHDRAWN").length, 1);
   assert.equal(await f.service.resolveConsentedVisitorId(visitor.token), null);
   assert.equal(await f.service.mergeAnalyticsVisitor({ token: visitor.token, userId: "account-b", source: "SIGN_IN" }), null);
-  const fresh = await f.service.registerAnalyticsVisitor({ token: visitor.token });
+  await assert.rejects(f.service.registerAnalyticsVisitor({ token: visitor.token }), VisitorGrantWithdrawnError);
+  const fresh = await f.service.registerAnalyticsVisitor({});
   assert.notEqual(fresh.id, visitor.id, "an explicit new grant cannot revive retired history");
 });
 

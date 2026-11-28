@@ -5,7 +5,7 @@ import { getPrisma } from "./prisma";
 import { writeGuestPresenceDetails } from "./liveGuestPresenceWrite";
 import { writeOnlinePresence } from "./onlinePresenceWrite";
 import { recheckGuestPresenceActivityIdentity, type GuestPresenceActivityIdentity } from "./guestPresenceActivityIdentity";
-import { liveGuestHistoryTargetSql, type LiveGuestHistoryCandidate } from "./adminLiveGuestHistory";
+import { liveGuestHistoryTargetSql, type LiveGuestHistoryCandidate, type LiveGuestHistoryConfirmation } from "./adminLiveGuestHistory";
 import type { OnlinePresenceHeartbeat } from "./onlinePresenceRoute";
 
 const database = process.env.GUEST_COUNTRY_TEST_DATABASE_URL;
@@ -77,7 +77,8 @@ test("PostgreSQL navigation requires exact source history and fails closed after
       await writeGuestPresenceDetails(db, heartbeat);
       const row = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId } } });
       const candidate = { ...row, platform } satisfies LiveGuestHistoryCandidate;
-      const eligible = async (at = now) => (await db.$queryRaw<Array<{ eligible: boolean }>>(liveGuestHistoryTargetSql(candidate, identity, "staging", at)))[0].eligible;
+      const confirm = async (at = now) => (await db.$queryRaw<LiveGuestHistoryConfirmation[]>(liveGuestHistoryTargetSql(candidate, identity, "staging", at)))[0];
+      const eligible = async (at = now) => Boolean(await confirm(at));
       assert.equal(await eligible(), false, "credential alone cannot redirect to nonexistent operational history");
       const applicationSource = platform === "ios" ? "IOS" : platform === "android" ? "ANDROID" : "WEB";
       const query = { environment: "staging", operationalSessionId: identity.id, applicationSource };
@@ -100,6 +101,14 @@ test("PostgreSQL navigation requires exact source history and fails closed after
       const after = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId } } });
       assert.equal(+after.lastSeenAt, +now + 1000, "canonical presence remains live");
       assert.notEqual(+after.guestActivityObservedAt!, +after.lastSeenAt);
+      const renewedAt = new Date(+now + 22_000);
+      const renewedLease = { ...identity, expiresAt: new Date(+identity.expiresAt + 22_000) };
+      await writeGuestPresenceDetails(db, { ...heartbeat, now: renewedAt, guestActivity: renewedLease });
+      assert.deepEqual(await confirm(new Date(+now + 21_000)), {
+        lastSeenAt: renewedAt, guestActivityExpiresAt: renewedLease.expiresAt,
+      }, "a same-owner heartbeat newer than the SQL call's start can be verified after the call");
+      await writeGuestPresenceDetails(db, { ...heartbeat, now: new Date(+now + 23_000), guestActivity: operational() });
+      assert.equal(await eligible(new Date(+now + 23_000)), false, "a new owner cannot take over the selected route");
     }
   } finally {
     await db.onlinePresenceSession.deleteMany({ where: { sourceId: { in: sources } } });
@@ -127,7 +136,7 @@ test("PostgreSQL visitor consent and account links invalidate navigation without
     });
     const row = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId } } });
     const candidate = { ...row, platform: "mobile_web" as const } satisfies LiveGuestHistoryCandidate;
-    const eligible = async () => (await db.$queryRaw<Array<{ eligible: boolean }>>(liveGuestHistoryTargetSql(candidate, identity, "staging", now)))[0].eligible;
+    const eligible = async () => (await db.$queryRaw<LiveGuestHistoryConfirmation[]>(liveGuestHistoryTargetSql(candidate, identity, "staging", now))).length === 1;
     assert.equal(await eligible(), true);
     assert.equal(+(await db.visitor.findUniqueOrThrow({ where: { id: visitorId } })).lastSeenAt, +earlier);
     for (const mutation of [{ consentStatus: "WITHDRAWN" as const }, { trackingDisabledAt: now }, { currentUserId: userId }]) {

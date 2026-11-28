@@ -2,12 +2,12 @@ import { Prisma } from "@/generated/prisma/client";
 import { adminLiveGuestReference } from "./adminLiveGuestReference";
 import type { OnlineIdentityRow } from "./adminOnlineUsersSnapshot";
 import { safeGuestPresenceActivityIdentity, type GuestPresenceActivityIdentity } from "./guestPresenceActivityIdentity";
-import { onlinePresenceWindowSeconds, type OnlinePresencePlatform } from "./onlinePresence";
+import { onlinePresenceWindowSeconds } from "./onlinePresence";
 import type { PublicEnvironment } from "./stagingSafety";
 
 export type LiveGuestHistoryCandidate = {
   sourceId: string;
-  platform: OnlinePresencePlatform;
+  platform: string | null;
   lastSeenAt: Date;
   guestActivityKind: string | null;
   guestActivityId: string | null;
@@ -17,25 +17,34 @@ export type LiveGuestHistoryCandidate = {
 
 export const liveGuestHistoryCandidateLimit = 20000;
 
+export type LiveGuestHistoryConfirmation = {
+  lastSeenAt: Date;
+  guestActivityExpiresAt: Date;
+};
+
 type HistoryDependencies = {
-  readCandidates: (at: Date) => Promise<LiveGuestHistoryCandidate[]>;
-  targetEligible: (candidate: LiveGuestHistoryCandidate, identity: GuestPresenceActivityIdentity, at: Date) => Promise<boolean>;
+  confirmTarget: (candidate: LiveGuestHistoryCandidate, identity: GuestPresenceActivityIdentity, at: Date) => Promise<LiveGuestHistoryConfirmation | null>;
   clock: () => Date;
 };
 
-/** Re-evaluate the live lease after both asynchronous reads. A slow database
+/** Re-evaluate the live lease after the eligibility read. A slow database
  * must not extend the presence window or a credential's signed expiry. */
 export async function resolveVerifiedLiveGuestHistory(
-  row: OnlineIdentityRow, environment: PublicEnvironment, now: Date,
+  row: OnlineIdentityRow, candidates: LiveGuestHistoryCandidate[], environment: PublicEnvironment, now: Date,
   secret: string | undefined, dependencies: HistoryDependencies,
 ): Promise<{ kind: "visitor" | "operational"; id: string } | null> {
   if (environment !== "staging" || row.kind !== "guest" || !row.liveReference || !secret) return null;
   const currentTime = () => new Date(Math.max(+now, +dependencies.clock()));
-  const candidates = await dependencies.readCandidates(currentTime());
   const readAt = currentTime();
   const match = matchLiveGuestHistory(row, candidates, environment, readAt, secret);
-  if (!match || !await dependencies.targetEligible(match.candidate, match.identity, readAt)) return null;
-  if (!matchLiveGuestHistory(row, [match.candidate], environment, currentTime(), secret)) return null;
+  if (!match) return null;
+  const confirmed = await dependencies.confirmTarget(match.candidate, match.identity, readAt);
+  if (!confirmed) return null;
+  const observedAt = currentTime();
+  const heartbeatAt = +confirmed.lastSeenAt;
+  if (!Number.isFinite(heartbeatAt) || heartbeatAt < +match.candidate.lastSeenAt || heartbeatAt > +observedAt
+      || heartbeatAt <= +observedAt - onlinePresenceWindowSeconds * 1000
+      || !safeGuestPresenceActivityIdentity({ ...match.identity, expiresAt: confirmed.guestActivityExpiresAt }, environment, observedAt)) return null;
   return { kind: match.identity.kind, id: match.identity.id };
 }
 
@@ -53,10 +62,11 @@ export function matchLiveGuestHistory(
   const matches = candidates.filter(candidate => adminLiveGuestReference(environment, candidate.sourceId, secret) === row.liveReference);
   if (matches.length !== 1) return null;
   const candidate = matches[0];
-  if (!["desktop_web", "mobile_web", "ios", "android"].includes(candidate.platform)
+  const platform = candidate.platform;
+  if ((platform !== "desktop_web" && platform !== "mobile_web" && platform !== "ios" && platform !== "android")
       || !(candidate.lastSeenAt instanceof Date) || +candidate.lastSeenAt !== lastSeen
       || !candidate.guestActivityObservedAt || +candidate.guestActivityObservedAt !== lastSeen
-      || !row.platforms.includes(candidate.platform)) return null;
+      || !row.platforms.includes(platform)) return null;
   const identity = safeGuestPresenceActivityIdentity({
     kind: candidate.guestActivityKind,
     id: candidate.guestActivityId,
@@ -65,22 +75,8 @@ export function matchLiveGuestHistory(
   return identity ? { candidate, identity } : null;
 }
 
-export function liveGuestHistoryCandidatesSql(environment: PublicEnvironment, now: Date) {
-  const cutoff = new Date(+now - onlinePresenceWindowSeconds * 1000);
-  return Prisma.sql`
-    SELECT "sourceId", "platform", "lastSeenAt", "guestActivityKind", "guestActivityId",
-      "guestActivityObservedAt", "guestActivityExpiresAt"
-    FROM "OnlinePresenceSession"
-    WHERE "environment" = ${environment} AND "accountSessionId" IS NULL
-      AND "platform" IN ('desktop_web', 'mobile_web', 'ios', 'android')
-      AND "lastSeenAt" > ${cutoff} AND "lastSeenAt" <= ${now}
-      AND "guestActivityObservedAt" = "lastSeenAt" AND "guestActivityExpiresAt" > ${now}
-    ORDER BY "lastSeenAt" DESC, "sourceId" ASC
-    LIMIT ${liveGuestHistoryCandidateLimit + 1}
-  `;
-}
-
 /** Recheck current presence and current owner eligibility in one statement.
+ * Heartbeats can renew the proof for the same owner while Admin reads it.
  * Operational guests need an actual matching web/native recorded observation;
  * they cannot be reinterpreted as visitors, accounts, bots, or another source. */
 export function liveGuestHistoryTargetSql(
@@ -109,17 +105,16 @@ export function liveGuestHistoryTargetSql(
     )
   `;
   return Prisma.sql`
-    SELECT EXISTS (
-      SELECT 1 FROM "OnlinePresenceSession" p
-      WHERE p."environment" = ${environment} AND p."sourceId" = ${candidate.sourceId}
-        AND p."accountSessionId" IS NULL AND p."platform" = ${candidate.platform}
-        AND p."platform" IN ('desktop_web', 'mobile_web', 'ios', 'android')
-        AND p."lastSeenAt" = ${candidate.lastSeenAt}
-        AND p."lastSeenAt" > ${cutoff} AND p."lastSeenAt" <= ${now}
-        AND p."guestActivityObservedAt" = p."lastSeenAt"
-        AND p."guestActivityKind" = ${identity.kind} AND p."guestActivityId" = ${identity.id}
-        AND p."guestActivityExpiresAt" = ${identity.expiresAt} AND p."guestActivityExpiresAt" > ${now}
-        AND (${owner})
-    ) AS "eligible"
+    SELECT p."lastSeenAt", p."guestActivityExpiresAt"
+    FROM "OnlinePresenceSession" p
+    WHERE p."environment" = ${environment} AND p."sourceId" = ${candidate.sourceId}
+      AND p."accountSessionId" IS NULL AND p."platform" = ${candidate.platform}
+      AND p."platform" IN ('desktop_web', 'mobile_web', 'ios', 'android')
+      AND p."lastSeenAt" >= ${candidate.lastSeenAt}
+      AND p."lastSeenAt" > ${cutoff}
+      AND p."guestActivityObservedAt" = p."lastSeenAt"
+      AND p."guestActivityKind" = ${identity.kind} AND p."guestActivityId" = ${identity.id}
+      AND p."guestActivityExpiresAt" > ${now}
+      AND (${owner})
   `;
 }

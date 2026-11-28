@@ -12,7 +12,19 @@ const search = { id: "search-1", requestId: null, product: "HOTEL" as const,
   status: "SUCCESS" as const, resultCount: 0, latencyMs: null };
 const event: AdminJourneyEvent = { id: "event-1", type: "RESULTS_VIEWED", createdAt: "2026-10-27T12:15:43.519Z",
   product: "HOTEL", provider: null, sourcePage: "/hotels/results", search, handoff: null };
-const render = (events: AdminJourneyEvent[]) => renderToStaticMarkup(createElement(JourneyEventHistory, { events }));
+const render = (events: AdminJourneyEvent[], journeyEventCount = events.length, linkedPageViewCount = 0) =>
+  renderToStaticMarkup(createElement(JourneyEventHistory, { events, journeyEventCount, linkedPageViewCount }));
+
+test("history distinguishes the scoped journey events, linked visits and current page size", () => {
+  const pageView: AdminJourneyEvent = { ...event, id: "pv-1", type: "PAGE_VIEW", pageView: {
+    label: "Hotel results", path: "/hotels/results", previousPath: null, transport: "web",
+    platform: "Mobile web", href: null, originalIdentity: "guest",
+  } };
+  const html = render([event, pageView], 2, 1);
+  assert.match(html, /3 total · 2 journey events · 1 linked page visit · 2 on this page/);
+  assert.match(html, /Recorded as a guest/);
+  assert.equal((html.match(/data-journey-event=/g) || []).length, 2);
+});
 
 test("history keeps every repeated event in supplied order in one four-column table", () => {
   const html = render([event, { ...event, id: "event-2" }, { ...event, id: "event-3" }]);

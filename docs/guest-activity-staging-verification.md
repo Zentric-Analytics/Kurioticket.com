@@ -41,14 +41,20 @@ unchanged.
   promotion take precedence. Optional-write fallback keeps presence available and
   invalidates the earlier optional observation; an exact tie advances its logical
   observation by one millisecond without allowing an account downgrade.
-- Admin navigation requires a fresh 90-second row, exact observation timestamp,
-  unexpired proof, and current source eligibility. Freshness is checked again after
-  asynchronous database reads. Target IDs remain outside the generic roster API.
+- Admin navigation reads the live row and its proof in one database statement,
+  then checks current owner eligibility. A heartbeat renewal can confirm only
+  the same owner and platform with an unexpired proof. Freshness is checked again
+  after that read. Target IDs remain outside the generic roster API.
 - The canonical Activity reader refuses an existing but ineligible Visitor before
   attempting operational lookup, preventing a source change after withdrawal.
 - Expired/stale owner tuples are cleared by bounded best-effort cleanup. Inactive
   presence rows use the existing 15-minute retention sweep. Eligibility never
   depends on cleanup succeeding or on deletion occurring at an exact deadline.
+- Package searches record one operational parent through the same search history
+  writer as flights, hotels and cars. Updated native clients use the existing
+  signed search credential and send the optional visitor reference only under
+  the usual consent rules. Package search criteria shown in history are limited
+  to the validated flight route when the execution includes flights.
 
 ## Country and device behavior
 

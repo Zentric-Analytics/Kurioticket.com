@@ -78,6 +78,8 @@ export async function resolveRequestActivityIdentity(
   }
 
   let visitorId: string | null = null;
+  // A stale native account request must not write optional activity as a guest.
+  if (userId === null && request.headers.has("authorization")) return { userId, visitorId, ...application };
   if (visitorTrackingDenied(request)) return { userId, visitorId, ...application };
   try {
     visitorId = await resolve.visitor(readVisitorToken(request), userId);

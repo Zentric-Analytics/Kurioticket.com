@@ -8,7 +8,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../src/generated/prisma/client";
 import { createSearchJourneyService } from "../src/services/searchJourneyService";
-import { createVisitorIdentityService } from "../src/services/visitorIdentityCore";
+import { createVisitorIdentityService, VisitorGrantWithdrawnError } from "../src/services/visitorIdentityCore";
 import { createAnalyticsEventRecorder } from "../src/services/analyticsService";
 import { recordProviderHandoffActivity } from "../src/services/providerHandoffActivity";
 import { createProviderHandoffStore, type ProviderHandoffActivity } from "../src/services/providerHandoffStore";
@@ -18,6 +18,8 @@ import { prepareOperationalSearchSession, operationalSessionMetadata, operationa
 import { getPublicEnvironment } from "../src/lib/stagingSafety";
 import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
 import { createHotelOperationalBindingStore } from "../src/services/travel/hotelOperationalBinding";
+import { visitorCookieName } from "../src/lib/visitor-identity";
+import { createIdentityHandlers } from "../src/lib/visitor-identity-route";
 
 // This suite creates its own disposable database and refuses every remote target.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -127,13 +129,13 @@ function gate() {
   return { promise, release };
 }
 
-async function waitForBlockedAccountWriters(expected: number) {
+async function waitForBlockedWriters(table: "User" | "Visitor", expected: number) {
   const deadline = Date.now() + 1500;
   do {
     const [row] = await db.$queryRaw<Array<{ blocked: number }>>`
       SELECT count(*)::int AS blocked FROM pg_stat_activity
       WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
-        AND query LIKE '%FROM "User"%'
+        AND query LIKE ${`%FROM "${table}"%`}
     `;
     if (row.blocked >= expected) return true;
     await new Promise(resolve => setTimeout(resolve, 15));
@@ -224,6 +226,108 @@ test("a linked visitor accepts the verified account and rejects guest or other-a
   assert.equal((await journey.recordClientJourneyEvent({ ...event, userId: other.id })).accepted, false);
   assert.equal((await journey.recordClientJourneyEvent({ ...event, userId: owner.id })).accepted, true);
   assert.equal(await db.journeyEvent.count({ where: { journey: { visitorId: guest.id } } }), 1);
+});
+
+test("web, iOS and Android grants immediately isolate consented journey writes by account", async () => {
+  const owner = await account();
+  const other = await account();
+  const visitors = new Set<string>();
+  for (const platform of ["web", "ios", "android"] as const) {
+    const guest = await visitor();
+    await search(guest.id);
+    const transport = platform === "web" ? "web" : "native";
+    const handlers = createIdentityHandlers({
+      transport, authenticate: async () => ({ userId: owner.id }), identity,
+      rateLimit: () => ({ allowed: true, remaining: 9, resetAt: Date.now() + 60_000 }),
+    });
+    const response = await handlers.POST(new Request("https://fixture.example/api/identity/visitor", {
+      method: "POST",
+      headers: transport === "web" ? { cookie: `${visitorCookieName}=${guest.token}` }
+        : { "x-mobile-platform": platform, "x-kt-visitor": guest.token, authorization: "Bearer verified" },
+      body: JSON.stringify({ analytics: true, policyVersion: "journey-integration" }),
+    }));
+    assert.equal(response.status, 200);
+    const visitorId = await identity.resolveConsentedVisitorId(guest.token, owner.id);
+    assert.equal(visitorId, guest.id, platform);
+    assert.equal(await identity.resolveConsentedVisitorId(guest.token, other.id), null, platform);
+    assert.equal(await identity.resolveConsentedVisitorId(guest.token), null, platform);
+    const requestId = randomUUID();
+    const history = await journey.recordSearchHistory({
+      visitorId, userId: owner.id, requestId, type: "HOTEL", query: {}, resultCount: 2, latencyMs: 10, status: "SUCCESS",
+    });
+    assert.ok(history, platform);
+    assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: history.id, type: "SEARCH_COMPLETED" } }), 1, platform);
+    const event = { visitorId, userId: owner.id, type: "RESULTS_VIEWED" as const, eventId: randomUUID(), requestId };
+    assert.equal((await journey.recordClientJourneyEvent({ ...event, userId: other.id })).accepted, false, platform);
+    assert.equal((await journey.recordClientJourneyEvent(event)).accepted, true, platform);
+    visitors.add(visitorId!);
+  }
+  assert.equal(visitors.size, 3);
+});
+
+test("an account claim checks other-account evidence committed by a queued legacy writer", async () => {
+  const owner = await account();
+  const other = await account();
+  const legacy = await visitor();
+  const stored = gate();
+  const finish = gate();
+  const writer = db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "Visitor" WHERE "id" = ${legacy.id} FOR UPDATE`;
+    await tx.searchHistory.create({ data: { visitorId: legacy.id, userId: owner.id, type: "HOTEL", query: {} } });
+    stored.release();
+    await finish.promise;
+  });
+  await Promise.race([stored.promise, writer]);
+  const claim = identity.registerAnalyticsVisitor({ token: legacy.token, userId: other.id });
+  let blocked: boolean;
+  try { blocked = await waitForBlockedWriters("Visitor", 1); }
+  finally { finish.release(); }
+  const [switched] = await Promise.all([claim, writer]);
+  assert.equal(blocked, true);
+  assert.notEqual(switched.id, legacy.id, "an older explicitly attributed search blocks a different account's claim");
+  assert.equal(await db.visitorIdentityLink.count({ where: { visitorId: legacy.id } }), 0);
+});
+
+test("a grant sent with a withdrawn credential cannot mint consent on web or native", async () => {
+  for (const transport of ["web", "native"] as const) {
+    const owner = await account();
+    const visitor = await identity.registerAnalyticsVisitor({ userId: owner.id });
+    const grantArrived = gate();
+    const verifyGrant = gate();
+    const handlers = createIdentityHandlers({
+      transport, identity,
+      authenticate: async () => {
+        grantArrived.release();
+        await verifyGrant.promise;
+        return { userId: owner.id };
+      },
+      rateLimit: () => ({ allowed: true, remaining: 9, resetAt: Date.now() + 60_000 }),
+    });
+    const url = "https://fixture.example/api/identity/visitor";
+    const headers = new Headers(transport === "web"
+      ? { cookie: `${visitorCookieName}=${visitor.token}` }
+      : { "x-kt-visitor": visitor.token, authorization: "Bearer verified" });
+    const body = JSON.stringify({ analytics: true });
+    const delayedGrant = handlers.POST(new Request(url, { method: "POST", headers, body }));
+    assert.equal(await Promise.race([grantArrived.promise.then(() => true), delayedGrant.then(() => false)]), true);
+
+    let withdrawal: Response;
+    try { withdrawal = await handlers.DELETE(new Request(url, { method: "DELETE", headers })); }
+    finally { verifyGrant.release(); }
+    assert.equal(withdrawal.status, 200);
+    if (transport === "web") assert.match(withdrawal.headers.get("set-cookie")!, /Max-Age=0/);
+    const rejected = await delayedGrant;
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(await rejected.json(), { analyticsTracking: "disabled" });
+    assert.equal(rejected.headers.get("set-cookie"), null);
+    assert.equal(await db.visitor.count({ where: { currentUserId: owner.id } }), 0);
+
+    headers.delete(transport === "web" ? "cookie" : "x-kt-visitor");
+    const fresh = await handlers.POST(new Request(url, { method: "POST", headers, body }));
+    assert.equal(fresh.status, 201);
+    assert.equal(await db.visitor.count({ where: { currentUserId: owner.id, consentStatus: "GRANTED" } }), 1);
+    assert.equal(await identity.resolveConsentedVisitorId(visitor.token, owner.id), null);
+  }
 });
 
 test("a request belonging to another visitor is permanently rejected", async () => {
@@ -361,20 +465,23 @@ test("foreign visitor, foreign account and wrong-product search references remai
   const other = await visitor();
   const owner = await account();
   const current = await account();
+  const registered = await identity.registerAnalyticsVisitor({ userId: current.id });
   const foreignVisitor = await search(other.id);
-  const foreignAccount = await search(guest.id, randomUUID(), owner.id);
+  const foreignAccount = await search(registered.id, randomUUID(), owner.id);
   const wrongProduct = await search(guest.id);
   await db.searchHistory.update({ where: { id: wrongProduct.id }, data: { type: "FLIGHT" } });
 
-  for (const [history, userId] of [[foreignVisitor, null], [foreignAccount, current.id], [wrongProduct, null]] as const) {
+  for (const [history, visitorId, userId] of [
+    [foreignVisitor, guest.id, null], [foreignAccount, registered.id, current.id], [wrongProduct, guest.id, null],
+  ] as const) {
     const input = handoff({ requestId: history.requestId! });
-    await recordHandoff(input, guest.id, userId);
+    await recordHandoff(input, visitorId, userId);
     const records = await handoffRecords(input.provider);
     assert.equal(records.redirects.length, 1, "a valid travel action remains recorded independently of correlation");
     assert.equal(records.events.length, 1);
     assert.equal(records.funnel.length, 1);
     assert.equal(records.funnel[0].searchHistoryId, null);
-    assert.equal(records.redirects[0].visitorId, guest.id);
+    assert.equal(records.redirects[0].visitorId, visitorId);
   }
 });
 
@@ -499,12 +606,16 @@ test("successful hard deletion retires linked and pre-merge associated visitors 
   const analyticsOnly = await visitor();
   const unrelated = await visitor();
   await identity.mergeAnalyticsVisitor({ token: linked.token, userId: owner.id, source: "SIGN_IN" });
-  await journey.recordSearchHistory({
-    visitorId: searchOnly.id, userId: owner.id, requestId: randomUUID(), type: "HOTEL", query: {}, resultCount: 2, latencyMs: 20, status: "SUCCESS",
-  });
+  // Legacy rows stored before registered writes required a durable Visitor link.
+  await search(searchOnly.id, randomUUID(), owner.id);
   const redirected = handoff();
-  await recordHandoff(redirected, redirectOnly.id, owner.id);
-  await analytics({ visitorId: analyticsOnly.id, userId: owner.id, type: "SEARCH", name: `pre-merge-${randomUUID()}` });
+  await db.redirectLog.create({ data: {
+    visitorId: redirectOnly.id, userId: owner.id, type: "HOTEL", provider: redirected.provider,
+    destinationUrl: redirected.destinationUrl, sourcePage: "/hotels/details", userType: "authenticated",
+  } });
+  await db.analyticsEvent.create({ data: {
+    visitorId: analyticsOnly.id, userId: owner.id, type: "SEARCH", name: `pre-merge-${randomUUID()}`,
+  } });
   await db.user.update({ where: { id: owner.id }, data: { status: "DELETED" } });
   const retired = await db.$transaction(async tx => {
     const result = await retireAccountVisitors(tx, owner.id);
@@ -527,7 +638,8 @@ test("successful hard deletion retires linked and pre-merge associated visitors 
   }
   assert.equal((await db.searchHistory.findFirstOrThrow({ where: { visitorId: searchOnly.id } })).userId, null);
   assert.equal((await db.redirectLog.findFirstOrThrow({ where: { provider: redirected.provider } })).userId, null);
-  const fresh = await identity.registerAnalyticsVisitor({ token: linked.token, policyVersion: "explicit-new-grant" });
+  await assert.rejects(identity.registerAnalyticsVisitor({ token: linked.token }), VisitorGrantWithdrawnError);
+  const fresh = await identity.registerAnalyticsVisitor({ policyVersion: "explicit-new-grant" });
   assert.notEqual(fresh.id, linked.id);
   assert.equal(fresh.created, true);
   assert.equal(await identity.resolveConsentedVisitorId(unrelated.token), unrelated.id);
@@ -589,7 +701,7 @@ test("queued stale merge and activity writers cannot revive a retired visitor af
   const legacy = analytics({ visitorId: guest.id, userId: owner.id, type: "SEARCH", name: activityName });
   const redirect = handoffs.recordRedirect({ ...input, visitorId: guest.id, userId: owner.id });
   let queued = false;
-  try { queued = await waitForBlockedAccountWriters(5); }
+  try { queued = await waitForBlockedWriters("User", 5); }
   finally { finishDeletion.release(); }
   const [retired, merged, recorded, savedHistory, , savedRedirect] = await Promise.all([deletion, merge, event, lateHistory, legacy, redirect]);
   assert.equal(queued, true, "all stale writers actually waited for the real account lock");

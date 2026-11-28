@@ -57,9 +57,7 @@ export async function POST(request: Request) {
     const accepted = await db.$transaction(async tx => {
       // The existing visitor row lock serializes duplicate event IDs and
       // rechecks account ownership and consent against concurrent withdrawal.
-      // Page readers require an exclusively linked Visitor for registered
-      // events. Normal clients confirm the link before enabling capture.
-      if (!await lockConsentedVisitor(tx, identity.visitorId!, identity.userId, { requireExclusiveLink: true })) {
+      if (!await lockConsentedVisitor(tx, identity.visitorId!, identity.userId)) {
         return { accepted: false, retryable: false };
       }
       // Match the existing expression index while keeping lookup scoped to the

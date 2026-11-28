@@ -185,6 +185,10 @@ try {
     await expect(journeys.locator("thead th")).toHaveCount(8);
     await expect(journeys.locator("tbody tr")).toHaveCount(4);
     await expect(journeys.locator("tbody tr:first-child td")).toHaveCount(8);
+    const registeredJourney = journeys.getByRole("row").filter({ hasText: "QA registered customer" });
+    await expect(registeredJourney.getByText("registered.customer@example.invalid")).toBeVisible();
+    await expect(registeredJourney.getByText("Mobile web")).toBeVisible();
+    await expect(journeys.getByText("Consented guest", { exact: true })).toHaveCount(3);
     const actionLinks = journeys.locator("tbody tr > td:last-child a");
     await expect(actionLinks).toHaveCount(4);
     const dims = await journeys.evaluate(element => ({

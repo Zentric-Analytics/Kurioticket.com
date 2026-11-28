@@ -7,6 +7,7 @@ import { journeyCalendarTimeZone, journeyWindow, selectedJourneyRange } from "@/
 import { resetStaleJourneyDateCursor } from "@/lib/adminJourneyDateCursor";
 import { SearchMonitorSelect } from "@/components/admin/SearchMonitorSelect";
 import { SearchWorkspacePanelFrame } from "@/components/admin/SearchWorkspacePanelFrame";
+import { recordedDevicePlatformLabels } from "@/lib/adminDevicePlatform";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { adminLocalDate, formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { buildAdminSearchProviderOptions } from "@/lib/adminSearchProviderOptions";
@@ -36,7 +37,6 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
   const range = selectedJourneyRange(raw);
   const calendarTimeZone = journeyCalendarTimeZone(raw, timeZone);
   const calendarDates = calendarTimeZone ? { from: one(raw.from), to: one(raw.to) } : undefined;
-  const partialLastDay = calendarDates && calendarDates.to === adminLocalDate(now, timeZone);
   const fixed = journeyWindow(raw, now, timeZone);
   const providerOptions = buildAdminSearchProviderOptions(getProviderIntegrationStatuses(), one(raw.provider) || null);
   // Always constrain this view to the deployment's configured environment.
@@ -48,6 +48,8 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
   const summary = list.status === "ok"
     ? await adminJourneys.summary({ ...withoutPagination(raw), ...list.data.scope, environment }, calendarTimeZone)
     : null;
+  const partialLastDay = calendarDates && list.status === "ok"
+    && adminLocalDate(new Date(list.data.scope.to), timeZone) === calendarDates.to;
 
   return (
     <SearchWorkspacePanelFrame embedded={embedded} title="Visitor Journeys" hideHeader>
@@ -61,18 +63,20 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
             <h2 className="text-[20px] font-semibold leading-7 text-[#020617]">Visitor Journeys</h2>
           </div>
         {summary?.status === "ok" ? (
-          <section aria-label="Journey summary" className="grid min-w-0 grid-cols-2 gap-y-3 border-y border-[#D8E1EC] py-4 sm:grid-cols-3 lg:grid-cols-5 lg:gap-y-0">
+          <section aria-label="Journey summary" className="grid min-w-0 grid-cols-2 gap-y-3 border-y border-[#D8E1EC] py-4 sm:grid-cols-3 lg:grid-cols-6 lg:gap-y-0">
             <Metric label="Journeys" value={summary.data.journeys} />
-            <Metric label="Searches in journeys" value={summary.data.recordedSearches.total} />
-            <Metric label="Results viewed" value={summary.data.stages.RESULTS_VIEWED.events} />
-            <Metric label="Offers selected" value={summary.data.stages.OFFER_SELECTED.events} />
+            <Metric label="Distinct linked searches" value={summary.data.recordedSearches.total} />
+            <Metric label="Search completions" value={summary.data.stages.SEARCH_COMPLETED.events} />
+            <Metric label="Results views" value={summary.data.stages.RESULTS_VIEWED.events} />
+            <Metric label="Offer selections" value={summary.data.stages.OFFER_SELECTED.events} />
             <Metric label="Provider handoffs" value={summary.data.stages.PROVIDER_HANDOFF_STARTED.events} />
           </section>
         ) : null}
 
         <p className="py-3 text-[12px] leading-5 text-[#64748B]">
-          Only eligible consented journeys are included. Stages count recorded events, not confirmed bookings.
-          Necessary operational guest searches remain available in Search Activity.
+          Only eligible consented journeys are included. Distinct linked searches count each linked search once.
+          Search completions, results views, selections and handoffs count recorded events.
+          Operational guest searches are available in Search Activity.
         </p>
 
         <div data-testid="journey-filters-toolbar" className="grid w-full min-w-0 grid-cols-1 items-center gap-2 border-y border-[#D8E1EC] py-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_120px]">
@@ -97,7 +101,7 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
               options={[
                 { value: "all", label: "All identities" },
                 { value: "registered", label: "Registered" },
-                { value: "guest", label: "Guest" },
+                { value: "guest", label: "Consented guest" },
               ]} truncateLabel />
           </div>
           <div className="min-w-0">
@@ -142,7 +146,7 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
                   </colgroup>
                   <thead className="border-b border-[#D8E1EC] bg-white text-[12px] text-[#475569]">
                     <tr>
-                      {["Last activity", "Identity", "Products", "Providers", "Searches", "Observed stages", "Events", "Action"].map(label => (
+                      {["Last activity", "Identity", "Products", "Providers", "Searches", "Observed stages", "Journey events", "Action"].map(label => (
                         <th key={label} scope="col" className={"px-2 py-2.5 text-left font-medium uppercase" + (label === "Searches" ? " whitespace-nowrap" : "")}>{label}</th>
                       ))}
                     </tr>
@@ -150,6 +154,7 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
                   <tbody className="divide-y divide-[#E7ECF5]">
                     {list.data.items.map(journey => {
                       const identityId = journey.identity.userId || journey.identity.visitorId;
+                      const identityName = journey.identity.kind === "registered" ? journey.identity.name || "Unnamed account" : "Consented guest";
                       return (
                       <tr key={journey.id} className="min-h-[56px] align-top transition-colors hover:bg-[#F8FAFC]">
                         <td data-label="Last activity" className="px-2 py-2.5">
@@ -157,7 +162,13 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
                           <p className="mt-1 text-[12px] leading-4 text-[#64748B]">Started {formatViewerTimestamp(journey.startedAt, timeZone)}</p>
                         </td>
                         <td data-label="Identity" className="px-2 py-2.5">
-                          <p className="font-medium capitalize text-[#020617]">{journey.identity.kind}</p>
+                          <p className="font-medium text-[#020617] [overflow-wrap:anywhere]">{identityName}</p>
+                          {journey.identity.kind === "registered" ? <p className="text-[11px] text-[#64748B]">Registered</p> : null}
+                          {journey.identity.email ? <p className="text-[11px] text-[#475569] [overflow-wrap:anywhere]">{journey.identity.email}</p> : null}
+                          {journey.platforms.length ? <p className="mt-0.5 text-[11px] text-[#475569] [overflow-wrap:anywhere]">
+                            {journey.platforms.map(platform => recordedDevicePlatformLabels[platform]).join(", ")}
+                          </p> : null}
+                          {journey.recordedLocation ? <p className="text-[11px] text-[#475569] [overflow-wrap:anywhere]">{journey.recordedLocation}</p> : null}
                           <div className="mt-0.5 flex min-w-0 items-center gap-1">
                             <span className="block min-w-0 flex-1 overflow-hidden text-ellipsis [white-space:nowrap] text-[11px] text-[#64748B]"
                               title={identityId || undefined}>
@@ -186,10 +197,10 @@ export default async function AdminJourneysPage({ searchParams, embedded = false
                             ))}
                           </div>
                         </td>
-                        <td data-label="Events" className="px-2 py-2.5 tabular-nums text-[#334155]">{journey.eventCount}</td>
+                        <td data-label="Journey events" className="px-2 py-2.5 tabular-nums text-[#334155]">{journey.eventCount}</td>
                         <td data-label="Action" className="px-2 py-2.5">
                           <Link href={detailHref(journey.id, list.data.scope, range, calendarDates, partialLastDay)}
-                            aria-label={`View activity for ${journey.identity.kind} journey ${journey.id}`}
+                            aria-label={`View activity for ${identityName}, journey ${journey.id}`}
                             className="inline-flex min-h-8 items-center text-[12px] font-medium text-[#004BB8] underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
                             View activity
                           </Link>

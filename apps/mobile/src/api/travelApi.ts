@@ -120,7 +120,7 @@ function setOperationalSearchCredential(credential: string | null) {
     try { listener(); } catch { /* Optional presence observers cannot interrupt a search. */ }
   }
 }
-const operationalPaths = new Set(["/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/mobile/v1/hotels/progressive", "/api/redirect"]);
+const operationalPaths = new Set(["/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/mobile/v1/hotels/progressive", "/api/packages/search", "/api/redirect"]);
 /** Identify the real Android application and transport, never a browser. */
 export function carSearchClientHeaders(platform: string, version?: string): Record<string, string> {
   if (platform !== "android" || !version || !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(version)) return {};

@@ -26,6 +26,9 @@ test("GET validation errors are 400 while unavailable storage is 503 with no fak
   assert.equal((await h.list(request("?limit=1000"))).status, 400);
   assert.equal((await h.summary(request("?limit=10"))).status, 400);
   assert.equal((await h.detail(request(), { params: Promise.resolve({ id: "invalid!" }) })).status, 400);
+  const foreign = await h.detail(request("?environment=production"), { params: Promise.resolve({ id: "journey-001" }) });
+  assert.equal(foreign.status, 400);
+  assert.equal(foreign.headers.get("cache-control"), "private, no-store");
   const response = await h.list(request());
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { status: "unavailable" });
