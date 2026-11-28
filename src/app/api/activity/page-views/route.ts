@@ -7,7 +7,7 @@ import { getOptionalPrisma } from "@/lib/prisma";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSameOriginRequest, isNativeVisitorRequest } from "@/lib/visitor-identity";
-import { customerWebSectionHost, isPageViewKey, pageViewInfo, pageViewCanLink, type PageViewKey } from "@/lib/pageViewCatalog";
+import { customerNativeSectionHost, customerWebSectionHost, isPageViewKey, pageViewInfo, pageViewCanLink, type PageViewKey } from "@/lib/pageViewCatalog";
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { consentedGuestAccessObservation } from "@/lib/guestAccessObservation";
@@ -45,10 +45,11 @@ export async function POST(request: Request) {
   if (parsed.data.previousPageKey && !(native ? previousPage?.nativePath : previousPage?.webPath)) {
     return json({ accepted: false }, 400);
   }
-  const sectionHost = native ? null : customerWebSectionHost(parsed.data.pageKey);
+  const getSectionHost = native ? customerNativeSectionHost : customerWebSectionHost;
+  const sectionHost = getSectionHost(parsed.data.pageKey);
   if (sectionHost) {
     const previous = parsed.data.previousPageKey;
-    if (!previous || previous === parsed.data.pageKey || (previous !== sectionHost && customerWebSectionHost(previous) !== sectionHost)) {
+    if (!previous || previous === parsed.data.pageKey || (previous !== sectionHost && getSectionHost(previous) !== sectionHost)) {
       return json({ accepted: false }, 400);
     }
   }

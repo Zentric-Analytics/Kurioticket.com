@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 
 import { EmailDeliveryRangeFilter, type EmailDeliveryRange } from "@/components/admin/EmailDeliveryRangeFilter";
@@ -57,7 +58,7 @@ function StatusIndicator({ value, tone }: { value: string; tone: StatusTone }) {
   );
 }
 
-export default async function AdminEmailDeliveryPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminEmailDeliveryPage({ searchParams }: { searchParams: SearchParams }) {
   const [raw, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const now = new Date();
   const rangeState = resolveRange(raw, now, timeZone);
@@ -310,3 +311,5 @@ function resolveRange(raw: Record<string, string | string[] | undefined>, now: D
 
   return { range, ...custom, fromDate, toDate, error: "" };
 }
+
+export default withAdminBehavioralPage("/admin/email-delivery", AdminEmailDeliveryPage);

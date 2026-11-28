@@ -34,6 +34,10 @@ export const journeyFilterSelectionGroups = ["price", "pricePerDay", "stops", "a
 export type JourneyFilterSelectionGroup = (typeof journeyFilterSelectionGroups)[number];
 /** Only UI-chosen option identifiers, never customer-entered search text. */
 export type JourneyFilterSelection = { group: JourneyFilterSelectionGroup; option: string };
+/** Ordering changes do not constitute a new multiselect decision. */
+export function sameFilterSelections<T extends string | number>(before: readonly T[], after: readonly T[]): boolean {
+  return before.length === after.length && before.every(option => after.includes(option));
+}
 /** UI-observed detail at the time of selection; never treat it as server-confirmed
  * price evidence. Store only result card labels, supplier, and quoted price.
  */

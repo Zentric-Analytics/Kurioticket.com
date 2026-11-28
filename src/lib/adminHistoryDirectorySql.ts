@@ -4,6 +4,7 @@ import { deviceHistoryWindow } from "./adminDeviceHistory";
 import { accountDevicePlatformPredicate, guestAccessRecordsSql } from "./adminGuestAccessSql";
 import { pageHistoryPlatformValues, pageHistoryTransport, parsePageHistoryQuery } from "./adminPageHistory";
 import { pageViewCatalog, type PageViewKey } from "./pageViewCatalog";
+import { customerPageVisibilitySql, eligibleCustomerPageVisitorsSql } from "./adminCustomerPageHistorySql";
 import { HISTORY_DIRECTORY_PAGE_SIZE, type HistoryDirectoryQuery, type HistorySection } from "./adminHistoryDirectory";
 import type { PublicEnvironment } from "./stagingSafety";
 
@@ -40,42 +41,19 @@ export function historyDirectorySql(section: HistorySection, query: HistoryDirec
     const parsed = parsePageHistoryQuery({ range: query.range, from: query.from, to: query.to, platform: query.platform }, now, timeZone);
     if (!parsed.ok) throw new Error(parsed.error);
     const keys = Object.keys(pageViewCatalog) as PageViewKey[];
-    const webKeys = keys.filter(key => pageViewCatalog[key].web.length > 0);
-    const nativeKeys = keys.filter(key => pageViewCatalog[key].native.length > 0);
     const platforms = pageHistoryPlatformValues(query.platform);
     const transport = pageHistoryTransport(query.platform);
-    // Mirror eligibleGuestVisitorWhere / eligibleJourneyLinkedVisitorWhere
-    // and the detail reader's pageOwner: an unlinked visitor is counted once;
-    // a linked visitor is attributed only to its single verified current owner.
-    // Neither a direct userId alone nor stale/conflicting identity links suffice.
+    const owner = query.tab === "registered" ? { kind: "user" as const } : query.tab === "guests" ? { kind: "guest" as const } : undefined;
     source = Prisma.sql`
+      WITH eligible_visitors AS MATERIALIZED (${eligibleCustomerPageVisitorsSql(owner)})
       SELECT CASE WHEN v."currentUserId" IS NULL THEN 'guest' ELSE 'user' END AS "kind",
         COALESCE(v."currentUserId", v."id") AS "id",
         CASE WHEN v."currentUserId" IS NULL THEN 'Guest visitor'
-          ELSE COALESCE(NULLIF(u."name", ''), u."email", 'Registered user') END AS "name",
-        u."email", COUNT(*)::bigint AS "count", MAX(a."createdAt") AS "lastSeenAt",
+          ELSE COALESCE(NULLIF(v."name", ''), v."email", 'Registered user') END AS "name",
+        v."email", COUNT(*)::bigint AS "count", MAX(a."createdAt") AS "lastSeenAt",
         CASE WHEN v."currentUserId" IS NULL THEN 'consented' ELSE NULL END AS "guestSource"
-      FROM "AnalyticsEvent" a JOIN "Visitor" v ON v."id" = a."visitorId"
-      LEFT JOIN "User" u ON u."id" = v."currentUserId"
-      WHERE a."type" = 'PAGE_VIEW' AND a."name" = 'page_viewed'
-        AND a."metadata"->>'environment' = ${environment}
-        AND ${datePredicate(Prisma.sql`a."createdAt"`, activityWindow(parsed.query.filters))}
-        AND (
-          (a."metadata"->>'transport' = 'web' AND a."metadata"->>'pageKey' IN (${Prisma.join(webKeys)}))
-          OR (a."metadata"->>'transport' = 'native' AND a."metadata"->>'pageKey' IN (${Prisma.join(nativeKeys)}))
-        )
-        ${platforms.length ? Prisma.sql`AND a."metadata"->>'platform' IN (${Prisma.join(platforms)})` : Prisma.empty}
-        ${transport ? Prisma.sql`AND a."metadata"->>'transport' = ${transport}` : Prisma.empty}
-        AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL
-        AND (
-          (v."currentUserId" IS NULL AND a."userId" IS NULL
-            AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id"))
-          OR
-          (v."currentUserId" IS NOT NULL AND u."status" = 'ACTIVE' AND u."emailVerified" IS NOT NULL
-            AND (a."userId" IS NULL OR a."userId" = v."currentUserId")
-            AND EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id" AND l."userId" = v."currentUserId")
-            AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id" AND l."userId" <> v."currentUserId"))
-        )
+      FROM "AnalyticsEvent" a JOIN eligible_visitors v ON v."id" = a."visitorId"
+      WHERE ${customerPageVisibilitySql({ environment, window: activityWindow(parsed.query.filters), keys, platforms, transport })}
       GROUP BY 1, 2, 3, 4, 7
     `;
   }

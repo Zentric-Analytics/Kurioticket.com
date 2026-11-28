@@ -15,7 +15,8 @@ export function recordCustomerSectionVisit(previousPageKey: PageViewKey, pageKey
   const consent = getConfirmedBrowserAnalyticsSignal();
   if (!consent || previousPageKey === pageKey || document.visibilityState !== "visible") return;
   const host = customerWebSectionHost(pageKey);
-  if (!host || customerWebSectionHost(previousPageKey) !== host || pageViewKey(window.location.pathname, "web") !== host) return;
+  if (!host || (previousPageKey !== host && customerWebSectionHost(previousPageKey) !== host)
+    || pageViewKey(window.location.pathname, "web") !== host) return;
   try {
     const payload = { eventId: window.crypto.randomUUID(), pageKey, previousPageKey };
     deliverCustomerActivity("/api/activity/page-views", payload, consent);

@@ -1,4 +1,6 @@
-/** Best-effort operational telemetry only: never delay or change the provider checkout link. */
+import { browserActivityConfirmationHeaders } from "@/lib/analyticsConsentClient";
+
+/** Preserve verified operational click accounting while optional Visitor attribution requires confirmation. */
 export function recordCarHandoffClick(resultId: string, offerId: string, sourcePage: "car-results" | "car-details", requestId?: string | null) {
   if (typeof navigator === "undefined") return;
   try {
@@ -7,11 +9,13 @@ export function recordCarHandoffClick(resultId: string, offerId: string, sourceP
       ...(requestId ? { requestId } : {}),
       handoffId: crypto.randomUUID(),
     });
-    const blob = new Blob([payload], { type: "application/json" });
-    if (navigator.sendBeacon?.("/api/cars/handoff", blob)) return;
+    const confirmation = browserActivityConfirmationHeaders();
+    // Beacon cannot attach a confirmation header. Keep it only for the existing
+    // operational click when no optional Visitor confirmation is available.
+    if (Object.keys(confirmation).length === 0 && navigator.sendBeacon?.("/api/cars/handoff", new Blob([payload], { type: "application/json" }))) return;
     void fetch("/api/cars/handoff", {
-      method: "POST", credentials: "same-origin", keepalive: true,
-      headers: { "Content-Type": "application/json" }, body: payload,
+      method: "POST", credentials: "same-origin", keepalive: true, referrerPolicy: "origin",
+      headers: { "Content-Type": "application/json", ...confirmation }, body: payload,
     }).catch(() => {});
   } catch {
     // Optional analytics must not block any existing provider clickout.

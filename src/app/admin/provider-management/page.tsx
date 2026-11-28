@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getFeatureControlProductionAdmins } from "@/lib/env";
@@ -6,7 +7,7 @@ import { FeatureControlsPanel } from "@/components/admin/FeatureControlsPanel";
 import { productionSandboxHost, readProductionSandboxState } from "@/lib/productionSandboxPolicy";
 import { providerManagementStatus } from "@/services/providerManagement";
 export const metadata = { title: "Provider Management | Kurioticket Admin" };
-export default async function ProviderManagementPage() {
+async function ProviderManagementPage() {
     const [controls, state, session] = await Promise.all([listFeatureControls(), readProductionSandboxState(), getServerSession(authOptions)]);
     const permitted = getFeatureControlProductionAdmins().includes(session?.user?.email?.trim().toLowerCase() || "");
     const production = productionSandboxHost();
@@ -17,3 +18,5 @@ export default async function ProviderManagementPage() {
   <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="py-3 text-left font-semibold">Configured provider modes — credential presence does not verify account entitlement or connectivity</caption><thead><tr>{["Provider", "Product", "Configured mode", "Credential class", "Effective sandbox display"].map(label => <th key={label} className="border-b p-3">{label}</th>)}</tr></thead><tbody>{providerManagementStatus(production && state.enabled).map(row => <tr key={row.provider + row.product}><td className="p-3">{row.provider}</td><td className="p-3">{row.product}</td><td className="p-3">{row.configuredMode}</td><td className="p-3">{row.credentialMode}</td><td className="p-3">{row.sandboxAvailable ? "ON — display only" : "OFF / unavailable"}</td></tr>)}</tbody></table></div>
  </section>;
 }
+
+export default withAdminBehavioralPage("/admin/provider-management", ProviderManagementPage);

@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import {
   Activity,
@@ -65,7 +66,7 @@ function TripMetric({
   );
 }
 
-export default async function AdminConfirmedTripsPage({ searchParams }: Props) {
+async function AdminConfirmedTripsPage({ searchParams }: Props) {
   const [raw, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const now = new Date();
   const parsed = parseAdminTripWorkspace(raw ?? {}, now, timeZone);
@@ -136,3 +137,5 @@ export default async function AdminConfirmedTripsPage({ searchParams }: Props) {
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/confirmed-trips", AdminConfirmedTripsPage);

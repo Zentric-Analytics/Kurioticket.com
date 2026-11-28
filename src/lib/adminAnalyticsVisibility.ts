@@ -3,7 +3,7 @@ import { optionalAnalyticsPurpose } from "./activityTrackingContract";
 
 // These historical event types and names represented optional activity even
 // before the writers began recording an explicit purpose.
-const optionalTypes = ["PAGE_VIEW", "SHARE", "SEARCH", "REDIRECT"] as const;
+const optionalTypes = ["PAGE_VIEW", "SHARE", "SEARCH", "REDIRECT", "ACCOUNT_ACTION"] as const;
 const optionalNames = ["local_saved", "local_unsaved"];
 
 export function visitorFreeAccountAnalyticsWhere(): Prisma.AnalyticsEventWhereInput {

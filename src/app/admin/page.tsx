@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { redirect } from "next/navigation";
 import { AdminPageShell, AdminSectionCard } from "@/components/admin/AdminPageShell";
 import { AdminOverviewDashboard, AdminOverviewSecondary, SearchPerformanceSummary } from "@/components/admin/AdminOverviewDashboard";
@@ -23,7 +24,7 @@ export const metadata = { title: "Admin" };
 
 type PageProps = { searchParams?: Promise<{ range?: string | string[]; from?: string | string[]; to?: string | string[] }> };
 
-export default async function AdminPage({ searchParams }: PageProps) {
+async function AdminPage({ searchParams }: PageProps) {
   const session = await requireAdminSession("/admin");
   const access = await requireAdminApiSession();
   if ("response" in access && access.response) redirect("/dashboard");
@@ -98,3 +99,5 @@ export default async function AdminPage({ searchParams }: PageProps) {
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin", AdminPage);

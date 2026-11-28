@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { AdminDirectorySelect } from "@/components/admin/AdminDirectorySelect";
 import { SettingsHistoryRangeControl } from "@/components/admin/SettingsHistoryRangeControl";
@@ -42,7 +43,7 @@ function ReadOnlyDetail({ label, value }: { label: string; value: string }) {
 function SettingsHistoryRow({ item, timeZone }: { item: SettingsHistoryEntry; timeZone: string }) {
   const timestamp = formatViewerTimestamp(item.createdAt, timeZone);
   return (
-    <details data-settings-history-record={item.id} className="group min-w-0">
+    <details data-settings-history-record={item.id} className="group min-w-0" data-admin-behavioral-disclosure="settings-change-details">
       <summary className={"grid min-w-0 cursor-pointer list-none gap-x-3 gap-y-1 px-3 py-3 hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8] lg:items-start [&::-webkit-details-marker]:hidden " + rowGrid}>
         <span className="min-w-0 text-[13px] font-semibold text-[#020617]">{item.section}</span>
         <span className="min-w-0 text-[12px] text-[#475569]">{item.change}</span>
@@ -74,7 +75,7 @@ function SettingsHistoryRow({ item, timeZone }: { item: SettingsHistoryEntry; ti
   );
 }
 
-export default async function AdminRecentSettingsChangesPage({ searchParams }: { searchParams?: SearchParams }) {
+async function AdminRecentSettingsChangesPage({ searchParams }: { searchParams?: SearchParams }) {
   const [raw = {}, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const now = new Date();
   const requestedRange = single(raw.range);
@@ -151,3 +152,5 @@ export default async function AdminRecentSettingsChangesPage({ searchParams }: {
     </section>
   );
 }
+
+export default withAdminBehavioralPage("/admin/settings/recent-changes", AdminRecentSettingsChangesPage);

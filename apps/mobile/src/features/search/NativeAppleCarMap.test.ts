@@ -82,8 +82,9 @@ test("Cars Details gives iOS a complete Apple-or-native-fallback preview branch"
   assert.match(details, /nativeCarTrustedMapCoordinates\(pickupLocation\)/);
   assert.match(
     details,
-    /accessibilityRole="button" accessibilityLabel=\{`Open full map for \$\{pickupLocation\}`\} accessibilityHint="Opens an interactive map inside Kurioticket" onPress=\{\(\)=>setFullMapOpen\(true\)\}/,
+    /accessibilityRole="button" accessibilityLabel=\{`Open full map for \$\{pickupLocation\}`\} accessibilityHint="Opens an interactive map inside Kurioticket" onPress=\{openFullMap\}/,
   );
+  assert.match(details, /const openFullMap = \(\) => \{\s*prepareMapSection\("car_full_map"\);\s*setFullMapOpen\(true\);/);
   assert.match(
     details,
     /<View pointerEvents="none" accessible=\{false\} importantForAccessibility="no-hide-descendants" style=\{s\.mapPreviewContent\}>/,

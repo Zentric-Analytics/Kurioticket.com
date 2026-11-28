@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import AdminReferralAttributionPage from "@/app/admin/referral-attribution/page";
 import { ReferralWindowFilter } from "@/components/admin/ReferralWindowFilter";
 import { DEFAULT_ATTRIBUTION_DAYS, parseAttributionDays } from "@/services/referralAttributionService";
@@ -34,7 +35,7 @@ const tableHeadingClass = "px-3 py-3 text-left text-[12px] font-medium uppercase
 const tableCellClass = "px-3 py-3 align-middle text-[13px] text-[#020617]";
 const numberHeadingClass = "px-3 py-3 text-right text-[12px] font-medium uppercase text-[#475569]";
 
-export default async function AdminProvidersPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminProvidersPage({ searchParams }: { searchParams: SearchParams }) {
   const [raw, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const filter = normalizeProductFilter(raw.product);
   const attribution = raw.view === "attribution";
@@ -165,7 +166,7 @@ export default async function AdminProvidersPage({ searchParams }: { searchParam
                   <li key={provider.id}
                     className={"min-w-0 border-l-[3px] pl-3 " +
                       (provider.operationalState === "FAILING" ? "border-rose-500" : "border-amber-500")}>
-                    <details className="group py-2.5">
+                    <details data-admin-behavioral-disclosure="provider-attention-details" className="group py-2.5">
                       <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8] [&::-webkit-details-marker]:hidden">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -546,3 +547,5 @@ function ActivityTime({ value, timeZone, empty = "Not recorded" }: { value: stri
     ? <time dateTime={value}>{formatViewerTimestamp(value, timeZone)}</time>
     : <span className="text-[12px] text-[#64748B]">{empty}</span>;
 }
+
+export default withAdminBehavioralPage("/admin/providers", AdminProvidersPage);

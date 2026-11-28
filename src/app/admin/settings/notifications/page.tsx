@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -29,7 +30,7 @@ function formatDateTime(value: string | null) {
   }).format(date);
 }
 
-export default async function AdminNotificationSettingsPage() {
+async function AdminNotificationSettingsPage() {
   let snapshot: AdminAlertSnapshot;
 
   try {
@@ -165,3 +166,5 @@ export default async function AdminNotificationSettingsPage() {
     </section>
   );
 }
+
+export default withAdminBehavioralPage("/admin/settings/notifications", AdminNotificationSettingsPage);

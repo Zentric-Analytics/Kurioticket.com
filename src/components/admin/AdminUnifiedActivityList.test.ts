@@ -160,6 +160,21 @@ test("complete history presents sanitized audit outcomes and verified journey co
   assert.ok(url.searchParams.get("activityReturn"));
 });
 
+test("authorized Admin navigation shows the closed destination separately from a security audit", () => {
+  const destination = "/admin#notifications";
+  const document = renderDocument([{
+    id: "e-admin-section", at, stage: "ADMIN_NAVIGATION", label: "Admin section opened", detail: destination,
+    interface: "admin", originalIdentity: "administrator",
+    pageView: { path: destination, previousPath: null, transport: "web", platform: "Mobile web", href: null, interface: "admin" },
+  }]);
+  const item = document.querySelector('[data-activity-id="e-admin-section"]');
+  assert.match(item?.querySelector("summary")?.textContent ?? "", /Admin section opened.*\/admin#notifications.*Mobile web/);
+  assert.match(item?.textContent ?? "", /Admin destination/);
+  assert.match(item?.textContent ?? "", /Administrator/);
+  assert.doesNotMatch(item?.textContent ?? "", /security audit/);
+  assert.equal(item?.querySelectorAll("a").length, 0);
+});
+
 test("failed searches show their recorded outcome and exact guest search context inside the account view", () => {
   const returnHref = "/admin/users/user/account-0001/activity/all?range=today&tab=searches";
   const document = renderDocument([{

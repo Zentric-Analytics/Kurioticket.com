@@ -156,16 +156,6 @@ export function HotelCard({
   const journeyEvents = useJourneyEvents();
   const operationalHandoff = useOperationalHandoff();
   const rememberDetailsContext = () => {
-    if (resolvedDetailsHref) journeyEvents.workflowDecision("RESULT_DETAILS_OPENED", searchRequestId, { offerId: hotel.id, sourcePage: "/hotels/results",
-      ...(typeof hotel.pricePerNight === "number" && Number.isFinite(hotel.pricePerNight)
-      && hotel.pricePerNight > 0 && typeof hotel.currency === "string"
-      && /^[A-Z]{3}$/.test(hotel.currency) ? { observedResult: {
-        label: hotel.name, provider: hotel.provider, amount: hotel.pricePerNight,
-        currency: hotel.currency, priceBasis: "per_night" as const,
-        ...(typeof hotel.totalPrice === "number" && Number.isFinite(hotel.totalPrice) && hotel.totalPrice > 0
-          ? { totalAmount: hotel.totalPrice } : {}),
-      } } : {}),
-    });
     if (resolvedDetailsHref) operationalHandoff.remember("hotel", hotel.id, searchRequestId ?? null);
     journeyEvents.rememberDetailsContext("hotel", hotel.id, searchRequestId ?? null);
   };

@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { SearchDetailActivityPanel } from "@/components/admin/SearchDetailActivityPanel";
 import { countryCodeToCountryName } from "@/lib/geo/context";
 import Link from "next/link";
@@ -27,7 +28,7 @@ import { adminOperationalReads } from "@/services/adminOperationalReadService";
 
 export const metadata = { title: "Admin Search Detail" };
 
-export default async function AdminSearchDetailPage({
+async function AdminSearchDetailPage({
   params,
   searchParams,
 }: {
@@ -204,7 +205,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
       ) : null}
 
       <section className="border-b border-[#E5E7EB] px-2 py-4">
-        <details className="group">
+        <details data-admin-behavioral-disclosure="search-diagnostics" className="group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200 [&::-webkit-details-marker]:hidden">
             <h2 className="text-[14px] font-semibold text-[#111827]">Technical details</h2>
             <ChevronDown size={17} className="shrink-0 text-slate-500 transition-transform group-open:rotate-180" aria-hidden="true" />
@@ -274,3 +275,5 @@ function formatTravelDates(checkIn: string | null, checkOut: string | null) {
   };
   return [checkIn, checkOut].filter((date): date is string => Boolean(date)).map(format).join(" → ");
 }
+
+export default withAdminBehavioralPage("/admin/searches/[id]", AdminSearchDetailPage);

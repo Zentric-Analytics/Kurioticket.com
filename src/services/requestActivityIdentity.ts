@@ -96,3 +96,13 @@ export async function resolveRequestActivityIdentity(
 export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies) {
   return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true });
 }
+
+export function resolveObservedAccountActivityIdentity(request: Request, occurredAt: Date) {
+  return resolveObservedActivityIdentity(request, {
+    ...dependencies,
+    visitor: async (token, userId) => {
+      const { findConsentedAccountActivityVisitor } = await import("@/services/visitorIdentityService");
+      return findConsentedAccountActivityVisitor(token, userId, occurredAt);
+    },
+  });
+}

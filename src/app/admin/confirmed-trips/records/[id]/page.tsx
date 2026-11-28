@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -23,7 +24,7 @@ function date(value: string | null) {
   return value ? formatDateTime(new Date(value)) : "Not supplied";
 }
 
-export default async function AdminConfirmedTripDetailPage({ params }: Props) {
+async function AdminConfirmedTripDetailPage({ params }: Props) {
   const { id } = await params;
   if (!isValidAdminTripId(id)) notFound();
   await requireAdminSession("/admin/confirmed-trips/records/" + encodeURIComponent(id));
@@ -108,3 +109,5 @@ export default async function AdminConfirmedTripDetailPage({ params }: Props) {
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/confirmed-trips/records/[id]", AdminConfirmedTripDetailPage);

@@ -6,6 +6,8 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { sourceActivitySeek } from "./adminIdentityActivity";
+import { pageViewInfo } from "./pageViewCatalog";
 
 type Row = Record<string, any>;
 const baseTime = new Date("2026-10-28T09:00:00.000Z");
@@ -21,7 +23,9 @@ function loadProduction(relative: string, overrides: Record<string, unknown> = {
   const requireSource = (id: string): unknown => {
     if (Object.hasOwn(overrides, id)) return overrides[id];
     if (id.startsWith("@/")) return loadProduction("src/" + id.slice(2) + ".ts", overrides);
-    if (id.startsWith(".")) return loadProduction(resolve(dirname(filename), id + ".ts"), overrides);
+    if (id.startsWith(".")) return id.endsWith(".json")
+      ? JSON.parse(readFileSync(resolve(dirname(filename), id), "utf8"))
+      : loadProduction(resolve(dirname(filename), id + ".ts"), overrides);
     throw new Error("Unmocked runtime dependency: " + id);
   };
   new Function("require", "module", "exports", "console", output)(requireSource, loadedModule, loadedModule.exports, { error() {} });
@@ -218,6 +222,32 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     } },
     async $queryRaw(query?: Row) {
       historyReads++;
+      if (query?.customerPageOwner) {
+        const { customerPageOwner: owner, visibility, page } = query;
+        const ownerFilter = owner.kind === "user" ? {
+          OR: [{ userId: null }, { userId: owner.id }],
+          visitor: { is: { currentUserId: owner.id, consentStatus: "GRANTED", trackingDisabledAt: null,
+            identityLinks: { some: { userId: owner.id }, none: { userId: { not: owner.id } } },
+            currentUser: { is: { status: "ACTIVE", emailVerified: { not: null } } } } },
+        } : { userId: null, visitorId: owner.id, visitor: { is: { currentUserId: null, consentStatus: "GRANTED", trackingDisabledAt: null,
+          identityLinks: { none: {} } } } };
+        const candidates = analyticsRows.filter(row => {
+          const meta = row.metadata;
+          const info = visibility.keys.includes(meta.pageKey) ? pageViewInfo(meta.pageKey) : null;
+          return row.type === "PAGE_VIEW" && row.name === "page_viewed" && meta.environment === visibility.environment
+            && matches(row, ownerFilter) && matches(row.createdAt, visibility.window)
+            && Boolean(meta.transport === "web" ? info?.webPath : meta.transport === "native" && info?.nativePath)
+            && (!visibility.transport || meta.transport === visibility.transport)
+            && (!visibility.platforms.length || visibility.platforms.includes(meta.platform));
+        });
+        const total = BigInt(candidates.length);
+        if (!page) return [{ total }];
+        const selected = await delegate("customer-pages", candidates).findMany({
+          where: sourceActivitySeek(page.cursor, "e", page.order),
+          orderBy: [{ createdAt: page.order === "oldest" ? "asc" : "desc" }, { id: "asc" }], take: page.take, skip: page.skip,
+        });
+        return page.total ? (selected.length ? selected.map(row => ({ ...row, total })) : [{ id: null, total }]) : selected;
+      }
       if (query?.activityHandoffIds) {
         const firstMatchingSearch = searchRows.find(row => row.type === handoffProduct);
         return kind === "operational" && firstMatchingSearch && query.activityHandoffIds.includes(handoffRows[0].id)
@@ -240,6 +270,7 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     "@/services/adminHandoffEvidence": { handoffEvidenceForActivitySql: (ids: string[], environment: string) => { assert.equal(environment, "staging"); assert.ok(ids.length <= 500 && ids.every(id => handoffRows.some(row => row.id === id))); return { activityHandoffIds: ids }; } },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
     "@/lib/adminIdentityDirectory": { escapePrismaContainsQuery: (value: string) => value },
+    "@/lib/adminCustomerPageHistorySql": { customerPageOwnerHistorySql: (customerPageOwner: Row, visibility: Row, page: Row | null) => ({ customerPageOwner, visibility, page }) },
   };
   const service = loadProduction("src/services/adminIdentityActivityService.ts", productionOverrides);
   return {
@@ -251,6 +282,7 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
         ...productionOverrides,
         "@/services/adminIdentityActivityService": service,
         "@/services/adminAuditReadService": { canReadAdminAudit: async () => false },
+        "@/services/adminBehavioralPolicy": { getAdminBehavioralViewerScope: async () => null },
         "@/lib/adminGuestAccessSql": { guestAccessRecordsSql: unexpectedAccess, accessDatePredicate: unexpectedAccess },
         "@/lib/guestAccessObservation": {},
       });
@@ -503,7 +535,7 @@ test("overview page visits retain exact totals while separate history pages matc
     const recent = summary.data.events.filter((event: Row) => event.stage === "PAGE_VIEW");
     assert.equal(recent.length, 1);
     assert.deepEqual(recent.map((row: Row) => row.id), ["e-qa-page-000000"]);
-    assert.ok(scenario.calls.some(call => call.source === "analytics" && call.take === 45));
+    assert.ok(scenario.calls.some(call => call.source === "customer-pages" && call.take === 5));
     const pageFilters = { ...allFilters, tab: "pages" };
     const full = await scenario.load(pageFilters, undefined, "all");
     assert.equal(full.data.events.length, 46);
@@ -516,7 +548,7 @@ test("overview page visits retain exact totals while separate history pages matc
       ids.push(...history.data.events.map((row: Row) => row.id));
     }
     assert.deepEqual(ids, full.data.events.map((row: Row) => row.id));
-    assert.ok(scenario.calls.some(call => call.source === "analytics" && call.skip === 40 && call.take === 20));
+    assert.ok(scenario.calls.some(call => call.source === "customer-pages" && call.skip === 40 && call.take === 20));
     const filtered = await scenario.load({ ...pageFilters, q: "Support" }, undefined, "page", { page: 1, platform: "ios" });
     assert.equal(filtered.status, "ok");
     assert.equal(filtered.data.summary.pagesVisited, 24);

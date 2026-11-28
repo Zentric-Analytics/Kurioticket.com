@@ -2,7 +2,7 @@
 import { useSandboxResultState } from "./useSandboxResults";
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
-import { normalizeJourneySortMode, normalizeJourneySortChoice, boundedJourneyFilterSelections, type JourneyFilterSelectionGroup } from "@/lib/search-journey";
+import { normalizeJourneySortMode, normalizeJourneySortChoice, boundedJourneyFilterSelections, sameFilterSelections, type JourneyFilterGroup, type JourneyFilterSelectionGroup } from "@/lib/search-journey";
 import { displayedJourneyRequest, journeyRequestId } from "@/lib/journeyEventClient";
 import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
 import { resultIdKey, VirtualResultsList } from "./VirtualResultsList";
@@ -298,6 +298,8 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
   const error=transportError||(displayUnavailable?"Hotel search is temporarily unavailable. Please try again.":"");
   const [retryKey, setRetryKey] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const mobileFilterBaseline = useRef<string | null>(null);
+  const hotelPriceEditBaseline = useRef<{ min: number; max: number } | null>(null);
   const [filterApplying, setFilterApplying] = useState(false);
   const [searchApplying, setSearchApplying] = useState(false);
   const [filterScrollbarVisible, setFilterScrollbarVisible] = useState(false);
@@ -829,6 +831,18 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       })),
       { group: "stars" as const, options: stars.map(star => String(star)) },
     ]);
+  const hotelFilterFingerprint = JSON.stringify([
+    minPrice, maxPrice,
+    Object.values(selectedFilters).map(options => [...options].sort()),
+    [...selectedHotelClasses].sort(),
+  ]);
+  const recordHotelFilter = (filterGroup: JourneyFilterGroup, overrides?: Partial<HotelFilterSelections>, stars?: number[]) => {
+    if (journeyResponse?.searchKey === bodySearchKey) {
+      journeyEvents.workflowDecision("SEARCH_FILTER_APPLIED", journeyResponse.requestId, {
+        filterGroup, filterSelections: selectedJourneyHotelFilters(overrides, stars),
+      });
+    }
+  };
 
   const activeFilterChips = useMemo(() => buildActiveFilterChips(selectedFilters, propertyNameQuery, minPrice, maxPrice, resultMaxPrice, priceFilterActive, selectedHotelClasses, formatHotelFilterPrice, t, locale, filterOptions.facilities, filterOptions.locations, filterOptions.roomTypes), [formatHotelFilterPrice, locale, maxPrice, minPrice, selectedHotelClasses, resultMaxPrice, priceFilterActive, selectedFilters, propertyNameQuery, t, filterOptions.facilities, filterOptions.locations, filterOptions.roomTypes]);
 
@@ -1028,13 +1042,26 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
   }, [triggerFilterApplying]);
 
   const updateMaxPrice = (value: number) => {
-
+    if (!filtersOpen) hotelPriceEditBaseline.current ??= { min: minPrice, max: maxPrice };
     setMaxPrice(Math.max(value, minPrice));
   };
 
   const updateMinPrice = (value: number) => {
-
+    if (!filtersOpen) hotelPriceEditBaseline.current ??= { min: minPrice, max: maxPrice };
     setMinPrice(Math.min(value, maxPrice));
+  };
+
+  const commitHotelPriceFilter = () => {
+    const baseline = hotelPriceEditBaseline.current;
+    hotelPriceEditBaseline.current = null;
+    if (baseline && (baseline.min !== minPrice || baseline.max !== maxPrice)) recordHotelFilter("price");
+  };
+
+  const applyMobileHotelFilters = () => {
+    if (mobileFilterBaseline.current !== null && mobileFilterBaseline.current !== hotelFilterFingerprint) recordHotelFilter("all");
+    mobileFilterBaseline.current = null;
+    triggerFilterApplying();
+    setFiltersOpen(false);
   };
 
   const updatePropertyNameQuery = (value: string) => {
@@ -1043,16 +1070,21 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
   };
 
   const toggleHotelClass = (rating: number) => {
-
-    setSelectedHotelClasses((current) => (current.includes(rating) ? current.filter((item) => item !== rating) : [...current, rating].sort((a, b) => b - a)));
+    const next = selectedHotelClasses.includes(rating)
+      ? selectedHotelClasses.filter(item => item !== rating)
+      : [...selectedHotelClasses, rating].sort((a, b) => b - a);
+    setSelectedHotelClasses(next);
+    if (!filtersOpen) recordHotelFilter("stars", undefined, next);
   };
 
   function openAllFilters() {
+    mobileFilterBaseline.current = hotelFilterFingerprint;
     setFiltersOpen(true);
   }
 
   const resetFilters = () => {
-
+    if (!filtersOpen && (priceFilterActive || selectedHotelClasses.length
+      || Object.values(selectedFilters).some(options => options.length))) recordHotelFilter("all", emptySelections, []);
     setMinPrice(0);
     setMaxPrice(resultMaxPrice);
     setSelectedHotelClasses([]);
@@ -1061,11 +1093,12 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
   };
 
   const toggleFilter = (group: keyof HotelFilterSelections, value?: string) => {
-
-    setSelectedFilters((current) => ({
-      ...current,
-      [group]: value === undefined ? [] : current[group].includes(value) ? current[group].filter((item) => item !== value) : [...current[group], value],
-    }));
+    const choices = selectedFilters[group];
+    const next = value === undefined ? [] : choices.includes(value) ? choices.filter(item => item !== value) : [...choices, value];
+    if (next.length === 0 && choices.length === 0) return;
+    const overrides = { [group]: next };
+    setSelectedFilters({ ...selectedFilters, ...overrides });
+    if (!filtersOpen) recordHotelFilter(group === "facilities" || group === "roomTypes" ? group : "other", overrides);
   };
 
   const removeFilterChip = (chip: ActiveHotelFilterChip) => {
@@ -1074,6 +1107,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
     if (chip.kind === "priceRange") {
       setMinPrice(0);
       setMaxPrice(resultMaxPrice);
+      recordHotelFilter("price");
       return;
     }
 
@@ -1083,7 +1117,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
     }
 
     if (chip.kind === "hotelClass" && chip.rating) {
-      setSelectedHotelClasses((current) => current.filter((rating) => rating !== chip.rating));
+      toggleHotelClass(chip.rating);
       return;
     }
 
@@ -1091,10 +1125,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
 
     if (!group || !value) return;
 
-    setSelectedFilters((current) => ({
-      ...current,
-      [group]: current[group].filter((item) => item !== value),
-    }));
+    if (selectedFilters[group].includes(value)) toggleFilter(group, value);
   };
 
   const updateHotelSummarySortMode = (sortMode: HotelSummarySortMode) => {
@@ -1124,7 +1155,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
         preventScroll: true,
       });
     });
-  }, [hotelSortOptions, hotelSummarySortMode]);
+  }, [hotelSortOptions, hotelSummarySortMode, setHotelSortMenuOpen]);
 
   const closeHotelSortMenu = useCallback((returnFocus = false) => {
     setHotelSortMenuOpen(false);
@@ -1132,7 +1163,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
     if (returnFocus) {
       hotelSortTriggerRef.current?.focus({ preventScroll: true });
     }
-  }, []);
+  }, [setHotelSortMenuOpen]);
 
   const handleHotelSortTriggerClick = useCallback(() => {
     if (hotelSortMenuOpen) {
@@ -1262,18 +1293,22 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
   function clearMobileShortcutFilter(menu: Exclude<MobileHotelShortcutMenu, "sort">) {
     triggerFilterApplying();
     if (menu === "price") {
+      if (priceFilterActive) recordHotelFilter("price");
       setMinPrice(0);
       setMaxPrice(resultMaxPrice);
       return;
     }
     if (menu === "stars") {
+      if (selectedHotelClasses.length) recordHotelFilter("stars", undefined, []);
       setSelectedHotelClasses([]);
       return;
     }
     if (menu === "roomTypes") {
+      if (selectedFilters.roomTypes.length) recordHotelFilter("roomTypes", { roomTypes: [] });
       setSelectedFilters((current) => ({ ...current, roomTypes: [] }));
       return;
     }
+    if (selectedFilters.facilities.length) recordHotelFilter("facilities", { facilities: [] });
     setSelectedFilters((current) => ({ ...current, facilities: [] }));
   }
 
@@ -1409,14 +1444,15 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
                       className="h-11 w-[32%] shrink-0 rounded-lg bg-[#004BB8] px-4 text-sm font-semibold text-white"
                       onClick={() => {
                         if (mobileShortcutMenu === "sort") { updateHotelSummarySortMode(mobileDraftSort); closeMobileShortcutMenu(true); return; }
-                        journeyEvents.workflowDecision("SEARCH_FILTER_APPLIED", journeyResponse?.searchKey === bodySearchKey ? journeyResponse.requestId : null, {
-                          filterGroup: mobileShortcutMenu === "amenities" ? "facilities" : mobileShortcutMenu === "price" ? "price" : mobileShortcutMenu === "stars" ? "stars" : "roomTypes",
-                          filterSelections: selectedJourneyHotelFilters(
-                            mobileShortcutMenu === "amenities" ? { facilities: mobileShortcutDraftFacilities }
-                            : mobileShortcutMenu === "roomTypes" ? { roomTypes: mobileShortcutDraftRoomTypes } : {},
-                            mobileShortcutMenu === "stars" ? mobileShortcutDraftStars : selectedHotelClasses,
-                          ),
-                        });
+                        if (mobileShortcutMenu === "price" && (mobileShortcutDraftMinPrice !== minPrice || mobileShortcutDraftMaxPrice !== maxPrice)) {
+                          recordHotelFilter("price");
+                        } else if (mobileShortcutMenu === "stars" && !sameFilterSelections(selectedHotelClasses, mobileShortcutDraftStars)) {
+                          recordHotelFilter("stars", undefined, mobileShortcutDraftStars);
+                        } else if (mobileShortcutMenu === "roomTypes" && !sameFilterSelections(selectedFilters.roomTypes, mobileShortcutDraftRoomTypes)) {
+                          recordHotelFilter("roomTypes", { roomTypes: mobileShortcutDraftRoomTypes });
+                        } else if (mobileShortcutMenu === "amenities" && !sameFilterSelections(selectedFilters.facilities, mobileShortcutDraftFacilities)) {
+                          recordHotelFilter("facilities", { facilities: mobileShortcutDraftFacilities });
+                        }
                         triggerFilterApplying();
                         if (mobileShortcutMenu === "price") { setMinPrice(mobileShortcutDraftMinPrice); setMaxPrice(mobileShortcutDraftMaxPrice); }
                         else if (mobileShortcutMenu === "stars") setSelectedHotelClasses(mobileShortcutDraftStars);
@@ -1662,7 +1698,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
           <aside className="relative hidden w-[260px] self-stretch min-[1200px]:block min-[1200px]:justify-self-end">
             <HotelResultsMapPreview destination={body.destination} />
             <div ref={desktopFilterPanelRef}>
-              <HotelFilters layout="desktop" propertyNameQuery={propertyNameQuery} setPropertyNameQuery={updatePropertyNameQuery} t={t} maxPrice={maxPrice} minPrice={minPrice} setMaxPrice={updateMaxPrice} setMinPrice={updateMinPrice} resultMaxPrice={resultMaxPrice} hasPricedResults={hasPricedResults} formatPrice={formatHotelFilterPrice} locale={locale} stayNights={stayNights} selectedRatings={selectedHotelClasses} toggleRating={toggleHotelClass} starRatingCounts={starRatingCounts} options={filterOptions} selectedFilters={selectedFilters} toggleFilter={toggleFilter} activeFilterCount={activeFilterCount} onClear={resetFilters} />
+              <HotelFilters layout="desktop" onPriceCommit={commitHotelPriceFilter} propertyNameQuery={propertyNameQuery} setPropertyNameQuery={updatePropertyNameQuery} t={t} maxPrice={maxPrice} minPrice={minPrice} setMaxPrice={updateMaxPrice} setMinPrice={updateMinPrice} resultMaxPrice={resultMaxPrice} hasPricedResults={hasPricedResults} formatPrice={formatHotelFilterPrice} locale={locale} stayNights={stayNights} selectedRatings={selectedHotelClasses} toggleRating={toggleHotelClass} starRatingCounts={starRatingCounts} options={filterOptions} selectedFilters={selectedFilters} toggleFilter={toggleFilter} activeFilterCount={activeFilterCount} onClear={resetFilters} />
             </div>
             {!guided && showStickyHotelFilters ? (
               <StickyHotelPopularFilters
@@ -1882,7 +1918,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
           </div>
           <div className="flex shrink-0 items-center gap-3 border-t border-[#D8DEE8] bg-[#F2F4F8] px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-10px_24px_rgba(15,23,42,0.08)] sm:px-5 sm:pb-4 sm:pt-4">
             {activeFilterCount > 0 ? <button type="button" aria-label="Reset hotel filters" className="focus-ring h-11 w-[30%] shrink-0 rounded-lg border border-[#D8DEE8] bg-[#F2F4F8] px-5 text-sm font-semibold text-slate-700 sm:hidden" onClick={resetFilters}>Reset</button> : null}
-            <Button type="button" disabled={sortedVisibleHotels.length === 0} aria-live="polite" className="h-11 min-w-0 flex-1 rounded-lg bg-[#004BB8] px-5 text-sm font-semibold text-white shadow-md shadow-[#004BB8]/12 transition hover:bg-[#003f9c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/35 focus-visible:ring-offset-2 sm:h-12 sm:rounded-xl sm:text-base sm:font-bold disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none" onClick={() => { journeyEvents.workflowDecision("SEARCH_FILTER_APPLIED", journeyResponse?.searchKey === bodySearchKey ? journeyResponse.requestId : null, { filterGroup: "all", filterSelections: selectedJourneyHotelFilters() }); triggerFilterApplying(); setFiltersOpen(false); }}>
+            <Button type="button" disabled={sortedVisibleHotels.length === 0} aria-live="polite" className="h-11 min-w-0 flex-1 rounded-lg bg-[#004BB8] px-5 text-sm font-semibold text-white shadow-md shadow-[#004BB8]/12 transition hover:bg-[#003f9c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/35 focus-visible:ring-offset-2 sm:h-12 sm:rounded-xl sm:text-base sm:font-bold disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none" onClick={applyMobileHotelFilters}>
               <span className={locale.startsWith("en") ? "hidden sm:inline" : undefined}>{sortedVisibleHotels.length === 0 ? t("hotelResults.noStaysMatchFiltersTitle") : `${t("deals.results.package.view.hotel")} (${new Intl.NumberFormat(locale).format(sortedVisibleHotels.length)})`}</span>
               {locale.startsWith("en") ? <span className="sm:hidden">{sortedVisibleHotels.length === 0 ? "No matching stays" : activeFilterCount > 0 ? `View ${sortedVisibleHotels.length} matching ${sortedVisibleHotels.length === 1 ? "stay" : "stays"}` : `View all ${sortedVisibleHotels.length} stays`}</span> : null}
             </Button>
@@ -1986,7 +2022,7 @@ function ActiveHotelFilterChips({ chips, onRemove, t }: { chips: ActiveHotelFilt
   );
 }
 
-function HotelFilters({ layout = "desktop", propertyNameQuery, setPropertyNameQuery, t, minPrice, maxPrice, setMinPrice, setMaxPrice, resultMaxPrice, hasPricedResults, formatPrice, locale, stayNights, selectedRatings, toggleRating, starRatingCounts, options, selectedFilters, toggleFilter }: { layout?: "desktop" | "compact" | "mobile"; propertyNameQuery: string; setPropertyNameQuery: (value: string) => void; t: (key: string) => string; maxPrice: number; minPrice: number; setMaxPrice: (value: number) => void; setMinPrice: (value: number) => void; resultMaxPrice: number; hasPricedResults: boolean; formatPrice: (amountUsd: number) => string; locale: string; stayNights: number; selectedRatings: number[]; toggleRating: (value: number) => void; starRatingCounts: Record<HotelStarRatingSelection, number>; options: ReturnType<typeof buildHotelFilterOptions>; selectedFilters: HotelFilterSelections; toggleFilter: (group: keyof HotelFilterSelections, value?: string) => void; activeFilterCount: number; onClear: () => void }) {
+function HotelFilters({ layout = "desktop", onPriceCommit, propertyNameQuery, setPropertyNameQuery, t, minPrice, maxPrice, setMinPrice, setMaxPrice, resultMaxPrice, hasPricedResults, formatPrice, locale, stayNights, selectedRatings, toggleRating, starRatingCounts, options, selectedFilters, toggleFilter }: { layout?: "desktop" | "compact" | "mobile"; onPriceCommit?: () => void; propertyNameQuery: string; setPropertyNameQuery: (value: string) => void; t: (key: string) => string; maxPrice: number; minPrice: number; setMaxPrice: (value: number) => void; setMinPrice: (value: number) => void; resultMaxPrice: number; hasPricedResults: boolean; formatPrice: (amountUsd: number) => string; locale: string; stayNights: number; selectedRatings: number[]; toggleRating: (value: number) => void; starRatingCounts: Record<HotelStarRatingSelection, number>; options: ReturnType<typeof buildHotelFilterOptions>; selectedFilters: HotelFilterSelections; toggleFilter: (group: keyof HotelFilterSelections, value?: string) => void; activeFilterCount: number; onClear: () => void }) {
   const filterRangeClass = cn(layout === "desktop" ? "h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#D7E5F8] accent-[#0067DB] disabled:cursor-not-allowed disabled:opacity-60" : "h-2 w-full cursor-pointer appearance-none rounded-full bg-border outline-none transition disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-slider-runnable-track]:h-2 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:bg-[#2F73C8] [&::-webkit-slider-thumb]:mt-[-4px] [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[#2F73C8] [&::-webkit-slider-thumb]:shadow-md [&::-moz-range-track]:h-2 [&::-moz-range-track]:rounded-full [&::-moz-range-track]:bg-border [&::-moz-range-progress]:h-2 [&::-moz-range-progress]:rounded-full [&::-moz-range-progress]:bg-[#2F73C8] [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-[#2F73C8] [&::-moz-range-thumb]:shadow-md");
 
   const [openCompactSection, setOpenCompactSection] = useState<CompactHotelFilterSectionId>(null);
@@ -1997,7 +2033,7 @@ function HotelFilters({ layout = "desktop", propertyNameQuery, setPropertyNameQu
         id: "price",
         title: t("hotelResults.budgetPrice"),
         selectedCount: hasPricedResults && (minPrice > 0 || maxPrice < resultMaxPrice) ? 1 : 0,
-        content: <PriceFilterControl mobile={layout === "mobile"} stayNights={stayNights} minPrice={minPrice} maxPrice={maxPrice} setMinPrice={setMinPrice} setMaxPrice={setMaxPrice} resultMaxPrice={resultMaxPrice} formatPrice={formatPrice} filterRangeClass={filterRangeClass} />,
+        content: <PriceFilterControl mobile={layout === "mobile"} onCommit={onPriceCommit} stayNights={stayNights} minPrice={minPrice} maxPrice={maxPrice} setMinPrice={setMinPrice} setMaxPrice={setMaxPrice} resultMaxPrice={resultMaxPrice} formatPrice={formatPrice} filterRangeClass={filterRangeClass} />,
       },
       {
         id: "travellerFeatures",
@@ -2105,7 +2141,7 @@ function HotelFilters({ layout = "desktop", propertyNameQuery, setPropertyNameQu
       <div className={cn(layout === "mobile" ? "space-y-6 bg-transparent sm:space-y-3" : layout === "desktop" ? "bg-transparent" : "space-y-5 bg-transparent")}>
         {hasPricedResults ? (
           <FilterSection title={layout === "mobile" ? "Budget / Price" : t("hotelResults.budgetPrice")} layout={layout}>
-            <PriceFilterControl mobile={layout === "mobile"} stayNights={stayNights} minPrice={minPrice} maxPrice={maxPrice} setMinPrice={setMinPrice} setMaxPrice={setMaxPrice} resultMaxPrice={resultMaxPrice} formatPrice={formatPrice} filterRangeClass={filterRangeClass} />
+            <PriceFilterControl mobile={layout === "mobile"} onCommit={onPriceCommit} stayNights={stayNights} minPrice={minPrice} maxPrice={maxPrice} setMinPrice={setMinPrice} setMaxPrice={setMaxPrice} resultMaxPrice={resultMaxPrice} formatPrice={formatPrice} filterRangeClass={filterRangeClass} />
           </FilterSection>
         ) : null}
 
@@ -2169,7 +2205,7 @@ function StickyHotelPopularFilters({ t, locale, options, selectedFilters, select
   );
 }
 
-function PriceFilterControl({ mobile = false, showEstimate = true, stayNights, minPrice, maxPrice, setMinPrice, setMaxPrice, resultMaxPrice, formatPrice, filterRangeClass }: { mobile?: boolean; showEstimate?: boolean; stayNights: number; minPrice: number; maxPrice: number; setMinPrice: (value: number) => void; setMaxPrice: (value: number) => void; resultMaxPrice: number; formatPrice: (amountUsd: number) => string; filterRangeClass: string }) {
+function PriceFilterControl({ mobile = false, showEstimate = true, onCommit, stayNights, minPrice, maxPrice, setMinPrice, setMaxPrice, resultMaxPrice, formatPrice, filterRangeClass }: { mobile?: boolean; showEstimate?: boolean; onCommit?: () => void; stayNights: number; minPrice: number; maxPrice: number; setMinPrice: (value: number) => void; setMaxPrice: (value: number) => void; resultMaxPrice: number; formatPrice: (amountUsd: number) => string; filterRangeClass: string }) {
   const { t: dictionary, locale } = useLocale();
   const t = (key: string) => dictionary[key] ?? enTranslations[key] ?? "";
   const totalLabel = t("hotelResults.estimatedStayTotal");
@@ -2191,16 +2227,16 @@ function PriceFilterControl({ mobile = false, showEstimate = true, stayNights, m
       <div className="grid grid-cols-2 gap-2">
         <label className="text-xs font-semibold text-slate-700">
           {minimumLabel}
-          <input type="number" min={0} max={toInput(maxPrice)} step={mobile ? "any" : 25} value={toInput(minPrice)} onChange={(event) => setMinPrice(mobile ? Math.min(maxPrice, fromInput(Number(event.target.value))) : Number(event.target.value))} className={cn("mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-950 outline-none focus:border-[#004BB8] focus:ring-2 focus:ring-[#004BB8]/20", !mobile && "h-9 rounded-md px-2 text-[12px]")} aria-label={minimumAriaLabel} />
+          <input type="number" min={0} max={toInput(maxPrice)} step={mobile ? "any" : 25} value={toInput(minPrice)} onBlur={onCommit} onChange={(event) => setMinPrice(mobile ? Math.min(maxPrice, fromInput(Number(event.target.value))) : Number(event.target.value))} className={cn("mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-950 outline-none focus:border-[#004BB8] focus:ring-2 focus:ring-[#004BB8]/20", !mobile && "h-9 rounded-md px-2 text-[12px]")} aria-label={minimumAriaLabel} />
         </label>
         <label className="text-xs font-semibold text-slate-700">
           {maximumLabel}
-          <input type="number" min={toInput(minPrice)} max={toInput(rangeMax)} step={mobile ? "any" : 25} value={toInput(maxPrice)} onChange={(event) => setMaxPrice(mobile ? Math.min(rangeMax, Math.max(minPrice, fromInput(Number(event.target.value)))) : Number(event.target.value))} className={cn("mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-950 outline-none focus:border-[#004BB8] focus:ring-2 focus:ring-[#004BB8]/20", !mobile && "h-9 rounded-md px-2 text-[12px]")} aria-label={maximumAriaLabel} />
+          <input type="number" min={toInput(minPrice)} max={toInput(rangeMax)} step={mobile ? "any" : 25} value={toInput(maxPrice)} onBlur={onCommit} onChange={(event) => setMaxPrice(mobile ? Math.min(rangeMax, Math.max(minPrice, fromInput(Number(event.target.value)))) : Number(event.target.value))} className={cn("mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-sm text-slate-950 outline-none focus:border-[#004BB8] focus:ring-2 focus:ring-[#004BB8]/20", !mobile && "h-9 rounded-md px-2 text-[12px]")} aria-label={maximumAriaLabel} />
         </label>
       </div>
       <div className="relative h-6" aria-label="Estimated stay total range">
-        <input className={cn(filterRangeClass, "absolute inset-x-0 top-2 pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-moz-range-thumb]:pointer-events-auto")} type="range" min={0} max={rangeMax} step={25} value={minPrice} onChange={(event) => setMinPrice(Number(event.target.value))} aria-label={minimumAriaLabel} aria-valuetext={formatPrice(minPrice)} />
-        <input className={cn(filterRangeClass, "absolute inset-x-0 top-2 bg-transparent pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-moz-range-thumb]:pointer-events-auto")} type="range" min={0} max={rangeMax} step={25} value={maxPrice} onChange={(event) => setMaxPrice(Number(event.target.value))} aria-label={maximumAriaLabel} aria-valuetext={formatPrice(maxPrice)} />
+        <input className={cn(filterRangeClass, "absolute inset-x-0 top-2 pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-moz-range-thumb]:pointer-events-auto")} type="range" min={0} max={rangeMax} step={25} value={minPrice} onPointerUp={onCommit} onKeyUp={onCommit} onBlur={onCommit} onChange={(event) => setMinPrice(Number(event.target.value))} aria-label={minimumAriaLabel} aria-valuetext={formatPrice(minPrice)} />
+        <input className={cn(filterRangeClass, "absolute inset-x-0 top-2 bg-transparent pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-moz-range-thumb]:pointer-events-auto")} type="range" min={0} max={rangeMax} step={25} value={maxPrice} onPointerUp={onCommit} onKeyUp={onCommit} onBlur={onCommit} onChange={(event) => setMaxPrice(Number(event.target.value))} aria-label={maximumAriaLabel} aria-valuetext={formatPrice(maxPrice)} />
       </div>
       <p className="flex justify-between text-xs font-medium text-slate-600">
         <span>{mobile ? <MobileHotelPriceText text={formatPrice(minPrice)} /> : formatPrice(minPrice)}</span>

@@ -1,4 +1,5 @@
 import { createSearchDiagnostics } from "../../../../../src/shared/search/diagnostics";
+import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../../api/travelTransportFailure";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -80,6 +81,7 @@ function native(
     "../features/privacy/journeyResponseContext": {},
     "../features/auth/authApi": auth,
     "../../../../src/lib/providerHandoffClient": {},
+    "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
   });
   return { storage, auth, travelApi };
 }

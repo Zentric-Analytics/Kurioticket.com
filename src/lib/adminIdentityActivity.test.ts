@@ -118,7 +118,8 @@ test("interface filters distinguish customer activity from administrative audit 
   assert.deepEqual(parseActivityFilters({ interface: "customer" }), {
     ok: true, filters: { ...filters, order: "newest", interface: "customer" },
   });
-  assert.deepEqual([...allowedActivityStages({ ...filters, interface: "admin" })], ["ADMIN_SECURITY_AUDIT"]);
+  assert.deepEqual([...allowedActivityStages({ ...filters, interface: "admin" })], ["ADMIN_SECURITY_AUDIT", "ADMIN_NAVIGATION"]);
+  assert.deepEqual([...allowedActivityStages({ ...filters, interface: "admin", tab: "pages" })], ["ADMIN_NAVIGATION"]);
   assert.ok(!allowedActivityStages({ ...filters, interface: "customer" }).has("ADMIN_SECURITY_AUDIT"));
   const row = { id: "a-cmvuevent104", at: new Date("2026-10-22T17:48:00.000Z") };
   const admin = { ...filters, interface: "admin" } as const;

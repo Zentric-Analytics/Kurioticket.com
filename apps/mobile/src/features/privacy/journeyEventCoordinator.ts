@@ -125,6 +125,10 @@ export class JourneyEventCoordinator {
     return this.enqueue("OFFER_SELECTED", requestId, sourcePage, offerId, provider);
   }
 
+  carDetailOfferSelected(requestId: string | undefined, offerId: string, provider?: string) {
+    return this.enqueue("OFFER_SELECTED", requestId, "/car-details", offerId, provider, true);
+  }
+
   /** Opening a result is not choosing an offer. */
   flightDetailsViewed(requestId: string | undefined, offerId: string, provider?: string, observedResult?: JourneyObservedResult) {
     return this.enqueue("FLIGHT_DETAILS_VIEWED", requestId, "/flight-results", offerId, provider, true, { observedResult });

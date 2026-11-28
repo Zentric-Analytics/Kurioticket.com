@@ -7,6 +7,7 @@ export const {
   registerAnalyticsVisitor,
   getAnalyticsVisitorStatus,
   resolveConsentedVisitorId,
+  findConsentedAccountActivityVisitor,
   linkVisitorToUser,
   mergeAnalyticsVisitor,
   withdrawAnalyticsConsent,

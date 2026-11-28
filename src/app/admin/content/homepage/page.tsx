@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsRetryButton } from "@/components/admin/CmsRetryButton";
 import Link from "next/link";
 
@@ -8,7 +9,7 @@ import { getHomepageCmsInitializationReadiness, homepageCmsLocale, homepageCmsMa
 
 export const metadata = { title: "Admin Homepage Content" };
 
-export default async function AdminHomepageContentPage() {
+async function AdminHomepageContentPage() {
   const [destinations, flights, hotels, initializationReadiness] = await Promise.all([
     getCmsContentMarketOverview("HOMEPAGE_DESTINATION", homepageCmsMarkets, homepageCmsLocale).catch(() => null),
     getCmsContentMarketOverview("FLIGHT_ROUTE", homepageCmsMarkets, homepageCmsLocale).catch(() => null),
@@ -101,3 +102,5 @@ function ContentArea({ title, description, href }: { title: string; description:
     </div>
   );
 }
+
+export default withAdminBehavioralPage("/admin/content/homepage", AdminHomepageContentPage);

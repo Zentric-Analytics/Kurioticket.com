@@ -6,6 +6,7 @@ import { showFavoriteSignInPrompt } from "./favoriteSignInPrompt";
 import { clearSession, readSession } from "./sessionStorage";
 import { flightSavedSignature, type SavableFlight } from "./savedMapping";
 import { recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
+import { visitorIdentity } from "../features/privacy/visitorIdentity";
 import { savedRepositoryFor, type SavedSnapshot } from "./savedRepository";
 
 export function useSavedFlights() {
@@ -33,6 +34,7 @@ export function useSavedFlights() {
     return unsubscribe;
   }, [userId]);
   const toggle = useCallback(async (flight: SavableFlight, searchParams?: Record<string, unknown>, journeyRequestId?: string | null) => {
+    const context = visitorIdentity.trackingContext();
     let resolvedUserId = userId;
     if (resolvedUserId === undefined) {
       const session = await readSession();
@@ -54,7 +56,7 @@ export function useSavedFlights() {
         product: "FLIGHT", resultId: flight.id, requestId: journeyRequestId,
         observedResult: { label: flight.airlineName, provider: flight.provider,
           amount: flight.price, currency: flight.currency, priceBasis: "total" },
-      });
+      }, context);
     } catch (error) {
       if (error instanceof TravelApiError && error.status === 401) {
         await clearSession();

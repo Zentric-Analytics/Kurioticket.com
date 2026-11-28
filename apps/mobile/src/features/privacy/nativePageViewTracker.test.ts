@@ -75,6 +75,29 @@ test("same-template visits with a different committed route instance stay distin
   ]);
 });
 
+test("native subsections require their committed parent instance and retain exact journey references", () => {
+  const h = harness();
+  h.setContext(1);
+  h.tracker.observe("flight_details", true, first, "detail-one");
+  h.tracker.observeSection("security_devices", "detail-one");
+  h.tracker.observeSection("flight_fare_conditions", "detail-two");
+  h.tracker.observeSection("flight_fare_conditions", "detail-one", first);
+  h.tracker.observeSection("flight_fare_conditions", "detail-one", first);
+  h.tracker.observeSection("flight_optional_extras", "detail-one", first);
+  h.tracker.closeSection("flight_optional_extras", "detail-one");
+  h.tracker.observeSection("flight_optional_extras", "detail-one", first);
+  h.tracker.observe("travel_preferences", true, undefined, "pref");
+  h.setContext(null);
+  h.tracker.observeSection("travel_home_airport", "pref");
+  assert.deepEqual(h.calls.map(call => call.event), [
+    { eventId: "1", pageKey: "flight_details", requestId: first },
+    { eventId: "2", pageKey: "flight_fare_conditions", previousPageKey: "flight_details", requestId: first },
+    { eventId: "3", pageKey: "flight_optional_extras", previousPageKey: "flight_fare_conditions", requestId: first },
+    { eventId: "4", pageKey: "flight_optional_extras", previousPageKey: "flight_details", requestId: first },
+    { eventId: "5", pageKey: "travel_preferences", previousPageKey: "flight_optional_extras" },
+  ]);
+});
+
 test("consent, foreground and duplicate rendering do not fabricate screen views", () => {
   const h = harness();
   h.tracker.observe("home", true);

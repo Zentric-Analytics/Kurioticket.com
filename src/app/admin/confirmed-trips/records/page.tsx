@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { Search, ArrowLeft } from "lucide-react";
 import { TripDirectoryView } from "@/components/admin/TripDirectoryView";
@@ -16,7 +17,7 @@ const inputClass = "focus-ring h-9 w-full min-w-0 rounded-lg border border-slate
 const products = ["all", "FLIGHT", "HOTEL", "CAR", "PACKAGE"] as const;
 const statuses = ["all", "UPCOMING", "PAST", "CANCELLED"] as const;
 
-export default async function AdminConfirmedTripRecordsPage({ searchParams }: Props) {
+async function AdminConfirmedTripRecordsPage({ searchParams }: Props) {
   await requireAdminSession("/admin/confirmed-trips/records");
   const [raw = {}, timeZone] = await Promise.all([searchParams, getAdminViewerTimeZone()]);
   const parsed = parseAdminTripFilters(raw, timeZone);
@@ -103,3 +104,5 @@ export default async function AdminConfirmedTripRecordsPage({ searchParams }: Pr
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/confirmed-trips/records", AdminConfirmedTripRecordsPage);

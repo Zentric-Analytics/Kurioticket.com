@@ -101,6 +101,9 @@ test("compact stay card exposes full-size edit targets without shrinking the vis
   assert.doesNotMatch(stayEditor, /<HotelStayEditSheet|<HotelStayCountsSheet/);
   assert.match(stayEditor, /travelApi\.searchHotels\(/);
   assert.match(stayEditor, /response\.results\.find\(\(hotel\) => hotel\.id === result\.id\)/);
+  assert.match(stayEditor, /workflowDecision\("SEARCH_EDIT_APPLIED", originalReference, "\/hotel-details", \{ editFields \}\)/);
+  assert.match(stayEditor, /responseContext === context && journeyEvents\.captureContext\(\) === context \? response\.requestId : undefined/);
+  assert.match(stayEditor, /journeyRequestId: journeyRequestId \?\? ""/);
   assert.match(stayEditor, /rebuildHotelStayNavigationState\(/);
   assert.match(stayEditor, /navigation\.dispatch\(\{ type: "RESET", payload: resetState \}\)/);
   assert.match(stayEditor, /hotelDisplayPrices: ""/);

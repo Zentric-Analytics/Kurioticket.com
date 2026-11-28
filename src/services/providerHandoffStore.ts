@@ -60,10 +60,11 @@ async function correlate(tx: Prisma.TransactionClient, input: AttributedHandoff,
   });
   if (!search) return { searchHistoryId: null, correlation: "pending" as const };
   const searchQuery = metadataObject(search.query);
+  if (searchQuery.environment !== getPublicEnvironment()) return { searchHistoryId: null, correlation: "rejected" as const };
   const sameOperationalSession = Boolean(input.operationalSessionId && searchQuery.operationalSessionId === input.operationalSessionId);
   const sameConsentedVisitor = Boolean(visitorId && search.visitorId === visitorId);
   if (input.operationalHotelSnapshotId && (!sameOperationalSession || search.userId !== input.userId ||
-      searchQuery.environment !== getPublicEnvironment() || searchQuery.operationalHotelSnapshotId !== input.operationalHotelSnapshotId ||
+      searchQuery.operationalHotelSnapshotId !== input.operationalHotelSnapshotId ||
       requestId !== input.operationalRequestId)) return { searchHistoryId: null, correlation: "rejected" as const };
   if ((!sameOperationalSession && !sameConsentedVisitor)
     || (sameOperationalSession && search.userId !== input.userId)
@@ -100,7 +101,7 @@ export function createProviderHandoffStore(
         const existing = handoffKey ? await tx.redirectLog.findUnique({ where: { handoffKey } }) : null;
         if (existing) {
           const metadata = metadataObject(existing.metadata);
-          if (existing.visitorId !== visitorId || (existing.userId && existing.userId !== input.userId)
+          if (metadata.environment !== getPublicEnvironment() || existing.visitorId !== visitorId || (existing.userId && existing.userId !== input.userId)
             || existing.type !== (input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR")
             || existing.provider !== input.provider || metadata.resultId !== input.resultId
             || (visitorId && requestId && metadata.requestId !== requestId)

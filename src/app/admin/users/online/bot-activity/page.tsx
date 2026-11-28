@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -38,7 +39,7 @@ function describe(row: LiveBotEvent) {
   return { ...row, activity, destination: destination ?? product ?? "—", status };
 }
 
-export default async function LiveBotActivityPage({ searchParams }: { searchParams: Promise<BotQuery> }) {
+async function LiveBotActivityPage({ searchParams }: { searchParams: Promise<BotQuery> }) {
   await requireAdminSession(liveBotActivityPath);
   const raw = await searchParams;
   if (typeof raw.bot !== "string" || !raw.bot || /[\u0000-\u001f\u007f]/.test(raw.bot)) notFound();
@@ -120,3 +121,5 @@ export default async function LiveBotActivityPage({ searchParams }: { searchPara
     </nav>
   </div>;
 }
+
+export default withAdminBehavioralPage("/admin/users/online/bot-activity", LiveBotActivityPage);

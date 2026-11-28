@@ -43,18 +43,20 @@ function signalId(kind, expression) {
   return createHash("sha256").update(kind + "\n" + expression.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 16);
 }
 
-export function activitySignals(filename, source) {
+export function activitySignals(filename, source, onOccurrence) {
   const file = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
   const found = new Map();
   const add = (kind, node) => {
     const expression = node.getText(file);
     const id = signalId(kind, expression);
+    const position = file.getLineAndCharacterOfPosition(node.getStart(file));
+    const display = expression.replace(/\s+/g, " ").slice(0, 150);
+    onOccurrence?.({ id, kind, line: position.line + 1, column: position.character + 1, expression: display });
     const existing = found.get(id);
     if (existing) {
       existing.occurrences++;
     } else {
-      found.set(id, { id, kind, line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
-        expression: expression.replace(/\s+/g, " ").slice(0, 150), occurrences: 1 });
+      found.set(id, { id, kind, line: position.line + 1, expression: display, occurrences: 1 });
     }
   };
   const visit = node => {
@@ -99,7 +101,7 @@ export function discoverCoverage(root) {
   return { routes, signals };
 }
 
-export function verifyAuditedBaseline(root, policy, manifest) {
+export function verifyAuditedBaseline(root, policy, manifest, onOccurrence) {
   if (policy.auditedRevision !== auditedRevision || !isDeepStrictEqual(policy.auditMatrix, auditMatrix)) {
     throw new Error("Activity coverage audit revision or matrix differs from the original Phase 1 evidence.");
   }
@@ -131,7 +133,8 @@ export function verifyAuditedBaseline(root, policy, manifest) {
     if (headerEnd < offset || object !== oid || type !== "blob" || !/^\d+$/.test(size) || blobs[end] !== 10) {
       throw new Error("Cannot read audited activity source " + path);
     }
-    const signals = activitySignals(path, blobs.toString("utf8", headerEnd + 1, end));
+    const signals = activitySignals(path, blobs.toString("utf8", headerEnd + 1, end),
+      onOccurrence ? signal => onOccurrence(path, signal) : undefined);
     offset = end + 1;
     if (signals.length) {
       reconstructed[path] = signals.map(({ id }) => id).sort().join(" ");

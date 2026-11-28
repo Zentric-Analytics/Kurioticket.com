@@ -1,0 +1,836 @@
+[
+  {
+    "platform": "Desktop web",
+    "status": "Implemented and end-to-end verified",
+    "writer": "/api/activity/page-views \u2192 Admin Pages Visited",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "PR #7031 Chromium and disposable PostgreSQL exercised confirmed registered Homepage and Hotels visits, retry, storage and the actual Admin reader. Follow-up integrated acceptance remains separate.",
+    "controls": [
+      [
+        "src/components/privacy/JourneyEventsProvider.tsx",
+        "requestId: new URLSearchParams(window.location.search).get",
+        "Homepage and Hotels route observation in the PR #7031 browser test"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/lib/customerInteractionClient.ts \u2192 /api/activity/page-views \u2192 existing Pages Visited",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "The selected key is explicit and belongs to the current host. A page arrival does not imply that every tab or panel opened.",
+    "controls": [
+      [
+        "src/components/search/SearchTabs.tsx",
+        "recordCustomerSectionVisit(homeProductSections[tab]",
+        "Home product tab change"
+      ],
+      [
+        "src/components/saved/SavedRecentContent.tsx",
+        "recordCustomerSectionVisit(sectionKeys[tab]",
+        "Saved and Recent tab change"
+      ],
+      [
+        "src/app/dashboard/trips/TripsManagementPage.tsx",
+        "recordCustomerSectionVisit(sectionKeys[active]",
+        "Upcoming, Past or Cancelled trip tab change"
+      ],
+      [
+        "src/components/dashboard/DashboardGrid.tsx",
+        "recordCustomerSectionVisit(\"dashboard\", \"personal_details_editor\")",
+        "Open the personal details editor"
+      ],
+      [
+        "src/components/results/flightDetails/StandaloneFlightDetails.tsx",
+        "recordCustomerSectionVisit(fareTabSections[activeTab]",
+        "Changed flight fare information tab"
+      ],
+      [
+        "src/components/results/CarDetailsClient.tsx",
+        "recordCustomerSectionVisit(sections[activeTab]",
+        "Changed car comparison, pickup or location section"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/lib/customerInteractionClient.ts \u2192 /api/activity/page-views \u2192 existing Pages Visited",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "A deliberate control with an available target records the section. Passive scrolling does not record a click.",
+    "controls": [
+      [
+        "src/components/results/hotelDetails/DesktopHotelDetails.tsx",
+        "recordCustomerSectionVisit(activeSection",
+        "Hotel sections and sticky tab navigation"
+      ],
+      [
+        "src/components/results/hotelDetails/DesktopHotelDetails.tsx",
+        "recordCustomerSectionVisit(\"hotel_rates\", \"hotel_rooms\")",
+        "Hotel room panel opened"
+      ]
+    ]
+  },
+  {
+    "platform": "Mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/lib/customerInteractionClient.ts \u2192 /api/activity/page-views \u2192 existing Pages Visited",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "Explicit navigation only. Room detail content and private inputs remain outside the event.",
+    "controls": [
+      [
+        "src/components/results/hotelDetails/MobileHotelDetails.tsx",
+        "recordCustomerSectionVisit(sectionKeys[tab]",
+        "Changed hotel Rates, Overview or Reviews tab"
+      ],
+      [
+        "src/components/results/hotelDetails/MobileHotelDetails.tsx",
+        "recordCustomerSectionVisit(\"hotel_rates\", \"hotel_rooms\")",
+        "Hotel room panel opened"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/journey/events \u2192 src/services/searchJourneyService.ts \u2192 Activity History and Journey Details",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link. Activity with a search requires the exact product, owner and environment.",
+    "evidence": "Visible inventory comes from a current results response. An authenticated provider outcome is a separate action.",
+    "controls": [
+      [
+        "src/components/results/FlightResultsClient.tsx",
+        "journeyEvents.resultsViewed(visibleJourneyRequestId)",
+        "Visible flight results"
+      ],
+      [
+        "src/components/results/HotelResultsClient.tsx",
+        "journeyEvents.resultsViewed(visibleJourneyRequestId)",
+        "Visible hotel results"
+      ],
+      [
+        "src/components/results/CarInventoryLoader.tsx",
+        "journeyEvents.resultsViewed(requestId)",
+        "Visible car results"
+      ],
+      [
+        "src/components/results/deals/DealsCarResultsStage.tsx",
+        "journeyEvents.resultsViewed(searchRequestId)",
+        "Visible guided package car-component results"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/journey/events \u2192 src/services/searchJourneyService.ts \u2192 Activity History and Journey Details",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link. Activity with a search requires the exact product, owner and environment.",
+    "evidence": "Only changed field names, committed filters and supported sort keys qualify. Manually typed values and automatic reloads are excluded.",
+    "controls": [
+      [
+        "src/components/results/FlightResultsClient.tsx",
+        "workflowDecision(\"SEARCH_EDIT_APPLIED\"",
+        "Submitted flight search edit"
+      ],
+      [
+        "src/components/results/FlightResultsClient.tsx",
+        "workflowDecision(\"SEARCH_FILTER_APPLIED\"",
+        "Committed flight result filters"
+      ],
+      [
+        "src/components/results/FlightResultsClient.tsx",
+        "workflowDecision(\"SEARCH_SORT_CHANGED\"",
+        "Changed flight result sort"
+      ],
+      [
+        "src/components/results/HotelResultsClient.tsx",
+        "workflowDecision(\"SEARCH_EDIT_APPLIED\"",
+        "Submitted hotel search edit"
+      ],
+      [
+        "src/components/results/HotelResultsClient.tsx",
+        "workflowDecision(\"SEARCH_FILTER_APPLIED\"",
+        "Committed hotel result filters"
+      ],
+      [
+        "src/components/results/HotelResultsClient.tsx",
+        "workflowDecision(\"SEARCH_SORT_CHANGED\"",
+        "Changed hotel result sort"
+      ],
+      [
+        "src/components/results/CarsResultsClient.tsx",
+        "workflowDecision(\"SEARCH_EDIT_APPLIED\"",
+        "Submitted car search edit"
+      ],
+      [
+        "src/components/results/CarsResultsClient.tsx",
+        "workflowDecision(\"SEARCH_FILTER_APPLIED\"",
+        "Committed car result filters"
+      ],
+      [
+        "src/components/results/CarsResultsClient.tsx",
+        "workflowDecision(\"SEARCH_SORT_CHANGED\"",
+        "Changed car result sort"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/journey/events \u2192 src/services/searchJourneyService.ts \u2192 Activity History and Journey Details",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link. Activity with a search requires the exact product, owner and environment.",
+    "evidence": "Use the loaded detail data and a verified original search reference. Unavailable or uncorrelated details may have only an eligible page arrival.",
+    "controls": [
+      [
+        "src/components/privacy/useObservedResultDetails.ts",
+        "workflowDecision(\"RESULT_DETAILS_OPENED\"",
+        "Loaded product result details"
+      ],
+      [
+        "src/components/results/flightDetails/StandaloneFlightDetails.tsx",
+        "journeyEvents.offerSelected(\"flight\", id, fare.offer.provider",
+        "Choose a distinct flight fare"
+      ],
+      [
+        "src/components/results/flightDetails/StandaloneFlightDetails.tsx",
+        "journeyEvents.providerDealSelected(requestId, offerId",
+        "Choose a specific flight provider deal"
+      ],
+      [
+        "src/components/results/CarDetailsClient.tsx",
+        "journeyEvents.offerSelected(\"car\"",
+        "Compare and choose a car deal"
+      ],
+      [
+        "src/components/results/CarDealPicker.tsx",
+        "workflowDecision(\"RATE_DETAILS_OPENED\"",
+        "Open the selected car rate details"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/journey/events \u2192 src/services/searchJourneyService.ts \u2192 Activity History and Journey Details",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link. Activity with a search requires the exact product, owner and environment.",
+    "evidence": "Eligible rate choice needs a provider offer. Indicative room information has no provider confirmation.",
+    "controls": [
+      [
+        "src/components/results/hotelDetails/DesktopHotelDetails.tsx",
+        "journeyEvents.offerSelected(\"hotel\"",
+        "Select a hotel provider rate"
+      ],
+      [
+        "src/components/results/hotelDetails/DesktopHotelDetails.tsx",
+        "workflowDecision(\"RATE_DETAILS_OPENED\"",
+        "Open a provider-backed rate detail"
+      ]
+    ]
+  },
+  {
+    "platform": "Mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/journey/events \u2192 src/services/searchJourneyService.ts \u2192 Activity History and Journey Details",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link. Activity with a search requires the exact product, owner and environment.",
+    "evidence": "Eligible rate choice needs a provider offer. Indicative room information has no provider confirmation.",
+    "controls": [
+      [
+        "src/components/results/hotelDetails/MobileHotelDetails.tsx",
+        "journeyEvents.offerSelected(\"hotel\"",
+        "Select a hotel provider rate"
+      ],
+      [
+        "src/components/results/hotelDetails/MobileHotelDetails.tsx",
+        "workflowDecision(\"RATE_DETAILS_OPENED\"",
+        "Open a provider-backed rate detail"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/services/providerHandoffActivity.ts \u2192 src/services/providerHandoffStore.ts",
+    "authority": "Existing verified operational URL or offer click. Optional web Visitor and Journey evidence additionally require the initiating context's proof.",
+    "evidence": "A stale proof cannot affect a replacement Visitor. Search linkage requires the same deployment. A valid external link does not establish a booking, payment or recipient delivery.",
+    "controls": [
+      [
+        "src/components/results/flightDetails/StandaloneFlightDetails.tsx",
+        "fetch(\"/api/redirect\"",
+        "Flight View deal provider URL"
+      ],
+      [
+        "src/components/results/HotelDetailsClient.tsx",
+        "fetch(\"/api/redirect\"",
+        "Hotel Continue provider URL"
+      ],
+      [
+        "src/components/results/RedirectClient.tsx",
+        "fetch(\"/api/redirect\"",
+        "Provider redirect confirmation"
+      ],
+      [
+        "src/components/results/CarDealPicker.tsx",
+        "recordCarHandoffClick(car.id, offerId",
+        "Selected car provider clickout"
+      ],
+      [
+        "src/components/results/CarDetailsClient.tsx",
+        "recordCarHandoffClick(car.id,",
+        "Car detail provider clickout"
+      ],
+      [
+        "src/components/results/CarResultCard.tsx",
+        "recordCarHandoffClick(car.id,",
+        "Car card provider clickout"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/activity/interactions \u2192 AnalyticsEvent",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "Records valid package mode and an explicit submission. The independent canonical package search records its own terminal result.",
+    "controls": [
+      [
+        "src/components/search/DealsSearchForm.tsx",
+        "recordPackageSearchSubmission(submittedSearch.mode)",
+        "Validated package search submission"
+      ],
+      [
+        "src/components/search/DealsSearchForm.tsx",
+        "recordPackageSearchSubmission(search.mode)",
+        "Alternate package search submission"
+      ],
+      [
+        "src/components/results/deals/DealsJourneyShell.tsx",
+        "recordPackageSearchSubmission(draft.mode)",
+        "Guided package search edit submission"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/activity/page-views and /api/journey/events",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link. Activity with a search requires the exact product, owner and environment.",
+    "evidence": "Committed package stage and real component selection use separate observations. Package stage pages do not relabel component searches.",
+    "controls": [
+      [
+        "src/components/results/deals/DealsJourneyShell.tsx",
+        "observeCommittedPackageStage(stage",
+        "Visible guided Package journey stage"
+      ],
+      [
+        "src/components/results/deals/DealsJourneyShell.tsx",
+        "journeyEvents.offerSelected(product, selection.id",
+        "Guided package component choice"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Partially implemented",
+    "writer": "src/components/results/deals/DealsHandoffStepCard.tsx",
+    "authority": "Only explicitly approved optional UI intent or an existing provider operation receipt.",
+    "evidence": "Local selection or a direct external link alone provides no distinct authoritative outcome. See the separate rate details and confirmed handoff collectors.",
+    "controls": [
+      [
+        "src/components/results/deals/DealsHandoffStepCard.tsx",
+        "href={step.href}",
+        "Guided Package provider step link"
+      ],
+      [
+        "src/components/results/deals/DealsTripPlanBar.tsx",
+        "onClick={onRetry}",
+        "Try saving the local Package plan again"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/activity/interactions \u2192 AnalyticsEvent or exact JourneyEvent",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "Share data comes from the browser's copy or share outcome. Share URL, recipient identity and successful receipt remain excluded.",
+    "controls": [
+      [
+        "src/components/results/FlightCard.tsx",
+        "action: \"share_link_copied\"",
+        "Copy a flight result link"
+      ],
+      [
+        "src/components/results/FlightCard.tsx",
+        "action: \"share_sheet_completed\"",
+        "Flight result share sheet"
+      ],
+      [
+        "src/components/results/HotelCard.tsx",
+        "action: \"share_link_copied\"",
+        "Copy a hotel result link"
+      ],
+      [
+        "src/components/results/HotelCard.tsx",
+        "action: \"share_sheet_completed\"",
+        "Hotel result share sheet"
+      ],
+      [
+        "src/components/results/CarResultCard.tsx",
+        "action: \"share_link_copied\"",
+        "Copy a car result link"
+      ],
+      [
+        "src/components/results/CarResultCard.tsx",
+        "action: \"share_sheet_completed\"",
+        "Car result share sheet"
+      ],
+      [
+        "src/components/results/CarDetailsClient.tsx",
+        "action: outcome === \"shared\"",
+        "Share from loaded car details"
+      ],
+      [
+        "src/components/results/flightDetails/StandaloneFlightDetails.tsx",
+        "action: outcome === \"shared\"",
+        "Share from loaded flight details"
+      ]
+    ]
+  },
+  {
+    "platform": "Web and native server business sources",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/services/operationalAccountAuditService.ts \u2192 Activity History",
+    "authority": "Verified by the existing business service after its committed mutation.",
+    "evidence": "Account outcomes remain in their established business audit. Product-surface linkage needs exact optional consent and search evidence.",
+    "controls": [
+      [
+        "src/services/priceTrackingService.ts",
+        "name: \"price_alert_created\"",
+        "Confirmed Price Alert creation"
+      ],
+      [
+        "src/services/priceTrackingService.ts",
+        "name: input.status === \"ACTIVE\" ? \"price_alert_reactivated\"",
+        "Confirmed Price Alert reactivation"
+      ],
+      [
+        "src/services/priceTrackingService.ts",
+        "\"price_alert_paused\"",
+        "Confirmed Price Alert pause"
+      ],
+      [
+        "src/services/priceTrackingService.ts",
+        "name: \"price_alert_deleted\"",
+        "Confirmed Price Alert removal"
+      ],
+      [
+        "src/services/supportService.ts",
+        "name: \"support_ticket_created\"",
+        "Confirmed support ticket creation"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/services/customerAccountActivityService.ts \u2192 AnalyticsEvent \u2192 Activity History",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "Records a closed outcome after an explicit request and authoritative server mutation. Successful mutation does not require telemetry.",
+    "controls": [
+      [
+        "src/app/api/account/profile/route.ts",
+        "\"profile_details_saved\"",
+        "Personal details saved"
+      ],
+      [
+        "src/app/api/account/travel-preferences/route.ts",
+        "\"travel_preferences_saved\"",
+        "Travel preferences saved"
+      ],
+      [
+        "src/app/api/account/email-preferences/route.ts",
+        "\"email_preferences_saved\"",
+        "Email preferences saved"
+      ],
+      [
+        "src/app/api/account/customization-preferences/route.ts",
+        "\"display_preferences_saved\"",
+        "Display or customization preferences saved"
+      ],
+      [
+        "src/app/api/account/security/preferences/route.ts",
+        "\"security_alert_preferences_saved\"",
+        "Security notification preference changed"
+      ]
+    ]
+  },
+  {
+    "platform": "iOS and Android shared source",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "apps/mobile/src/features/privacy/useNativePageViews.ts \u2192 /api/activity/page-views \u2192 existing Pages Visited",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "Shared native code preserves the committed occurrence and suppresses inactive screen capture. Physical-device acceptance is pending.",
+    "controls": [
+      [
+        "apps/mobile/src/features/flow/HomeFlowScreen.tsx",
+        "recordNativeHomeSection(product.id)",
+        "Home product selection"
+      ],
+      [
+        "apps/mobile/src/features/flow/TabScreens.tsx",
+        "useNativeSectionTracking(tripSections[tab])",
+        "My Trips status panel change"
+      ],
+      [
+        "apps/mobile/src/features/profile/SecurityScreen.tsx",
+        "useNativeSectionTracking(devicesOpen ?",
+        "Open devices or passkey management panel"
+      ],
+      [
+        "apps/mobile/src/features/account/NativeAccountScreens.tsx",
+        "useNativeSectionTracking(airportOpen ?",
+        "Open airport or preferred-airline selector"
+      ],
+      [
+        "apps/mobile/src/features/privacy/AnalyticsConsentControl.tsx",
+        "useNativeSectionTracking(!initial && visible && policyOpen",
+        "Open cookie policy from existing preferences"
+      ],
+      [
+        "apps/mobile/src/features/privacy/AnalyticsConsentControl.tsx",
+        "useNativeSectionTracking(editing ?",
+        "Open existing Analytics preferences"
+      ],
+      [
+        "apps/mobile/src/features/search/NativeFlightDetails.tsx",
+        "useNativeSectionTracking(fareSections[tab])",
+        "Flight fare information section change"
+      ],
+      [
+        "apps/mobile/src/features/search/HotelDetailsScreen.tsx",
+        "useNativeSectionTracking(hotelSections[activeHotelTab])",
+        "Hotel detail section change"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedCarDetailScreen.tsx",
+        "useNativeSectionTracking(carSections[activeTab])",
+        "Native car detail information section change"
+      ],
+      [
+        "apps/mobile/src/features/search/NativeKayakCarDetailScreen.tsx",
+        "useNativeSectionTracking(carSections[activeTab])",
+        "Sandbox car detail information section change"
+      ]
+    ]
+  },
+  {
+    "platform": "iOS and Android shared source",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/journey/events \u2192 src/services/searchJourneyService.ts \u2192 Activity History and Journey Details",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link. Activity with a search requires the exact product, owner and environment.",
+    "evidence": "The shared mobile producer is wired. Source and isolated native API verification do not establish an adopted physical-device result.",
+    "controls": [
+      [
+        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
+        "journeyEvents.workflowDecision(\"SEARCH_EDIT_APPLIED\"",
+        "Submit edited flight or hotel search"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
+        "journeyEvents.workflowDecision(\"SEARCH_FILTER_APPLIED\"",
+        "Commit flight or hotel result filters"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
+        "journeyEvents.workflowDecision(\"SEARCH_SORT_CHANGED\"",
+        "Change flight or hotel result sort"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
+        "journeyEvents.flightDetailsViewed(requestId",
+        "Open flight details from current results"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
+        "journeyEvents.workflowDecision(\"RESULT_DETAILS_OPENED\"",
+        "Open hotel details from current results"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedCarResultsScreen.tsx",
+        "journeyEvents.workflowDecision(\"SEARCH_EDIT_APPLIED\"",
+        "Submit edited car search"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedCarResultsScreen.tsx",
+        "journeyEvents.workflowDecision(\"SEARCH_FILTER_APPLIED\"",
+        "Commit car result filters"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedCarResultsScreen.tsx",
+        "journeyEvents.workflowDecision(\"SEARCH_SORT_CHANGED\"",
+        "Change car result sort"
+      ],
+      [
+        "apps/mobile/src/features/search/NativeCarResultOfferPicker.tsx",
+        "journeyEvents.workflowDecision(\"RATE_DETAILS_OPENED\"",
+        "Open selected car offer details"
+      ],
+      [
+        "apps/mobile/src/features/search/NativeCarResultOfferPicker.tsx",
+        "journeyEvents.offerSelected(journeyRequestId",
+        "Choose concrete car offer"
+      ],
+      [
+        "apps/mobile/src/features/search/NativeFlightDetails.tsx",
+        "journeyEvents.providerDealSelected(journeyRequestId",
+        "Choose concrete flight provider deal"
+      ],
+      [
+        "apps/mobile/src/features/search/HotelDetailsScreen.tsx",
+        "journeyEvents.offerSelected(journeyRequestId",
+        "Choose concrete hotel or rate offer"
+      ],
+      [
+        "apps/mobile/src/features/flow/PackageResultsScreen.tsx",
+        "journeyEvents.resultsViewed(response.requestId",
+        "Display native Package results"
+      ]
+    ]
+  },
+  {
+    "platform": "iOS and Android shared source",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "apps/mobile/src/features/privacy/nativeShareTracking.ts \u2192 /api/activity/interactions",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "iOS can report OS share-sheet completion. Android reports only the supported chooser action. Physical devices and recipient delivery require different evidence.",
+    "controls": [
+      [
+        "apps/mobile/src/features/search/NativeFlightDetails.tsx",
+        "shareNativeResult({share:",
+        "Share from native flight details"
+      ],
+      [
+        "apps/mobile/src/features/search/HotelDetailsScreen.tsx",
+        "shareNativeResult({share:",
+        "Share from native hotel details"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
+        "shareNativeResult({share:",
+        "Share from native hotel result"
+      ],
+      [
+        "apps/mobile/src/features/search/CarResultCard.tsx",
+        "shareNativeResult({share:",
+        "Share from native car result"
+      ],
+      [
+        "apps/mobile/src/features/search/NativeKayakCarDetailScreen.tsx",
+        "shareNativeResult({share:",
+        "Share from sandbox car detail"
+      ]
+    ]
+  },
+  {
+    "platform": "iOS and Android shared source",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/services/customerAccountActivityService.ts \u2192 AnalyticsEvent \u2192 Activity History",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "An explicit request and the authenticated mutation establish safe outcome evidence. Error paths and notification content are excluded.",
+    "controls": [
+      [
+        "src/app/api/mobile/v1/profile/route.ts",
+        "\"profile_details_saved\"",
+        "Save personal details"
+      ],
+      [
+        "src/app/api/mobile/v1/travel-preferences/route.ts",
+        "\"travel_preferences_saved\"",
+        "Save travel preferences"
+      ],
+      [
+        "src/app/api/mobile/v1/security/preferences/route.ts",
+        "\"security_alert_preferences_saved\"",
+        "Save security alert preference"
+      ],
+      [
+        "src/app/api/mobile/v1/notifications/route.ts",
+        "\"notifications_marked_read\"",
+        "Mark all notifications read"
+      ],
+      [
+        "src/app/api/mobile/v1/notifications/[id]/route.ts",
+        "\"notification_marked_read\"",
+        "Mark one notification read"
+      ],
+      [
+        "src/app/api/mobile/v1/notifications/[id]/route.ts",
+        "\"notification_removed\"",
+        "Remove one notification"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web Admin",
+    "status": "Implemented but disabled pending approval",
+    "writer": "src/components/admin/AdminBehavioralObserver.tsx \u2192 src/services/adminBehavioralNavigation.ts",
+    "authority": "Independent employee authorization and authorized viewer scope.",
+    "evidence": "Only committed allowlisted destination and subsection keys qualify. Customer cookie consent and security audit permissions confer no collection scope.",
+    "controls": [
+      [
+        "src/components/admin/AdminBehavioralObserver.tsx",
+        "observer.arrival({ routeTemplate",
+        "Committed destination observer"
+      ],
+      [
+        "src/components/admin/AdminBehavioralObserver.tsx",
+        "?.dataset.adminBehavioralDisclosure",
+        "Explicit marked disclosure observer"
+      ],
+      [
+        "src/services/adminBehavioralNavigation.ts",
+        "export async function appendAdminBehavioralNavigation",
+        "Authorized isolated persistence adapter"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Intentionally restricted",
+    "writer": "No optional event",
+    "authority": "Existing consent-management and authenticated recovery boundaries.",
+    "evidence": "Optional events require a confirmed grant for the initiating context. Recovery callbacks and actual preference draft or credential values stay private.",
+    "controls": [
+      [
+        "src/lib/pageViewCatalog.ts",
+        "function isRestrictedWebSignIn",
+        "Admin sign-in and account-deletion redirect scope"
+      ],
+      [
+        "src/services/requestActivityIdentity.ts",
+        "if (visitorTrackingDenied(request))",
+        "Declined or withdrawn browser optional collection"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "/api/activity/interactions \u2192 existing authoritative save audit and exact optional journey",
+    "authority": "Authenticated existing mutation. The optional link independently verifies Analytics consent and the eligible Visitor.",
+    "evidence": "The business response establishes save or removal. The Activity reader does not duplicate the same audit under an optional link.",
+    "controls": [
+      [
+        "src/components/results/useSavedFlightResult.ts",
+        "action: \"saved_item_confirmed\"",
+        "Flight result save"
+      ],
+      [
+        "src/components/results/useSavedFlightResult.ts",
+        "action: \"saved_item_removed\"",
+        "Flight result removal"
+      ],
+      [
+        "src/components/results/useSavedHotel.ts",
+        "action: \"saved_item_confirmed\"",
+        "Hotel result save"
+      ],
+      [
+        "src/components/results/useSavedHotel.ts",
+        "action: \"saved_item_removed\"",
+        "Hotel result removal"
+      ],
+      [
+        "src/components/results/useSavedCar.ts",
+        "action: \"saved_item_confirmed\"",
+        "Car result save"
+      ],
+      [
+        "src/components/results/useSavedCar.ts",
+        "action: \"saved_item_removed\"",
+        "Car result removal"
+      ]
+    ]
+  },
+  {
+    "platform": "iOS and Android shared source",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "Native saved mutation \u2192 existing authoritative save audit, with optional exact consented journey linkage",
+    "authority": "Authenticated actual save or removal. The optional link requires the original analytics context and exact search.",
+    "evidence": "Physical-device acceptance remains pending. A blocked or failed mutation does not establish a save.",
+    "controls": [
+      [
+        "apps/mobile/src/features/search/NativeFlightDetails.tsx",
+        "savedFlights.toggle(savedOffer",
+        "Flight details Save or Remove"
+      ],
+      [
+        "apps/mobile/src/features/search/CarResultCard.tsx",
+        "onPress={savedState.toggle}",
+        "Car result Save or Remove"
+      ],
+      [
+        "apps/mobile/src/features/search/ApprovedCarDetailScreen.tsx",
+        "onPress={saved.toggle}",
+        "Car details Save or Remove"
+      ],
+      [
+        "apps/mobile/src/features/privacy/nativeSavedTracking.ts",
+        "deliverNativeInteraction({",
+        "Supported native saved-item journey observation"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/components/privacy/JourneyEventsProvider.tsx \u2192 /api/activity/page-views",
+    "authority": "Server-confirmed analytics for the current eligible Visitor. Registered activity requires an exclusive link.",
+    "evidence": "Only confirmed arrival at the approved destination is observed. The link and Next prefetch do not produce a separate event.",
+    "controls": [
+      [
+        "src/components/layout/Footer.tsx",
+        "href=\"/legal\"",
+        "Open Legal from the footer"
+      ],
+      [
+        "src/components/layout/Footer.tsx",
+        "href=\"/legal/privacy-policy\"",
+        "Open Privacy policy from the footer"
+      ],
+      [
+        "src/components/layout/Footer.tsx",
+        "href=\"/legal/terms-of-service\"",
+        "Open Terms of service from the footer"
+      ],
+      [
+        "src/components/layout/Footer.tsx",
+        "href=\"/legal/cookie-policy\"",
+        "Open Cookie policy from the footer"
+      ],
+      [
+        "src/components/dashboard/DashboardGrid.tsx",
+        "href=\"/dashboard/account\"",
+        "Open My Account from the dashboard"
+      ],
+      [
+        "src/components/dashboard/DashboardGrid.tsx",
+        "href=\"/support\"",
+        "Open Support from the dashboard"
+      ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web",
+    "status": "Intentionally restricted",
+    "writer": "No behavioral writer for the unused callback",
+    "authority": "Only an actual committed control can emit optional activity.",
+    "evidence": "The result deal picker does not invoke the legacy onSelectOffer prop. Visible controls use the separately inventoried rate detail and validated View deal handlers.",
+    "controls": [
+      [
+        "src/components/results/CarResultCard.tsx",
+        "const selectDealOffer =",
+        "Legacy car result selection callback without an active control"
+      ]
+    ]
+  }
+]

@@ -1,4 +1,4 @@
-import { pageViewCanLink, pageViewKey, pageViewRequestId, type PageViewKey, type PageViewPayload } from "../../../../../src/lib/pageViewCatalog";
+import { customerNativeSectionHost, pageViewCanLink, pageViewKey, pageViewRequestId, type PageViewKey, type PageViewPayload } from "../../../../../src/lib/pageViewCatalog";
 import { createNativeActivityDelivery } from "./nativeActivityDelivery";
 
 type NavigationState = { index?: number; routes: readonly NavigationRoute[] };
@@ -82,11 +82,20 @@ export class NativePageViewTracker {
     this.observe(key, true, reference, instance);
   }
   observeHomeSection(key: PageViewKey) {
+    if (customerNativeSectionHost(key) === "home") this.observeSection(key, this.instance);
+  }
+  observeSection(key: PageViewKey, instance: string | undefined, reference?: unknown) {
     this.contextChanged();
-    if (this.context === null || this.current?.pageKey !== "home" || !key.startsWith("home_") || this.section === key) return;
-    const previousPageKey = this.section ?? "home";
+    const host = customerNativeSectionHost(key);
+    if (this.context === null || !host || this.current?.pageKey !== host || this.instance !== instance || this.section === key) return;
+    const previousPageKey = this.section ?? host;
+    const requestId = pageViewCanLink(key) ? pageViewRequestId(reference) : undefined;
     this.section = key;
-    this.deliver({ eventId: this.deps.createId(), pageKey: key, previousPageKey });
+    this.deliver({ eventId: this.deps.createId(), pageKey: key, previousPageKey, ...(requestId ? { requestId } : {}) });
+  }
+  closeSection(key: PageViewKey, instance: string) {
+    this.contextChanged();
+    if (this.instance === instance && this.section === key) this.section = null;
   }
   private deliver(event: PageViewPayload) {
     if (this.context !== null) this.delivery.deliver(event, this.context);

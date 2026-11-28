@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
@@ -35,7 +36,7 @@ const identityOptions = [
   ...Object.entries(searchActivityIdentityLabels).map(([value, label]) => ({ value, label })),
 ];
 
-export default async function AdminSearchActivityPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminSearchActivityPage({ searchParams }: { searchParams: SearchParams }) {
   const supplied = await searchParams;
   // Preserve bookmarks to former workspace tabs without duplicating the
   // individual customer views or provider business reporting here.
@@ -312,3 +313,5 @@ function ReadError({ status, issues }: { status: string; issues?: Array<{ field:
 function one(value: string | string[] | undefined) {
   return typeof value === "string" ? value : "";
 }
+
+export default withAdminBehavioralPage("/admin/searches/activity", AdminSearchActivityPage);

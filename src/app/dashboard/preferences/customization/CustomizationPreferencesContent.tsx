@@ -1,5 +1,7 @@
 "use client";
 
+import { customerAccountActivityHeaders } from "@/lib/customerAccountActivityClient";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   PreferencesActions,
@@ -297,6 +299,7 @@ export function CustomizationPreferencesContent() {
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
+          ...customerAccountActivityHeaders(),
         },
         body: JSON.stringify(draftPreferences),
       });

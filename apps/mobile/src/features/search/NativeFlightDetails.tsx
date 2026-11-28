@@ -12,6 +12,7 @@ import type { FlightFareTerm, FlightLeg, FlightProviderCondition } from "../../.
 import { TravelApiError, travelApi, type FlightResult } from "../../api/travelApi";
 import { journeyEvents } from "../privacy/journeyEvents";
 import { shareNativeResult } from "../privacy/nativeShareTracking";
+import { useNativeSectionTracking } from "../privacy/useNativePageViews";
 import { useAppTheme } from "../../theme/AppTheme";
 import { appFonts } from "../../theme/typography";
 import { useMobileLocalization } from "../../localization/MobileLocalizationProvider";
@@ -161,6 +162,8 @@ function savedFlightOffer(details: FlightDetailsSuccess, choice: FlightDetailsFa
   };
 }
 
+const fareSections = { deals: "flight_compare_deals", details: "flight_fare_details", conditions: "flight_fare_conditions", extras: "flight_optional_extras" } as const;
+
 export function NativeFlightDetails({ params }: { params: Params }) {
   const id = one(params.id) ?? "";
   const journeyRequestId = one(params.journeyRequestId);
@@ -177,6 +180,12 @@ export function NativeFlightDetails({ params }: { params: Params }) {
   const [selectedDealOfferId, setSelectedDealOfferId] = useState<string|null>(null);
   const [expandedFareBenefit, setExpandedFareBenefit] = useState<string|null>(null);
   const [tab, setTab] = useState<"deals"|"details"|"conditions"|"extras">("deals");
+  const prepareFareSection = useNativeSectionTracking(fareSections[tab]);
+  const selectFareTab = (next: keyof typeof fareSections) => {
+    if (next === tab) return;
+    prepareFareSection(fareSections[next]);
+    setTab(next);
+  };
   const fareHeadingTextColor=theme.dark?theme.textPrimary:FLIGHT_DETAILS_LIGHT_PRIMARY;
   const farePriceTextColor=theme.dark?theme.textPrimary:FLIGHT_DETAILS_LIGHT_STRONG;
   const fareTabTextColor=theme.dark?theme.textSecondary:FLIGHT_DETAILS_LIGHT_SECONDARY;
@@ -291,7 +300,7 @@ export function NativeFlightDetails({ params }: { params: Params }) {
     </ScrollView>}
     <View testID="fare-information-deck" style={s.fareInfoDeck}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[s.fareTabRail,{borderBottomColor:theme.dark?surfaceBorderColor:FLIGHT_DETAILS_LIGHT_TAB_BORDER}]} contentContainerStyle={s.fareTabRailContent}>
-        <View accessibilityRole="tablist" accessibilityLabel="Fare information" style={s.fareTabList}>{([['deals','Compare deals'],['details','Fare details'],['conditions','Fare conditions'],['extras','Optional extras']] as const).map(([key,label])=><Pressable accessibilityRole="tab" accessibilityState={{selected:tab===key}} key={key} onPress={()=>setTab(key)} style={s.fareInfoTab}><Text numberOfLines={1} style={[s.fareInfoTabText,{color:fareTabTextColor}]}>{label}</Text>{tab===key?<View style={s.fareTabIndicator}/>:null}</Pressable>)}</View>
+        <View accessibilityRole="tablist" accessibilityLabel="Fare information" style={s.fareTabList}>{([['deals','Compare deals'],['details','Fare details'],['conditions','Fare conditions'],['extras','Optional extras']] as const).map(([key,label])=><Pressable accessibilityRole="tab" accessibilityState={{selected:tab===key}} key={key} onPress={()=>selectFareTab(key)} style={s.fareInfoTab}><Text numberOfLines={1} style={[s.fareInfoTabText,{color:fareTabTextColor}]}>{label}</Text>{tab===key?<View style={s.fareTabIndicator}/>:null}</Pressable>)}</View>
       </ScrollView>
       <View testID="fare-information-active-content" style={s.fareInfoBody}><FareSurface tab={tab} choice={selected} dealPrices={displayPrices} selectedDealOfferId={selectedDeal?.offerId??null} onSelectDeal={selectDeal} activeOffer={activeOffer} pricesReady={displayPricesReady} booking={booking} onViewDeal={(offerId)=>void handoff(offerId)} theme={theme}/></View>
     </View>

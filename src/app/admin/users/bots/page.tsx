@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { BotReportFilters } from "@/components/admin/BotReportFilters";
@@ -8,7 +9,7 @@ import { Metrics, ReportPagination, ReportUnavailable, reportHead, reportLink, r
 const columns = ["Identity", "Type", "Verification", "Status", "Last Seen (UTC)", "Activity"];
 const directoryRow = "border-b border-[#E7ECF5] last:border-0 [&>td]:px-3 [&>td]:py-2";
 
-export default async function BotManagementPage({ searchParams }: { searchParams: Promise<BotQuery> }) {
+async function BotManagementPage({ searchParams }: { searchParams: Promise<BotQuery> }) {
   const report = await readBotDirectory(await searchParams);
   const { filters, now } = report;
   const directory = botDirectoryHref(filters);
@@ -76,3 +77,5 @@ export default async function BotManagementPage({ searchParams }: { searchParams
     </div>
   );
 }
+
+export default withAdminBehavioralPage("/admin/users/bots", BotManagementPage);

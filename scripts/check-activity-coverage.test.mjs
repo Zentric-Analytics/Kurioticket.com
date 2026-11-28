@@ -96,3 +96,15 @@ test("an additional occurrence of an audited expression needs a review", () => {
   policy.reviews[key] = { definition: "customer.section-visit" };
   assert.deepEqual(coverageProblems(discovered, policy, counts), []);
 });
+
+test("coverage reporting retains each source position without changing the guard signals", () => {
+  const path = "src/components/Example.tsx";
+  const code = 'router.push("/guide"); router.push("/guide");\nrouter.push("/guide");';
+  const positions = [];
+  const signals = activitySignals(path, code, signal => positions.push(signal));
+  assert.deepEqual(signals, activitySignals(path, code));
+  assert.equal(signals[0].occurrences, 3);
+  assert.deepEqual(positions.map(({ id, line, column }) => [id, line, column]), [
+    [signals[0].id, 1, 1], [signals[0].id, 1, 24], [signals[0].id, 2, 1],
+  ]);
+});

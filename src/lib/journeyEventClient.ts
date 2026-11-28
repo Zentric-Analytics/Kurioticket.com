@@ -42,6 +42,10 @@ export function journeyRequestId(value: unknown): string | null {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : null;
 }
 
+export function isJourneyResultReference(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9._:+~=-]{1,128}$/.test(value);
+}
+
 export function journeySourcePath(value: string): string | undefined {
   const path = value.split(/[?#]/, 1)[0];
   return customerJourneySourcePath(path, "web");
@@ -177,7 +181,7 @@ export function displayedJourneyRequest(input: {
 
 type SelectedContext = { requestId: string; actor: string; expiresAt: number };
 const selectedContextPrefix = "kurioticket:journey-selection:";
-const selectedContextKey = (product: "flight" | "hotel", id: string) => `${selectedContextPrefix}${product}:${id}`;
+const selectedContextKey = (product: "flight" | "hotel" | "car", id: string) => `${selectedContextPrefix}${product}:${id}`;
 
 export function forgetJourneySelections(storage: Pick<Storage, "length" | "key" | "removeItem">) {
   try {
@@ -188,11 +192,16 @@ export function forgetJourneySelections(storage: Pick<Storage, "length" | "key" 
   } catch { /* Unavailable optional storage cannot affect account or consent changes. */ }
 }
 
+export function forgetJourneySelection(product: "flight" | "hotel" | "car", id: string, storage: Pick<Storage, "removeItem">) {
+  try { storage.removeItem(selectedContextKey(product, id)); }
+  catch { /* Invalidating optional context must not block travel. */ }
+}
+
 export function rememberJourneySelection(product: "flight" | "hotel", id: string, requestId: string, actor: string, storage: Pick<Storage, "setItem">, now = Date.now()) {
   try { storage.setItem(selectedContextKey(product, id), JSON.stringify({ requestId, actor, expiresAt: now + 30 * 60_000 })); } catch { /* Optional context must not block navigation. */ }
 }
 
-export function readJourneySelection(product: "flight" | "hotel", id: string, actor: string, storage: Pick<Storage, "getItem">, now = Date.now()) {
+export function readJourneySelection(product: "flight" | "hotel" | "car", id: string, actor: string, storage: Pick<Storage, "getItem">, now = Date.now()) {
   try {
     const saved = JSON.parse(storage.getItem(selectedContextKey(product, id)) ?? "null") as SelectedContext | null;
     return saved?.actor === actor && saved.expiresAt > now ? journeyRequestId(saved.requestId) : null;

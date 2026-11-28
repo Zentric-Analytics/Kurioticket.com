@@ -252,7 +252,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
             <div aria-label="Live activity snapshot" className="grid min-w-0 grid-cols-2 items-stretch gap-2">
               <SnapshotLink href="/admin/users/online" label="Online Users" value={<OnlineUsersValue initial={data.onlinePresence} />} icon={Activity}
                 info={(
-                  <ActivityDataInfo label="How Online Users are counted">
+                  <ActivityDataInfo label="How Online Users are counted" behavioralSection="online-users-information">
                     Activity in the last {data.onlinePresence.windowSeconds} seconds on the website, Admin panel, Android, and iOS.
                     Counts each verified account once across devices and each recognized guest session once.
                     A person can have multiple guest sessions.
@@ -261,7 +261,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
               />
               <SnapshotLink href="/admin/users/online?tab=active-bot&period=now" label="Active Bot" value={<ActiveBotValue />} icon={Bot}
                 info={(
-                  <ActivityDataInfo label="How Active Bot is counted">
+                  <ActivityDataInfo label="How Active Bot is counted" behavioralSection="active-bots-information">
                     Distinct named bot identities with recorded requests in the last {data.onlinePresence.windowSeconds} seconds.
                     Repeated requests and different verification records for the same name count once.
                     Includes blocked requests; unnamed automation is not counted as an identified bot.

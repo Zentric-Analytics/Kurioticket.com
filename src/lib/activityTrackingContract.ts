@@ -11,6 +11,7 @@ export type ActivityEnvironment = "staging" | "production";
 export type ActivityIdentityAtOccurrence = "administrator" | "registered" | "guest";
 export const optionalAnalyticsPurpose = "optional_analytics";
 export const essentialAccountAuditPurpose = "essential_account_audit";
+export const adminBehavioralContextHeader = "x-kt-admin-activity-context";
 
 /** Principal and target are distinct. Callers supply a verified server account
  * or eligible Visitor. A route parameter can only describe a separate target. */

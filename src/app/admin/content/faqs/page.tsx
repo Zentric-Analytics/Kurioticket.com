@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsRetryButton } from "@/components/admin/CmsRetryButton";
 import Link from "next/link";
 
@@ -21,7 +22,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const validStatuses = new Set<CmsContentStatus>(["DRAFT", "PUBLISHED", "HIDDEN", "ARCHIVED"]);
 
-export default async function AdminFaqCmsPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminFaqCmsPage({ searchParams }: { searchParams: SearchParams }) {
   const raw = await searchParams;
   const statusRaw = one(raw.status).trim();
   const status = validStatuses.has(statusRaw as CmsContentStatus)
@@ -136,3 +137,5 @@ function nextPageHref(query: string, cursor: string) {
   params.set("cursor", cursor);
   return "/admin/content/faqs?" + params.toString();
 }
+
+export default withAdminBehavioralPage("/admin/content/faqs", AdminFaqCmsPage);

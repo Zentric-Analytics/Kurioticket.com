@@ -1,4 +1,5 @@
 import { createSearchDiagnostics } from "../../../../src/shared/search/diagnostics";
+import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../api/travelTransportFailure";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -41,6 +42,7 @@ test("saved transport refuses wrong-owner work and discards a response after sig
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics },
     "../features/privacy/visitorIdentity": { visitorIdentity: { headers: async () => ({}), trackingContext: () => null } },
     "../features/privacy/journeyResponseContext": {}, "../features/auth/authApi": {}, "../../../../src/lib/providerHandoffClient": {},
+    "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
   };
   const exports: { travelApi: { savedItems: (owner?: string) => Promise<unknown> } } = {} as never;
   runInNewContext(ts.transpileModule(readFileSync("src/api/travelApi.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {

@@ -31,13 +31,13 @@ test("guided structure provides accessible results and direct car selection with
   assert.match(card, /<button\s+type="button"\s+disabled/);
   assert.match(card, /min-h-11/);
   assert.match(shell, /onSelectCar=\{confirmGuidedCarSelection\}/);
-  assert.match(shell, /const confirmGuidedCarSelection[\s\S]*?confirm\("car", selection\)/);
+  assert.match(shell, /const confirmGuidedCarSelection[\s\S]*?confirm\("car", selection, requestId, offerId\)/);
   assert.doesNotMatch(shell, /data-deals-guided-car-results-pending className/);
 });
 
 test("guided lifecycle source contract excludes filter and sort from request dependencies", () => {
   assert.match(stage, /useEffect\(\(\) => \{/);
-  assert.match(stage, /\}, \[payloadJson, requestIdentity, retryGeneration\]\)/);
+  assert.match(stage, /\}, \[lifecycleId, payloadJson, retryGeneration\]\)/);
   assert.doesNotMatch(stage, /selectedCarFilters|setSort\(/);
   assert.match(carsClient, /setSelectedCarFilters/);
   assert.match(carsClient, /setSort\(option.value\)/);
@@ -122,7 +122,7 @@ test("source-contract: Retry focus has distinct loading, success, empty, error t
 });
 
 test("source-contract: filters and sorting do not issue guided Cars requests while Retry does", () => {
-  assert.match(stage, /\}, \[payloadJson, requestIdentity, retryGeneration\]\)/);
+  assert.match(stage, /\}, \[lifecycleId, payloadJson, retryGeneration\]\)/);
   assert.match(stage, /setRetryGeneration\(\(value\) => value \+ 1\)/);
   assert.doesNotMatch(stage, /selectedCarFilters|setSort\(/);
   assert.match(carsClient, /setSelectedCarFilters/);

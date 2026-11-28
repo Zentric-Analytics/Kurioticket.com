@@ -10,7 +10,7 @@ import {
 } from "@/lib/adminIdentityActivity";
 import { completeActivityReadTimeout, countEligibleActivitySource, readCompleteActivitySource, readEligibleActivitySource, type ActivitySourcePrefix, type ActivitySourceRow } from "@/lib/adminIdentityActivityComplete";
 import { visitorFreeAccountAnalyticsWhere } from "@/lib/adminAnalyticsVisibility";
-import { essentialAccountAuditPurpose } from "@/lib/activityTrackingContract";
+import { essentialAccountAuditPurpose, optionalAnalyticsPurpose } from "@/lib/activityTrackingContract";
 import { adminRegisteredLastSeenSql, escapePrismaContainsQuery } from "@/lib/adminIdentityDirectory";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafety";
@@ -20,6 +20,9 @@ import { handoffEvidenceForActivitySql } from "@/services/adminHandoffEvidence";
 import { isPageHistoryPlatform, pageHistoryPlatformValues, pageHistoryTransport, validPageHistoryPage, type PageHistoryPlatform } from "@/lib/adminPageHistory";
 import { adminSecurityAuditActivityWhere, toAdminSecurityAuditActivity } from "@/lib/adminSecurityAuditActivity";
 import { safeObservedResult } from "@/lib/adminObservedResult";
+import { adminBehavioralHistoryWhere, toAdminBehavioralHistoryRow, type AdminBehavioralHistoryScope } from "@/lib/adminBehavioralHistory";
+import { customerAccountActionLabels, isCustomerAccountAction } from "@/lib/customerAccountActivity";
+import { customerPageOwnerHistorySql } from "@/lib/adminCustomerPageHistorySql";
 
 const journeySelect = {
   id: true, type: true, product: true, provider: true, createdAt: true, metadata: true,
@@ -38,6 +41,7 @@ const safeAnalyticsLabels = {
   PROVIDER_FAILURE: "Provider issue",
 } as const;
 const safeInteractionNames: Record<string, string> = {
+  ...customerAccountActionLabels,
   saved_item_confirmed: "Save confirmed",
   saved_item_removed: "Unsaved item",
   local_saved: "Saved locally",
@@ -112,6 +116,16 @@ function analyticsActivityRow(event: AnalyticsActivityRecord, environment: Publi
   // erasing the account operation. Other historical suppression is unchanged.
   const meta = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
     ? event.metadata as Record<string, unknown> : null;
+  if (event.type === "ACCOUNT_ACTION") {
+    if (!event.userId || !event.visitorId || !isCustomerAccountAction(event.name) || meta?.outcome !== "confirmed"
+      || meta.recordPurpose !== optionalAnalyticsPurpose || meta.interface !== "customer" || meta.originalIdentity !== "registered") return null;
+    const reportedActionPlatform = safeReportedActionPlatform(meta);
+    return {
+      id: "e-" + event.id, stage: "ACCOUNT_ACTIVITY", label: customerAccountActionLabels[event.name], at: event.createdAt,
+      interface: "customer", originalIdentity: "registered", outcome: "succeeded", detail: "Confirmed account action",
+      platform: safeSearchPlatform(meta), platformSource: "action", ...(reportedActionPlatform ? { reportedActionPlatform } : {}),
+    };
+  }
   if (typeof meta?.linkedJourneyId === "string" && typeof meta?.linkedSearchHistoryId === "string"
     && event.essentialAuditReplacement !== false) return null;
   const isPackageSubmission = event.type === "SEARCH" && event.name === "package_search_submitted";
@@ -163,6 +177,7 @@ export type IdentityActivityRecord = {
   summary: IdentityActivitySummary;
   nextCursor: string | null;
   environment: PublicEnvironment;
+  adminNavigationAvailable?: boolean;
   /** Operational search records do not imply a consented analytics identity. */
   source: "account" | "visitor" | "operational";
 };
@@ -176,6 +191,7 @@ export async function loadAdminIdentityActivity(
   readMode: "page" | "all" | "summary" = "page",
   pageHistory?: { page: number; platform: PageHistoryPlatform },
   authorizeSecurityAudit?: () => Promise<boolean>,
+  resolveBehavioralViewer?: (actorUserId: string) => Promise<AdminBehavioralHistoryScope | null>,
 ): Promise<ActivityReadResult> {
   const environment = getPublicEnvironment();
   const complete = readMode === "all";
@@ -284,13 +300,15 @@ export async function loadAdminIdentityActivity(
     const readPages = allowed.has("PAGE_VIEW") && !isOperationalGuest;
     const readDirectShares = filters.stage === "RESULT_SHARED" && allowed.has("RESULT_SHARED");
     const readAccountActivity = (allowed.has("ACCOUNT_ACTIVITY") || allowed.has("PACKAGE_SEARCH_SUBMITTED") || readDirectShares) && !isOperationalGuest;
-    const canReadAnalytics = readPages || readAccountActivity;
     const product = filters.product === "all" ? null : filters.product;
     const q = filters.q ? escapePrismaContainsQuery(filters.q) : "";
     const ci = (value: string) => ({ contains: value, mode: "insensitive" as const });
     const window = activityWindow(filters);
     const auditWhere = kind === "user" && !product && allowed.has("ADMIN_SECURITY_AUDIT") && await authorizeSecurityAudit?.()
       ? adminSecurityAuditActivityWhere(id, environment, window, filters.q) : null;
+    const behavioralScope = kind === "user" && !product && !pageHistory && allowed.has("ADMIN_NAVIGATION")
+      ? await resolveBehavioralViewer?.(id) : null;
+    const behavioralWhere = behavioralScope ? adminBehavioralHistoryWhere(id, behavioralScope, environment, window, filters.q) : null;
     const order = !overview && filters.order === "oldest" ? "oldest" : "newest";
     const createdAtDirection = order === "oldest" ? "asc" : "desc";
     const scopedJourneyOwner: Prisma.JourneyEventWhereInput = { AND: [journeyOwner, environmentScope.journey] };
@@ -363,11 +381,6 @@ export async function loadAdminIdentityActivity(
     const handoffWhere: Prisma.RedirectLogWhereInput = { AND: [handoffScope,
       ...(isOperationalGuest ? [] : [excludeCanonicalLegacyRows("PROVIDER_HANDOFF_STARTED", scopedJourneyOwner, window, productEventFilter, eventQ, guestReplacementReferences)]),
     ] };
-    // Page views are optional behaviour, not account-audit evidence. Recheck
-    // the linked visitor's current eligibility even for direct account rows.
-    const pageOwner: Prisma.AnalyticsEventWhereInput = kind === "guest"
-      ? { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
-      : { OR: [{ userId: id }, { userId: null }], visitor: { is: accountVisitor } };
     const pageKeys = (Object.keys(pageViewCatalog) as PageViewKey[]).filter(key => {
       const info = pageViewInfo(key)!;
       const text = [info.label, info.webPath, info.nativePath].join(" ").toLowerCase();
@@ -376,17 +389,8 @@ export async function loadAdminIdentityActivity(
     });
     const platforms = pageHistory ? pageHistoryPlatformValues(pageHistory.platform) : [];
     const platformTransport = pageHistory ? pageHistoryTransport(pageHistory.platform) : null;
-    const pageWhere: Prisma.AnalyticsEventWhereInput = {
-      AND: [pageOwner, { type: "PAGE_VIEW", name: "page_viewed" }, environmentScope.analytics, { createdAt: window },
-        { OR: (["web", "native"] as const).map(transport => ({
-          AND: [{ metadata: { path: ["transport"], equals: transport } },
-            { OR: pageKeys.filter(key => transport === "web" ? pageViewInfo(key)?.webPath : pageViewInfo(key)?.nativePath)
-              .map(key => ({ metadata: { path: ["pageKey"], equals: key } })) }],
-        })) },
-        ...(platforms.length ? [{ OR: platforms.map(platform => ({ metadata: { path: ["platform"], equals: platform } })) }] : []),
-        ...(platformTransport ? [{ metadata: { path: ["transport"], equals: platformTransport } }] : []),
-      ],
-    };
+    const pageVisibility = { environment, window, keys: pageKeys, platforms, transport: platformTransport };
+    const pageOwner = { kind, id };
     const accountAnalyticsTypes: SafeAnalyticsType[] = filters.tab === "interactions" ? ["SAVE", "SHARE", "ALERT_CREATED"]
       : (Object.keys(safeAnalyticsLabels) as SafeAnalyticsType[]).filter(type => filters.interface !== "customer" || type !== "PROVIDER_FAILURE");
     const accountAnalyticsWhere: Prisma.AnalyticsEventWhereInput = {
@@ -394,6 +398,15 @@ export async function loadAdminIdentityActivity(
         analyticsOwner, environmentScope.analytics, { createdAt: window },
         { OR: [
           ...(allowed.has("ACCOUNT_ACTIVITY") ? [{ type: { in: accountAnalyticsTypes } }] : []),
+          ...(kind === "user" && allowed.has("ACCOUNT_ACTIVITY") && filters.tab !== "interactions" ? [{
+            type: "ACCOUNT_ACTION" as const, userId: id, visitor: { is: accountVisitor }, name: { in: Object.keys(customerAccountActionLabels) },
+            AND: [
+              { metadata: { path: ["recordPurpose"], equals: optionalAnalyticsPurpose } },
+              { metadata: { path: ["interface"], equals: "customer" } },
+              { metadata: { path: ["originalIdentity"], equals: "registered" } },
+              { metadata: { path: ["outcome"], equals: "confirmed" } },
+            ],
+          }] : []),
           ...(allowed.has("PACKAGE_SEARCH_SUBMITTED") ? [{ type: "SEARCH" as const, name: "package_search_submitted" }] : []),
           ...(readDirectShares ? [{ type: "SHARE" as const, name: { in: Object.keys(sharedJourneyActionLabels) } }] : []),
           ...(allowed.has("ACCOUNT_ACTIVITY") && filters.interface === "customer" && filters.tab !== "interactions" ? [{
@@ -418,9 +431,6 @@ export async function loadAdminIdentityActivity(
         ] }] : []),
       ],
     };
-    const analyticsWhere: Prisma.AnalyticsEventWhereInput = { OR: [
-      ...(readPages ? [pageWhere] : []), ...(readAccountActivity ? [accountAnalyticsWhere] : []),
-    ] };
     const canReadHandoffs = allowed.has("PROVIDER_HANDOFF_STARTED")
       && (!product || product === "FLIGHT" || product === "HOTEL" || product === "CAR");
     // Candidate selection is a strict superset of final canonical events:
@@ -448,15 +458,17 @@ export async function loadAdminIdentityActivity(
       complete && stages.length && !isOperationalGuest ? db.journeyEvent.count({ where: journeyWhere }) : Promise.resolve(0),
       complete && allowed.has("SEARCH_COMPLETED") ? db.searchHistory.count({ where: searchWhere }) : Promise.resolve(0),
       complete && canReadHandoffs ? db.redirectLog.count({ where: handoffWhere }) : Promise.resolve(0),
-      (complete ? canReadAnalytics : readAccountActivity)
-        ? db.analyticsEvent.count({ where: complete ? analyticsWhere : accountAnalyticsWhere }) : Promise.resolve(0),
+      readAccountActivity ? db.analyticsEvent.count({ where: accountAnalyticsWhere }) : Promise.resolve(0),
       candidateVisitors
         ? db.visitor.count({ where: candidateVisitors }) : Promise.resolve(0),
       complete && auditWhere ? db.adminAuditLog.count({ where: auditWhere }) : Promise.resolve(0),
+      complete && behavioralWhere ? db.analyticsEvent.count({ where: behavioralWhere }) : Promise.resolve(0),
+      complete && readPages ? db.$queryRaw<Array<{ total: bigint }>>(customerPageOwnerHistorySql(pageOwner, pageVisibility, null))
+        .then(rows => Number(rows[0].total)) : Promise.resolve(0),
     ]) : null;
     preflightMilliseconds = Date.now() - preflightAt;
     const transactionTimeout = readVolume
-      ? completeActivityReadTimeout([...readVolume.slice(0, 4), readVolume[5]], readVolume[4])
+      ? completeActivityReadTimeout([...readVolume.slice(0, 4), ...readVolume.slice(5)], readVolume[4])
       : 30_000;
     phase = "activity_snapshot";
     const snapshotAt = Date.now();
@@ -464,8 +476,8 @@ export async function loadAdminIdentityActivity(
     // A repeatable-read snapshot keeps canonical + legacy de-duplication stable
     // when a source record and its JourneyEvent are inserted concurrently.
     // The timeline, all totals and every visitor-ID batch observe one snapshot.
-    const [journey, searches, handoffs, analytics, audits, canonicalCounts, legacySearchTotal, legacyHandoffTotal, journeysTracked, pagesVisited,
-      operationalHandoffLinks, accountActivityTotal, auditTotal, searchProducts] =
+    const [journey, searches, handoffs, analytics, customerPages, audits, adminNavigation, canonicalCounts, legacySearchTotal, legacyHandoffTotal, journeysTracked, pagesVisited,
+      operationalHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts] =
       await db.$transaction(async tx => {
         const counts = new Map<string, number>();
         const searchProducts = { flights: 0, hotels: 0, cars: 0, other: 0, packages: 0 };
@@ -657,15 +669,24 @@ export async function loadAdminIdentityActivity(
             where: { AND: [where, sourceActivitySeek(after, "e", order)] },
             orderBy: [{ createdAt: createdAtDirection }, { id: "asc" }], take, select: analyticsSelect,
           }));
-        const readAnalytics = () => {
-          if (pageHistory) return readPages ? tx.analyticsEvent.findMany({
-            where: pageWhere, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-            skip: (pageHistory.page - 1) * ACTIVITY_PAGE_SIZE, take: ACTIVITY_PAGE_SIZE, select: analyticsSelect,
-          }) : Promise.resolve([]);
-          return canReadAnalytics ? readSource("e", (after, take) => readAnalyticsBatch(analyticsWhere, after, take),
-            row => analyticsActivityRow(row, environment) !== null) : Promise.resolve([]);
+        const readAnalytics = () => readAccountActivity ? readSource("e", (after, take) => readAnalyticsBatch(accountAnalyticsWhere, after, take),
+          row => analyticsActivityRow(row, environment) !== null) : Promise.resolve([]);
+        const readCustomerPages = async () => {
+          if (!readPages) return { rows: [], total: 0 };
+          if (complete) {
+            const rows = await readCompleteActivitySource("e", (after, take) => tx.$queryRaw<AnalyticsActivityRecord[]>(
+              customerPageOwnerHistorySql(pageOwner, pageVisibility, { take, total: false, cursor: after, order }),
+            ));
+            return { rows, total: rows.length };
+          }
+          const take = pageHistory ? ACTIVITY_PAGE_SIZE : sourceLimit;
+          const skip = pageHistory ? (pageHistory.page - 1) * ACTIVITY_PAGE_SIZE : 0;
+          const rows = await tx.$queryRaw<Array<AnalyticsActivityRecord & { total: bigint }>>(
+            customerPageOwnerHistorySql(pageOwner, pageVisibility, { take, skip, total: true, cursor, order: pageHistory ? "newest" : order }),
+          );
+          return { rows: rows.filter(row => row.id !== null), total: Number(rows[0].total) };
         };
-        const [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageAudits, searchTotals, handoffTotal, pageTotal, securityAuditTotal] = await Promise.all([
+        const [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageCustomers, pageAudits, pageAdminNavigation, searchTotals, handoffTotal, securityAuditTotal, behavioralTotal] = await Promise.all([
           stages.length && !isOperationalGuest ? readSource("j", (after, take) => tx.journeyEvent.findMany({
             where: { AND: [journeyWhere, sourceActivitySeek(after, "j", order)] },
             orderBy: [{ createdAt: createdAtDirection }, { id: "asc" }],
@@ -674,17 +695,23 @@ export async function loadAdminIdentityActivity(
           allowed.has("SEARCH_COMPLETED") ? readSource("s", readSearchBatch, searchEligible).then(rows => rows.filter(searchEligible)) : Promise.resolve([]),
           canReadHandoffs ? readSource("r", readHandoffBatch, handoffEligible).then(rows => rows.filter(handoffEligible)) : Promise.resolve([]),
           readAnalytics(),
+          readCustomerPages(),
           auditWhere ? readSource("a", (after, take) => tx.adminAuditLog.findMany({
             where: { AND: [auditWhere, sourceActivitySeek(after, "a", order)] },
             select: { id: true, action: true, targetType: true, createdAt: true },
             orderBy: [{ createdAt: createdAtDirection }, { id: "asc" }], take,
           })) : Promise.resolve([]),
+          behavioralWhere ? readSource("e", (after, take) => tx.analyticsEvent.findMany({
+            where: { AND: [behavioralWhere, sourceActivitySeek(after, "e", order)] },
+            select: { id: true, createdAt: true, metadata: true },
+            orderBy: [{ createdAt: createdAtDirection }, { id: "asc" }], take,
+          }), row => toAdminBehavioralHistoryRow(row) !== null) : Promise.resolve([]),
           readSearchTotals(),
           canReadHandoffs ? validateHandoffReplacements
             ? countEligibleActivitySource("r", readHandoffBatch, handoffEligible)
             : tx.redirectLog.count({ where: handoffWhere }) : Promise.resolve(0),
-          readPages ? tx.analyticsEvent.count({ where: pageWhere }) : Promise.resolve(0),
           auditWhere ? tx.adminAuditLog.count({ where: auditWhere }) : Promise.resolve(0),
+          behavioralWhere ? tx.analyticsEvent.count({ where: behavioralWhere }) : Promise.resolve(0),
         ]);
         for (const row of searchTotals.products) {
           const key = row.type === "FLIGHT" ? "flights" : row.type === "HOTEL" ? "hotels" : row.type === "CAR" ? "cars" : row.type === "PACKAGE" ? "packages" : "other";
@@ -694,7 +721,7 @@ export async function loadAdminIdentityActivity(
         // and final projection. Travel/page history remain database aggregates;
         // this scan retains one 500-row batch and its replacement evidence.
         const accountTotal = !readAccountActivity ? 0 : complete
-          ? pageAnalytics.filter(row => row.type !== "PAGE_VIEW" && analyticsActivityRow(row, environment) !== null).length
+          ? pageAnalytics.filter(row => analyticsActivityRow(row, environment) !== null).length
           : await countEligibleActivitySource("e", (after, take) => readAnalyticsBatch(accountAnalyticsWhere, after, take),
             row => analyticsActivityRow(row, environment) !== null);
         // Resolve only rows already authorized by the identity/environment
@@ -707,15 +734,15 @@ export async function loadAdminIdentityActivity(
           );
           for (const link of links) if (link.searchHistoryId) operationalHandoffLinks.set(link.id, link.searchHistoryId);
         }
-        return [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageAudits, counts, searchTotals.total, handoffTotal, distinctJourneyCount, pageTotal,
-          operationalHandoffLinks, accountTotal, securityAuditTotal, searchProducts] as const;
+        return [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageCustomers.rows, pageAudits, pageAdminNavigation, counts, searchTotals.total, handoffTotal, distinctJourneyCount, pageCustomers.total,
+          operationalHandoffLinks, accountTotal, securityAuditTotal, behavioralTotal, searchProducts] as const;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: transactionTimeout });
     snapshotMilliseconds = Date.now() - snapshotAt;
 
     const summary: IdentityActivitySummary = {
       pagesVisited,
       recordedActions: [...canonicalCounts.values()].reduce((total, count) => total + count, 0)
-        + legacySearchTotal + legacyHandoffTotal + pagesVisited + accountActivityTotal + auditTotal,
+        + legacySearchTotal + legacyHandoffTotal + pagesVisited + accountActivityTotal + auditTotal + adminNavigationTotal,
       searches: (canonicalCounts.get("SEARCH_COMPLETED") ?? 0) + legacySearchTotal,
       resultsViewed: canonicalCounts.get("RESULTS_VIEWED") ?? 0,
       offersSelected: canonicalCounts.get("OFFER_SELECTED") ?? 0,
@@ -766,7 +793,9 @@ export async function loadAdminIdentityActivity(
         const row = analyticsActivityRow(a, environment);
         return row ? [row] : [];
       }),
+      ...customerPages.flatMap(row => toAdminPageView(row, environment) ?? []),
       ...audits.flatMap(row => toAdminSecurityAuditActivity(row) ?? []),
+      ...adminNavigation.flatMap(row => toAdminBehavioralHistoryRow(row) ?? []),
     ];
     const sorted = mergeAdminActivity(canonical, legacy, canonical.length + legacy.length, order);
     const page = complete ? sorted : sorted.slice(0, overview ? ACTIVITY_OVERVIEW_LIMIT : ACTIVITY_PAGE_SIZE);
@@ -804,6 +833,7 @@ export async function loadAdminIdentityActivity(
       status: "ok",
       data: {
         id, kind, environment,
+        ...(behavioralScope ? { adminNavigationAvailable: true } : {}),
         title: isOperationalGuest ? "Guest session" : kind === "guest" ? "Guest visitor" : account?.name || account?.email || "Registered user",
         email: account?.email ?? null,
         role: account?.role ?? null,

@@ -5,6 +5,7 @@ import { isSupportedDisplayCurrency } from "@/lib/currency/exchangeRates";
 import { publicLocaleOptions } from "@/lib/i18n";
 import { isAvailableLanguage, normalizeLanguage } from "@/lib/language";
 import { getPrisma } from "@/lib/prisma";
+import { recordCustomerAccountActivity } from "@/services/customerAccountActivityService";
 import {
   supportedCurrencies,
   supportedRegions,
@@ -174,6 +175,7 @@ export async function handleCustomizationPreferencesPatch(
   userId: string | null,
   prisma: PrismaLike,
   rawPayload: unknown,
+  request?: Request,
 ) {
   if (!userId)
     return NextResponse.json(
@@ -201,9 +203,11 @@ export async function handleCustomizationPreferencesPatch(
       },
     });
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       preferences: serializeCustomizationPreferences(preferences),
     });
+    if (request && !initializeIfAbsent) recordCustomerAccountActivity(request, userId, "display_preferences_saved");
+    return response;
   } catch (error) {
     if (
       error instanceof ZodError ||
@@ -235,5 +239,6 @@ export async function PATCH(request: Request) {
     await getAuthenticatedUserId(),
     getPrisma() as unknown as PrismaLike,
     await readJson(request),
+    request,
   );
 }

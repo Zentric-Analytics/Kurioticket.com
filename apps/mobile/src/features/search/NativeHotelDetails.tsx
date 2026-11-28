@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNativeSectionTracking } from "../privacy/useNativePageViews";
 import {
   FlatList,
   Image,
@@ -67,6 +68,7 @@ export function NativeHotelGallery({
   const [activeUrl, setActiveUrl] = useState<string | null>(images[0] ?? null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const preparePhotoSection = useNativeSectionTracking(viewerOpen ? "hotel_photo_viewer" : galleryOpen ? "hotel_photo_gallery" : null);
   const heroScroll = useRef<FlatList<string>>(null);
   const viewerScroll = useRef<FlatList<string>>(null);
   const activeIndex = Math.max(0, images.indexOf(activeUrl ?? ""));
@@ -94,6 +96,7 @@ export function NativeHotelGallery({
 
   const openGallery = (index: number) => {
     if (!setActiveImage(index)) return;
+    preparePhotoSection("hotel_photo_gallery");
     scrollHeroTo(index, false);
     setGalleryOpen(true);
   };
@@ -105,6 +108,7 @@ export function NativeHotelGallery({
 
   const openViewer = (index: number) => {
     if (!setActiveImage(index)) return;
+    preparePhotoSection("hotel_photo_viewer");
     scrollHeroTo(index, false);
     setViewerOpen(true);
   };

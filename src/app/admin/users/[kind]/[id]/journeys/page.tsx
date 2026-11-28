@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ChevronRight, Route } from "lucide-react";
@@ -74,7 +75,7 @@ function detailHref(
   return "/admin/journeys/" + encodeURIComponent(item.id) + "?" + query.toString();
 }
 
-export default async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PageProps) {
+async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PageProps) {
   const { kind, id } = await params;
   if (!validActivityIdentity(kind, id)) notFound();
   const route = "/admin/users/" + kind + "/" + encodeURIComponent(id);
@@ -299,3 +300,5 @@ export default async function AdminIdentityJourneyHistoryPage({ params, searchPa
     </aside> : null}
   </div>;
 }
+
+export default withAdminBehavioralPage("/admin/users/[kind]/[id]/journeys", AdminIdentityJourneyHistoryPage);

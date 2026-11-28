@@ -310,6 +310,21 @@ test("a request belonging to another visitor is permanently rejected", async () 
   assert.equal(await db.searchJourney.count({ where: { visitorId: other.id } }), 0);
 });
 
+test("a verified provider handoff persists without attaching a result from another environment", async () => {
+  const guest = await visitor();
+  const history = await search(guest.id);
+  const environment = getPublicEnvironment();
+  await db.searchHistory.update({ where: { id: history.id }, data: { query: { environment: environment === "staging" ? "production" : "staging" } } });
+  const input = handoff({ requestId: history.requestId! });
+  await recordHandoff(input, guest.id);
+  await recordHandoff(input, guest.id);
+  const records = await handoffRecords(input.provider);
+  assert.equal(records.redirects.length, 1);
+  assert.equal(records.events.length, 1);
+  assert.equal(records.funnel.length, 1);
+  assert.equal(records.funnel[0].searchHistoryId, null);
+});
+
 test("withdrawal rejects queued client and server events even with a previously resolved visitor ID", async () => {
   const guest = await visitor();
   const history = await search(guest.id);

@@ -5,7 +5,7 @@ import { buildDealsHotelDetailsRequestContext, getEffectiveDealsHotelDetailsId }
 import type { DealsSearch } from "@/lib/deals/dealsSearchParams";
 import type { DealsTripPlan, DealsTripPlanHotel } from "@/lib/deals/dealsTripPlan";
 
-export function DealsHotelDetailsStage({ search, hotelId, plan, confirming, confirmationError, onConfirm }: { search: DealsSearch; hotelId: string | null; plan: DealsTripPlan | null; confirming: boolean; confirmationError: string; onConfirm: (selection: DealsTripPlanHotel) => void }) {
+export function DealsHotelDetailsStage({ search, hotelId, plan, confirming, confirmationError, onConfirm }: { search: DealsSearch; hotelId: string | null; plan: DealsTripPlan | null; confirming: boolean; confirmationError: string; onConfirm: (selection: DealsTripPlanHotel, requestId?: string | null) => void }) {
   const effectiveHotelId = getEffectiveDealsHotelDetailsId(hotelId, plan?.hotel ?? null);
   if (!effectiveHotelId) return null;
   const requestContext = buildDealsHotelDetailsRequestContext(search, effectiveHotelId);

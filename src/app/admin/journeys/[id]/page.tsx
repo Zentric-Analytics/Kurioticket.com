@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -13,7 +14,7 @@ import { adminJourneys } from "@/services/adminJourneyService";
 
 export const metadata = { title: "Admin Journey Detail" };
 
-export default async function AdminJourneyDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+async function AdminJourneyDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
   const timeZone = await getAdminViewerTimeZone();
   const supplied = await searchParams;
@@ -82,3 +83,5 @@ function returnHref(raw: Record<string, string | string[] | undefined>) {
   }
   return "/admin/journeys" + (p.size ? "?" + p.toString() : "");
 }
+
+export default withAdminBehavioralPage("/admin/journeys/[id]", AdminJourneyDetailPage);

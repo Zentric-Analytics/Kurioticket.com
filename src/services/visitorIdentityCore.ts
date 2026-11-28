@@ -129,6 +129,20 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
     }
   }
 
+  async function findConsentedAccountActivityVisitor(token: string | null | undefined, userId: string | null, occurredAt: Date) {
+    if (!isVisitorToken(token) || !userId) return null;
+    const db = getDatabase();
+    if (!db) return null;
+    // Deferred activity must not borrow a link established after the action.
+    // A rejected observation must not refresh the Visitor's activity time.
+    const visitor = await db.visitor.findFirst({
+      where: { tokenHash: hashVisitorToken(token), consentStatus: "GRANTED", trackingDisabledAt: null, currentUserId: userId,
+        identityLinks: { some: { userId, linkedAt: { lte: occurredAt } }, none: { userId: { not: userId } } } },
+      select: { id: true },
+    });
+    return visitor?.id ?? null;
+  }
+
   async function linkVisitorToUser(input: { token: string | null | undefined; userId: string; source: IdentityLinkSource }) {
     if (!isVisitorToken(input.token) || !input.userId) return null;
     return requiredDatabase().$transaction(async tx => {
@@ -175,5 +189,6 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
     });
   }
 
-  return { registerAnalyticsVisitor, getAnalyticsVisitorStatus, resolveConsentedVisitorId, linkVisitorToUser, mergeAnalyticsVisitor, withdrawAnalyticsConsent };
+  return { registerAnalyticsVisitor, getAnalyticsVisitorStatus, resolveConsentedVisitorId, findConsentedAccountActivityVisitor,
+    linkVisitorToUser, mergeAnalyticsVisitor, withdrawAnalyticsConsent };
 }

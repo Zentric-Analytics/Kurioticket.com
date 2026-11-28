@@ -18,6 +18,7 @@ import {
 import { router } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Check, Monitor, MoreHorizontal, Smartphone } from "lucide-react-native";
+import { useNativeSectionTracking } from "../privacy/useNativePageViews";
 import { travelApi, TravelApiError, type AccountDeletionRequest, type SecurityOverview, type SecuritySession, type TwoFactorSetup, type MobilePasskey } from "../../api/travelApi";
 import { clearSession, readSession } from "../../storage/sessionStorage";
 import { useAppTheme } from "../../theme/AppTheme";
@@ -62,6 +63,7 @@ export function SecurityScreen() {
   const [twoFactorOpen, setTwoFactorOpen] = useState(false);
   const [deletionOpen, setDeletionOpen] = useState(false);
   const [passkeysOpen, setPasskeysOpen] = useState(false);
+  const prepareSecurityPanel = useNativeSectionTracking(devicesOpen ? "security_devices" : passkeysOpen ? "security_passkeys" : null);
   const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
   const [authenticatorCode, setAuthenticatorCode] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
@@ -118,14 +120,14 @@ export function SecurityScreen() {
     devicesSuccessTimer.current = setTimeout(() => { devicesSuccessTimer.current = null; setDevicesSuccess(""); }, 1000);
   }, []);
   useEffect(() => () => { if (devicesSuccessTimer.current) clearTimeout(devicesSuccessTimer.current); }, []);
-  const openDevices = () => { devicesRequest.current += 1; clearDevicesSuccess(); setDevicesError(""); setDevicesOpen(true); };
+  const openDevices = () => { prepareSecurityPanel("security_devices"); devicesRequest.current += 1; clearDevicesSuccess(); setDevicesError(""); setDevicesOpen(true); };
   const closeDevices = () => { devicesRequest.current += 1; clearDevicesSuccess(); setDevicesOpen(false); setManagedSession(null); setDevicesError(""); };
   const clearTwoFactorState = () => { setSetup(null); setAuthenticatorCode(""); setRecoveryCodes([]); setTwoFactorError(""); };
   const openTwoFactor = () => { twoFactorRequest.current += 1; clearTwoFactorState(); setTwoFactorOpen(true); };
   const closeTwoFactor = () => { twoFactorRequest.current += 1; clearTwoFactorState(); setTwoFactorOpen(false); };
   const closeDeletion = () => { deletionRequest.current += 1; setDeletionOpen(false); setDeletionError(""); };
   const loadPasskeys = async (request = passkeysRequest.current) => { try { const result=await travelApi.passkeys(); if(request===passkeysRequest.current)setPasskeys(result.passkeys); } catch(e) { if(!await unauth(e)&&request===passkeysRequest.current)setPasskeysError(e instanceof TravelApiError&&e.status>0&&e.status<500&&e.code!=="invalid-response"?e.message:c.passkeysLoadError); } };
-  const openPasskeys = () => { const request=++passkeysRequest.current;setPasskeysError("");setPasskeysOpen(true);void loadPasskeys(request); };
+  const openPasskeys = () => { prepareSecurityPanel("security_passkeys"); const request=++passkeysRequest.current;setPasskeysError("");setPasskeysOpen(true);void loadPasskeys(request); };
   const closePasskeys = () => { passkeysRequest.current+=1;setPasskeysOpen(false);setPasskeysError(""); };
 
   const toggle = async (value: boolean) => {

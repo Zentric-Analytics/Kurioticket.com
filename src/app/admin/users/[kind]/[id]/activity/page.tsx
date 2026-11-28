@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -30,6 +31,7 @@ import { withOptionalDb } from "@/lib/prisma";
 import { activityHref, parseActivityFilters, validActivityIdentity, type ActivityFilters } from "@/lib/adminIdentityActivity";
 import { loadAdminIdentityActivity } from "@/services/adminIdentityActivityService";
 import { canReadAdminAudit } from "@/services/adminAuditReadService";
+import { getAdminBehavioralViewerScope } from "@/services/adminBehavioralPolicy";
 
 export const metadata = { title: "Admin Customer Activity" };
 // Live session reads must not be served from a static route cache.
@@ -72,7 +74,7 @@ async function fallbackManage(kind: string, id: string, actorId: string): Promis
   }, null);
 }
 
-export default async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
+async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const { kind, id } = await params;
   // Only a current, server-verified existing owner can leave the live fallback.
   if (kind === "live-guest") return <AdminLiveGuestActivity reference={id} input={await searchParams}/>;
@@ -102,7 +104,7 @@ export default async function AdminIdentityActivityPage({ params, searchParams }
       action={<Link className={buttonClass} href={basePath}>Reset activity filters</Link>} />
   </div>;
   const filters: ActivityFilters = filtersResult.filters;
-  const result = await loadAdminIdentityActivity(kind, id, filters, undefined, "summary", undefined, canReadAdminAudit);
+  const result = await loadAdminIdentityActivity(kind, id, filters, undefined, "summary", undefined, canReadAdminAudit, getAdminBehavioralViewerScope);
   if (result.status === "not_found") notFound();
   if (result.status !== "ok") return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -179,3 +181,5 @@ export default async function AdminIdentityActivityPage({ params, searchParams }
         allHref={allHref} returnHref={activityReturn}/>
   </AdminCustomerActivityWorkspace>;
 }
+
+export default withAdminBehavioralPage("/admin/users/[kind]/[id]/activity", AdminIdentityActivityPage);

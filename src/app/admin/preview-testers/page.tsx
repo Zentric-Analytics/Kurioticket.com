@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { notFound } from "next/navigation";
 import { AdminPageShell } from "@/components/admin/AdminPageShell";
 import { PreviewTesterRegistry } from "@/components/admin/PreviewTesterRegistry";
@@ -9,7 +10,7 @@ import { normalizeTeamAccessRoles } from "@/lib/teamAccessRoles";
 
 export const metadata = { title: "Team Access" };
 
-export default async function PreviewTestersPage() {
+async function PreviewTestersPage() {
   if (!isStagingEnvironment()) notFound();
   await requireAdminSession("/admin/preview-testers");
   const actorSelect = { select: { email: true, name: true } } as const;
@@ -28,3 +29,5 @@ export default async function PreviewTestersPage() {
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/preview-testers", PreviewTestersPage);

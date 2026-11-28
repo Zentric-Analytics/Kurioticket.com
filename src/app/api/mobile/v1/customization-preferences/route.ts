@@ -24,6 +24,7 @@ type CustomizationHandlerDependencies<TPrisma> = {
     userId: string | null,
     prisma: TPrisma,
     payload: unknown,
+    request?: Request,
   ) => Promise<Response>;
 };
 
@@ -46,6 +47,7 @@ export function createCustomizationHandlers<TPrisma>(
         await getActiveUserId(request),
         dependencies.prisma,
         await request.json().catch(() => null),
+        request,
       ),
   };
 }

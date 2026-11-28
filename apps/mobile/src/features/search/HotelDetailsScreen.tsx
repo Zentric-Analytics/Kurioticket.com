@@ -27,6 +27,8 @@ import { buildSearchPlan } from "../flow/travelSearchModel";
 import { useFeatureAvailability } from "../availability/FeatureAvailability";
 import { journeyEvents } from "../privacy/journeyEvents";
 import { shareNativeResult } from "../privacy/nativeShareTracking";
+import { useNativeSectionTracking } from "../privacy/useNativePageViews";
+import { hasDisplayOnlyInventory } from "../../../../../src/shared/presentation/sandboxInventory";
 import {
   resolveDisplayCurrencyContext,
   type DisplayCurrencyResolution,
@@ -67,6 +69,7 @@ import { HotelDetailsLoadingState } from "./HotelDetailsLoadingState";
 
 type HotelDetailTab = "details" | "reviews" | "deals";
 type HotelDetailsStatus = "loading" | "ready" | "error";
+const hotelSections = { details: "hotel_overview", reviews: "hotel_reviews", deals: "hotel_rates" } as const;
 
 const hotelDetailTabLabels: Record<HotelDetailTab, string> = {
   details: "Overview",
@@ -146,6 +149,7 @@ function HotelDetail({
   );
   const { width, height } = useWindowDimensions();
   const [activeHotelTab, setActiveHotelTab] = useState<HotelDetailTab>("deals");
+  const prepareHotelSection = useNativeSectionTracking(hotelSections[activeHotelTab]);
   const activeHotelTabRef = useRef<HotelDetailTab>("deals");
   const hotelDetailScrollRef = useRef<ScrollView>(null);
   const currentHotelScrollOffset = useRef(0);
@@ -165,16 +169,19 @@ function HotelDetail({
     response: MobileHotelDetailsResponse | null;
   } | null>(null);
   const [rateInfo, setRateInfo] = useState<{ id: string; anchor: HotelRateInfoAnchor } | null>(null);
+  const pendingRateObservation = useRef<{ id: string; offerId: string; context: number } | null>(null);
   const rateInfoRef = useRef<{ id: string; anchor: HotelRateInfoAnchor } | null>(null);
   const ratePopupBoundsRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const dealsOpeningRef = useRef<Set<string>>(new Set());
   const closeRateInfo = useCallback(() => {
+    pendingRateObservation.current = null;
     rateInfoRef.current = null;
     ratePopupBoundsRef.current = null;
     setRateInfo(null);
   }, []);
-  const showRateInfo = useCallback((row: NativeHotelRateRow, anchor: HotelRateInfoAnchor) => {
+  const showRateInfo = useCallback((row: NativeHotelRateRow, anchor: HotelRateInfoAnchor, context: number | null) => {
     if (rateInfoRef.current?.id === row.id) { closeRateInfo(); return; }
+    pendingRateObservation.current = context !== null ? { id: row.id, offerId: row.offerId, context } : null;
     const next = { id: row.id, anchor };
     rateInfoRef.current = next;
     ratePopupBoundsRef.current = null;
@@ -452,6 +459,14 @@ function HotelDetail({
     displayCurrency: displayPrices?.total?.currency ?? result.currency ?? "USD",
     exchangeRates: hotelCurrencyRates,
   });
+  const visibleRate = rateInfo && activeHotelTab === "deals" ? rateRows.find(row => row.id === rateInfo.id) : undefined;
+  useEffect(() => {
+    const pending = pendingRateObservation.current;
+    if (!visibleRate || pending?.id !== visibleRate.id) return;
+    pendingRateObservation.current = null;
+    if (pending.context !== journeyEvents.captureContext() || hasDisplayOnlyInventory(result)) return;
+    journeyEvents.workflowDecision("RATE_DETAILS_OPENED", journeyRequestId, "/hotel-details", { offerId: pending.offerId });
+  }, [journeyRequestId, result, visibleRate]);
   const openProviderInApp = async (url: string) => {
     const WebBrowser = await import("expo-web-browser");
     return WebBrowser.openBrowserAsync(url, { dismissButtonStyle: "close" });
@@ -517,6 +532,7 @@ function HotelDetail({
 
   const selectHotelTab = useCallback((tab: HotelDetailTab) => {
     if (tab === activeHotelTabRef.current) return;
+    prepareHotelSection(hotelSections[tab]);
     closeRateInfo();
     const targetOffset =
       hotelTabScrollOffsets.current[tab] ?? currentHotelScrollOffset.current;
@@ -531,7 +547,7 @@ function HotelDetail({
         restoringHotelTabScrollRef.current = false;
       });
     });
-  }, [syncHotelTabsPinned, closeRateInfo]);
+  }, [prepareHotelSection, syncHotelTabsPinned, closeRateInfo]);
 
   useEffect(() => {
     restoringHotelTabScrollRef.current = true;
@@ -731,10 +747,10 @@ function HotelDetail({
 
       </ScrollView>
 
-      {rateInfo && activeHotelTab === "deals" && rateRows.some(row => row.id === rateInfo.id) ? (
+      {rateInfo && visibleRate ? (
         <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
           <NativeHotelRatePopover
-            row={rateRows.find(row => row.id === rateInfo.id)!}
+            row={visibleRate}
             anchor={rateInfo.anchor}
             viewport={{ width, height }}
             theme={theme}

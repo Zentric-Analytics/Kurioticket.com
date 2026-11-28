@@ -13,13 +13,13 @@ import { Search, SlidersHorizontal, X } from "lucide-react";
 export type ActivityFilterValues = { tab: string; q: string; product: string; stage: string; order: string; from: string; to: string; range: string; interface?: string };
 const options = {
   product: [["all","All products"],["FLIGHT","Flights"],["HOTEL","Hotels"],["CAR","Cars"],["PACKAGE","Packages"]],
-  stage: [["all","All activity types"],["SEARCH_COMPLETED","Search completed"],["PACKAGE_SEARCH_SUBMITTED","Package search submitted"],["RESULTS_VIEWED","Results viewed"],["SEARCH_EDIT_APPLIED","Search edit submitted"],["SEARCH_FILTER_APPLIED","Results filter applied"],["SEARCH_SORT_CHANGED","Results sort changed"],["FLIGHT_DETAILS_VIEWED","Flight details viewed"],["RESULT_DETAILS_OPENED","Result details opened"],["RATE_DETAILS_OPENED","Rate details opened"],["OFFER_SELECTED","Offer selected"],["PROVIDER_DEAL_SELECTED","Provider deal selected"],["PROVIDER_HANDOFF_STARTED","Provider handoff"],["RESULT_SAVED","Result saved"],["RESULT_UNSAVED","Result unsaved"],["RESULT_SHARED","Share activity"],["PRICE_ALERT_CREATED","Price alert created"],["ACCOUNT_ACTIVITY","Account activity"],["PAGE_VIEW","Page viewed"],["ADMIN_SECURITY_AUDIT","Administrative security audit"]],
+  stage: [["all","All activity types"],["SEARCH_COMPLETED","Search completed"],["PACKAGE_SEARCH_SUBMITTED","Package search submitted"],["RESULTS_VIEWED","Results viewed"],["SEARCH_EDIT_APPLIED","Search edit submitted"],["SEARCH_FILTER_APPLIED","Results filter applied"],["SEARCH_SORT_CHANGED","Results sort changed"],["FLIGHT_DETAILS_VIEWED","Flight details viewed"],["RESULT_DETAILS_OPENED","Result details opened"],["RATE_DETAILS_OPENED","Rate details opened"],["OFFER_SELECTED","Offer selected"],["PROVIDER_DEAL_SELECTED","Provider deal selected"],["PROVIDER_HANDOFF_STARTED","Provider handoff"],["RESULT_SAVED","Result saved"],["RESULT_UNSAVED","Result unsaved"],["RESULT_SHARED","Share activity"],["PRICE_ALERT_CREATED","Price alert created"],["ACCOUNT_ACTIVITY","Account activity"],["PAGE_VIEW","Page viewed"],["ADMIN_SECURITY_AUDIT","Administrative security audit"],["ADMIN_NAVIGATION","Admin page or section visit"]],
 };
 const labelFor = (items: string[][], value: string) => items.find(([key]) => key === value)?.[1] ?? value;
 
-export function ActivityFiltersBar({ path, initial, directory, usersReturn, tabs, timeZone, now, unavailableReason, compact = false, availableStages, allowInterface = false }: {
+export function ActivityFiltersBar({ path, initial, directory, usersReturn, tabs, timeZone, now, unavailableReason, compact = false, availableStages, allowInterface = false, allowAdminNavigation = false }: {
   path: string; initial: ActivityFilterValues; directory: string; usersReturn?: string; tabs: ReactNode;
-  timeZone: string; now: string; unavailableReason?: string; compact?: boolean; availableStages?: readonly string[]; allowInterface?: boolean;
+  timeZone: string; now: string; unavailableReason?: string; compact?: boolean; availableStages?: readonly string[]; allowInterface?: boolean; allowAdminNavigation?: boolean;
 }) {
   const unavailableId = useId();
   const panelId = useId();
@@ -80,7 +80,11 @@ export function ActivityFiltersBar({ path, initial, directory, usersReturn, tabs
     update({ range, from: "", to: "" });
   };
   const accessOrPages = values.tab === "access" || values.tab === "pages";
-  const showInterface = allowInterface && !compact && !accessOrPages;
+  const showInterface = allowInterface && !compact && values.tab !== "access";
+  const filterGrid = compact ? "min-[420px]:grid-cols-[minmax(0,1fr)_auto]"
+    : accessOrPages ? showInterface ? "sm:grid-cols-2 lg:grid-cols-[minmax(0,1.5fr)_repeat(2,minmax(0,1fr))_auto]"
+      : "sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto]"
+    : showInterface ? "sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]" : "sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]";
   const validCustom = Boolean(adminCalendarRange(draftDates.from, draftDates.to, timeZone));
   const customDates = initial.range === "custom" && draftDates.from === initialDates.from && draftDates.to === initialDates.to
     ? { from: initial.from, to: initial.to } : draftDates;
@@ -117,7 +121,7 @@ export function ActivityFiltersBar({ path, initial, directory, usersReturn, tabs
         className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#E2E8F0] px-3 text-[13px] font-medium text-[#334155] md:hidden"><SlidersHorizontal size={16} aria-hidden="true"/> Filters</button>
     </div> : null}
     <div id={panelId} className={compact || expanded ? "min-w-0 space-y-3" : "hidden min-w-0 space-y-3 md:block"}>
-      <div data-testid="activity-filters-row" className={"grid min-w-0 grid-cols-1 items-end gap-2 [&_button]:min-h-11 " + (compact ? "min-[420px]:grid-cols-[minmax(0,1fr)_auto]" : accessOrPages ? "sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto]" : showInterface ? "sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]" : "sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]")}>
+      <div data-testid="activity-filters-row" className={"grid min-w-0 grid-cols-1 items-end gap-2 [&_button]:min-h-11 " + filterGrid}>
       {!compact ? <label className={"relative block min-w-0" + (!accessOrPages ? " col-span-full" : "")}>
         <span className="sr-only">Search activity</span>
         <Search aria-hidden="true" size={16} className="pointer-events-none absolute left-3 top-3.5 text-[#64748B]"/>
@@ -133,7 +137,8 @@ export function ActivityFiltersBar({ path, initial, directory, usersReturn, tabs
         {!compact && !accessOrPages ? <><SearchMonitorSelect label="Activity product" name="product" disabled={disabled} value={values.product}
           options={options.product.map(([value,label])=>({value,label}))} appearance="fare" truncateLabel onValueChange={product=>update({product})}/>
           <SearchMonitorSelect label="Activity type" name="stage" disabled={disabled} value={values.stage}
-            options={options.stage.filter(([value]) => allowInterface || value !== "ADMIN_SECURITY_AUDIT")
+            options={options.stage.filter(([value]) => (allowInterface || value !== "ADMIN_SECURITY_AUDIT")
+              && (allowAdminNavigation || value !== "ADMIN_NAVIGATION" || initial.stage === value))
               .map(([value,label])=>({value,label,disabled:availableStages && value !== "all" && !availableStages.includes(value)}))} appearance="fare" truncateLabel onValueChange={stage=>update({stage})}/></> : null}
         {showInterface ? <SearchMonitorSelect label="Activity interface" name="interface" disabled={disabled} value={values.interface ?? "all"}
           options={[...activityInterfaceOptions]} appearance="fare" truncateLabel onValueChange={value=>update({interface:value})}/> : null}

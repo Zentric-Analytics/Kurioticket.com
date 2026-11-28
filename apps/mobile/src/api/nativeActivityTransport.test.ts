@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { nativeTravelApiHarness } from "./testsupport/travelApiHarness";
+import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 
 const requestId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const eventId = "78e1de9e-6dfe-494f-9fdb-83726d83bf65";
@@ -52,4 +53,39 @@ test("optional native transport abandons an event when the account changes durin
   release({ "x-kt-visitor": token });
   await assert.rejects(pending, { code: "cancelled" });
   assert.equal(h.calls.length, 0);
+});
+
+test("explicit native account mutations attach one approved occurrence with the confirmed Visitor", async () => {
+  const h = nativeTravelApiHarness("ios", "0.3.0", base, async () => Response.json({ preferences: {}, changed: true }), {
+    visitor: { headers: async () => ({ "x-kt-visitor": token }), trackingContext: () => 7 },
+  });
+  const activity = h.captureAccountActivity();
+  await h.api.updateEmailPreferences({ newsletters: true }, activity);
+  await h.api.markNotificationRead("private-item");
+  await h.api.notifications();
+  await h.api.updateCustomizationPreferences({ locale: "fr-fr", initializeIfAbsent: true }, "test-user", activity);
+  assert.deepEqual(h.calls.map(({ init }) => {
+    const headers = new Headers(init.headers);
+    return [headers.get(customerAccountActivityHeader), headers.get("x-kt-visitor")];
+  }), [[activity.eventId, token], [activity.eventId, token], [null, null], [null, null]]);
+  assert.deepEqual(JSON.parse(String(h.calls[0].init.body)), { newsletters: true });
+});
+
+test("withdrawal and a queued action from an earlier consent generation leave the underlying mutation independent", async () => {
+  let context: number | null = 7;
+  const h = nativeTravelApiHarness("android", "0.3.0", base, async () => Response.json({ preferences: {} }), {
+    visitor: { headers: async () => ({ "x-kt-visitor": token }), trackingContext: () => context },
+  });
+  const activity = h.captureAccountActivity();
+  context = null;
+  await h.api.updateProfile({ nationality: "GB" });
+  context = 8;
+  await h.api.updateEmailPreferences({}, activity);
+  for (const { init } of h.calls) {
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get(customerAccountActivityHeader), null);
+    assert.equal(headers.get("x-kt-visitor"), null);
+    assert.equal(headers.get("authorization"), "Bearer test-session");
+    assert.equal(init.method, "PATCH");
+  }
 });

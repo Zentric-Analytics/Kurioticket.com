@@ -22,6 +22,7 @@ function searchOutcome(row: ActivityRow) {
 }
 
 function actionLabel(row: ActivityRow) {
+  if (row.stage === "ADMIN_NAVIGATION") return row.label;
   if (row.stage === "SEARCH_COMPLETED") {
     const outcome = searchOutcome(row);
     if (outcome === "FAILED") return "Search failed";
@@ -52,6 +53,7 @@ function describe(row: ActivityRow) {
 
 function summary(row: ListRow) {
   const event = row.event;
+  if (event?.stage === "ADMIN_NAVIGATION") return event.pageView?.path ?? "";
   if (event?.pageView) return event.pageView.transport === "native" ? "App screen visit" : "Website page visit";
   const parts = row.detail.split(" · ").filter(part => !part.startsWith("Reference: ") && !/^https?:\/\//i.test(part));
   if (event?.product && parts[0]?.toUpperCase() === event.product) parts.shift();
@@ -72,7 +74,7 @@ function appearance(row: ListRow) {
   if (row.access) return { Icon: Monitor, color: "bg-[#F1F5F9] text-[#475569]" };
   if (stage === "ADMIN_SECURITY_AUDIT") return { Icon: ShieldCheck, color: "bg-[#F1F5F9] text-[#475569]" };
   if (stage === "PACKAGE_SEARCH_SUBMITTED") return { Icon: Search, color: "bg-[#EFF5FF] text-[#54749B]" };
-  if (stage === "PAGE_VIEW") return { Icon: FileText, color: "bg-[#EFF5FF] text-[#54749B]" };
+  if (stage === "PAGE_VIEW" || stage === "ADMIN_NAVIGATION") return { Icon: FileText, color: "bg-[#EFF5FF] text-[#54749B]" };
   if (stage === "SEARCH_COMPLETED") return { Icon: Search, color: searchOutcome(row.event!) === "FAILED" ? "bg-[#FFF1F2] text-[#BE3455]" : "bg-[#EFF5FF] text-[#54749B]" };
   if (stage === "PROVIDER_HANDOFF_STARTED") return { Icon: ExternalLink, color: "bg-[#EDF7F2] text-[#38775E]" };
   if (stage === "RESULT_SAVED" || stage === "RESULT_UNSAVED") return { Icon: Bookmark, color: "bg-[#F4F0FC] text-[#7A659D]" };
@@ -103,11 +105,11 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
     <dl className="grid min-w-0 gap-x-6 gap-y-4 sm:grid-cols-2">
       <div className={fieldClass}><dt className={termClass}>Recorded at</dt><dd className="break-words tabular-nums text-[#334155]">{stamp.format(row.at)}</dd></div>
       {event?.interface ? <div className={fieldClass}><dt className={termClass}>Interface</dt><dd>{event.interface === "admin" ? "Admin" : "Customer"}</dd></div> : null}
-      {event?.originalIdentity && !page ? <div className={fieldClass}><dt className={termClass}>Acting identity</dt><dd>{identities[event.originalIdentity]}</dd></div> : null}
+      {event?.originalIdentity && (!page || page.interface === "admin") ? <div className={fieldClass}><dt className={termClass}>Acting identity</dt><dd>{identities[event.originalIdentity]}</dd></div> : null}
       {event?.outcome ? <div className={fieldClass}><dt className={termClass}>Outcome</dt><dd>{event.outcome === "succeeded" ? "Succeeded" : event.outcome === "rejected" ? "Rejected" : "Failed"}</dd></div> : null}
       {event?.product && products[event.product] ? <div className={fieldClass}><dt className={termClass}>Product</dt><dd>{products[event.product]}</dd></div> : null}
       {page ? <>
-        <div className={fieldClass}><dt className={termClass}>{page.transport === "native" ? "App screen" : "Page address"}</dt><dd className="break-all">{page.href ? <a href={page.href} target="_blank" rel="noopener noreferrer" className="focus-ring text-[#004BB8] hover:underline">{page.href}</a> : page.path}</dd></div>
+        <div className={fieldClass}><dt className={termClass}>{page.interface === "admin" ? "Admin destination" : page.transport === "native" ? "App screen" : "Page address"}</dt><dd className="break-all">{page.href ? <a href={page.href} target="_blank" rel="noopener noreferrer" className="focus-ring text-[#004BB8] hover:underline">{page.href}</a> : page.path}</dd></div>
         <div className={fieldClass}><dt className={termClass}>Platform</dt><dd>{page.platform}</dd></div>
         {page.originalIdentity ? <div className={fieldClass}><dt className={termClass}>Identity at visit</dt><dd>{page.originalIdentity === "guest" ? "Guest" : "Registered account"}</dd></div> : null}
         {page.previousPath ? <div className={fieldClass}><dt className={termClass}>{page.transport === "native" ? "Previous observed screen" : "Previous observed page"}</dt><dd className="break-all">{page.previousPath}</dd></div> : null}
@@ -167,7 +169,7 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
           return <li key={row.id} data-activity-id={row.id} data-users-refresh-anchor={row.id} className="min-w-0">
             {/* Native disclosure keeps keyboard behavior and open state on the
                 keyed row when a background refresh inserts newer actions. */}
-            <details className="group min-w-0">
+            <details data-admin-behavioral-disclosure="activity-details" className="group min-w-0">
               <summary aria-controls={"activity-details-" + row.id} aria-label={row.label + " — " + date.format(row.at)} className="focus-ring flex min-w-0 cursor-pointer list-none items-start gap-3 rounded-lg py-3.5 text-left hover:bg-[#F8FAFC] [&::-webkit-details-marker]:hidden sm:py-4">
                 <span className={"mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl " + color}><Icon size={17} aria-hidden="true"/></span>
                 <span className="block min-w-0 flex-1">

@@ -1,6 +1,8 @@
 "use client";
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { browserActivityConfirmationHeaders } from "@/lib/analyticsConsentClient";
+import { useObservedResultDetails } from "@/components/privacy/useObservedResultDetails";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import { useResultsReturnIntent } from "@/components/results/useResultsReturnIntent";
 
@@ -89,7 +91,7 @@ type HotelDetailsClientProps = {
   guidedSearch?: DealsSearch;
   confirming?: boolean;
   confirmationError?: string;
-  onGuidedSelection?: (selection: DealsTripPlanHotel) => void;
+  onGuidedSelection?: (selection: DealsTripPlanHotel, requestId?: string | null) => void;
 };
 
 export function HotelDetailsClient({
@@ -109,6 +111,7 @@ export function HotelDetailsClient({
   const currencyRates = useCurrencyRates();
   const t = (key: string) => dictionary[key] ?? enTranslations[key] ?? "";
   const [hotel, setHotel] = useState<PublicHotelResult | null>(null);
+  const [loadedDetailContext, setLoadedDetailContext] = useState("");
   const [propertyDetails, setPropertyDetails] = useState<PublicHotelPropertyDetails | null>(null);
   const [locationDetails, setLocationDetails] = useState<PublicHotelPropertyDetails | null>(null);
   const [providerDetails, setProviderDetails] = useState<PublicHotelProviderDetails | null>(null);
@@ -144,6 +147,7 @@ export function HotelDetailsClient({
   const requestRooms = effectiveRequestContext.rooms;
   const requestAdults = searchContext?.adults;
   const requestChildren = searchContext?.children;
+  const detailContext = JSON.stringify([requestId, requestCheckIn, requestCheckOut, requestGuests, requestRooms, requestAdults, requestChildren, mode]);
 
   useEffect(() => {
     let active = true;
@@ -215,6 +219,7 @@ export function HotelDetailsClient({
       .then(({ propertyOffers: nextPropertyOffers, hotel: nextHotel, propertyDetails: nextPropertyDetails, locationDetails: nextLocationDetails, providerDetails: nextProviderDetails, roomOptions: nextRoomOptions, relatedHotels: nextRelatedHotels }) => {
         if (!active) return;
         setHotel(nextHotel);
+        setLoadedDetailContext(detailContext);
         setPropertyOffers(nextPropertyOffers);
         setPropertyDetails(nextPropertyDetails);
         setLocationDetails(nextLocationDetails);
@@ -241,6 +246,7 @@ export function HotelDetailsClient({
       controller.abort();
     };
   }, [
+    detailContext,
     requestId,
     requestCheckIn,
     requestCheckOut,
@@ -252,11 +258,19 @@ export function HotelDetailsClient({
     mode,
   ]);
 
+  const openedHotel = !loading && !loadError && loadedDetailContext === detailContext ? hotel : null;
+  useObservedResultDetails("hotel", id, openedHotel ? {
+    resultId: openedHotel.id,
+    ...(typeof openedHotel.pricePerNight === "number" && Number.isFinite(openedHotel.pricePerNight) && openedHotel.pricePerNight > 0
+      && typeof openedHotel.currency === "string" && /^[A-Z]{3}$/.test(openedHotel.currency) ? {
+        observedResult: { label: openedHotel.name, provider: openedHotel.provider,
+          amount: openedHotel.pricePerNight, currency: openedHotel.currency, priceBasis: "per_night" },
+      } : {}),
+  } : null);
+
   async function runProviderRedirect(targetWindow?: Window | null, offerId = id) {
     if (!hotel || redirecting || !canUseHotelDetailsProviderLink(hotel)) return;
     if (offerId !== hotel.id && !propertyOffers.some(offer => offer.hotel.id === offerId)) return;
-    const selectedOffer = propertyOffers.find(offer => offer.hotel.id === offerId)?.hotel ?? hotel;
-    journeyEvents.offerSelected("hotel", id, selectedOffer.provider);
     setRedirecting(true);
     setRedirectError("");
     const handoff = journeyEvents.prepareHandoff("hotel", id);
@@ -264,7 +278,8 @@ export function HotelDetailsClient({
     try {
       const response = await fetch("/api/redirect", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        referrerPolicy: "origin",
+        headers: { "Content-Type": "application/json", ...browserActivityConfirmationHeaders() },
         body: JSON.stringify({
           id: offerId,
           type: "hotel",
@@ -381,6 +396,7 @@ export function HotelDetailsClient({
   const { isSaved, toggleSavedHotel } = useSavedHotel({
     hotelId: savedHotelId,
     getSnapshot: getHotelDetailsSnapshot,
+    searchRequestId: journeyEvents.interactionRequestId("hotel", id),
   });
 
   const resultsHref = buildHotelDetailsResultsHref(searchContext);
@@ -889,7 +905,7 @@ export function HotelDetailsClient({
             <div>
               <StandaloneHotelDetails
                 hotelResultId={hotel.id}
-                searchRequestId={journeyEvents.interactionRequestId("hotel", hotel.id)}
+                searchRequestId={journeyEvents.interactionRequestId("hotel", id)}
                 locationIsSimulated={hotel.provider === "KAYAK sandbox"}
                 hotelName={hotel.name}
                 starRating={starRating}
@@ -1171,7 +1187,7 @@ export function HotelDetailsClient({
                       error: confirmationError,
                       onActivate: () => {
                         if (guidedSelection)
-                          onGuidedSelection?.(guidedSelection);
+                          onGuidedSelection?.(guidedSelection, journeyEvents.interactionRequestId("hotel", id));
                       },
                     }
                   : undefined

@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
@@ -16,7 +17,7 @@ export const metadata = { title: "Admin Pages Visited History" };
 type Props = { params: Promise<{ kind: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 const linkClass = "focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
 
-export default async function AdminPagesHistoryPage({ params, searchParams }: Props) {
+async function AdminPagesHistoryPage({ params, searchParams }: Props) {
   const { kind, id } = await params;
   if (!validActivityIdentity(kind, id)) notFound();
   const path = "/admin/users/" + kind + "/" + encodeURIComponent(id) + "/pages";
@@ -64,3 +65,5 @@ export default async function AdminPagesHistoryPage({ params, searchParams }: Pr
     </section>
   </div>;
 }
+
+export default withAdminBehavioralPage("/admin/users/[kind]/[id]/pages", AdminPagesHistoryPage);

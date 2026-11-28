@@ -4,7 +4,7 @@ import { useSandboxResultState } from "./useSandboxResults";
 import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
-import { normalizeJourneySortMode, normalizeJourneySortChoice } from "@/lib/search-journey";
+import { boundedJourneyFilterSelections, normalizeJourneySortMode, normalizeJourneySortChoice, sameFilterSelections, type JourneyFilterGroup, type JourneyFilterSelectionGroup } from "@/lib/search-journey";
 import { displayedJourneyRequest, journeyRequestId } from "@/lib/journeyEventClient";
 import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
 import { resultIdKey, ResultsViewport, VirtualResultsList } from "./VirtualResultsList";
@@ -928,7 +928,7 @@ export type FlightResultsClientProps = {
   buildDetailsHref?: (flight: PublicFlightResult) => string | null;
   actionLabel?: string;
   actionAriaLabel?: (flight: PublicFlightResult) => string;
-  onSelectFlight?: (flight: PublicFlightResult) => void;
+  onSelectFlight?: (flight: PublicFlightResult, requestId?: string | null) => void;
   externalResultsHeader?: boolean;
 };
 
@@ -2333,6 +2333,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
     mobileFiltersLauncherRef.current = launcher ?? null;
     mobileFiltersModalityRef.current = modality;
     closeMobileShortcutSheet(false);
+    mobileFlightFilterBaseline.current = JSON.stringify(authoritativeFilterState);
     setFiltersOpen(true);
   }
 
@@ -3379,11 +3380,11 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
     restoreMobileSearchScrollPosition();
   }
 
-  function recordFlightSearchEdit(nextParams: URLSearchParams) {
+  const recordFlightSearchEdit = useCallback((nextParams: URLSearchParams) => {
     if (journeyResponse?.searchKey !== currentFlightSearchKey || !journeyResponse.requestId) return;
     const editFields = changedJourneySearchFields("FLIGHT", params, nextParams);
     if (editFields.length) journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", journeyResponse.requestId, { editFields });
-  }
+  }, [currentFlightSearchKey, journeyEvents, journeyResponse, params]);
 
   function handleCompactSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -3595,11 +3596,12 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       setDepartureDateInput(date);
       triggerFilterApplying();
       clearResultsReturn("flight");
+      recordFlightSearchEdit(nextParams);
       router.push(`/flights/results?${nextParams.toString()}`, {
         scroll: true,
       });
     },
-    [body, guidedMode, queryString, router, triggerFilterApplying],
+    [body, guidedMode, queryString, recordFlightSearchEdit, router, triggerFilterApplying],
   );
 
   const stopOptions = useMemo(() => {
@@ -4159,6 +4161,13 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
     () => countAuthoritativeFlightFilters(authoritativeFilterState),
     [authoritativeFilterState],
   );
+  const mobileFlightFilterBaseline = useRef<string | null>(null);
+  const recordFlightFilter = useCallback((filterGroup: JourneyFilterGroup, options?: Array<{ group: JourneyFilterSelectionGroup; options: string[] }>) => {
+    if (journeyResponse?.searchKey !== currentFlightSearchKey) return;
+    journeyEvents.workflowDecision("SEARCH_FILTER_APPLIED", journeyResponse.requestId, {
+      filterGroup, ...(options ? { filterSelections: boundedJourneyFilterSelections(options) } : {}),
+    });
+  }, [currentFlightSearchKey, journeyEvents, journeyResponse]);
 
   const activeFilterLabel = t("activeFilterCount").replace(
     "{{count}}",
@@ -4206,6 +4215,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       setFlexibleOnly={setFlexibleOnly}
       onFilterChange={triggerFilterApplying}
       onFilterCommit={handleUserFilterCommit}
+      onFilterDecision={recordFlightFilter}
       onClear={clearFlightFilters}
       originCode={originCode}
       destinationCode={destinationCode}
@@ -4230,10 +4240,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
     });
   }, []);
 
-  const handleUserFilterCommit = useCallback((kind: "filter" | "sort" = "filter") => {
-    if (kind === "filter" && journeyResponse?.searchKey === currentFlightSearchKey) {
-      journeyEvents.workflowDecision("SEARCH_FILTER_APPLIED", journeyResponse.requestId, { filterGroup: "all" });
-    }
+  const handleUserFilterCommit = useCallback(() => {
     if (!guidedMode) {
       const nextParams = new URLSearchParams(urlParams.toString());
       nextParams.delete("page");
@@ -4245,9 +4252,10 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
     }
     triggerFilterApplying();
     scrollToFlightResultsTop();
-  }, [guidedMode, scrollToFlightResultsTop, triggerFilterApplying, urlParams, journeyResponse, currentFlightSearchKey, journeyEvents]);
+  }, [guidedMode, scrollToFlightResultsTop, triggerFilterApplying, urlParams]);
 
   const clearFlightFilters = () => {
+    if (activeFilterCount && !filtersOpen) recordFlightFilter("all", []);
     handleUserFilterCommit();
     setMaxPrice(priceBounds.max);
     setMaxTakeoffMinutes(timeBounds.takeoff?.max ?? null);
@@ -4387,9 +4395,12 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       else if (group === "airports") toggle(setSelectedAirports);
       else toggle(setSelectedFlightQuality);
 
+      const applied = authoritativeFilterState[group];
+      const options = applied.includes(value) ? applied.filter(item => item !== value) : [...applied, value];
+      recordFlightFilter(group === "quality" ? "other" : group, [{ group, options }]);
       handleUserFilterCommit();
     },
-    [handleUserFilterCommit],
+    [authoritativeFilterState, handleUserFilterCommit, recordFlightFilter],
   );
 
   const alignSelectedMobileFare = useCallback((forceVisibilityCheck = false) => {
@@ -6631,6 +6642,9 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
         setSelectedFromAirports([]);
         setSelectedToAirports([]);
       }
+      recordFlightFilter(sheet, sheet === "airports" ? [
+        { group: "fromAirports", options: [] }, { group: "toAirports", options: [] },
+      ] : [{ group: sheet, options: [] }]);
       handleUserFilterCommit();
     };
 
@@ -6712,14 +6726,25 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
         if (mobileDraftSort !== sortMode) journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", journeyResponse?.searchKey === currentFlightSearchKey ? journeyResponse.requestId : null, { sortMode: normalizeJourneySortMode(mobileDraftSort), sortChoice: normalizeJourneySortChoice(mobileDraftSort) });
         setSortMode(mobileDraftSort);
       }
-      if (mobileShortcutSheet === "airlines") setSelectedAirlines(mobileDraftAirlines);
-      if (mobileShortcutSheet === "stops") setSelectedStops(mobileDraftStops);
+      if (mobileShortcutSheet === "airlines") {
+        if (!sameFilterSelections(selectedAirlines, mobileDraftAirlines)) recordFlightFilter("airlines", [{ group: "airlines", options: mobileDraftAirlines }]);
+        setSelectedAirlines(mobileDraftAirlines);
+      }
+      if (mobileShortcutSheet === "stops") {
+        if (!sameFilterSelections(selectedStops, mobileDraftStops)) recordFlightFilter("stops", [{ group: "stops", options: mobileDraftStops }]);
+        setSelectedStops(mobileDraftStops);
+      }
       if (mobileShortcutSheet === "airports") {
+        if (!sameFilterSelections(selectedFromAirports, mobileDraftFromAirports) || !sameFilterSelections(selectedToAirports, mobileDraftToAirports)) {
+          recordFlightFilter("airports", [
+            { group: "fromAirports", options: mobileDraftFromAirports }, { group: "toAirports", options: mobileDraftToAirports },
+          ]);
+        }
         setSelectedFromAirports(mobileDraftFromAirports);
         setSelectedToAirports(mobileDraftToAirports);
       }
       triggerFilterApplying();
-      handleUserFilterCommit(mobileShortcutSheet === "sort" ? "sort" : "filter");
+      handleUserFilterCommit();
       closeMobileShortcutSheet();
     };
 
@@ -7245,6 +7270,15 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
               type="button"
               disabled={sortedResults.length === 0}
               onClick={() => {
+                if (mobileFlightFilterBaseline.current !== null && mobileFlightFilterBaseline.current !== JSON.stringify(authoritativeFilterState)) {
+                  recordFlightFilter("all", [
+                    { group: "stops", options: selectedStops }, { group: "airlines", options: selectedAirlines },
+                    { group: "fromAirports", options: selectedFromAirports }, { group: "toAirports", options: selectedToAirports },
+                    { group: "baggage", options: baggageIncludedOnly ? ["included"] : [] },
+                    { group: "quality", options: flexibleOnly ? ["refundable"] : [] },
+                  ]);
+                }
+                mobileFlightFilterBaseline.current = null;
                 shouldScrollToTopAfterFilterApplyRef.current = true;
                 triggerFilterApplying();
                 closeMobileFiltersDrawer();
@@ -7272,7 +7306,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
         </button>
         <div role="menu" className={cn("absolute right-0 top-11 z-30 w-44 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_14px_32px_-18px_rgba(15,23,42,0.45)] transition duration-150", desktopSortOpen ? "translate-y-0 scale-100 opacity-100" : "pointer-events-none -translate-y-1 scale-95 opacity-0")}>
           {sortOptions.map((option) => (
-            <button key={option.value} type="button" role="menuitemradio" aria-checked={sortMode === option.value} className={cn("flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/25", sortMode === option.value ? "text-[#004BB8]" : "text-slate-700")} onClick={() => { triggerFilterApplying(); if (sortMode !== option.value) journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", journeyResponse?.searchKey === currentFlightSearchKey ? journeyResponse.requestId : null, { sortMode: normalizeJourneySortMode(option.value), sortChoice: normalizeJourneySortChoice(option.value) }); setSortMode(option.value); setDesktopSortOpen(false); handleUserFilterCommit("sort"); }}>
+            <button key={option.value} type="button" role="menuitemradio" aria-checked={sortMode === option.value} className={cn("flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/25", sortMode === option.value ? "text-[#004BB8]" : "text-slate-700")} onClick={() => { triggerFilterApplying(); if (sortMode !== option.value) journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", journeyResponse?.searchKey === currentFlightSearchKey ? journeyResponse.requestId : null, { sortMode: normalizeJourneySortMode(option.value), sortChoice: normalizeJourneySortChoice(option.value) }); setSortMode(option.value); setDesktopSortOpen(false); handleUserFilterCommit(); }}>
               <span className="w-4 text-[#004BB8]">{sortMode === option.value ? "✓" : ""}</span>{option.label}
             </button>
           ))}
@@ -7364,10 +7398,10 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
     <section aria-labelledby="deals-guided-flight-results-heading" className="mt-0 lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-32px))] lg:-translate-x-1/2 xl:w-[min(1240px,calc(100vw-32px))]" data-flight-results-experience="deals-guided">
       <h2 id="deals-guided-flight-results-heading" ref={resultsHeadingRef} tabIndex={-1} className="sr-only">{formatResultsFound(sortedResults.length, t)}</h2>
       <div className="grid gap-x-6 gap-y-4 pb-5 pt-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-x-6 xl:grid-cols-[304px_minmax(0,1fr)]">
-        <aside className="relative hidden self-stretch lg:block"><DesktopFlightFilters presentationMode="deals-guided" activeFilterCount={activeFilterCount} maxPrice={maxPrice} setMaxPrice={setMaxPrice} priceBounds={priceBounds} priceLabelCurrency={priceLabelCurrency} selectedCurrency={selectedCurrency} timeFilterMode={timeFilterMode} setTimeFilterMode={setTimeFilterMode} timeBounds={timeBounds} maxTakeoffMinutes={maxTakeoffMinutes} setMaxTakeoffMinutes={setMaxTakeoffMinutes} maxLandingMinutes={maxLandingMinutes} setMaxLandingMinutes={setMaxLandingMinutes} durationBounds={durationBounds} maxDurationMinutes={maxDurationMinutes} setMaxDurationMinutes={setMaxDurationMinutes} stopOptions={stopOptions} selectedStops={selectedStops} setSelectedStops={setSelectedStops} airlineOptions={airlineOptions} selectedAirlines={selectedAirlines} setSelectedAirlines={setSelectedAirlines} airportOptions={airportOptions} selectedAirports={selectedAirports} setSelectedAirports={setSelectedAirports} flightQualityOptions={flightQualityOptions} renderFlightQualityFilter={renderFlightQualityFilter} selectedFlightQuality={selectedFlightQuality} setSelectedFlightQuality={setSelectedFlightQuality} baggageIncludedOnly={baggageIncludedOnly} setBaggageIncludedOnly={setBaggageIncludedOnly} flexibleOnly={flexibleOnly} setFlexibleOnly={setFlexibleOnly} onFilterChange={triggerFilterApplying} onFilterCommit={handleUserFilterCommit} onClear={clearFlightFilters} originCode={originCode} destinationCode={destinationCode} /></aside>
+        <aside className="relative hidden self-stretch lg:block"><DesktopFlightFilters presentationMode="deals-guided" activeFilterCount={activeFilterCount} maxPrice={maxPrice} setMaxPrice={setMaxPrice} priceBounds={priceBounds} priceLabelCurrency={priceLabelCurrency} selectedCurrency={selectedCurrency} timeFilterMode={timeFilterMode} setTimeFilterMode={setTimeFilterMode} timeBounds={timeBounds} maxTakeoffMinutes={maxTakeoffMinutes} setMaxTakeoffMinutes={setMaxTakeoffMinutes} maxLandingMinutes={maxLandingMinutes} setMaxLandingMinutes={setMaxLandingMinutes} durationBounds={durationBounds} maxDurationMinutes={maxDurationMinutes} setMaxDurationMinutes={setMaxDurationMinutes} stopOptions={stopOptions} selectedStops={selectedStops} setSelectedStops={setSelectedStops} airlineOptions={airlineOptions} selectedAirlines={selectedAirlines} setSelectedAirlines={setSelectedAirlines} airportOptions={airportOptions} selectedAirports={selectedAirports} setSelectedAirports={setSelectedAirports} flightQualityOptions={flightQualityOptions} renderFlightQualityFilter={renderFlightQualityFilter} selectedFlightQuality={selectedFlightQuality} setSelectedFlightQuality={setSelectedFlightQuality} baggageIncludedOnly={baggageIncludedOnly} setBaggageIncludedOnly={setBaggageIncludedOnly} flexibleOnly={flexibleOnly} setFlexibleOnly={setFlexibleOnly} onFilterChange={triggerFilterApplying} onFilterCommit={handleUserFilterCommit} onFilterDecision={recordFlightFilter} onClear={clearFlightFilters} originCode={originCode} destinationCode={destinationCode} /></aside>
         <section className="min-w-0 space-y-4">
           <div className="flex w-full flex-col gap-3 py-1"><div className="flex items-center justify-between gap-4"><p className="text-[16px] font-semibold text-[#142033]">{formatResultsFound(sortedResults.length, t)}</p>{renderDesktopSortControl()}<Button variant="secondary" className="h-10 rounded-xl border-slate-300 text-sm font-bold lg:hidden" onClick={(event) => openMobileFiltersDrawer(event.currentTarget, getOverlayActivationModality(event))}>{activeFilterCount > 0 ? t("filtersWithCount").replace("{{count}}", String(activeFilterCount)) : t("filters")}</Button></div><div className="lg:hidden">{renderMobileSortResultsRow()}</div></div>
-          {error ? <div className="rounded-xl border border-danger/30 bg-red-50 p-5 text-danger" role="alert"><h2 ref={errorHeadingRef} tabIndex={-1} className="text-lg font-extrabold">{t("deals.guided.flightResults.errorTitle")}</h2><p className="mt-2">{error}</p><p className="mt-2">{t("deals.guided.flightResults.errorBody")}</p>{renderGuidedRetryButton()}</div> : filterApplying ? <div className="space-y-3"><div role="status" className="rounded-xl border border-[#004BB8]/10 bg-white p-4 text-sm font-semibold text-slate-600 shadow-sm">{t("updatingResults")}</div><FlightCardSkeleton /><FlightCardSkeleton /></div> : sortedResults.length ? <><div className="space-y-4">{sortedResults.map((flight, index) => <FlightCard key={flight.id} flight={flight} isAccented={index % 2 === 0} resultBadge={resultBadgeByFlightId.get(flight.id)} detailsHref={buildDetailsHref ? buildDetailsHref(flight) : undefined} actionLabel={actionLabel} actionAriaLabel={actionAriaLabel?.(flight)} onAction={onSelectFlight} searchRequestId={visibleJourneyRequestId} />)}</div></> : <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-muted shadow-sm"><h2 ref={emptyHeadingRef} tabIndex={-1} className="text-lg font-extrabold text-slate-950">{t("deals.guided.flightResults.emptyTitle")}</h2><p className="mt-2">{t("deals.guided.flightResults.emptyBody")}</p>{renderGuidedRetryButton()}</div>}
+          {error ? <div className="rounded-xl border border-danger/30 bg-red-50 p-5 text-danger" role="alert"><h2 ref={errorHeadingRef} tabIndex={-1} className="text-lg font-extrabold">{t("deals.guided.flightResults.errorTitle")}</h2><p className="mt-2">{error}</p><p className="mt-2">{t("deals.guided.flightResults.errorBody")}</p>{renderGuidedRetryButton()}</div> : filterApplying ? <div className="space-y-3"><div role="status" className="rounded-xl border border-[#004BB8]/10 bg-white p-4 text-sm font-semibold text-slate-600 shadow-sm">{t("updatingResults")}</div><FlightCardSkeleton /><FlightCardSkeleton /></div> : sortedResults.length ? <><div className="space-y-4">{sortedResults.map((flight, index) => <FlightCard key={flight.id} flight={flight} isAccented={index % 2 === 0} resultBadge={resultBadgeByFlightId.get(flight.id)} detailsHref={buildDetailsHref ? buildDetailsHref(flight) : undefined} actionLabel={actionLabel} actionAriaLabel={actionAriaLabel?.(flight)} onAction={onSelectFlight ? selected => onSelectFlight(selected, visibleJourneyRequestId) : undefined} searchRequestId={visibleJourneyRequestId} />)}</div></> : <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm font-semibold text-muted shadow-sm"><h2 ref={emptyHeadingRef} tabIndex={-1} className="text-lg font-extrabold text-slate-950">{t("deals.guided.flightResults.emptyTitle")}</h2><p className="mt-2">{t("deals.guided.flightResults.emptyBody")}</p>{renderGuidedRetryButton()}</div>}
         </section>
       </div>
       {renderMobileFullFiltersSheet()}
@@ -7585,7 +7619,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
                               if (sortMode !== option.value) journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", journeyResponse?.searchKey === currentFlightSearchKey ? journeyResponse.requestId : null, { sortMode: normalizeJourneySortMode(option.value), sortChoice: normalizeJourneySortChoice(option.value) });
                               setSortMode(option.value);
                               setDesktopSortOpen(false);
-                              handleUserFilterCommit("sort");
+                              handleUserFilterCommit();
                             }}
                           >
                             <span className="flex h-5 w-5 shrink-0 items-center justify-center">

@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
@@ -22,7 +23,7 @@ type DirectoryResult = {
   total: number; page: number; totalPages: number; offset: number;
 };
 // Database ordering, counts and the twenty hydrated identities share one snapshot.
-export default async function AdminUsersPage({ searchParams }: PageProps) {
+async function AdminUsersPage({ searchParams }: PageProps) {
   const session = await requireAdminSession("/admin/users");
   const timeZone = await getAdminViewerTimeZone(session.user.id);
   const params = await searchParams;
@@ -213,3 +214,5 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
     </div>
   );
 }
+
+export default withAdminBehavioralPage("/admin/users", AdminUsersPage);

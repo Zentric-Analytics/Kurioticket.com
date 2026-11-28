@@ -14,6 +14,9 @@ import { buildSearchPlan, safeCanonicalCarResult } from "../flow/travelSearchMod
 import { Button, money } from "./SearchUi";
 import { useSavedCar } from "./carSavedState";
 import { shareNativeResult } from "../privacy/nativeShareTracking";
+import { useNativeSectionTracking } from "../privacy/useNativePageViews";
+import { journeyEvents } from "../privacy/journeyEvents";
+import { hasDisplayOnlyInventory } from "../../../../../src/shared/presentation/sandboxInventory";
 import { carResultsDismissCount } from "./carDetailReturnNavigation";
 import { comparisonCarOffers, primaryValidCarOffer } from "./carDetailState";
 import { presentCarOfferCurrency } from "./carDisplayCurrency";
@@ -32,6 +35,7 @@ const CAR_DETAIL_LIGHT_CANVAS = "#F5F7FB";
 type Status = "loading" | "ready" | "unavailable";
 type Theme = ReturnType<typeof useAppTheme>["theme"];
 type CarDetailTab = "compare" | "pickup" | "location";
+const carSections = { compare: "car_compare", pickup: "car_pickup_return", location: "car_location" } as const;
 
 const one = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
 const parseResult = (value?: string) => {
@@ -98,6 +102,7 @@ function KayakCarDetailContent({ result, params }: { result: CarResult; params: 
   const saved = useSavedCar(result, params);
   const { displayCurrency, rates } = useCarDisplayCurrency();
   const [activeTab, setActiveTab] = useState<CarDetailTab>("compare");
+  const prepareCarSection = useNativeSectionTracking(carSections[activeTab]);
   const activeCarTabRef = useRef<CarDetailTab>("compare");
   const carDetailScrollRef = useRef<ScrollView>(null);
   const currentCarScrollOffset = useRef(0);
@@ -122,6 +127,12 @@ function KayakCarDetailContent({ result, params }: { result: CarResult; params: 
   const offer = offers.find((candidate) => candidate.id === selectedOfferId) ?? primaryOffer;
   const specs = nativeCarPrimarySpecLabels(result);
   const categoryLabel = result.categoryLabel.trim() === "Category not supplied" ? "" : result.categoryLabel;
+  const selectCarOffer = (id: string) => {
+    const next = offers.find(candidate => candidate.id === id);
+    if (!next || next.id === offer?.id) return;
+    setSelectedOfferId(next.id);
+    if (!hasDisplayOnlyInventory(result)) journeyEvents.carDetailOfferSelected(one(params.journeyRequestId), next.id, next.bookingProviderName);
+  };
   const pickupDate = String(one(params.pickupDate) || "");
   const dropoffDate = String(one(params.dropoffDate) || "");
   const pickupTime = String(one(params.pickupTime) || "");
@@ -167,6 +178,7 @@ function KayakCarDetailContent({ result, params }: { result: CarResult; params: 
 
   const selectCarTab = useCallback((tab: CarDetailTab) => {
     if (tab === activeCarTabRef.current) return;
+    prepareCarSection(carSections[tab]);
     const targetOffset = carTabScrollOffsets.current[tab] ?? currentCarScrollOffset.current;
     restoringCarTabScrollRef.current = true;
     activeCarTabRef.current = tab;
@@ -178,7 +190,7 @@ function KayakCarDetailContent({ result, params }: { result: CarResult; params: 
       syncCarHeaderProtection(targetOffset);
       requestAnimationFrame(() => { restoringCarTabScrollRef.current = false; });
     });
-  }, [syncCarHeaderProtection, syncCarTabsPinned]);
+  }, [prepareCarSection, syncCarHeaderProtection, syncCarTabsPinned]);
 
   useEffect(() => {
     restoringCarTabScrollRef.current = true;
@@ -259,7 +271,7 @@ function KayakCarDetailContent({ result, params }: { result: CarResult; params: 
       </View>
 
       <View style={[s.page, { backgroundColor: carCanvasColor }]}>
-        {activeTab === "compare" && offers.length ? <KayakCompare result={result} offers={offers} selectedOfferId={offer?.id} onSelectOffer={setSelectedOfferId} days={days} pickupDate={pickupDate} dropoffDate={dropoffDate} theme={theme} /> : null}
+        {activeTab === "compare" && offers.length ? <KayakCompare result={result} offers={offers} selectedOfferId={offer?.id} onSelectOffer={selectCarOffer} days={days} pickupDate={pickupDate} dropoffDate={dropoffDate} theme={theme} /> : null}
         {activeTab === "pickup" ? <PickupReturn result={result} pickupDate={pickupDate} dropoffDate={dropoffDate} pickupTime={pickupTime} dropoffTime={dropoffTime} theme={theme} /> : null}
         {activeTab === "location" ? <Location result={result} search={search} pickupDate={pickupDate} dropoffDate={dropoffDate} pickupTime={pickupTime} dropoffTime={dropoffTime} theme={theme} /> : null}
       </View>
@@ -342,6 +354,11 @@ function PickupReturn({ result, pickupDate, dropoffDate, pickupTime, dropoffTime
 function Location({ result, search, pickupDate, dropoffDate, pickupTime, dropoffTime, theme }: { result: CarResult; search: Record<string, string>; pickupDate: string; dropoffDate: string; pickupTime: string; dropoffTime: string; theme: Theme }) {
   const [mapPreviewFailed, setMapPreviewFailed] = useState(false);
   const [fullMapOpen, setFullMapOpen] = useState(false);
+  const prepareMapSection = useNativeSectionTracking(fullMapOpen ? "car_full_map" : null);
+  const openFullMap = () => {
+    prepareMapSection("car_full_map");
+    setFullMapOpen(true);
+  };
   const searchedPickupLocation = search.pickupLocation.trim();
   const searchedReturnLocation = search.dropoffLocation.trim();
   const pickupLocation = searchedPickupLocation || result.pickupLocation;
@@ -359,7 +376,7 @@ function Location({ result, search, pickupDate, dropoffDate, pickupTime, dropoff
     </View>
     <View style={[s.mapCard, { borderColor: theme.border }]}>
       <View style={s.mapViewport}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Open full map for ${pickupLocation}`} accessibilityHint="Opens an interactive map inside Kurioticket" onPress={() => setFullMapOpen(true)} style={s.mapPreview}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open full map for ${pickupLocation}`} accessibilityHint="Opens an interactive map inside Kurioticket" onPress={openFullMap} style={s.mapPreview}>
           <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={s.mapPreviewContent}>
             {Platform.OS === "ios"
               ? trustedMapCoordinates ? <NativeAppleCarMap {...trustedMapCoordinates} locationLabel={pickupLocation} /> : <View style={s.unavailable}><MapPin size={24} color={theme.icon} /><Text style={{ color: theme.textSecondary }}>Map preview unavailable</Text></View>

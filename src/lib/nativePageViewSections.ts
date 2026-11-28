@@ -1,0 +1,15 @@
+export const nativePageViewSections = {
+  car_pickup_return: { label: "Car · Pickup and return", web: [], native: ["/car-details#pickup-and-return"], product: "CAR", nativeSectionOf: "car_details" },
+  car_full_map: { label: "Car · Full map", web: [], native: ["/car-details#full-map"], product: "CAR", nativeSectionOf: "car_details" },
+  hotel_photo_gallery: { label: "Hotel · Photo gallery", web: [], native: ["/hotel-details#photo-gallery"], product: "HOTEL", nativeSectionOf: "hotel_details" },
+  hotel_photo_viewer: { label: "Hotel · Photo viewer", web: [], native: ["/hotel-details#photo-viewer"], product: "HOTEL", nativeSectionOf: "hotel_details" },
+  hotel_full_map: { label: "Hotel · Full map", web: [], native: ["/hotel-details#full-map"], product: "HOTEL", nativeSectionOf: "hotel_details" },
+  hotel_map_preview: { label: "Hotel · Map", web: [], native: ["/hotel-details#map"], product: "HOTEL", nativeSectionOf: "hotel_details" },
+  hotel_surroundings: { label: "Hotel · Look Around or Street View", web: [], native: ["/hotel-details#surroundings"], product: "HOTEL", nativeSectionOf: "hotel_details" },
+  travel_home_airport: { label: "Travel preferences · Home airport picker", web: [], native: ["/travel-preferences#home-airport"], nativeSectionOf: "travel_preferences" },
+  travel_preferred_airlines: { label: "Travel preferences · Preferred airlines picker", web: [], native: ["/travel-preferences#preferred-airlines"], nativeSectionOf: "travel_preferences" },
+  security_devices: { label: "Security · Active devices", web: [], native: ["/security#active-devices"], nativeSectionOf: "security" },
+  security_passkeys: { label: "Security · Passkeys", web: [], native: ["/security#passkeys"], nativeSectionOf: "security" },
+  profile_analytics_preferences: { label: "Profile · Manage analytics consent", web: [], native: ["/profile#analytics-preferences"], nativeSectionOf: "dashboard" },
+  profile_cookie_policy_reader: { label: "Profile · Cookie policy", web: [], native: ["/profile#cookie-policy"], nativeSectionOf: "dashboard" },
+} as const;

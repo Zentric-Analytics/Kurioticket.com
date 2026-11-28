@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsOperationProvider } from "@/components/admin/CmsOperationContext";
 import { CmsRevisionPagination } from "@/components/admin/CmsRevisionPagination";
 import { ContentPageFrame, ContentSectionHeading, ContentStatusPill } from "@/components/admin/ContentWorkspace";
@@ -16,7 +17,7 @@ type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default async function AdminFaqDetailPage({ params, searchParams }: PageProps) {
+async function AdminFaqDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
 
   const raw = await searchParams;
@@ -117,3 +118,5 @@ function faqPayload(value: unknown) {
     category: typeof raw.category === "string" ? raw.category : "",
   };
 }
+
+export default withAdminBehavioralPage("/admin/content/faqs/[id]", AdminFaqDetailPage);

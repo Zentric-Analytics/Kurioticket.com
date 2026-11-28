@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { ReferralUnlinkedHandoffs } from "@/components/admin/ReferralUnlinkedHandoffs";
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { ReferralWindowFilter } from "@/components/admin/ReferralWindowFilter";
@@ -14,7 +15,7 @@ export const metadata = { title: "Admin Referral Attribution" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-export default async function AdminReferralAttributionPage({
+async function AdminReferralAttributionPage({
   searchParams,
   embedded = false,
 }: { embedded?: boolean; searchParams: SearchParams }) {
@@ -177,3 +178,5 @@ export default async function AdminReferralAttributionPage({
     </section>
   );
 }
+
+export default withAdminBehavioralPage("/admin/referral-attribution", AdminReferralAttributionPage);

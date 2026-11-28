@@ -280,6 +280,8 @@ export function DealsJourneyShell({
   const confirm = (
     product: DealsTripPlanProduct,
     selection: DealsTripPlanHotel | DealsTripPlanFlight | DealsTripPlanCar,
+    requestId?: string | null,
+    offerId?: string,
   ) => {
     const order = getGuidedDealsProductOrder(search.mode);
     const nextProduct = order[order.indexOf(product) + 1];
@@ -351,6 +353,7 @@ export function DealsJourneyShell({
       }
       return;
     }
+    if (requestId) journeyEvents.offerSelected(product, selection.id, selection.provider, requestId, offerId ?? selection.id);
     setPlanStatus("ready");
     setPlanState((previous) => ({
       ...previous,
@@ -363,12 +366,12 @@ export function DealsJourneyShell({
     start();
     router.push(buildDealsJourneyUrl(nextStage, search));
   };
-  const confirmGuidedHotelSelection = (selection: DealsTripPlanHotel) =>
-    confirm("hotel", selection);
-  const confirmGuidedFlightSelection = (selection: DealsTripPlanFlight) =>
-    confirm("flight", selection);
-  const confirmGuidedCarSelection = (selection: DealsTripPlanCar) =>
-    confirm("car", selection);
+  const confirmGuidedHotelSelection = (selection: DealsTripPlanHotel, requestId?: string | null) =>
+    confirm("hotel", selection, requestId, selection.roomOptionId);
+  const confirmGuidedFlightSelection = (selection: DealsTripPlanFlight, requestId?: string | null) =>
+    confirm("flight", selection, requestId);
+  const confirmGuidedCarSelection = (selection: DealsTripPlanCar, requestId?: string | null, offerId?: string) =>
+    confirm("car", selection, requestId, offerId);
   const progress = useMemo(
     () =>
       getGuidedDealsJourneyProgress(stage, search.mode, resolved ? plan : null),

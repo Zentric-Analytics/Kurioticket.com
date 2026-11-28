@@ -59,7 +59,7 @@ test("the rendered response projects directly and fails closed", () => {
     stage,
     /isCarSelectable=\{\(car\) => buildSelection\(car\) !== null\}/,
   );
-  assert.match(stage, /if \(selection\) onSelectCar\(selection\)/);
+  assert.match(stage, /if \(selection\) onSelectCar\(selection, searchRequestId, getPrimaryCarOffer\(car\)\?\.id\)/);
   assert.equal((stage.match(/fetch\("\/api\/cars\/search"/g) ?? []).length, 1);
 });
 

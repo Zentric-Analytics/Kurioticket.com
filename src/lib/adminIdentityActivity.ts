@@ -12,7 +12,7 @@ export const activityTabs = ["all", "searches", "journeys", "selections", "hando
 export const activityJourneyStages = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED",
   "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED", "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED", "SEARCH_SORT_CHANGED",
   "RESULT_DETAILS_OPENED", "RATE_DETAILS_OPENED"] as const;
-export const activityStages = ["all", ...activityJourneyStages, "ACCOUNT_ACTIVITY", "PAGE_VIEW", "PACKAGE_SEARCH_SUBMITTED", "ADMIN_SECURITY_AUDIT"] as const;
+export const activityStages = ["all", ...activityJourneyStages, "ACCOUNT_ACTIVITY", "PAGE_VIEW", "PACKAGE_SEARCH_SUBMITTED", "ADMIN_SECURITY_AUDIT", "ADMIN_NAVIGATION"] as const;
 export const activityProducts = ["all", "FLIGHT", "HOTEL", "CAR", "PACKAGE"] as const;
 export const activityInterfaceOptions = [
   { value: "all", label: "All interfaces" },
@@ -121,17 +121,19 @@ export function activityWindow(filters: ActivityFilters) {
 export type JourneyStage = (typeof activityJourneyStages)[number];
 export function allowedActivityStages(filters: ActivityFilters): Set<ActivityStage> {
   const available: ActivityStage[] = filters.tab === "all"
-    ? [...activityJourneyStages, "ACCOUNT_ACTIVITY", "PAGE_VIEW", "PACKAGE_SEARCH_SUBMITTED", "ADMIN_SECURITY_AUDIT"]
+    ? [...activityJourneyStages, "ACCOUNT_ACTIVITY", "PAGE_VIEW", "PACKAGE_SEARCH_SUBMITTED", "ADMIN_SECURITY_AUDIT", "ADMIN_NAVIGATION"]
     : filters.tab === "access" ? []
-    : filters.tab === "pages" ? ["PAGE_VIEW"]
+    : filters.tab === "pages" ? ["PAGE_VIEW", "ADMIN_NAVIGATION"]
     : filters.tab === "journeys" ? [...activityJourneyStages]
     : filters.tab === "searches" ? ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED",
       "SEARCH_SORT_CHANGED", "RESULT_DETAILS_OPENED", "RATE_DETAILS_OPENED", "PACKAGE_SEARCH_SUBMITTED"]
     : filters.tab === "selections" ? ["OFFER_SELECTED", "PROVIDER_DEAL_SELECTED"]
     : filters.tab === "interactions" ? ["RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED", "ACCOUNT_ACTIVITY"]
     : ["PROVIDER_HANDOFF_STARTED"];
-  return new Set(available.filter(stage => (filters.stage === "all" || stage === filters.stage)
-    && (filters.interface === "admin" ? stage === "ADMIN_SECURITY_AUDIT" : filters.interface !== "customer" || stage !== "ADMIN_SECURITY_AUDIT")));
+  return new Set(available.filter(stage => {
+    const isAdmin = stage === "ADMIN_SECURITY_AUDIT" || stage === "ADMIN_NAVIGATION";
+    return (filters.stage === "all" || stage === filters.stage) && (!filters.interface || (filters.interface === "admin") === isAdmin);
+  }));
 }
 export const activitySource = (id: string) => id.startsWith("a-") ? "a" : id.startsWith("d-") ? "d" : id.startsWith("j-") ? "j" : id.startsWith("s-") ? "s"
   : id.startsWith("r-") ? "r" : "e";

@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -33,7 +34,7 @@ function senderName(author: string, ticket: AdminSupportDetail) {
   return author.replaceAll("_", " ").replaceAll("-", " ");
 }
 
-export default async function AdminSupportTicketPage({ params, searchParams }: PageProps) {
+async function AdminSupportTicketPage({ params, searchParams }: PageProps) {
   const [{ id }, query, timeZone] = await Promise.all([params, searchParams, getAdminViewerTimeZone()]);
   const result = await adminOperationalReads.support.detail(id);
   if (result.status === "not_found") notFound();
@@ -111,7 +112,7 @@ function TicketContent({ ticket, timeZone }: { ticket: AdminSupportDetail; timeZ
           </div>
 
           {contextFields.length ? (
-            <details className="group min-w-0 rounded-xl border border-[#E7ECF5] bg-white">
+            <details data-admin-behavioral-disclosure="request-context" className="group min-w-0 rounded-xl border border-[#E7ECF5] bg-white">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-[14px] font-semibold text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8] [&::-webkit-details-marker]:hidden">
                 Request context
                 <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-[#64748B] transition-transform group-open:rotate-180" />
@@ -176,3 +177,5 @@ function TicketContent({ ticket, timeZone }: { ticket: AdminSupportDetail; timeZ
     </>
   );
 }
+
+export default withAdminBehavioralPage("/admin/support/[id]", AdminSupportTicketPage);

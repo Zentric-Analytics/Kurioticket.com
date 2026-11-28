@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { AdminPageShell } from "@/components/admin/AdminPageShell";
 import { HomepageFareSubpageNavigation } from "@/components/admin/HomepageFareSubpageNavigation";
 import { HomepageFaresRefreshCard } from "@/components/admin/HomepageFaresRefreshCard";
@@ -7,7 +8,7 @@ export const metadata = { title: "Admin Homepage Fare Route Inspector" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-export default async function AdminHomepageFareRoutesPage({ searchParams }: { searchParams: SearchParams }) {
+async function AdminHomepageFareRoutesPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const rawMarket = typeof params.market === "string" ? params.market.trim() : "";
   // Market values are routing hints, not database query inputs. Reject
@@ -27,3 +28,5 @@ export default async function AdminHomepageFareRoutesPage({ searchParams }: { se
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/homepage-fares/routes", AdminHomepageFareRoutesPage);

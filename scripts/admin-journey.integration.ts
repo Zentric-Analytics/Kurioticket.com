@@ -10,6 +10,8 @@ import { Client } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
 import { createAdminJourneyService } from "../src/services/adminJourneyCore";
+import { createAdminBehavioralPolicy } from "../src/services/adminBehavioralPolicy";
+import { historyDirectorySql } from "../src/lib/adminHistoryDirectorySql";
 import { createAdminJourneyHttpHandlers } from "../src/services/adminJourneyHttp";
 import { createAdminOperationalReadService } from "../src/services/adminOperationalReadCore";
 import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
@@ -757,4 +759,153 @@ test("unified registered activity scopes security audits by viewer, actor, envir
     outcome: "succeeded", label: "Updated account role", detail: "Administrative security audit" });
   assert.deepEqual(await loadAdminIdentityActivity("user", actor.id, { ...adminFilters, interface: "customer" }, first.nextCursor!, "page", undefined, authorize),
     { status: "invalid_cursor" });
+});
+
+test("PostgreSQL unified behavioral history requires the separate current employee viewer policy", async () => {
+  const { loadAdminIdentityActivity } = identityActivityReader();
+  const actor = await account({ role: "ADMIN" });
+  const otherActor = await account({ role: "ADMIN" });
+  const viewer = await account({ role: "ADMIN" });
+  const linked = await visitor(actor.id);
+  const at = time(21, 60);
+  let authenticatedViewerId = viewer.id;
+  let policyEnabled = true;
+  const pageKey = "/admin";
+  const sectionKey = "/admin#notifications";
+  const policy = createAdminBehavioralPolicy({
+    loadPolicy: async () => policyEnabled ? { policyId: "synthetic-employee-approval", environment: "staging", purpose: "admin_workspace_navigation",
+      authorizationReference: "synthetic authorization", noticeReference: "synthetic notice", viewerPermission: "synthetic viewer grant",
+      retentionPolicyReference: "synthetic retention", deletionPolicyReference: "synthetic deletion", retentionMilliseconds: 120_000,
+      startsAt: time(21, 30), expiresAt: time(21, 120), actorUserIds: new Set([actor.id]), viewerUserIds: new Set([viewer.id]),
+      destinationKeys: new Set([pageKey, sectionKey]) } : null,
+    authenticate: async () => ({ userId: authenticatedViewerId, accountSessionId: "synthetic-viewer-session" }),
+    now: () => time(21, 61), environment: () => "staging", secret: () => "synthetic-unused-reader-secret",
+  });
+  const data = { name: "admin_navigation_observed", type: "PAGE_VIEW" as const, userId: actor.id, createdAt: at,
+    metadata: { recordPurpose: "admin_employee_behavior", interface: "admin", originalIdentity: "administrator", transport: "web",
+      category: "page_visit", destinationKey: pageKey, platform: "desktop_web", environment: "staging", policyId: "synthetic-employee-approval" } };
+  const ids: string[] = [];
+  for (let index = 0; index < 21; index++) {
+    ids.push("e-" + (await db.analyticsEvent.create({ data })).id);
+  }
+  const section = await db.analyticsEvent.create({ data: { ...data, metadata: { ...data.metadata, destinationKey: sectionKey,
+    category: "section_visit", platform: "mobile_web" } } });
+  const audit = await db.adminAuditLog.create({ data: { adminEmail: actor.email ?? "synthetic-admin", adminUserId: actor.id,
+    targetType: "User", action: "USER_ROLE_UPDATED", createdAt: at, metadata: { environment: "staging" } } });
+  const customer = await db.analyticsEvent.create({ data: { userId: actor.id, visitorId: linked.id, type: "PAGE_VIEW", name: "page_viewed", createdAt: at,
+    metadata: { environment: "staging", pageKey: "home", transport: "web", platform: "Desktop web (reported)" } } });
+  await db.analyticsEvent.createMany({ data: [
+    { ...data, userId: otherActor.id }, { ...data, visitorId: linked.id }, { ...data, createdAt: time(21, 58) },
+    { ...data, metadata: { ...data.metadata, environment: "production" } },
+    { ...data, metadata: { ...data.metadata, policyId: "other-policy" } },
+    { ...data, metadata: { ...data.metadata, destinationKey: "/admin/users" } },
+    { ...data, metadata: { ...data.metadata, category: "section_visit" } },
+    { ...data, metadata: { ...data.metadata, platform: "unknown" } },
+  ] });
+  const filters: ActivityFilters = { tab: "all", stage: "all", product: "all", ...window(21), q: "", order: "newest", interface: "admin" };
+  const read = async (activityFilters: ActivityFilters, cursor?: string, auditAllowed = false) => {
+    const result = await loadAdminIdentityActivity("user", actor.id, activityFilters, cursor, "page", undefined, async () => auditAllowed, policy.viewerScope);
+    assert.equal(result.status, "ok");
+    if (result.status !== "ok") throw new Error("Unified admin activity unavailable");
+    return result.data;
+  };
+  const first = await read(filters);
+  assert.ok(first.nextCursor);
+  const second = await read(filters, first.nextCursor!);
+  assert.equal(first.summary.recordedActions, 22);
+  assert.equal(second.summary.recordedActions, 22);
+  assert.deepEqual([...first.events, ...second.events].map(row => row.id), [...ids, "e-" + section.id].sort());
+  assert.equal(second.nextCursor, null);
+  const pages = await read({ ...filters, tab: "pages", q: "notifications" });
+  assert.deepEqual(pages.events, [{ id: "e-" + section.id, at, stage: "ADMIN_NAVIGATION", interface: "admin", originalIdentity: "administrator",
+    label: "Admin section opened", detail: sectionKey,
+    pageView: { path: sectionKey, previousPath: null, href: null, transport: "web", interface: "admin", platform: "Mobile web" } }]);
+  assert.equal(pages.summary.pagesVisited, 0, "The existing customer metric retains its scope");
+  const customerOnly = await read({ ...filters, tab: "pages", interface: "customer" }, undefined, true);
+  assert.deepEqual(customerOnly.events.map(row => row.id), ["e-" + customer.id]);
+  authenticatedViewerId = actor.id;
+  assert.deepEqual((await read(filters, undefined, true)).events.map(row => row.id), ["a-" + audit.id]);
+  authenticatedViewerId = viewer.id;
+  policyEnabled = false;
+  assert.deepEqual((await read(filters, undefined, true)).events.map(row => row.id), ["a-" + audit.id]);
+});
+
+test("customer page count, offset, keyset, and directory share current consent and exact ownership", async () => {
+  const { loadAdminIdentityActivity } = identityActivityReader();
+  const actor = await account();
+  const other = await account();
+  const owned = await visitor(actor.id);
+  const otherBrowser = await visitor(other.id);
+  const conflicted = await visitor(actor.id);
+  await db.visitorIdentityLink.create({ data: { visitorId: conflicted.id, userId: other.id, source: "SIGN_IN" } });
+  const at = time(22, 1);
+  const data = { userId: actor.id, visitorId: owned.id, type: "PAGE_VIEW" as const, name: "page_viewed", createdAt: at,
+    metadata: { environment: "staging", pageKey: "home", transport: "web", platform: "Desktop web (reported)" } };
+  const ids = [];
+  for (let index = 0; index < 21; index++) ids.push((await db.analyticsEvent.create({ data })).id);
+  const guestPage = await db.analyticsEvent.create({ data: { ...data, userId: null } });
+  ids.push(guestPage.id);
+  await db.analyticsEvent.createMany({ data: [
+    { ...data, userId: other.id }, { ...data, visitorId: otherBrowser.id }, { ...data, visitorId: conflicted.id },
+    { ...data, metadata: { ...data.metadata, pageKey: "notifications" } },
+    { ...data, metadata: { ...data.metadata, environment: "production" } },
+  ] });
+  const filters: ActivityFilters = { tab: "pages", stage: "all", product: "all", ...window(22), q: "", order: "newest" };
+  const read = async (cursor?: string, page?: number) => {
+    const result = await loadAdminIdentityActivity("user", actor.id, filters, cursor, "page", page ? { page, platform: "desktop" } : undefined);
+    assert.equal(result.status, "ok");
+    if (result.status !== "ok") throw new Error("Customer pages unavailable");
+    return result.data;
+  };
+  const offset1 = await read(undefined, 1);
+  const offset2 = await read(undefined, 2);
+  const empty = await read(undefined, 99);
+  for (const result of [offset1, offset2, empty]) assert.equal(result.summary.pagesVisited, 22);
+  assert.deepEqual(empty.events, []);
+  const exactIds = ids.sort().map(id => "e-" + id);
+  assert.deepEqual([...offset1.events, ...offset2.events].map(row => row.id), exactIds);
+  assert.equal([...offset1.events, ...offset2.events].find(row => row.id === "e-" + guestPage.id)?.pageView?.originalIdentity, "guest");
+  const first = await read();
+  assert.ok(first.nextCursor);
+  assert.deepEqual([...first.events, ...(await read(first.nextCursor!)).events].map(row => row.id), exactIds);
+  const directory = () => db.$queryRaw<Array<{ id: string | null; count: bigint | null; total: bigint }>>(
+    historyDirectorySql("pages", { range: "all", page: 1, tab: "registered", platform: "desktop", q: actor.email ?? actor.id }, "staging", now),
+  );
+  assert.deepEqual((await directory()).map(row => [row.id, row.count, row.total]), [[actor.id, BigInt(22), BigInt(1)]]);
+  await db.visitor.update({ where: { id: owned.id }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: time(22, 2) } });
+  assert.equal((await read(undefined, 1)).summary.pagesVisited, 0);
+  assert.deepEqual((await directory()).map(row => row.total), [BigInt(0)]);
+});
+
+test("unified history shows successful consented account actions without preference values", async () => {
+  const { loadAdminIdentityActivity } = identityActivityReader();
+  const actor = await account();
+  const other = await account();
+  const linked = await visitor(actor.id);
+  const at = time(18);
+  const data = { userId: actor.id, visitorId: linked.id, type: "ACCOUNT_ACTION" as const, name: "profile_details_saved", createdAt: at,
+    metadata: { environment: "staging", interface: "customer", originalIdentity: "registered", outcome: "confirmed",
+      recordPurpose: "optional_analytics", platform: "Desktop web (reported)", applicationSource: "WEB", privateValue: "private-preference-value" } };
+  const event = await db.analyticsEvent.create({ data });
+  await db.analyticsEvent.createMany({ data: [
+    { ...data, userId: other.id }, { ...data, userId: null }, { ...data, visitorId: null },
+    { ...data, name: "unknown_private_action" }, { ...data, metadata: { ...data.metadata, outcome: "pending" } },
+    { ...data, metadata: { ...data.metadata, recordPurpose: "essential_account_audit" } },
+    { ...data, metadata: { ...data.metadata, environment: "production" } },
+  ] });
+  const filters: ActivityFilters = { tab: "all", stage: "ACCOUNT_ACTIVITY", product: "all", ...window(18), q: "personal details", interface: "customer" };
+  const read = async () => {
+    const result = await loadAdminIdentityActivity("user", actor.id, filters);
+    assert.equal(result.status, "ok");
+    if (result.status !== "ok") throw new Error("Customer account-action activity unavailable");
+    return result.data;
+  };
+  const shown = await read();
+  assert.deepEqual(shown.events.map(row => row.id), ["e-" + event.id]);
+  assert.equal(shown.events[0].label, "Personal details saved");
+  assert.equal(shown.events[0].outcome, "succeeded");
+  assert.equal(shown.events[0].reportedActionPlatform, "Desktop web (reported)");
+  assert.doesNotMatch(JSON.stringify(shown.events), /private-preference-value|unknown_private_action/);
+  await db.visitor.update({ where: { id: linked.id }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: at } });
+  assert.deepEqual((await read()).events, []);
 });

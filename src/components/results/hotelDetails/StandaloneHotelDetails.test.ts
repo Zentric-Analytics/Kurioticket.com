@@ -94,7 +94,7 @@ test("mobile Rate details uses the accessible anchored popover without replacing
   const popover = read("./HotelRatePopover.tsx");
   assert.match(mobile, /<div ref=\{tabsShell\} className=\{styles\.tabs\} data-pinned=\{tabsPinned\}/);
   assert.match(mobile, /rateInfo && rateAnchor \? <HotelRatePopover/);
-  assert.match(mobile, /onInfo=\{anchor => \{ setRateAnchor\(anchor\)/);
+  assert.match(mobile, /onInfo=\{anchor => showRateInfo\(offer, anchor\)\}/);
   assert.match(popover, /role="dialog" aria-label="Rate details"/);
   assert.match(popover, /onClose\(\)/);
 });
@@ -117,7 +117,7 @@ test("native dialogs release scroll locks and restore focus on every close path"
 });
 
 test("desktop stay editing validates dates and retains the current hotel route", () => {
-  assert.match(desktop, /stayEditor=\{<DesktopHotelStayEditor context=\{context\} \/>\}/);
+  assert.match(desktop, /stayEditor=\{<DesktopHotelStayEditor context=\{context\} onSearch=\{recordStayEdit\} \/>\}/);
   assert.match(desktop, /const context = props\.relatedSearchContext/);
   assert.match(stayEditor, /parseHotelDetailsSearchDate\(draft\.checkIn\)/);
   assert.match(stayEditor, /parseHotelDetailsSearchDate\(draft\.checkOut\)/);

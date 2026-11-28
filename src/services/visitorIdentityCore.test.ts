@@ -13,7 +13,7 @@ type Visitor = {
   consentStatus: string;
   trackingDisabledAt: Date | null;
   lastSeenAt: Date;
-  identityLinks: Array<{ userId: string }>;
+  identityLinks: Array<{ userId: string; linkedAt?: Date }>;
   consentRecords: Array<{ policyVersion?: string | null; status: string }>;
   searchHistory: Array<{ userId: string | null }>;
   redirectLogs: Array<{ userId: string | null }>;
@@ -26,7 +26,7 @@ type Where = {
   consentStatus?: string;
   trackingDisabledAt?: null;
   OR?: Where[];
-  identityLinks?: { none?: { userId?: { not: string } }; some?: { userId: string } };
+  identityLinks?: { none?: { userId?: { not: string } }; some?: { userId: string; linkedAt?: { lte: Date } } };
   searchHistory?: { some: { userId: string } };
   redirectLogs?: { some: { userId: string } };
   analyticsEvents?: { some: { userId: string } };
@@ -52,7 +52,9 @@ function fixture() {
     if (where.OR && !where.OR.some(item => matches(row, item))) return false;
     const none = where.identityLinks?.none;
     if (none && row.identityLinks.some(link => !none.userId || link.userId !== none.userId.not)) return false;
-    if (where.identityLinks?.some && !row.identityLinks.some(link => link.userId === where.identityLinks!.some!.userId)) return false;
+    const some = where.identityLinks?.some;
+    if (some && !row.identityLinks.some(link => link.userId === some.userId
+      && (!some.linkedAt || (link.linkedAt && link.linkedAt <= some.linkedAt.lte)))) return false;
     for (const field of ["searchHistory", "redirectLogs", "analyticsEvents"] as const) {
       if (where[field] && !row[field].some(activity => activity.userId === where[field]!.some.userId)) return false;
     }
@@ -85,7 +87,7 @@ function fixture() {
     visitorIdentityLink: {
       async upsert({ create }: { create: { visitorId: string; userId: string } }) {
         const row = rows.find(item => item.id === create.visitorId)!;
-        if (!row.identityLinks.some(link => link.userId === create.userId)) row.identityLinks.push({ userId: create.userId });
+        if (!row.identityLinks.some(link => link.userId === create.userId)) row.identityLinks.push({ userId: create.userId, linkedAt: new Date() });
         return create;
       },
       async deleteMany({ where }: { where: { visitorId: string } }) {
@@ -182,9 +184,23 @@ test("an anonymous visitor can be claimed once, and signed-out or other accounts
   assert.equal(await f.service.resolveConsentedVisitorId(visitor.token, null), null);
   assert.equal(await f.service.resolveConsentedVisitorId(visitor.token, "account-b"), null);
   assert.equal(await f.service.linkVisitorToUser({ ...claim, userId: "account-b" }), null);
-  assert.deepEqual(f.rows()[0].identityLinks, [{ userId: "account-a" }]);
+  assert.deepEqual(f.rows()[0].identityLinks.map(link => link.userId), ["account-a"]);
   assert.deepEqual(await f.service.getAnalyticsVisitorStatus(visitor.token, "account-a"), { analyticsTracking: "enabled", linked: true });
   assert.deepEqual(await f.service.getAnalyticsVisitorStatus(visitor.token), { analyticsTracking: "disabled", linked: false });
+});
+
+test("deferred account activity requires a consented link already established at the occurrence", async () => {
+  const { service, writes } = fixture();
+  const guest = await service.registerAnalyticsVisitor({});
+  assert.equal(await service.findConsentedAccountActivityVisitor(guest.token, "account-a", new Date()), null);
+  await service.linkVisitorToUser({ token: guest.token, userId: "account-a", source: "SIGN_IN" });
+  const writesAfterLink = writes.length;
+  assert.equal(await service.findConsentedAccountActivityVisitor(guest.token, "account-a", new Date(0)), null);
+  assert.equal(await service.findConsentedAccountActivityVisitor(guest.token, "account-b", new Date()), null);
+  assert.equal(await service.findConsentedAccountActivityVisitor(guest.token, "account-a", new Date()), guest.id);
+  assert.equal(writes.length, writesAfterLink, "eligibility verification never refreshes Visitor timestamps");
+  await service.withdrawAnalyticsConsent(guest.token);
+  assert.equal(await service.findConsentedAccountActivityVisitor(guest.token, "account-a", new Date()), null);
 });
 
 test("competing account claims cannot attach one visitor to both accounts", async () => {
@@ -206,9 +222,9 @@ test("logout and account changes rotate identities while preserving prior accoun
   const other = await f.service.mergeAnalyticsVisitor({ token: visitor.token, userId: "account-b", source: "SIGN_IN" });
   assert.ok(other);
   assert.notEqual(other.id, visitor.id);
-  assert.deepEqual(f.rows()[0].identityLinks, [{ userId: "account-a" }]);
+  assert.deepEqual(f.rows()[0].identityLinks.map(link => link.userId), ["account-a"]);
   assert.equal(f.rows()[0].currentUserId, "account-a");
-  assert.deepEqual(f.rows().find(row => row.id === other.id)!.identityLinks, [{ userId: "account-b" }]);
+  assert.deepEqual(f.rows().find(row => row.id === other.id)!.identityLinks.map(link => link.userId), ["account-b"]);
   assert.equal(await f.service.resolveConsentedVisitorId(other.token, "account-b"), other.id);
 });
 
@@ -250,7 +266,7 @@ test("withdrawal transaction failures roll back and remain retryable", async () 
   f.setFailConsent(true);
   await assert.rejects(f.service.withdrawAnalyticsConsent(visitor.token), /storage failure/);
   assert.equal(f.rows()[0].consentStatus, "GRANTED");
-  assert.deepEqual(f.rows()[0].identityLinks, [{ userId: "account-a" }]);
+  assert.deepEqual(f.rows()[0].identityLinks.map(link => link.userId), ["account-a"]);
   f.setFailConsent(false);
   assert.equal(await f.service.withdrawAnalyticsConsent(visitor.token), true);
 });
@@ -334,7 +350,7 @@ test("failed permanent deletion rolls back retirement and its consent audit", as
   assert.equal(f.accounts().has("account-a"), true);
   assert.equal(f.rows()[0].consentStatus, "GRANTED");
   assert.equal(f.rows()[0].trackingDisabledAt, null);
-  assert.deepEqual(f.rows()[0].identityLinks, [{ userId: "account-a" }]);
+  assert.deepEqual(f.rows()[0].identityLinks.map(link => link.userId), ["account-a"]);
   assert.equal(f.rows()[0].consentRecords.length, 1);
   f.setFailDelete(false);
   assert.deepEqual(await f.retire("account-a"), { visitorsRetired: 1 });

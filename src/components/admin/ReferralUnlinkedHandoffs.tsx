@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import React, { Fragment, useEffect, useId, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
@@ -49,6 +50,7 @@ export function ReferralUnlinkedHandoffs({ window, environment, unlinkedCount, p
   const [pageCursors, setPageCursors] = useState<Array<string | null>>([null]);
   const [pageIndex, setPageIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useAdminBehavioralSection("unlinked-handoff-details", selectedId !== null, selectedId);
   const [reload, setReload] = useState(0);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [result, setResult] = useState<HandoffListResult | null>(null);

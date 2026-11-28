@@ -33,11 +33,10 @@ export async function recordNativeSavedInteraction(input: {
   resultId: string;
   requestId?: string | null;
   observedResult?: NativeSavedObservedResult;
-}): Promise<void> {
+}, context: number | null): Promise<void> {
   if (!input.resultId || input.resultId.length > 4096) return;
   if (!input.requestId || !requestUuid.test(input.requestId)) return;
-  const context = visitorIdentity.trackingContext();
-  if (context === null) return;
+  if (context === null || visitorIdentity.trackingContext() !== context) return;
   try {
     const resultId = safeReference.test(input.resultId) ? input.resultId
       : await digestStringAsync(CryptoDigestAlgorithm.SHA256, input.resultId);

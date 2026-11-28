@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { CmsOperationProvider } from "@/components/admin/CmsOperationContext";
 import { CmsRevisionPagination } from "@/components/admin/CmsRevisionPagination";
 import { ContentPageFrame, ContentSectionHeading, ContentStatusPill } from "@/components/admin/ContentWorkspace";
@@ -17,7 +18,7 @@ type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export default async function HomepageCmsDetailPage({ params, searchParams }: PageProps) {
+async function HomepageCmsDetailPage({ params, searchParams }: PageProps) {
   const { section: rawSection, id } = await params;
   const section = getHomepageCmsSection(rawSection);
   if (!section) notFound();
@@ -117,3 +118,5 @@ function revisionTitle(section: string, value: unknown) {
   const key = section === "destinations" ? "city" : section === "flight-routes" ? "title" : "name";
   return typeof raw[key] === "string" ? raw[key] : "Invalid legacy snapshot";
 }
+
+export default withAdminBehavioralPage("/admin/content/homepage/[section]/[id]", HomepageCmsDetailPage);

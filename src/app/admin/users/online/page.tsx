@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AdminOnlineUsersDirectory } from "@/components/admin/AdminOnlineUsersDirectory";
@@ -13,7 +14,7 @@ import { liveBotChoice, LiveBotLoading } from "@/app/admin/users/online/live-bot
 export const metadata = { title: "Admin Online Users" };
 export const dynamic = "force-dynamic";
 
-export default async function AdminOnlineUsersPage({ searchParams }: { searchParams: Promise<BotQuery> }) {
+async function AdminOnlineUsersPage({ searchParams }: { searchParams: Promise<BotQuery> }) {
   const session = await requireAdminSession("/admin/users/online");
   const raw = await searchParams;
   const activeBot = raw.tab === "active-bot";
@@ -36,3 +37,5 @@ export default async function AdminOnlineUsersPage({ searchParams }: { searchPar
   const initial = await readAdminOnlineUsers(getPublicEnvironment(), new Date());
   return <div className="min-w-0 space-y-4">{tabs}<AdminOnlineUsersDirectory initial={initial} timeZone={timeZone} /></div>;
 }
+
+export default withAdminBehavioralPage("/admin/users/online", AdminOnlineUsersPage);

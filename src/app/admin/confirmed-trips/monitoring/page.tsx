@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { FileCheck2, Plane } from "lucide-react";
 
 import { AdminPageShell, AdminSectionCard } from "@/components/admin/AdminPageShell";
@@ -8,7 +9,7 @@ import { requireAdminSession } from "@/lib/auth-guards";
 
 export const metadata = { title: "Admin Trip Monitoring" };
 
-export default async function AdminTripMonitoringPage() {
+async function AdminTripMonitoringPage() {
   await requireAdminSession("/admin/confirmed-trips/monitoring");
   const timeZone = await getAdminViewerTimeZone();
 
@@ -41,3 +42,5 @@ export default async function AdminTripMonitoringPage() {
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/confirmed-trips/monitoring", AdminTripMonitoringPage);

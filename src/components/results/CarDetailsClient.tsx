@@ -52,7 +52,9 @@ import { getDealsGuidedConfirmationActionId } from "@/lib/deals/dealsConfirmatio
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { recordCarHandoffClick } from "@/lib/cars/carHandoffTracking";
 import { shareProductLink } from "@/lib/shareProductLink";
-import { beginCustomerInteraction, recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
+import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { useObservedResultDetails } from "@/components/privacy/useObservedResultDetails";
 
 export type CarDetailsPrimaryAction =
   | { kind: "standalone-disabled-provider"; label: string }
@@ -204,9 +206,10 @@ export function CarDetailsExperience({
   desktopBackControl?: ReactNode;
 }) {
   const { locale, t } = useLocale();
+  const journeyEvents = useJourneyEvents();
   const { selectedOption } = useRegion();
   const rates = useCurrencyRates();
-  const { isSaved, toggleSavedCar } = useSavedCar(car, search);
+  const { isSaved, toggleSavedCar } = useSavedCar(car, search, requestId);
   const [activeTab, setActiveTab] = useState<CarDetailsTab>("compare");
   const [desktopSectionBarStuck, setDesktopSectionBarStuck] = useState(false);
   const [shareConfirmation, setShareConfirmation] = useState("");
@@ -234,6 +237,14 @@ export function CarDetailsExperience({
     notIncluded: copy("carDetails.notIncluded"),
   };
   const canonicalPrimaryOffer = suppliedPrimaryOffer ?? getPrimaryCarOffer(car);
+  useObservedResultDetails("car", car.id, {
+    resultId: car.id,
+    ...(canonicalPrimaryOffer && Number.isFinite(canonicalPrimaryOffer.pricePerDay) && canonicalPrimaryOffer.pricePerDay > 0
+      && /^[A-Z]{3}$/.test(canonicalPrimaryOffer.currency) ? {
+        observedResult: { label: car.modelName, provider: canonicalPrimaryOffer.bookingProviderName,
+          amount: canonicalPrimaryOffer.pricePerDay, currency: canonicalPrimaryOffer.currency, priceBasis: "per_day" },
+      } : {}),
+  }, requestId);
   const comparisonOffers = useMemo(
     () => car.inventorySource === "kayak-sandbox" ? sortCarOffers(car.offers) : getComparisonCarOffers(car.offers),
     [car.offers, car.inventorySource],
@@ -251,6 +262,12 @@ export function CarDetailsExperience({
       ? comparisonOffers.find((candidate) => candidate.id === selectedOfferId) ??
         fallbackOffer
       : canonicalPrimaryOffer;
+  const selectComparisonOffer = (offerId: string, forHandoff = false) => {
+    const offer = comparisonOffers.find(candidate => candidate.id === offerId);
+    if (!offer || offerId === primaryOffer?.id) return;
+    setSelectedOfferId(offerId);
+    if (!forHandoff) journeyEvents.offerSelected("car", car.id, offer.bookingProviderName, requestId, offerId);
+  };
   const standaloneSandbox =
     presentation === "standalone-content" &&
     car.inventorySource === "kayak-sandbox";
@@ -426,6 +443,10 @@ export function CarDetailsExperience({
   }, [presentation]);
 
   function handleSectionChange(tab: CarDetailsTab) {
+    if (presentation === "standalone-content" && tab !== activeTab) {
+      const sections = { compare: "car_compare", pickup: "car_pickup", location: "car_location" } as const;
+      recordCustomerSectionVisit(sections[activeTab], sections[tab]);
+    }
     setActiveTab(tab);
     if (
       presentation !== "standalone-content" ||
@@ -635,7 +656,7 @@ export function CarDetailsExperience({
                         search={search}
                         offers={comparisonOffers.length ? comparisonOffers : [primaryOffer]}
                         selectedOfferId={primaryOffer.id}
-                        onSelectOffer={setSelectedOfferId}
+                        onSelectOffer={selectComparisonOffer}
                         days={days}
                         price={price}
                         copy={copy}
@@ -690,7 +711,7 @@ export function CarDetailsExperience({
                         search={search}
                         offers={comparisonOffers.length ? comparisonOffers : [primaryOffer]}
                         selectedOfferId={primaryOffer.id}
-                        onSelectOffer={setSelectedOfferId}
+                        onSelectOffer={selectComparisonOffer}
                         days={days}
                         price={price}
                         copy={copy}
@@ -1114,7 +1135,7 @@ function CarPriceComparisonSection({
   search: CarSearchParams;
   offers: CarOffer[];
   selectedOfferId?: string;
-  onSelectOffer: (id: string) => void;
+  onSelectOffer: (id: string, forHandoff?: boolean) => void;
   days: number;
   price: PriceFn;
   copy: (key: string) => string;
@@ -1373,7 +1394,7 @@ function CarPriceComparisonSection({
                       target="_blank"
                       rel="noopener noreferrer"
                       referrerPolicy="no-referrer"
-                      onClick={() => { onSelectOffer(offer.id); offerAction.onClick?.(); }}
+                      onClick={() => { onSelectOffer(offer.id, true); offerAction.onClick?.(); }}
                       className={actionClassName}
                       data-car-details-desktop-deal-cta
                     >
@@ -1394,7 +1415,7 @@ function CarPriceComparisonSection({
                       disabled={!offerAction.enabled || offerAction.pending}
                       aria-label={offerAction.accessibleLabel}
                       onClick={() => {
-                        onSelectOffer(offer.id);
+                        onSelectOffer(offer.id, true);
                         offerAction.onActivate();
                       }}
                       className={`${actionClassName} disabled:cursor-not-allowed disabled:opacity-60`}

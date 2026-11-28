@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { AdminPageShell } from "@/components/admin/AdminPageShell";
 import { getSafeSystemStatus } from "@/lib/admin-data";
 import { getAdminEmails } from "@/lib/env";
@@ -43,7 +44,7 @@ function SystemAreaRow({ service }: { service: ServiceItem }) {
   );
 }
 
-export default async function AdminSystemPage() {
+async function AdminSystemPage() {
   const system = await getSafeSystemStatus();
   const adminEmailCount = getAdminEmails().length;
 
@@ -185,3 +186,5 @@ export default async function AdminSystemPage() {
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/system", AdminSystemPage);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -29,6 +30,7 @@ export function AdminWorkspaceSearchProvider({ children, account }: { children: 
   const previousFocus = useRef<HTMLElement | null>(null);
   const key = `admin-search-recent:${account}`;
   const open = openAt === pathname;
+  useAdminBehavioralSection("workspace-search", open);
   const close = useCallback(() => {
     setOpenAt(null);
     requestAnimationFrame(() => { window.scrollTo({ top: savedScroll.current, behavior: "instant" }); (previousFocus.current?.isConnected ? previousFocus.current : document.querySelector<HTMLElement>("[data-admin-search-trigger]"))?.focus({ preventScroll: true }); });
@@ -75,7 +77,9 @@ export function AdminSearchContent({ children }: { children: React.ReactNode }) 
 function SearchResults() {
   const { query, setQuery, recent, clearRecent, remember, close } = useSearch();
   const q = query.trim();
-  const [category, setCategory] = useState<Category>("All");
+  const [chosenCategory, setCategory] = useState<Category | null>(null);
+  const category = chosenCategory ?? "All";
+  useAdminBehavioralSection(`workspace-search-${category.toLowerCase()}`, chosenCategory !== null);
   const [response, setResponse] = useState<{ query: string; data?: AdminSearchResults; error?: string } | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -98,7 +102,7 @@ function SearchResults() {
   const shown = groups.filter((group) => category === "All" || category === group.name);
   const count = data ? shown.reduce((total, group) => total + (data[group.key]?.length ?? 0), 0) : 0;
   return <section aria-label="Admin search results">
-    <div aria-label="Search categories" className="mb-6 flex flex-wrap border-b border-zinc-200">{categories.map((name) => <button key={name} onClick={() => setCategory(name)} aria-pressed={category === name} className={`focus-ring border-b-2 px-4 py-2 text-sm ${category === name ? "border-[#004bb8] text-[#004bb8]" : "border-transparent text-[#6b6b6b]"}`}>{name}</button>)}</div>
+    <div aria-label="Search categories" className="mb-6 flex flex-wrap border-b border-zinc-200">{categories.map((name) => <button key={name} onClick={() => { if (category !== name) setCategory(name); }} aria-pressed={category === name} className={`focus-ring border-b-2 px-4 py-2 text-sm ${category === name ? "border-[#004bb8] text-[#004bb8]" : "border-transparent text-[#6b6b6b]"}`}>{name}</button>)}</div>
     <p role="status" className="sr-only">{error || (!data ? "Searching" : `${count} results`)}</p>
     {!data && !error ? <p className="text-sm text-[#6b6b6b]">Searching…</p> : null}
     {error ? <div className="text-sm text-[#6b6b6b]">{error}<button className="focus-ring ml-3 text-[#004bb8]" onClick={() => { setResponse(null); setRetry((value) => value + 1); }}>Retry</button></div> : null}

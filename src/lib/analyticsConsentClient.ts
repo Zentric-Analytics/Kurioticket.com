@@ -81,6 +81,11 @@ export function getConfirmedBrowserAnalyticsProof(signal = getConfirmedBrowserAn
   return signal && signal === getConfirmedBrowserAnalyticsSignal() ? browserAnalyticsConfirmation!.proof : null;
 }
 
+export function browserActivityConfirmationHeaders(signal = getConfirmedBrowserAnalyticsSignal()): Record<string, string> {
+  const proof = getConfirmedBrowserAnalyticsProof(signal);
+  return proof ? { [analyticsConfirmationHeader]: proof } : {};
+}
+
 /** A current refusal must not be replaced by an older successfully saved grant. */
 export function resolveAnalyticsConsentChoice(input: {
   saved: AnalyticsConsentChoice;

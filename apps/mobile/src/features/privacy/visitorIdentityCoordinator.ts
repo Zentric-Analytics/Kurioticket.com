@@ -69,6 +69,8 @@ export function isVisitorTrackedPath(path: string) {
   return nativeJourneySearchPaths.has(path) || ["/api/redirect", "/api/journey/events", "/api/activity/interactions", "/api/activity/page-views"].includes(path);
 }
 
+const nativeAccountActivityPath = /^\/api\/mobile\/v1\/(?:profile|travel-preferences|customization-preferences|email-preferences|security\/preferences|notifications(?:\/[A-Za-z0-9_-]+)?)$/;
+
 export class VisitorIdentityCoordinator {
   private state = empty();
   private loaded = false;
@@ -221,8 +223,8 @@ export class VisitorIdentityCoordinator {
     await this.refresh();
   }
 
-  async headers(path: string, session: IdentitySession): Promise<Record<string, string>> {
-    if (!isVisitorTrackedPath(path)) return {};
+  async headers(path: string, session: IdentitySession, accountActivity = false): Promise<Record<string, string>> {
+    if (!isVisitorTrackedPath(path) && !(accountActivity && session && nativeAccountActivityPath.test(path))) return {};
     await this.load();
     if (!this.loaded) return {};
     const changed = this.adoptSession(session);

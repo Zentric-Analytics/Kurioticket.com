@@ -27,3 +27,12 @@ test("native Car results only record real displayed inventory, without tying dis
   assert.match(carResults, /controller\.signal\.aborted\|\|sequence!==searchSequence\.current/);
   assert.doesNotMatch(carResults, /createVisitorToken|analytics: true/);
 });
+
+test("both native Car detail variants record an explicit changed quote selection", () => {
+  for (const file of ["ApprovedCarDetailScreen", "NativeKayakCarDetailScreen"]) {
+    const source = readFileSync(`src/features/search/${file}.tsx`, "utf8");
+    assert.match(source, /const selectCarOffer[\s\S]*?if \(!next \|\| next\.id === offer\?\.id\) return;\s*setSelectedOfferId\(next\.id\);/);
+    assert.match(source, /if \(!hasDisplayOnlyInventory\(result\)\) journeyEvents\.carDetailOfferSelected\(one\(params\.journeyRequestId\), next\.id, next\.bookingProviderName\)/);
+    assert.match(source, /onSelectOffer=\{selectCarOffer\}/);
+  }
+});

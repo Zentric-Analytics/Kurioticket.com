@@ -123,6 +123,7 @@ function fixture(size = 45, queryFailure = false) {
     },
     "@/lib/adminUsersDirectoryPagination": pagination,
     "@/lib/adminUsersNavigation": navigation,
+    "@/components/admin/withAdminBehavioralPage": { withAdminBehavioralPage: (_template: string, page: unknown) => page },
   };
   const output = ts.transpileModule(readFileSync("src/app/admin/users/page.tsx", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },

@@ -1,5 +1,6 @@
 import type { MobileLocale } from "./mobileLocalizationCatalog";
 import type { MarketplaceSource } from "../../../../src/shared/marketplace/marketplaceContext";
+import type { NativeAccountActivityIntent } from "../api/travelApi";
 export type PreferenceOwner = { userId: string | null };
 export type PreferenceValue = { locale: MobileLocale; currency: string; region?: string; marketplaceSource?: MarketplaceSource; hasExplicitMarket?: boolean; hasExplicitCurrency?: boolean };
 export type ServerPreferences = { hasPreferences: boolean; preferences: PreferenceValue };
@@ -9,7 +10,7 @@ export type CoordinatorDependencies = {
   readAccountCache: (userId: string, guest: PreferenceValue) => Promise<PreferenceValue | null>;
   writeAccountCache: (userId: string, value: PreferenceValue) => Promise<void>;
   fetchAccount: (expectedUserId?: string) => Promise<ServerPreferences>;
-  patchAccount: (value: Partial<PreferenceValue>, expectedUserId?: string, initializeIfAbsent?: boolean) => Promise<PreferenceValue>;
+  patchAccount: (value: Partial<PreferenceValue>, expectedUserId?: string, initializeIfAbsent?: boolean, activity?: NativeAccountActivityIntent) => Promise<PreferenceValue>;
 };
 export class CustomizationCoordinator {
   private revision = 0; private owner: PreferenceOwner = { userId: null }; private value: PreferenceValue = { locale: "en-us", currency: "USD" };
@@ -39,7 +40,7 @@ export class CustomizationCoordinator {
     } catch { if (!cached && revision === this.revision) this.set(guest); }
   }
   async refresh() { return this.transition({ ...this.owner }); }
-  async mutate(patch: Partial<PreferenceValue>) {
+  async mutate(patch: Partial<PreferenceValue>, activity?: NativeAccountActivityIntent) {
     const revision = ++this.revision; const next = { ...this.value, ...patch }; this.set(next);
     if (!this.owner.userId) { await this.dependencies.writeGuest(next); return; }
     const userId = this.owner.userId;
@@ -48,7 +49,7 @@ export class CustomizationCoordinator {
     const operation = this.mutationQueue.catch(() => undefined).then(async () => {
       try {
         if (this.owner.userId !== userId || ownerEpoch !== this.ownerEpoch) throw new Error("Account changed. Preferences were not synchronized.");
-        const saved = await this.dependencies.patchAccount(patch, userId);
+        const saved = await this.dependencies.patchAccount(patch, userId, undefined, activity);
         if (this.owner.userId !== userId || ownerEpoch !== this.ownerEpoch) return;
         this.confirmed = saved;
         if (revision === this.revision) this.set(saved);

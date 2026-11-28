@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
-import { chromium, devices, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, devices, expect, type BrowserContext, type Page } from "@playwright/test";
+import { adminBehavioralContextHeader } from "../src/lib/activityTrackingContract";
 import { getPrisma } from "../src/lib/prisma";
 import { createSearchJourneyService } from "../src/services/searchJourneyService";
 
@@ -22,6 +23,7 @@ assert.match(adminEmail, /^activity-qa-[a-z0-9-]+@example\.test$/);
 
 const db = getPrisma();
 const pageViewPath = "/api/activity/page-views";
+const adminBehavioralPath = "/api/admin/behavioral-activity";
 const interactionsPath = "/api/activity/interactions";
 const visitorPath = "/api/identity/visitor";
 const mergePath = "/api/identity/merge";
@@ -39,6 +41,25 @@ async function postActivity(page: Page, path: string, body: object, proof?: stri
     });
     return { status: response.status, body: await response.json() };
   }, { path, body, proof });
+}
+
+async function saveTravelPreferences(page: Page, eventId: string, body: object, proof?: string) {
+  return page.evaluate(async input => {
+    const response = await fetch("/api/account/travel-preferences", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Kt-Account-Activity-Id": input.eventId,
+        ...(input.proof ? { "X-Kt-Analytics-Context": input.proof } : {}),
+      },
+      body: JSON.stringify(input.body),
+    });
+    return response.status;
+  }, { eventId, body, proof });
+}
+
+function accountActivityRows(eventId: string) {
+  return db.analyticsEvent.findMany({ where: { type: "ACCOUNT_ACTION", metadata: { path: ["eventId"], equals: eventId } } });
 }
 
 async function signIn(context: BrowserContext, email: string, password: string) {
@@ -99,6 +120,8 @@ test("customer page delivery, actor, idempotency, and Admin history in a running
     const beforeConsent = await postActivity(page, interactionsPath, packageSubmission);
     assert.equal(beforeConsent.status, 202);
     assert.equal(beforeConsent.body.accepted, false);
+    const beforeConsentSave = randomUUID();
+    assert.equal(await saveTravelPreferences(page, beforeConsentSave, { homeAirport: "PDX" }), 200);
     const banner = page.locator("[data-cookie-consent-banner]");
     await banner.getByRole("button", { name: "Cookie preferences", exact: true }).click();
     assert.equal(await consentPanel(page).getByRole("switch", { name: "Analytics cookies" }).getAttribute("aria-checked"), "true");
@@ -122,6 +145,27 @@ test("customer page delivery, actor, idempotency, and Admin history in a running
     const proof = await home.request().headerValue("x-kt-analytics-context");
     assert.ok(proof, "the actual page request uses server-confirmed actor context");
     assert.equal((await postActivity(page, pageViewPath, homePayload, proof)).body.accepted, true);
+
+    const saveOccurrence = randomUUID();
+    const invalidSave = randomUUID();
+    const staleProofSave = randomUUID();
+    assert.equal(await saveTravelPreferences(page, invalidSave, { inventedField: "SEA" }, proof), 400);
+    assert.equal(await saveTravelPreferences(page, staleProofSave, { homeAirport: "SEA" }, "a".repeat(proof.length)), 200);
+    const saves = await Promise.all([
+      saveTravelPreferences(page, saveOccurrence, { homeAirport: "JFK" }, proof),
+      saveTravelPreferences(page, saveOccurrence, { homeAirport: "JFK" }, proof),
+    ]);
+    assert.deepEqual(saves, [200, 200]);
+    await expect.poll(async () => (await accountActivityRows(saveOccurrence)).length).toBe(1);
+    const [saveRow] = await accountActivityRows(saveOccurrence);
+    assert.equal(saveRow.userId, admin.id);
+    assert.equal(saveRow.visitorId, actorVisitor);
+    assert.equal(saveRow.name, "travel_preferences_saved");
+    assert.equal((await db.travelPreferences.findUniqueOrThrow({ where: { userId: admin.id } })).homeAirport, "JFK");
+    assert.doesNotMatch(JSON.stringify(saveRow.metadata), /JFK|homeAirport/);
+    for (const occurrence of [beforeConsentSave, invalidSave, staleProofSave]) {
+      assert.equal((await accountActivityRows(occurrence)).length, 0);
+    }
 
     const packageRows = () => db.analyticsEvent.findMany({ where: {
       name: packageSubmission.action, metadata: { path: ["eventId"], equals: packageSubmission.eventId },
@@ -189,20 +233,38 @@ test("customer page delivery, actor, idempotency, and Admin history in a running
     const historyPath = `/admin/users/user/${admin.id}/pages?range=all`;
     const viewer = await context.newPage();
     const adminPageRequests: VisitPayload[] = [];
+    const adminBehaviorRequests: string[] = [];
     viewer.on("request", request => { const payload = eventPayload(request); if (payload) adminPageRequests.push(payload); });
+    viewer.on("request", request => {
+      if (new URL(request.url()).pathname === adminBehavioralPath) adminBehaviorRequests.push(request.method());
+    });
     assert.equal((await viewer.goto(historyPath, { waitUntil: "domcontentloaded" }))?.status(), 200);
     await viewer.getByRole("heading", { name: "Pages Visited History" }).waitFor();
     const history = viewer.getByRole("region", { name: "Full pages visited history" });
     await history.getByText("Hotels", { exact: true }).first().waitFor();
     await viewer.goto(`/admin/users/user/${admin.id}/activity/all?range=all&product=PACKAGE&interface=customer`, { waitUntil: "domcontentloaded" });
     await viewer.getByText("Package search submitted", { exact: true }).first().waitFor();
+    const allCustomerPath = `/admin/users/user/${admin.id}/activity/all?range=all&interface=customer`;
+    await viewer.goto(allCustomerPath, { waitUntil: "domcontentloaded" });
+    await viewer.getByText("Travel preferences saved", { exact: true }).first().waitFor();
     assert.equal(adminPageRequests.length, 0, "Admin history navigation did not emit a customer page observation");
+    assert.equal(adminBehaviorRequests.length, 0, "Admin navigation did not mount behavioral delivery in the production build");
+    const dormantOccurrence = randomUUID();
+    const dormantAttempt = await context.request.post(adminBehavioralPath, {
+      headers: { Origin: app.origin, [adminBehavioralContextHeader]: "A".repeat(43) },
+      data: { eventId: dormantOccurrence, routeTemplate: "/admin" },
+    });
+    assert.equal(dormantAttempt.status(), 404);
+    assert.deepEqual(await dormantAttempt.json(), { accepted: false });
+    assert.equal((await recordedPage(dormantOccurrence)).length, 0);
 
     const withdrawal = page.waitForResponse(response => new URL(response.url()).pathname === visitorPath && response.request().method() === "DELETE");
     await page.bringToFront();
     await disableAnalytics(page);
     assert.equal((await (await withdrawal).json()).analyticsTracking, "disabled");
     assert.equal((await postActivity(page, interactionsPath, { ...packageSubmission, eventId: randomUUID() }, proof)).body.accepted, false);
+    const withdrawnSave = randomUUID();
+    assert.equal(await saveTravelPreferences(page, withdrawnSave, { homeAirport: "PDX" }, proof), 200);
     const beforeNavigation = observed.length;
     await page.goto("/faq", { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Cookie preferences", exact: true }).first().waitFor();
@@ -211,6 +273,10 @@ test("customer page delivery, actor, idempotency, and Admin history in a running
     assert.equal((await recordedPage(failed.eventId)).length, 1, "the stored observation was retained");
     await viewer.goto(historyPath, { waitUntil: "domcontentloaded" });
     await viewer.getByText("No recorded page visits", { exact: false }).first().waitFor();
+    await viewer.goto(allCustomerPath, { waitUntil: "domcontentloaded" });
+    assert.equal(await viewer.getByText("Travel preferences saved", { exact: true }).count(), 0);
+    assert.equal((await accountActivityRows(withdrawnSave)).length, 0);
+    assert.equal((await accountActivityRows(saveOccurrence)).length, 1);
   } finally {
     await browser.close();
     await db.$disconnect();

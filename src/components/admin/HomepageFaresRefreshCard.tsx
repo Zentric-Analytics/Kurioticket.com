@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, RefreshCcw } from "lucide-react";
 import Link from "next/link";
@@ -987,6 +988,7 @@ function MarketReadinessDashboard({
   onInspectMarket: (marketCode: string) => string;
 }) {
   const [expandedMarket, setExpandedMarket] = useState<string | null>(null);
+  useAdminBehavioralSection("market-readiness-details", expandedMarket !== null, expandedMarket);
   return (
     <DashboardSection title="Market coverage">
       {markets.length ? (

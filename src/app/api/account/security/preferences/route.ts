@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireWebApiSession } from "@/lib/web-api-auth";
 import { z, ZodError } from "zod";
 import { getPrisma } from "@/lib/prisma";
+import { recordCustomerAccountActivity } from "@/services/customerAccountActivityService";
 
 export const runtime = "nodejs";
 
@@ -51,7 +52,9 @@ export async function PATCH(request: Request) {
       select: { securityEmailAlerts: true },
     });
 
-    return NextResponse.json({ preferences });
+    const response = NextResponse.json({ preferences });
+    recordCustomerAccountActivity(request, userId, "security_alert_preferences_saved");
+    return response;
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json({ error: "Please check the security preference and try again." }, { status: 400 });

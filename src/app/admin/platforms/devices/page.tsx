@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import { Monitor, Smartphone, TabletSmartphone, Users } from "lucide-react";
 import { AdminDirectorySelect } from "@/components/admin/AdminDirectorySelect";
@@ -31,7 +32,7 @@ const platformOptions = [
 ];
 const navigationLink = "focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[#D8E1EC] bg-white px-3 text-[12px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
 
-export default async function AdminPlatformsDevicesPage({ searchParams }: {
+async function AdminPlatformsDevicesPage({ searchParams }: {
   searchParams: Promise<RawQuery>;
 }) {
   const session = await requireAdminSession("/admin/platforms/devices");
@@ -152,3 +153,5 @@ export default async function AdminPlatformsDevicesPage({ searchParams }: {
       action={<Link className={navigationLink} href={platformAccessHref(query, 1)}>Retry</Link>} /> : null}
   </div>;
 }
+
+export default withAdminBehavioralPage("/admin/platforms/devices", AdminPlatformsDevicesPage);

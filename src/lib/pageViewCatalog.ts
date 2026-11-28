@@ -1,3 +1,5 @@
+import { nativePageViewSections } from "./nativePageViewSections";
+
 /** Closed catalogue: neither a raw URL nor a dynamic identifier is stored.
  * Native route names and website paths are intentionally separate.
  */
@@ -6,12 +8,24 @@ export const pageViewCatalog = {
   flights: { label: "Flights", web: ["/flights"], native: ["/flights"], product: "FLIGHT" },
   flight_results: { label: "Flight results", web: ["/flights/results"], native: ["/flight-results"], product: "FLIGHT" },
   flight_details: { label: "Flight details", web: ["/flights/details"], native: ["/flight-details"], product: "FLIGHT" },
+  flight_compare_deals: { label: "Flight details · Compare deals", web: ["/flights/details#deals"], native: ["/flight-details#deals"], nativeSectionOf: "flight_details", webSectionOf: "flight_details", product: "FLIGHT" },
+  flight_fare_details: { label: "Flight details · Fare details", web: ["/flights/details#details"], native: ["/flight-details#fare-details"], nativeSectionOf: "flight_details", webSectionOf: "flight_details", product: "FLIGHT" },
+  flight_fare_conditions: { label: "Flight details · Fare conditions", web: ["/flights/details#conditions"], native: ["/flight-details#fare-conditions"], nativeSectionOf: "flight_details", webSectionOf: "flight_details", product: "FLIGHT" },
+  flight_optional_extras: { label: "Flight details · Optional extras", web: ["/flights/details#extras"], native: ["/flight-details#optional-extras"], nativeSectionOf: "flight_details", webSectionOf: "flight_details", product: "FLIGHT" },
   hotels: { label: "Hotels", web: ["/hotels"], native: ["/hotels"], product: "HOTEL" },
   hotel_results: { label: "Hotel results", web: ["/hotels/results"], native: ["/hotel-results"], product: "HOTEL" },
   hotel_details: { label: "Hotel details", web: ["/hotels/details"], native: ["/hotel-details"], product: "HOTEL" },
+  hotel_rates: { label: "Hotel details · Rates", web: ["/hotels/details#hotel-compare-prices"], native: ["/hotel-details#rates"], nativeSectionOf: "hotel_details", webSectionOf: "hotel_details", product: "HOTEL" },
+  hotel_overview: { label: "Hotel details · Overview", web: ["/hotels/details#hotel-overview"], native: ["/hotel-details#overview"], nativeSectionOf: "hotel_details", webSectionOf: "hotel_details", product: "HOTEL" },
+  hotel_reviews: { label: "Hotel details · Reviews", web: ["/hotels/details#hotel-reviews"], native: ["/hotel-details#reviews"], nativeSectionOf: "hotel_details", webSectionOf: "hotel_details", product: "HOTEL" },
+  hotel_location: { label: "Hotel details · Location", web: ["/hotels/details#hotel-location"], native: [], webSectionOf: "hotel_details", product: "HOTEL" },
+  hotel_rooms: { label: "Hotel details · Room options", web: ["/hotels/details#hotel-rooms"], native: [], webSectionOf: "hotel_details", product: "HOTEL" },
   cars: { label: "Cars", web: ["/cars"], native: ["/cars"], product: "CAR" },
   car_results: { label: "Car results", web: ["/cars/results"], native: ["/car-results"], product: "CAR" },
   car_details: { label: "Car details", web: ["/cars/details"], native: ["/car-details"], product: "CAR" },
+  car_compare: { label: "Car details · Compare deals", web: ["/cars/details#compare"], native: ["/car-details#deals"], nativeSectionOf: "car_details", webSectionOf: "car_details", product: "CAR" },
+  car_pickup: { label: "Car details · Pick-up details", web: ["/cars/details#pickup"], native: [], webSectionOf: "car_details", product: "CAR" },
+  car_location: { label: "Car details · Location", web: ["/cars/details#location"], native: ["/car-details#location"], nativeSectionOf: "car_details", webSectionOf: "car_details", product: "CAR" },
   packages: { label: "Packages", web: ["/packages"], native: ["/packages"], product: "PACKAGE" },
   deals: { label: "Deals", web: ["/deals"], native: ["/deals"] },
   package_hotel_results: { label: "Package hotel results", web: ["/packages/journey/hotel-results", "/deals/journey/hotel-results"], native: [], product: "PACKAGE" },
@@ -27,6 +41,7 @@ export const pageViewCatalog = {
   saved: { label: "Saved", web: ["/saved"], native: ["/saved"] },
   price_alerts: { label: "Price alerts", web: ["/dashboard/alerts"], native: ["/price-alerts"] },
   support: { label: "Support", web: ["/support"], native: ["/support"] },
+  support_faq_panel: { label: "Support FAQ panel", web: ["/support#faq-panel"], native: [], webSectionOf: "support" },
   faq: { label: "FAQs", web: ["/faq"], native: ["/faq"] },
   legal: { label: "Legal information", web: ["/legal"], native: ["/legal-information"] },
   privacy_policy: { label: "Privacy policy", web: ["/legal/privacy-policy"], native: ["/profile/privacy-policy", "/privacy-policy"] },
@@ -47,6 +62,7 @@ export const pageViewCatalog = {
   account_onboarding: { label: "Account onboarding", web: ["/onboarding"], native: [] },
   account_security_setup: { label: "Account security setup", web: ["/onboarding/security"], native: [] },
   dashboard: { label: "Account dashboard", web: ["/dashboard"], native: ["/profile", "/account"] },
+  personal_details_editor: { label: "Personal details editor", web: ["/dashboard#personal-details-editor"], native: [], webSectionOf: "dashboard" },
   account_hub: { label: "My Account", web: ["/dashboard/account"], native: [] },
   account_support: { label: "Account support", web: ["/dashboard/support"], native: [] },
   settings: { label: "Settings", web: ["/dashboard/settings"], native: ["/settings"] },
@@ -54,9 +70,9 @@ export const pageViewCatalog = {
   notifications: { label: "Notifications", web: [], native: ["/notifications"] },
   saved_items: { label: "Saved items", web: ["/saved#saved"], native: [], webSectionOf: "saved" },
   recent: { label: "Recent searches", web: ["/saved#recent"], native: ["/recent"], webSectionOf: "saved" },
-  upcoming_trips: { label: "My Trips · Upcoming", web: ["/dashboard/trips#upcoming"], native: [], webSectionOf: "trips" },
-  past_trips: { label: "My Trips · Past", web: ["/dashboard/trips#past"], native: [], webSectionOf: "trips" },
-  cancelled_trips: { label: "My Trips · Cancelled", web: ["/dashboard/trips#cancelled"], native: [], webSectionOf: "trips" },
+  upcoming_trips: { label: "My Trips · Upcoming", web: ["/dashboard/trips#upcoming"], native: ["/trips#upcoming"], webSectionOf: "trips", nativeSectionOf: "trips" },
+  past_trips: { label: "My Trips · Past", web: ["/dashboard/trips#past"], native: ["/trips#past"], webSectionOf: "trips", nativeSectionOf: "trips" },
+  cancelled_trips: { label: "My Trips · Cancelled", web: ["/dashboard/trips#cancelled"], native: ["/trips#cancelled"], webSectionOf: "trips", nativeSectionOf: "trips" },
   currency: { label: "Currency", web: [], native: ["/currency"] },
   language: { label: "Language", web: [], native: ["/language"] },
   security: { label: "Security settings", web: ["/dashboard/security"], native: ["/security"] },
@@ -68,10 +84,11 @@ export const pageViewCatalog = {
   package_results: { label: "Package results", web: ["/packages/results", "/deals/results"], native: ["/package-results"], product: "PACKAGE" },
   explore_region: { label: "Explore region", web: [], native: ["/explore/region/[region]"] },
   explore_destination: { label: "Explore destination", web: [], native: ["/explore/destination/[id]"] },
-  home_flights: { label: "Home · Flights", web: ["/#flights"], native: ["/home#flights"], product: "FLIGHT", webSectionOf: "home" },
-  home_hotels: { label: "Home · Hotels", web: ["/#hotels"], native: ["/home#hotels"], product: "HOTEL", webSectionOf: "home" },
-  home_cars: { label: "Home · Cars", web: ["/#cars"], native: ["/home#cars"], product: "CAR", webSectionOf: "home" },
-  home_packages: { label: "Home · Packages", web: ["/#packages"], native: ["/home#packages"], product: "PACKAGE", webSectionOf: "home" },
+  home_flights: { label: "Home · Flights", web: ["/#flights"], native: ["/home#flights"], product: "FLIGHT", webSectionOf: "home", nativeSectionOf: "home" },
+  home_hotels: { label: "Home · Hotels", web: ["/#hotels"], native: ["/home#hotels"], product: "HOTEL", webSectionOf: "home", nativeSectionOf: "home" },
+  home_cars: { label: "Home · Cars", web: ["/#cars"], native: ["/home#cars"], product: "CAR", webSectionOf: "home", nativeSectionOf: "home" },
+  home_packages: { label: "Home · Packages", web: ["/#packages"], native: ["/home#packages"], product: "PACKAGE", webSectionOf: "home", nativeSectionOf: "home" },
+  ...nativePageViewSections,
 } as const;
 export type PageViewKey = keyof typeof pageViewCatalog;
 export type PageViewTransport = "web" | "native";
@@ -110,6 +127,11 @@ export function pageViewInfo(key: unknown) {
 export function customerWebSectionHost(key: PageViewKey): PageViewKey | null {
   const entry = pageViewCatalog[key];
   return "webSectionOf" in entry ? entry.webSectionOf : null;
+}
+export function customerNativeSectionHost(key: unknown): PageViewKey | null {
+  if (!isPageViewKey(key)) return null;
+  const entry = pageViewCatalog[key];
+  return "nativeSectionOf" in entry ? entry.nativeSectionOf : null;
 }
 
 /** Shared sign-in can be a redirect into a restricted Admin or recovery flow. */
@@ -193,7 +215,8 @@ export function pageViewRequestId(value: unknown): string | undefined {
   return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : undefined;
 }
 export function pageViewCanLink(key: unknown) {
-  return key === "package_results" || isPageViewKey(key) && /^(flight|hotel|car)_(results|details)$/.test(key);
+  const host = customerNativeSectionHost(key) ?? key;
+  return host === "package_results" || isPageViewKey(host) && /^(flight|hotel|car)_(results|details)$/.test(host);
 }
 /** Each committed navigation gets one event ID. Exact search references enrich
  * that event instead of writing another page view. Never link by recency. */

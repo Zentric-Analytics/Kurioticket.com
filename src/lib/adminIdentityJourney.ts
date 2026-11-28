@@ -16,14 +16,14 @@ export type ActivityRow = {
   journeyId?: string;
   journeyStartedAt?: Date;
   dedupeKey?: string;
-  stage?: JourneyEventType | "ACCOUNT_ACTIVITY" | "PAGE_VIEW" | "PACKAGE_SEARCH_SUBMITTED" | "ADMIN_SECURITY_AUDIT";
+  stage?: JourneyEventType | "ACCOUNT_ACTIVITY" | "PAGE_VIEW" | "PACKAGE_SEARCH_SUBMITTED" | "ADMIN_SECURITY_AUDIT" | "ADMIN_NAVIGATION";
   interface?: ActivityInterface;
   originalIdentity?: ActivityIdentityAtOccurrence;
   outcome?: ActivityOutcome;
   observedResult?: NonNullable<ReturnType<typeof safeObservedResult>>;
   pageView?: {
     path: string; previousPath: string | null; transport: "web" | "native"; platform: string; href: string | null;
-    interface?: "customer"; originalIdentity?: "guest" | "registered";
+    interface?: ActivityInterface; originalIdentity?: "guest" | "registered";
   };
   product?: string | null;
   provider?: string | null;
@@ -215,7 +215,7 @@ export function toAdminJourneyActivity(event: JourneyEventRecord, kind: Identity
     ? event.metadata as Record<string, unknown> : null;
   const observedResult = metadata?.observedSource === "customer_display" ? safeObservedResult(metadata.observedResult) : null;
   const fareIsExplicit = event.type === "OFFER_SELECTED" && event.product === "FLIGHT"
-    && metadata?.sourcePage === "/flight-details"
+    && (metadata?.sourcePage === "/flight-details" || metadata?.sourcePage === "/flights/details")
     && typeof metadata.resultId === "string"
     && /^[A-Za-z0-9._:+~=-]{1,128}$/.test(metadata.resultId);
   const label = fareIsExplicit ? "Fare selected"

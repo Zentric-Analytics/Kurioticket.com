@@ -1,9 +1,10 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { AdminPageShell } from "@/components/admin/AdminPageShell";
 import { HomepageFaresRefreshCard } from "@/components/admin/HomepageFaresRefreshCard";
 
 export const metadata = { title: "Admin Homepage Fare Operations" };
 
-export default function AdminHomepageFareOperationsPage() {
+function AdminHomepageFareOperationsPage() {
   return (
     <AdminPageShell title="Homepage Fare Operations" hideHeader>
       <div className="mx-auto w-full min-w-0 max-w-[1500px] bg-white text-[#020617]">
@@ -17,3 +18,5 @@ export default function AdminHomepageFareOperationsPage() {
     </AdminPageShell>
   );
 }
+
+export default withAdminBehavioralPage("/admin/homepage-fares", AdminHomepageFareOperationsPage);

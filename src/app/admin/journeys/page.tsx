@@ -1,3 +1,4 @@
+import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
@@ -27,7 +28,7 @@ const stages: Array<{ value: AdminJourneyStage; label: string }> = [
   { value: "PROVIDER_HANDOFF_STARTED", label: "Provider handoff" },
 ];
 
-export default async function AdminJourneysPage({ searchParams, embedded = false }: { embedded?: boolean; searchParams: SearchParams }) {
+async function AdminJourneysPage({ searchParams, embedded = false }: { embedded?: boolean; searchParams: SearchParams }) {
   const now = new Date();
   const timeZone = await getAdminViewerTimeZone();
   const raw = resetStaleJourneyDateCursor(await searchParams, now, timeZone);
@@ -259,3 +260,5 @@ function cursorHref(raw: Record<string, string | string[] | undefined>, cursor: 
 function workspaceCursorHref(raw: Record<string,string|string[]|undefined>, cursor: string, tab: string) {
   return cursorHref({...raw, tab}, cursor).replace("/admin/journeys?", "/admin/searches/activity?");
 }
+
+export default withAdminBehavioralPage("/admin/journeys", AdminJourneysPage);

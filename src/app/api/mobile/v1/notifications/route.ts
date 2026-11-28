@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMobileSession } from "@/lib/mobile-auth";
 import { InvalidNotificationCursorError, listNotifications, markAllNotificationsRead } from "@/services/notificationService";
+import { recordCustomerAccountActivity } from "@/services/customerAccountActivityService";
 
 async function userId(request: Request) {
   const session = await getMobileSession(request);
@@ -25,5 +26,6 @@ export async function PATCH(request: Request) {
   const id = await userId(request);
   if (!id) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   const result = await markAllNotificationsRead(id);
+  if (result.count > 0) recordCustomerAccountActivity(request, id, "notifications_marked_read");
   return NextResponse.json({ updated: result.count });
 }
