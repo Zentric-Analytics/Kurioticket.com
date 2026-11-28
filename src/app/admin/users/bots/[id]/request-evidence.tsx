@@ -15,11 +15,11 @@ export function RequestEvidence({ children }: { children: ReactNode }) {
       onClick={() => {
         dialog.current?.showModal();
         setOpen(true);
-      }}>View evidence</button>
+      }}>View details</button>
     <dialog ref={dialog} aria-labelledby={heading} onClose={() => setOpen(false)}
       className={reportPanel + " fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto p-5 text-slate-950 shadow-lg backdrop:bg-slate-950/40"}>
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h3 id={heading} className="text-base font-semibold">Request evidence</h3>
+        <h3 id={heading} className="text-base font-semibold">Request details</h3>
         <form method="dialog">
           <button type="submit" className={reportLink}>Close</button>
         </form>
