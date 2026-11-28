@@ -78,7 +78,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     for (const label of ["All Platforms", "Website", "iOS", "Android", "Bots", "unverified platform searches"])
         assert.ok(overview.includes(label));
     assert.match(overview, />55</);
-    assert.equal((overview.match(/>12</g) || []).length, 3);
+    assert.equal((overview.match(/>12</g) || []).length, 4);
     assert.match(overview, />7</);
     assert.doesNotMatch(overview, /verified search crawler attempts blocked before provider execution/);
     assert.match(overview, />Platform Search Activity</);
@@ -89,8 +89,11 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /role="region"/);
     assert.match(overview, /tabindex="0"/);
     assert.doesNotMatch(overview, /overflow-x-auto/);
-    assert.match(overview, /grid-cols-2 gap-2 sm:grid-cols-3/);
-    assert.equal((overview.match(/bg-slate-50 p-3/g) || []).length, 5);
+    assert.match(overview, /data-testid="overview-donut-ring"/);
+    assert.match(overview, /width="116" height="116"/);
+    assert.equal((overview.match(/data-donut-segment=/g) || []).length, 5);
+    assert.match(overview, /data-donut-segment="Unverified"/);
+    assert.doesNotMatch(overview, /min-h-\[72px\]|bg-slate-50 p-3/);
     const links = Array.from(overview.matchAll(/href="([^"]+)"/g), ([, href]) =>
         new URL(href.replaceAll("&amp;", "&"), "https://example.invalid"));
     assert.equal(links.length, 7);

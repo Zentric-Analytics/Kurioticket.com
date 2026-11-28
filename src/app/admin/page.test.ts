@@ -185,12 +185,14 @@ test("visitor cards display exactly four real consented action-event counts", ()
 
 test("all recorded searches are separate from consented search events", () => {
   const search = sectionSource("Search Performance");
+  assert.match(search, /<OverviewDonut total=\{data\.journeys\.operationalSearches\.total\} totalLabel="Total"/);
   for (const [label, key] of [
-    ["Total", "total"], ["Successful", "success"], ["Failed", "failed"], ["Partial", "partial"],
+    ["Successful", "success"], ["Failed", "failed"], ["Partial", "partial"],
   ]) {
-    assert.ok(search.includes('label="' + label + '" value={data.journeys.operationalSearches.' + key + "}"), label);
+    assert.ok(search.includes('label: "' + label + '", value: data.journeys.operationalSearches.' + key), label);
   }
-  assert.equal((search.match(/<MiniMetric /g) ?? []).length, 4);
+  assert.match(search, /fill compact>/);
+  assert.doesNotMatch(search, /<MiniMetric /);
   assert.doesNotMatch(search, /Includes unattributed searches/);
   assert.doesNotMatch(search, /success does not guarantee offers/);
   assert.match(search, /href="\/admin\/searches\/activity"/);
@@ -205,12 +207,15 @@ test("provider handoffs remain recorded redirects, never confirmed bookings", ()
   assert.match(handoffs, /operationalHandoffs\.withoutVisitorIdentity/);
   assert.match(handoffs, /operationalHandoffs\.flights/);
   assert.match(handoffs, /operationalHandoffs\.hotels/);
-  assert.match(handoffs, /label="Without visitor identity"/);
+  assert.match(handoffs, /label: "Without visitor identity"/);
+  assert.match(handoffs, /label: "In consented journeys"/);
   assert.match(handoffs, /operationalHandoffs\.cars/);
-  assert.match(handoffs, /grid grid-cols-2 gap-1\.5 sm:grid-cols-3/);
+  assert.match(handoffs, /<OverviewDonut total=\{data\.journeys\.operationalHandoffs\.total\} totalLabel="Recorded"/);
+  assert.match(handoffs, /href="\/admin\/redirects" compact>/);
+  assert.match(handoffs, /supplementary=\{\[/);
   assert.doesNotMatch(handoffs, /Redirects are not bookings|Unattributed|Recorded outbound redirects/);
   assert.match(handoffs, /href="\/admin\/redirects"/);
-  assert.equal((handoffs.match(/<MiniMetric /g) ?? []).length, 6);
+  assert.doesNotMatch(handoffs, /<MiniMetric /);
   const contract = readFileSync("src/services/adminJourneyCore.ts", "utf8");
   assert.match(contract, /totalRedirects !== inConsentedJourneys \+ outsideConsentedJourneys/);
   assert.match(contract, /r\."type"::text = 'FLIGHT'/);
