@@ -122,18 +122,20 @@ test("verified bot package search executes and records one BOT parent search", a
 });
 
 test("package search preserves one operational parent and verified registered or consented ownership across transports", async () => {
-  const previous = process.env.AUTH_SECRET;
+  const origin = "https://staging.kurioticket.com";
+  const previousSecret = process.env.AUTH_SECRET;
+  const previousPublicUrl = process.env.NEXT_PUBLIC_APP_URL;
   process.env.AUTH_SECRET = "test-only-operational-search-credential-signing-key";
+  process.env.NEXT_PUBLIC_APP_URL = origin;
   try {
     for (const [transport, userId, visitorId] of [
       ["WEB", "account-id", null], ["WEB", null, null], ["IOS", null, "consented-visitor"], ["ANDROID", null, null],
     ] as const) {
       const {post, deferred, recorded} = fixture({ userId, visitorId });
       const requestId = crypto.randomUUID();
-      const url = "https://staging.kurioticket.com/api/packages/search";
-      const response = await post(new Request(url, { method: "POST", headers: {
+      const response = await post(new Request(`${origin}/api/packages/search`, { method: "POST", headers: {
         "x-search-request-id": requestId,
-        ...(transport === "WEB" ? { origin: new URL(url).origin, "sec-fetch-site": "same-origin" }
+        ...(transport === "WEB" ? { origin, "sec-fetch-site": "same-origin" }
           : { "x-mobile-platform": transport.toLowerCase(), "x-kt-search-protocol": "v2" }),
       }, body: JSON.stringify({ mode: "hotel-flight", sharedDestination: "arbitrary-freeform-package-text" }) }));
       assert.equal(response.status, 200);
@@ -159,6 +161,7 @@ test("package search preserves one operational parent and verified registered or
       assert.doesNotMatch(JSON.stringify(record), /v[12]\.[a-f0-9-]{36}\.|searchNetwork|ipAddress|arbitrary-freeform-package-text/);
     }
   } finally {
-    if (previous === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = previous;
+    if (previousSecret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = previousSecret;
+    if (previousPublicUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL; else process.env.NEXT_PUBLIC_APP_URL = previousPublicUrl;
   }
 });
