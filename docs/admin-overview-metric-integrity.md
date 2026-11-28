@@ -237,3 +237,7 @@ apps display `Native app` in the browser position. A legacy WEB record without
 device evidence remains unavailable. Desktop/mobile filters use recorded web
 platform evidence and do not infer it from the current admin's device. This
 change does not backfill old observations or copy descriptions between guests.
+
+## Compact Overview donut summaries
+
+Platform Search Activity, Search Performance and Provider Handoffs use fixed-size 116px donut charts in their existing sections. The total is shown in the center and existing component counts are shown alongside it. The shared Overview reporting window and source reads remain unchanged. Unverified platform activity is counted separately from Bots and shown as its own neutral segment when present; the existing investigation link remains. Provider Handoffs uses only Flights, Hotels and Cars in its ring; consented-journey and without-identity counts are supplementary metrics, not additional slices. Empty totals have a neutral ring, inconsistent breakdowns show an explicit unavailable breakdown rather than a fabricated full ring, and unavailable source data retains its existing unavailable state. All existing drill-downs and unrelated sections remain in place.

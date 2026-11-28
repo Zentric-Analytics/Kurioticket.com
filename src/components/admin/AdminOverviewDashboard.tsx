@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { ActivityDataInfo } from "@/components/admin/ActivityDataInfo";
+import { OverviewDonut } from "./OverviewDonut";
 import { AdminOverviewRangeSensitive } from "@/components/admin/AdminOverviewControls";
 import { OnlineUsersValue } from "@/components/admin/OnlineUsersValue";
 import { ActiveBotValue } from "@/components/admin/ActiveBotValue";
@@ -42,6 +43,7 @@ function Section({
   description,
   action,
   fill = false,
+  compact = false,
 }: {
   title: string;
   href: string;
@@ -49,10 +51,13 @@ function Section({
   description?: string;
   action?: React.ReactNode;
   fill?: boolean;
+  compact?: boolean;
 }) {
   return (
-    <section aria-label={title} className={`min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4${fill ? " h-full" : ""}`}>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+    <section aria-label={title} className={(compact
+      ? "min-w-0 rounded-xl border border-slate-200 bg-white p-2 sm:p-2.5"
+      : "min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4") + (fill ? " h-full" : "")}>
+      <div className={compact ? "mb-1 flex flex-wrap items-center justify-between gap-2" : "mb-2 flex flex-wrap items-center justify-between gap-2"}>
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold tracking-tight text-slate-950">{title}</h2>
           {description ? <p className="mt-0.5 text-xs leading-[18px] text-slate-600">{description}</p> : null}
@@ -210,14 +215,13 @@ export function AdminOverviewSecondary({ system, activity }: { system: SystemSta
 
 export function SearchPerformanceSummary({ data }: { data: OverviewData }) {
   return (
-    <Section title="Search Performance" href="/admin/searches/activity" fill>
-              <div className="grid grid-cols-2 gap-1.5">
-                <MiniMetric label="Total" value={data.journeys.operationalSearches.total} />
-                <MiniMetric label="Successful" value={data.journeys.operationalSearches.success} tone="good" />
-                <MiniMetric label="Failed" value={data.journeys.operationalSearches.failed} tone={data.journeys.operationalSearches.failed ? "bad" : "neutral"} />
-                <MiniMetric label="Partial" value={data.journeys.operationalSearches.partial} />
-              </div>
-            </Section>
+    <Section title="Search Performance" href="/admin/searches/activity" fill compact>
+      <OverviewDonut total={data.journeys.operationalSearches.total} totalLabel="Total" segments={[
+        { label: "Successful", value: data.journeys.operationalSearches.success, color: "#16A34A" },
+        { label: "Failed", value: data.journeys.operationalSearches.failed, color: "#DC2626" },
+        { label: "Partial", value: data.journeys.operationalSearches.partial, color: "#EAB308" },
+      ]} />
+    </Section>
   );
 }
 
@@ -285,15 +289,15 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
             </Section>
           </AdminOverviewRangeSensitive>
           <AdminOverviewRangeSensitive fill>
-            <Section title="Provider Handoffs" href="/admin/redirects">
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                <MiniMetric label="Recorded" value={data.journeys.operationalHandoffs.total} />
-                <MiniMetric label="In consented journeys" value={data.journeys.operationalHandoffs.inConsentedJourneys} />
-                <MiniMetric label="Without visitor identity" value={data.journeys.operationalHandoffs.withoutVisitorIdentity} />
-                <MiniMetric label="Flights" value={data.journeys.operationalHandoffs.flights} />
-                <MiniMetric label="Hotels" value={data.journeys.operationalHandoffs.hotels} />
-                <MiniMetric label="Cars" value={data.journeys.operationalHandoffs.cars} />
-              </div>
+            <Section title="Provider Handoffs" href="/admin/redirects" compact>
+              <OverviewDonut total={data.journeys.operationalHandoffs.total} totalLabel="Recorded" segments={[
+                { label: "Flights", value: data.journeys.operationalHandoffs.flights, color: "#2563EB" },
+                { label: "Hotels", value: data.journeys.operationalHandoffs.hotels, color: "#8B5CF6" },
+                { label: "Cars", value: data.journeys.operationalHandoffs.cars, color: "#0891B2" },
+              ]} supplementary={[
+                { label: "In consented journeys", value: data.journeys.operationalHandoffs.inConsentedJourneys },
+                { label: "Without visitor identity", value: data.journeys.operationalHandoffs.withoutVisitorIdentity },
+              ]} />
             </Section>
           </AdminOverviewRangeSensitive>
         </div>

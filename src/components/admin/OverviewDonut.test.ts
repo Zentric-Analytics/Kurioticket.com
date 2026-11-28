@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, fsCache: false });
+const { OverviewDonut } = jiti("./OverviewDonut") as typeof import("./OverviewDonut");
+const segments = [
+  { label: "Website", value: 4, color: "#2563EB" },
+  { label: "iOS", value: 1, color: "#8B5CF6" },
+  { label: "Android", value: 0, color: "#16A34A" },
+  { label: "Bots", value: 0, color: "#EA580C" },
+];
+
+test("compact donut keeps the 116px diameter and displays all real counts without zero-sized segments", () => {
+  const html = renderToStaticMarkup(createElement(OverviewDonut, { total: 5, totalLabel: "All Platforms", segments }));
+  assert.match(html, /width="116" height="116"/);
+  assert.match(html, /size-\[116px\]/);
+  assert.equal((html.match(/data-donut-segment=/g) ?? []).length, 2);
+  assert.match(html, /data-donut-segment="Website"[^>]*stroke-dasharray="80 20"/);
+  assert.match(html, /data-donut-segment="iOS"[^>]*stroke-dasharray="20 80"[^>]*stroke-dashoffset="-80"/);
+  assert.doesNotMatch(html, /data-donut-segment="Android"|data-donut-segment="Bots"/);
+  for (const label of ["All Platforms", "Website", "iOS", "Android", "Bots"]) assert.ok(html.includes(label));
+  assert.equal((html.match(/>0</g) ?? []).length, 2);
+  assert.doesNotMatch(html, /Breakdown unavailable/);
+});
+
+test("zero recorded handoffs show a neutral ring and retain both identity metrics", () => {
+  const html = renderToStaticMarkup(createElement(OverviewDonut, {
+    total: 0,
+    totalLabel: "Recorded",
+    segments: [
+      { label: "Flights", value: 0, color: "#2563EB" },
+      { label: "Hotels", value: 0, color: "#8B5CF6" },
+      { label: "Cars", value: 0, color: "#0891B2" },
+    ],
+    supplementary: [
+      { label: "In consented journeys", value: 0 },
+      { label: "Without visitor identity", value: 0 },
+    ],
+  }));
+  assert.doesNotMatch(html, /data-donut-segment=|Breakdown unavailable/);
+  assert.equal((html.match(/>0</g) ?? []).length, 6);
+  assert.match(html, /In consented journeys/);
+  assert.match(html, /Without visitor identity/);
+});
+
+test("an inconsistent aggregate cannot be normalized into a misleading full donut", () => {
+  const html = renderToStaticMarkup(createElement(OverviewDonut, { total: 8, totalLabel: "All Platforms", segments }));
+  assert.match(html, />8</);
+  assert.match(html, /Breakdown unavailable/);
+  assert.doesNotMatch(html, /data-donut-segment=/);
+});
+
+test("a single positive outcome draws a full ring and preserves the other zero outcomes", () => {
+  const html = renderToStaticMarkup(createElement(OverviewDonut, {
+    total: 5, totalLabel: "Total",
+    segments: [
+      { label: "Successful", value: 5, color: "#16A34A" },
+      { label: "Failed", value: 0, color: "#DC2626" },
+      { label: "Partial", value: 0, color: "#EAB308" },
+    ],
+  }));
+  assert.equal((html.match(/data-donut-segment=/g) ?? []).length, 1);
+  assert.match(html, /data-donut-segment="Successful"[^>]*stroke-dasharray="100 0"/);
+  assert.match(html, /Failed/);
+  assert.match(html, /Partial/);
+});
