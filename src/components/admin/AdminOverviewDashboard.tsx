@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { ActivityDataInfo } from "@/components/admin/ActivityDataInfo";
+import { OverviewDonut } from "./OverviewDonut";
 import { AdminOverviewRangeSensitive } from "@/components/admin/AdminOverviewControls";
 import { OnlineUsersValue } from "@/components/admin/OnlineUsersValue";
 import { ActiveBotValue } from "@/components/admin/ActiveBotValue";
@@ -72,35 +73,6 @@ function Section({
       </div>
       {children}
     </section>
-  );
-}
-
-function MiniMetric({
-  label,
-  value,
-  hint,
-  tone = "neutral",
-}: {
-  label: string;
-  value: number | string;
-  hint?: string;
-  tone?: Tone;
-}) {
-  const valueColors: Record<Tone, string> = {
-    neutral: "text-slate-950",
-    good: "text-emerald-800",
-    warn: "text-amber-800",
-    bad: "text-rose-800",
-    info: "text-indigo-800",
-  };
-  return (
-    <div className="min-w-0 rounded-lg bg-slate-50/75 px-3 py-2">
-      <p className="min-w-0 break-words text-[12px] font-medium leading-4 text-slate-600">{label}</p>
-      <p className={"mt-0.5 break-words text-xl font-semibold leading-6 tabular-nums tracking-tight " + valueColors[tone]}>
-        {typeof value === "number" ? count(value) : value}
-      </p>
-      {hint ? <p className="mt-0.5 text-[11px] leading-4 text-slate-600">{hint}</p> : null}
-    </div>
   );
 }
 
@@ -221,6 +193,24 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
   incidents: AdminAlertSnapshot | null;
 }) {
   const stages = data.journeys.stages;
+  // These are action-event counts, not distinct visitors or a conversion funnel.
+  const visitorSegments = [
+    { label: "Search events", value: stages.SEARCH_COMPLETED.events, color: "#2563EB" },
+    { label: "Results views", value: stages.RESULTS_VIEWED.events, color: "#8B5CF6" },
+    { label: "Offer selections", value: stages.OFFER_SELECTED.events, color: "#16A34A" },
+    { label: "Provider handoffs", value: stages.PROVIDER_HANDOFF_STARTED.events, color: "#0891B2" },
+  ];
+  const supportSegments = [
+    { label: "Open", value: data.support.open, color: "#2563EB" },
+    { label: "Waiting on team", value: data.support.waitingOnTeam, color: "#EAB308" },
+    { label: "Waiting on user", value: data.support.waitingOnUser, color: "#8B5CF6" },
+  ];
+  // Preserve the existing three displayed deletion statuses; cancelled is not included.
+  const deletionSegments = [
+    { label: "Pending", value: data.deletions.pending, color: "#EA580C" },
+    { label: "Ready for review", value: data.deletions.readyForReview, color: "#2563EB" },
+    { label: "Completed", value: data.deletions.completed, color: "#16A34A" },
+  ];
   const attention = summarizeAttentionRequired(data);
   const platformIssues = incidents ? summarizePlatformIncidents(incidents.alerts) : null;
 
@@ -265,35 +255,30 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
           </div>
         </div>
 
-        {/* Keep visitor journey activity in its own reporting-range-sensitive card. */}
-        <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
+        {/* Visitor Activity remains date-sensitive; workloads are current status counts. */}
+        <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-3">
           <AdminOverviewRangeSensitive fill>
-            <Section title="Visitor Activity" href="/admin/journeys">
-              <div className="grid grid-cols-2 gap-1.5">
-                <MiniMetric label="Search events" value={stages.SEARCH_COMPLETED.events} />
-                <MiniMetric label="Results views" value={stages.RESULTS_VIEWED.events} />
-                <MiniMetric label="Offer selections" value={stages.OFFER_SELECTED.events} />
-                <MiniMetric label="Provider handoffs" value={stages.PROVIDER_HANDOFF_STARTED.events} />
-              </div>
+            <Section title="Visitor Activity" href="/admin/journeys" fill compact iconOnly>
+              <OverviewDonut total={visitorSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Events"
+                segments={visitorSegments} chartLink={{ href: "/admin/journeys", label: "View visitor activity" }} />
             </Section>
           </AdminOverviewRangeSensitive>
-        </div>
-
-        <div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
-          <Section title="Support Workload" href="/admin/support">
-            <div className="grid grid-cols-3 gap-1.5">
-              <MiniMetric label="Open" value={data.support.open} />
-              <MiniMetric label="Waiting on team" value={data.support.waitingOnTeam} />
-              <MiniMetric label="Waiting on user" value={data.support.waitingOnUser} />
-            </div>
-          </Section>
-          <Section title="Deletion Workload" href="/admin/account-deletions">
-            <div className="grid grid-cols-3 gap-1.5">
-              <MiniMetric label="Pending" value={data.deletions.pending} />
-              <MiniMetric label="Ready for review" value={data.deletions.readyForReview} />
-              <MiniMetric label="Completed" value={data.deletions.completed} />
-            </div>
-          </Section>
+          <div className="min-w-0 lg:col-span-2">
+            <Section title="Workload" href="/admin/support" fill compact>
+              <div className="grid min-w-0 items-start gap-2 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Support</h3>
+                  <OverviewDonut total={supportSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Active tickets"
+                    segments={supportSegments} chartLink={{ href: "/admin/support", label: "View support workload" }} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Account Deletion</h3>
+                  <OverviewDonut total={deletionSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Total shown"
+                    segments={deletionSegments} chartLink={{ href: "/admin/account-deletions", label: "View account deletion workload" }} />
+                </div>
+              </div>
+            </Section>
+          </div>
         </div>
       </section>
 

@@ -257,3 +257,7 @@ The top row is one compact full-width Search Activity card containing By Platfor
 ### Retain Visitor Activity
 
 Keep the existing Visitor Activity card in its original Operations Snapshot position, with all four canonical consented journey-event counts, the Journeys destination, and its reporting-range loading boundary intact. The unified compact Search Activity card remains at the top. No changes to journey tracking, storage, metric definitions or other Overview sections.
+
+### Visitor Activity and combined Workload donuts
+
+Visitor Activity and Workload share a desktop row: Visitor Activity occupies one third and Workload two thirds, with responsive stacking. All three use the existing 88px accessible donut component. Visitor Activity retains the four consented action-event counts, the date-range loading boundary and the Journeys link. Its center is the sum of the displayed events, not a unique visitor, journey, or conversion count. The combined Workload has one general View details link to Support, with individually clickable Support and Account Deletion donuts. Support shows Open, Waiting on team and Waiting on user only (Active tickets); Account Deletion shows Pending, Ready for review and Completed only (Total shown, excluding cancelled requests). Their totals sum the displayed status counts; their current-state scope remains independent of the reporting date. All remaining sections, canonical reads, collection and backend logic are unchanged.
