@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 type DonutSegment = {
@@ -24,10 +25,10 @@ function MetricRow({ label, value, color, labelContent }: DonutSegment | Supplem
 /** A display-only chart over the existing canonical totals. Keep the chart at
  * 88px, let the legend wrap on narrow cards, and never scale a partial or
  * inconsistent breakdown into a misleading full ring. */
-export function OverviewDonut({ total, totalLabel, totalLabelContent, segments, supplementary = [] }: {
+export function OverviewDonut({ total, totalLabel, chartLink, segments, supplementary = [] }: {
   total: number;
   totalLabel: string;
-  totalLabelContent?: ReactNode;
+  chartLink?: { href: string; label: string };
   segments: readonly DonutSegment[];
   supplementary?: readonly SupplementaryMetric[];
 }) {
@@ -40,24 +41,33 @@ export function OverviewDonut({ total, totalLabel, totalLabelContent, segments, 
     length: 100 * segment.value / total,
     offset: 100 * segments.slice(0, index).reduce((sum, item) => sum + item.value, 0) / total,
   })).filter(segment => segment.value > 0) : [];
+  const ring = (
+    <div className="relative size-[88px] shrink-0">
+      <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true" data-testid="overview-donut-ring">
+        <circle cx="44" cy="44" r="35" fill="none" stroke="#E2E8F0" strokeWidth="12" />
+        {arcs.map(segment => (
+          <circle key={segment.label} data-donut-segment={segment.label}
+            cx="44" cy="44" r="35" fill="none" stroke={segment.color} strokeWidth="12" pathLength="100"
+            strokeDasharray={segment.length + " " + (100 - segment.length)}
+            strokeDashoffset={-segment.offset} transform="rotate(-90 44 44)" />
+        ))}
+      </svg>
+      <dl className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <dt className="order-2 max-w-[56px] text-[10px] font-medium leading-3 text-slate-600">{totalLabel}</dt>
+        <dd className="order-1 font-semibold leading-none tabular-nums text-slate-950"
+          style={{ fontSize: Math.min(20, 88 / Math.max(1, formattedTotal.length)) + "px" }}>{formattedTotal}</dd>
+      </dl>
+    </div>
+  );
   return (
     <div data-testid="overview-donut" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <div className="relative size-[88px] shrink-0">
-        <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true" data-testid="overview-donut-ring">
-          <circle cx="44" cy="44" r="35" fill="none" stroke="#E2E8F0" strokeWidth="12" />
-          {arcs.map(segment => (
-            <circle key={segment.label} data-donut-segment={segment.label}
-              cx="44" cy="44" r="35" fill="none" stroke={segment.color} strokeWidth="12" pathLength="100"
-              strokeDasharray={segment.length + " " + (100 - segment.length)}
-              strokeDashoffset={-segment.offset} transform="rotate(-90 44 44)" />
-          ))}
-        </svg>
-        <dl className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <dt className="order-2 max-w-[56px] text-[10px] font-medium leading-3 text-slate-600">{totalLabelContent ?? totalLabel}</dt>
-          <dd className="order-1 font-semibold leading-none tabular-nums text-slate-950"
-            style={{ fontSize: Math.min(20, 88 / Math.max(1, formattedTotal.length)) + "px" }}>{formattedTotal}</dd>
-        </dl>
-      </div>
+      {chartLink ? (
+        <Link href={chartLink.href} prefetch={false}
+          aria-label={chartLink.label + ": " + formattedTotal + " " + totalLabel.toLowerCase()}
+          className="focus-ring block shrink-0 rounded-lg transition hover:bg-slate-50 hover:ring-1 hover:ring-indigo-300">
+          {ring}
+        </Link>
+      ) : ring}
       <div className="min-w-0 flex-[1_1_8rem]">
         <dl className="space-y-0.5">
           {segments.map(segment => <MetricRow key={segment.label} {...segment} />)}

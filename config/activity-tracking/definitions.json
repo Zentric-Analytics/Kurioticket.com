@@ -458,6 +458,9 @@
     "src/components/admin/AdminOverviewDashboard.tsx#38bba1b388835537": {
       "definition": "admin.navigation-proposed"
     },
+    "src/components/admin/OverviewDonut.tsx#2d56955ada49e100": {
+      "definition": "admin.navigation-proposed"
+    },
     "src/app/dashboard/trips/TripsManagementPage.tsx#5cefc9a3c31c66ff": {
       "definition": "customer.section-visit"
     },

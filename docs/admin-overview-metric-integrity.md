@@ -253,3 +253,7 @@ Remove only the Overview Visitor Activity card and its now-empty grid row. Atten
 ### Smaller top Overview charts
 
 All three top-row donuts now use an 88px chart box (previously 116px), 12px ring strokes, and a compact center total. Keep the existing legend font sizes, exact values, colors, links and independent source totals; reduce only the legend row spacing, chart gaps and top-card padding. The two-to-one desktop layout and responsive wrapping remain unchanged. No change to noncompact sections, collection or reporting logic. Actual rendered height depends on content and viewport; no fixed height or clipping is imposed.
+
+### Unified clickable Search Activity card
+
+The top row is one compact full-width Search Activity card containing By Platform, By Performance and Provider Handoffs (three 88px donuts). A single general details link opens the period-scoped Search records view. Each donut ring, including zero-count rings, has its own keyboard-accessible link; platform legends and conditional Unverified drill-down retain their individual links. The two search rings use the existing scoped search investigation URL, while the handoffs ring uses the existing workspace handoffs destination and exact from/to instants (which the workspace currently redirects to the dedicated Provider Handoffs page). A single reporting-range loading boundary covers all three charts. Independent unavailable states and canonical totals are retained. No change to the remaining Overview sections, backend or tracking behavior.

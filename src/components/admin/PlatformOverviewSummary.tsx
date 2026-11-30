@@ -1,30 +1,32 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { OverviewDonut } from "./OverviewDonut";
+import { searchWorkspaceHref } from "@/lib/adminSearchWorkspace";
 import { applicationLabel, platformOptions, searchInvestigationHref } from "@/lib/platformHealthPresentation";
 import type { readPlatformSearchActivity } from "@/services/platformOperationsService";
 import type { getAdminOverview } from "@/services/adminOverviewService";
 
 type OverviewData = Extract<Awaited<ReturnType<typeof getAdminOverview>>, { status: "ok" }>["data"];
 type SearchPerformance = Pick<OverviewData["journeys"]["operationalSearches"], "total" | "success" | "failed" | "partial">;
+type HandoffBreakdown = Pick<OverviewData["journeys"]["operationalHandoffs"], "total" | "flights" | "hotels" | "cars">;
 
-export function PlatformOverviewSummary({ data, performance }: {
+export function PlatformOverviewSummary({ data, performance, handoffs }: {
   data: Awaited<ReturnType<typeof readPlatformSearchActivity>>;
   performance: SearchPerformance | null;
+  handoffs: HandoffBreakdown | null;
 }) {
   const { searches, window } = data;
-  const displayedPlatforms = platformOptions.filter(option => option.value !== "UNKNOWN");
+  const displayedPlatforms = platformOptions.filter(option => option.value !== "UNKNOWN" && option.value !== "ALL");
   const unverifiedSearches = searches?.applications.UNKNOWN.total ?? 0;
-  const colors = { ALL: "#64748B", WEB: "#2563EB", IOS: "#8B5CF6", ANDROID: "#16A34A", BOT: "#EA580C" } as const;
-  const [allPlatforms, ...segments] = searches ? displayedPlatforms.map(option => ({
+  const colors = { WEB: "#2563EB", IOS: "#8B5CF6", ANDROID: "#16A34A", BOT: "#EA580C" } as const;
+  const segments = searches ? displayedPlatforms.map(option => ({
     label: applicationLabel(option.value),
-    value: (option.value === "ALL" ? searches.combined : searches.applications[option.value]).total,
+    value: searches.applications[option.value].total,
     color: colors[option.value],
     labelContent: (
       <Link href={searchInvestigationHref(window, option.value)} prefetch={false}
-        aria-label={option.value === "ALL" ? "All Platforms" : undefined}
         className="focus-ring inline-block max-w-full break-words rounded hover:text-[#004BB8] hover:underline">
-        {option.value === "ALL" ? "Total" : applicationLabel(option.value)}
+        {applicationLabel(option.value)}
       </Link>
     ),
   })) : [];
@@ -44,14 +46,14 @@ export function PlatformOverviewSummary({ data, performance }: {
         </Link>
       </div>
 
-      <div className="grid min-w-0 items-start gap-2 sm:grid-cols-2">
+      <div className="grid min-w-0 items-start gap-2 md:grid-cols-2 lg:grid-cols-3">
         <div className="min-w-0">
           <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
           {searches ? (
             <div role="region" aria-label="Platform search activity by application" tabIndex={0}
               className="mt-0.5 w-full min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
               <OverviewDonut total={searches.combined.total} totalLabel="Total"
-                totalLabelContent={allPlatforms?.labelContent} segments={chartSegments} />
+                chartLink={{ href: searchInvestigationHref(window, "ALL"), label: "View search records by platform" }} segments={chartSegments} />
               {unverifiedSearches > 0 ? (
                 <p className="mt-1 text-xs leading-4 text-slate-600">
                   <Link href={searchInvestigationHref(window, "UNKNOWN")} prefetch={false}
@@ -71,13 +73,28 @@ export function PlatformOverviewSummary({ data, performance }: {
         <div className="min-w-0">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">By Performance</h3>
           {performance ? (
-            <OverviewDonut total={performance.total} totalLabel="Total" segments={[
+            <OverviewDonut total={performance.total} totalLabel="Total"
+              chartLink={{ href: searchInvestigationHref(window, "ALL"), label: "View search records by performance" }} segments={[
               { label: "Successful", value: performance.success, color: "#16A34A" },
               { label: "Failed", value: performance.failed, color: "#DC2626" },
               { label: "Partial", value: performance.partial, color: "#EAB308" },
             ]} />
           ) : (
             <p role="status" className="mt-1 text-sm text-slate-600">Search performance is unavailable.</p>
+          )}
+        </div>
+        <div className="min-w-0">
+          <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
+          {handoffs ? (
+            <OverviewDonut total={handoffs.total} totalLabel="Recorded"
+              chartLink={{ href: searchWorkspaceHref("handoffs", { from: window.from, to: window.to }), label: "View provider handoffs" }}
+              segments={[
+                { label: "Flights", value: handoffs.flights, color: "#2563EB" },
+                { label: "Hotels", value: handoffs.hotels, color: "#8B5CF6" },
+                { label: "Cars", value: handoffs.cars, color: "#0891B2" },
+              ]} />
+          ) : (
+            <p role="status" className="mt-1 text-sm text-slate-600">Provider handoffs are unavailable.</p>
           )}
         </div>
       </div>
