@@ -227,9 +227,11 @@ test("all recorded searches are separate from consented search events in one Sea
 
 test("provider handoffs remain recorded redirects with only the product breakdown in the unified card", () => {
   const handoffs = platformSummary.slice(platformSummary.indexOf(">Provider Handoffs</h3>"));
-  for (const key of ["total", "flights", "hotels", "cars"]) {
-    assert.ok(handoffs.includes("handoffs." + key), key);
+  assert.match(handoffs, /handoffs\.total/);
+  for (const [label, key] of [["Flights", "flights"], ["Hotels", "hotels"], ["Cars", "cars"]]) {
+    assert.ok(platformSummary.includes('label: "' + label + '", value: handoffs.' + key), label);
   }
+  assert.match(handoffs, /segments=\{handoffSegments\}/);
   assert.match(handoffs, /<OverviewDonut total=\{handoffs\.total\} totalLabel="Recorded"/);
   assert.match(handoffs, /handoffReturnHref\(\{ from: window\.from, to: window\.to \}\)/);
   assert.doesNotMatch(handoffs, /supplementary=|inConsentedJourneys|withoutVisitorIdentity|In consented journeys|Without visitor identity|<MiniMetric /);
@@ -506,6 +508,8 @@ test("the Overview and platform report use the same bounds while live operationa
   assert.match(page, /timeZoneLabel=\{timeZoneLabel\}/);
   assert.match(page, /const query = new URLSearchParams\(\{ from: reporting\.from\.toISOString\(\), to: reporting\.to\.toISOString\(\) \}\)/);
   assert.match(page, /readPlatformSearchActivity\(reporting\.from, reporting\.to\)/);
+  assert.match(page, /readOverviewSearchTrends\(reporting\.from, reporting\.to, timeZone\)/);
+  assert.match(page, /trends=\{trends\}/);
   assert.match(controls, /role="listbox"/);
   assert.match(controls, /aria-haspopup="listbox"/);
   assert.match(controls, /aria-expanded=\{open\}/);
@@ -561,15 +565,23 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("Search Activity stacks three left-aligned donuts with inline legends and a single handoff separator", () => {
+test("Search Activity pairs three left-aligned donuts with compact cumulative lines and one handoff separator", () => {
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
+  assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2/g) ?? []).length, 3);
   for (const title of ["By Platform", "By Performance", "Provider Handoffs"]) {
-    assert.match(platformSummary, new RegExp('className="min-w-0 lg:max-w-\\[50%\\]">\\s*<h3[^>]*>' + title + '</h3>'));
+    assert.match(platformSummary, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
   }
+  assert.equal((platformSummary.match(/<OverviewCumulativeTrend /g) ?? []).length, 3);
+  for (const segments of ["chartSegments", "performanceSegments", "handoffSegments"]) {
+    assert.equal((platformSummary.match(new RegExp("segments=\\{" + segments + "\\}", "g")) ?? []).length, 2);
+  }
+  assert.doesNotMatch(display, /OverviewCumulativeTrend/);
+  assert.doesNotMatch(platformSummary, /OverviewCategoryBars/);
+  assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
   assert.equal((platformSummary.match(/legendPosition="below"/g) ?? []).length, 3);
   assert.doesNotMatch(display, /legendPosition=/);
   assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
-  assert.match(platformSummary, /<hr className="border-0 border-t border-slate-200" \/>\s*<div[^>]*>\s*<h3[^>]*>Provider Handoffs<\/h3>/);
+  assert.match(platformSummary, /<hr className="border-0 border-t border-slate-200" \/>\s*<div[^>]*>\s*<div className="min-w-0">\s*<h3[^>]*>Provider Handoffs<\/h3>/);
   assert.ok(platformSummary.indexOf(">By Platform</h3>") < platformSummary.indexOf(">By Performance</h3>"));
   assert.ok(platformSummary.indexOf(">By Performance</h3>") < platformSummary.indexOf("<hr "));
   assert.equal((platformSummary.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
