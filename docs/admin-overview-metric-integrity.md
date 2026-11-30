@@ -246,10 +246,6 @@ Platform Search Activity, Search Performance and Provider Handoffs use fixed-siz
 
 The top row combines the platform and performance breakdowns into one Search Activity card with a single period-scoped View details header. Its independent source totals and per-platform investigation links remain unchanged, including the Total link and conditional Unverified evidence. Provider Handoffs moves beside it and shows the recorded total and Flights, Hotels and Cars only; the consented and without-identity counts are omitted from this card, not from underlying analytics or records. The desktop row uses a two-to-one width ratio, with responsive stacking and the same 116px rings. The shared date window, range-loading state and independent unavailable states are retained. Visitor Activity, Attention Required, accounts, workloads, System Health and Recent Admin Activity remain in their existing positions and are not redesigned in this phase.
 
-### Remove Visitor Activity from Overview
-
-Remove only the Overview Visitor Activity card and its now-empty grid row. Attention Required and account metrics are followed directly by the existing workloads, with no other layout or metric changes. The Journeys workspace, event collection, consent controls, canonical journey aggregates, reporting range, and recorded search and handoff counts are unchanged.
-
 ### Smaller top Overview charts
 
 All three top-row donuts now use an 88px chart box (previously 116px), 12px ring strokes, and a compact center total. Keep the existing legend font sizes, exact values, colors, links and independent source totals; reduce only the legend row spacing, chart gaps and top-card padding. The two-to-one desktop layout and responsive wrapping remain unchanged. No change to noncompact sections, collection or reporting logic. Actual rendered height depends on content and viewport; no fixed height or clipping is imposed.
@@ -257,3 +253,7 @@ All three top-row donuts now use an 88px chart box (previously 116px), 12px ring
 ### Unified clickable Search Activity card
 
 The top row is one compact full-width Search Activity card containing By Platform, By Performance and Provider Handoffs (three 88px donuts). A single general details link opens the period-scoped Search records view. Each donut ring, including zero-count rings, has its own keyboard-accessible link; platform legends and conditional Unverified drill-down retain their individual links. The two search rings use the existing scoped search investigation URL, while the handoffs ring uses the existing workspace handoffs destination and exact from/to instants (which the workspace currently redirects to the dedicated Provider Handoffs page). A single reporting-range loading boundary covers all three charts. Independent unavailable states and canonical totals are retained. No change to the remaining Overview sections, backend or tracking behavior.
+
+### Retain Visitor Activity
+
+Keep the existing Visitor Activity card in its original Operations Snapshot position, with all four canonical consented journey-event counts, the Journeys destination, and its reporting-range loading boundary intact. The unified compact Search Activity card remains at the top. No changes to journey tracking, storage, metric definitions or other Overview sections.
