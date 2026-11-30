@@ -134,17 +134,13 @@ test("Search Activity links only verified operational guest sessions to Users Di
   assert.doesNotMatch(searchDetails, /createVisitorToken|Visitor\.create/);
 });
 
-test("Platform Health leads the dedicated page and uses measured narrow signals", () => {
+test("Platform Metrics retains only platform checks and app distribution with measured narrow signals", () => {
   const health = platformPage.indexOf('aria-labelledby="platform-health-heading"');
-  const online = platformPage.indexOf("<AdminPlatformOnlinePresence");
   const downloads = platformPage.indexOf('aria-label="Mobile app distribution"');
-  const sessions = platformPage.indexOf('data-testid="platform-session-metrics"');
-  const filters = platformPage.indexOf('<form action="/admin/platforms/devices"');
-  assert.ok(health > 0 && health < online && online < downloads
-    && downloads < sessions && sessions < filters);
+  assert.ok(health > 0 && health < downloads);
   assert.doesNotMatch(platformPage, /access-history-heading|Device &amp; Access History|Platform access pagination/);
   assert.match(platformPage, /readPlatformOperations\(24, "today", timeZone\)/);
-  assert.match(platformPage, /getOnlinePresenceSnapshot\(getPublicEnvironment\(\)\)/);
+  assert.doesNotMatch(platformPage, /AdminPlatformOnlinePresence|getOnlinePresenceSnapshot|loadPlatformAccess|parsePlatformAccessQuery/);
   assert.match(platformPage, /applications\.WEB\.state/);
   assert.match(platformPage, /applications\.IOS\.state/);
   assert.match(platformPage, /applications\.ANDROID\.state/);
@@ -161,10 +157,8 @@ test("Platform Health leads the dedicated page and uses measured narrow signals"
   assert.match(platformPage, /data-testid="android-download-metric"/);
   assert.match(platformPage, /grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2/);
   assert.doesNotMatch(platformPage, /sm:grid-cols-2 min-\[1050px\]:grid-cols-4/);
-  assert.match(platformPage, /data-testid="platform-session-metric"/);
-  assert.match(platformPage, /Sessions in the selected period/);
+  assert.doesNotMatch(platformPage, /platform-session-metrics?|Account Sessions|Session period|Apply filters|<form\b|<select\b/);
   assert.doesNotMatch(platformPage, /matching recorded sessions · Last seen times in UTC|Source: stored AccountSession records/);
-  assert.match(platformPage, /grid-cols-2 gap-3 min-\[900px\]:grid-cols-4/);
   assert.doesNotMatch(platformPage, /gap-px overflow-hidden rounded-xl/);
 });
 

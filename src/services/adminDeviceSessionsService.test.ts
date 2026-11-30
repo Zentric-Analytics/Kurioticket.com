@@ -73,7 +73,7 @@ test("Activity embeds the latest recorded access with a separate full history", 
   assert.match(preview, /data-testid="device-today-list"/);
   assert.match(preview, /View full history/);
   assert.match(preview, /kind !== "user"\) return null/);
-  assert.match(dedicated, /loadPlatformAccess/);
+  assert.doesNotMatch(dedicated, /loadPlatformAccess|AdminPlatformOnlinePresence|platform-session-metrics?/);
   assert.match(history, /if \(kind === "guest"\) return <AdminGuestAccessHistory/);
 });
 
