@@ -50,6 +50,8 @@ export const adminNavigation: AdminNavDefinition[] = [
   { href: "/admin/users/bots", parentHref: "/admin/users", label: "Bot Management", icon: Bot, roles: ["ADMIN"], section: "operations", description: "Review recorded bot identities and requests." },
   { href: "/admin/providers", parentHref: "/admin/provider-management", label: "Provider Health", icon: Activity, roles: ["ADMIN"], section: "readiness", description: "Monitor configuration and health across providers." },
   { href: "/admin/searches/activity", label: "Search Activity", icon: Search, roles: ["ADMIN"], section: "operations", description: "Review platform-wide search records, outcomes, and diagnostics." },
+  { href: "/admin/redirects", parentHref: "/admin/searches/activity", label: "Provider Handoffs", icon: ClipboardList, roles: ["ADMIN"], section: "operations", description: "Investigate verified outbound provider handoffs." },
+  { href: "/admin/providers?view=attribution", parentHref: "/admin/searches/activity", label: "Referral Attribution", icon: Activity, roles: ["ADMIN"], section: "operations", description: "Review provider referral-attribution reporting." },
   { href: "/admin/confirmed-trips", label: "Trips", icon: ClipboardList, roles: ["ADMIN"], section: "operations", description: "Monitor provider-confirmed trips and their flight-status readiness." },
   { href: "/admin/confirmed-trips/monitoring", parentHref: "/admin/confirmed-trips", label: "Trip Monitoring", icon: Activity, roles: ["ADMIN"], section: "operations", description: "Monitor trusted trip confirmations, provider deliveries and flight-status snapshots." },
   { href: "/admin/content", label: "Content", icon: FileText, roles: ["ADMIN"], section: "content", description: "Review admin-managed site content." },
@@ -69,8 +71,6 @@ export const adminNavigation: AdminNavDefinition[] = [
   { href: "/admin/email-delivery", parentHref: "/admin/system", label: "Email Delivery", icon: Mail, roles: ["ADMIN"], section: "controls", description: "Monitor transactional email delivery health and test sending readiness." },
   { href: "/admin/settings", label: "Settings", icon: Settings, roles: ["ADMIN"], section: "controls", description: "Manage authoritative persisted platform controls." },
   { href: "/admin/platforms/devices", parentHref: "/admin/platform-health", label: "Platform Metrics", icon: MonitorSmartphone, roles: ["ADMIN"], section: "controls", description: "Platform checks and app download reporting." },
-  { href: "/admin/redirects", parentHref: "/admin/provider-management", label: "Provider Handoffs", icon: ClipboardList, roles: ["ADMIN"], section: "readiness", description: "Investigate verified outbound provider handoffs." },
-  { href: "/admin/providers?view=attribution", parentHref: "/admin/provider-management", label: "Referral Attribution", icon: Activity, roles: ["ADMIN"], section: "readiness", description: "Review provider referral-attribution reporting." },
 ];
 
 export function isAdminNavItemActive(itemHref: string, pathname: string) {
@@ -121,15 +121,31 @@ const workspaceSections: Readonly<Record<string, {
   "/admin/searches/activity": { landingLabel: "Search Records", alternatePaths: ["/admin/searches"] },
   "/admin/confirmed-trips": { landingLabel: "Trips Directory" },
   "/admin/support": { landingLabel: "Support Tickets" },
-  "/admin/provider-management": { landingLabel: "Provider Management", alternatePaths: ["/admin/referral-attribution"] },
+  "/admin/provider-management": { landingLabel: "Provider Management" },
   "/admin/content": { landingLabel: "Content Overview" },
   "/admin/system": { landingLabel: "System Overview" },
 };
 
-export function getActiveAdminHeaderEntry(groups: AdminHeaderGroup[], pathname: string) {
-  return groups.flatMap((group) => group.links).find(({ item, children }) =>
+type AdminViewParams = Pick<URLSearchParams, "getAll">;
+
+function providerViewHref(pathname: string, searchParams?: AdminViewParams) {
+  const path = pathname.replace(/\/$/, "");
+  if (path === "/admin/referral-attribution") return "/admin/providers?view=attribution";
+  if (path !== "/admin/providers") return null;
+  const views = searchParams?.getAll("view");
+  // Match the report page's scalar view parameter. Repeated values render Health.
+  return views?.length === 1 && views[0] === "attribution"
+    ? "/admin/providers?view=attribution"
+    : "/admin/providers";
+}
+
+export function getActiveAdminHeaderEntry(groups: AdminHeaderGroup[], pathname: string, searchParams?: AdminViewParams) {
+  const entries = groups.flatMap((group) => group.links);
+  const providerHref = providerViewHref(pathname, searchParams);
+  if (providerHref) return entries.find(({ children }) => children.some(({ href }) => href === providerHref));
+  return entries.find(({ item, children }) =>
     isAdminNavItemActive(item.href, pathname)
-    || children.some((child) => isAdminNavItemActive(child.href, pathname))
+    || children.some(({ href }) => !href.includes("?") && isAdminNavItemActive(href, pathname))
     || workspaceSections[item.href]?.alternatePaths?.some((href) => isAdminNavItemActive(href, pathname))
   );
 }
@@ -140,12 +156,8 @@ export function isAdminWorkspaceSectionActive(
   searchParams?: Pick<URLSearchParams, "get" | "getAll">,
 ): boolean {
   pathname = pathname.replace(/\/$/, "");
-  if (pathname === "/admin/providers") {
-    const views = searchParams?.getAll("view");
-    const attribution = views?.length === 1 && views[0] === "attribution";
-    return href === (attribution ? "/admin/providers?view=attribution" : "/admin/providers");
-  }
-  if (href === "/admin/providers?view=attribution") return pathname === "/admin/referral-attribution";
+  const providerHref = providerViewHref(pathname, searchParams);
+  if (providerHref) return href === providerHref;
   const destination = href;
   if (destination === "/admin/searches/activity") return isAdminNavItemActive("/admin/searches", pathname);
   // The same history route is reachable from both global directories and Activity.
@@ -177,8 +189,8 @@ export type AdminWorkspaceSections = {
   links: Array<Pick<AdminNavDefinition, "href" | "label" | "icon">>;
 };
 
-export function getAdminWorkspaceSections(pathname: string, role: AdminRole): AdminWorkspaceSections | null {
-  const active = getActiveAdminHeaderEntry(getAdminHeaderGroups(role), pathname);
+export function getAdminWorkspaceSections(pathname: string, role: AdminRole, searchParams?: AdminViewParams): AdminWorkspaceSections | null {
+  const active = getActiveAdminHeaderEntry(getAdminHeaderGroups(role), pathname, searchParams);
   if (!active) return null;
 
   const { item, children } = active;

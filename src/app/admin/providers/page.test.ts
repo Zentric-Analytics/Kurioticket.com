@@ -452,7 +452,7 @@ test("Referral date filter stays available without duplicate Providers tabs", ()
   assert.doesNotMatch(providersPage, /attributionEnvironment === "production"/);
   assert.doesNotMatch(referralPage, /summary\.environment === "production"/);
   assert.match(referralPage, /\{!embedded \? \(/);
-  assert.match(referralPage, /<SearchWorkspaceBackLink href="\/admin\/providers" label="Provider Health" \/>/);
+  assert.equal((referralPage.match(/<SearchWorkspaceBackLink href="\/admin\/searches\/activity" label="Search Records" \/>/g) ?? []).length, 3);
   assert.doesNotMatch(referralPage, /day window/);
   assert.doesNotMatch(referralWindowFilter, /Reporting window/);
   assert.match(referralWindowFilter, /<SearchMonitorSelect label="Date range" name="days"/);

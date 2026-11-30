@@ -27,7 +27,8 @@ const workspaces = [
   ["Platforms", "/admin/platform-health"],
   ["Settings", "/admin/settings"],
 ];
-const providerSections = ["Provider Management", "Provider Health", "Hotels", "Cars", "Provider Handoffs", "Referral Attribution"];
+const searchSections = ["Search Records", "Provider Handoffs", "Referral Attribution"];
+const providerSections = ["Provider Management", "Provider Health", "Hotels", "Cars"];
 const contentSections = ["Content Overview", "Homepage Destinations", "Homepage Fares", "Flight Routes", "Hotel Destinations", "FAQs"];
 const headerNavigation = page.getByRole("navigation", { name: "Admin navigation", exact: true });
 const navigationRegion = page.getByRole("region", { name: "Admin navigation links", exact: true });
@@ -166,7 +167,7 @@ try {
   checks.push("Navigated directly between all ten Admin workspaces through the shared header");
 
   for (const [path, workspace, labels, selected] of [
-    ["/admin/searches/example123", "Search Activity", ["Search Records"], "Search Records"],
+    ["/admin/searches/example123", "Search Activity", searchSections, "Search Records"],
     ["/admin/confirmed-trips/monitoring", "Trips", ["Trips Directory", "Trip Monitoring"], "Trip Monitoring"],
     ["/admin/support/example123", "Support", ["Support Tickets", "Deletion Requests"], "Support Tickets"],
     ["/admin/logs", "System", ["System Overview", "Audit Logs", "CMS Health", "Email Delivery"], "Audit Logs"],
@@ -192,14 +193,48 @@ try {
     ["Provider Health", "/admin/providers"],
     ["Hotels", "/admin/hotels"],
     ["Cars", "/admin/cars"],
-    ["Provider Handoffs", "/admin/redirects"],
-    ["Referral Attribution", "/admin/providers?view=attribution"],
   ]) {
     await providerSidebar.getByRole("link", { name: label, exact: true }).click();
     await waitForRoute(path);
     await checkHeader("Provider Management");
     await checkSidebar("Provider Management", providerSections, label);
   }
+  const filteredHealthPath = "/admin/providers?product=HOTEL";
+  await page.goto(root + filteredHealthPath, { waitUntil: "domcontentloaded" });
+  await checkHeader("Provider Management");
+  await checkSidebar("Provider Management", providerSections, "Provider Health");
+  await screenshot("provider-health-navbar-1280");
+  checks.push("Provider Management contains its original settings, Provider Health, Hotels and Cars");
+
+  await headerNavigation.getByRole("link", { name: "Search Activity", exact: true }).click();
+  await waitForRoute("/admin/searches/activity");
+  const searchSidebar = await checkSidebar("Search Activity", searchSections, "Search Records");
+  for (const [label, path] of [
+    ["Provider Handoffs", "/admin/redirects"],
+    ["Referral Attribution", "/admin/providers?view=attribution"],
+  ]) {
+    await searchSidebar.getByRole("link", { name: label, exact: true }).click();
+    await waitForRoute(path);
+    await checkHeader("Search Activity");
+    await checkSidebar("Search Activity", searchSections, label);
+  }
+  const documentTimeOrigin = await page.evaluate(() => performance.timeOrigin);
+  await page.evaluate(path => window.history.pushState(null, "", path), filteredHealthPath);
+  await waitForRoute(filteredHealthPath);
+  await checkHeader("Provider Management");
+  await checkSidebar("Provider Management", providerSections, "Provider Health");
+  await page.goBack({ waitUntil: "domcontentloaded" });
+  await waitForRoute("/admin/providers?view=attribution");
+  await checkHeader("Search Activity");
+  await checkSidebar("Search Activity", searchSections, "Referral Attribution");
+  assert.equal(await page.evaluate(() => performance.timeOrigin), documentTimeOrigin,
+    "Changing the provider view and restoring it on Back leaves the shared shell mounted");
+  checks.push("Query-only provider view changes update both navigation levels without a reload");
+
+  await searchSidebar.getByRole("link", { name: "Search Records", exact: true }).click();
+  await waitForRoute("/admin/searches/activity");
+  await checkHeader("Search Activity");
+  await checkSidebar("Search Activity", searchSections, "Search Records");
   for (const [path, selected] of [
     ["/admin/providers?view=attribution&days=30", "Referral Attribution"],
     ["/admin/referral-attribution?days=7", "Referral Attribution"],
@@ -207,15 +242,15 @@ try {
   ]) {
     const response = await page.goto(root + path, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200, path);
-    await checkHeader("Provider Management");
-    await checkSidebar("Provider Management", providerSections, selected);
+    await checkHeader("Search Activity");
+    await checkSidebar("Search Activity", searchSections, selected);
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(root + path);
-    await checkHeader("Provider Management");
-    await checkSidebar("Provider Management", providerSections, selected);
+    await checkHeader("Search Activity");
+    await checkSidebar("Search Activity", searchSections, selected);
   }
-  await screenshot("provider-handoffs-navbar-1280");
-  checks.push("Provider Management groups all five routes, retains filters across reload and highlights handoff detail");
+  await screenshot("search-activity-handoffs-navbar-1280");
+  checks.push("Search Activity retains subsection order and highlights handoff details and both attribution URLs across reloads");
 
   await headerNavigation.getByRole("link", { name: "Content", exact: true }).click();
   await waitForRoute("/admin/content");

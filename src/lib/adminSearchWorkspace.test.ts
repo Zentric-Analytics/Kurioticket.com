@@ -133,9 +133,13 @@ test("Search Activity filters use one consistent boxed dropdown treatment and ex
   assert.match(activity, /href=\{productHref\(raw, item\.value, range\)\}/);
 });
 
-test("Provider Management owns Provider Handoffs and their existing record and pagination links", () => {
-  const handoffs = getAdminNavForRole("ADMIN").filter(item => item.href === "/admin/redirects");
-  assert.deepEqual(handoffs.map(item => item.parentHref), ["/admin/provider-management"]);
+test("Search Activity owns Provider Handoffs and Referral Attribution at their existing URLs", () => {
+  const destinations = ["/admin/redirects", "/admin/providers?view=attribution"];
+  const links = getAdminNavForRole("ADMIN").filter(item => destinations.includes(item.href));
+  assert.deepEqual(links.map(item => [item.href, item.parentHref]), [
+    ["/admin/redirects", "/admin/searches/activity"],
+    ["/admin/providers?view=attribution", "/admin/searches/activity"],
+  ]);
   assert.doesNotMatch(redirects, /<SearchWorkspaceBackLink href="\/admin\/providers\?view=attribution" label="Provider reports"/);
   assert.match(redirects, /handoffDetailHref\(handoff\.id, handoff\.environment, scopedRaw\)/);
   assert.match(redirects, /handoffPreviousPageHref\(scopedRaw\)/);

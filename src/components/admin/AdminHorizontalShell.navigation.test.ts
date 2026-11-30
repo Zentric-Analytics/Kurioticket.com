@@ -46,31 +46,39 @@ test("selected workspaces use the public Hotel navbar palette and underline", ()
   assert.equal(functions.length, 2);
   type Groups = ReturnType<typeof getAdminHeaderGroups>;
   const exports: { render?: (props: { groups: Groups; pathname: string }) => ReactElement } = {};
+  let searchParams = new URLSearchParams();
   runInNewContext(
     ts.transpileModule(functions.map((node) => node.getText(document)).join("\n") + "\nexports.render = Navigation;", {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
     }).outputText,
     {
       exports, Link: "a", getActiveAdminHeaderEntry,
+      useSearchParams: () => searchParams,
       require: (name: string) => { assert.equal(name, "react/jsx-runtime"); return jsxRuntime; },
     },
   );
   assert.ok(exports.render);
   const groups = getAdminHeaderGroups("ADMIN", true);
-  for (const [pathname, activeHref, current] of [
+  for (const [url, activeHref, current] of [
     ["/admin", "/admin", "page"],
     ["/admin/users", "/admin/users", "page"],
     ["/admin/journeys/fixture", "/admin/users", "location"],
     ["/admin/searches/fixture", "/admin/searches/activity", "location"],
-    ["/admin/redirects/fixture", "/admin/provider-management", "location"],
+    ["/admin/redirects/fixture", "/admin/searches/activity", "location"],
+    ["/admin/providers?view=attribution&days=7", "/admin/searches/activity", "location"],
+    ["/admin/providers?product=HOTEL", "/admin/provider-management", "location"],
+    ["/admin/referral-attribution?days=7", "/admin/searches/activity", "location"],
     ["/admin/homepage-fares/routes", "/admin/content", "location"],
     ["/admin/settings", "/admin/settings", "page"],
   ]) {
+    const route = new URL(url, "https://admin.example.invalid");
+    const pathname = route.pathname;
+    searchParams = route.searchParams;
     const html = renderToStaticMarkup(exports.render({ groups, pathname }));
-    assert.equal((html.match(/<a\b/g) || []).length, 10, pathname);
-    assert.equal((html.match(/aria-current=/g) || []).length, 1, pathname);
-    assert.equal((html.match(/after:bg-\[#004BB8\]/g) || []).length, 1, pathname);
-    assert.ok(html.includes('href="' + activeHref + '" aria-current="' + current + '"'), pathname);
+    assert.equal((html.match(/<a\b/g) || []).length, 10, url);
+    assert.equal((html.match(/aria-current=/g) || []).length, 1, url);
+    assert.equal((html.match(/after:bg-\[#004BB8\]/g) || []).length, 1, url);
+    assert.ok(html.includes('href="' + activeHref + '" aria-current="' + current + '"'), url);
   }
 });
 
@@ -87,10 +95,10 @@ test("navigation keeps parent workspaces visible while child routes stay nested"
   assert.deepEqual(entries.map(({ item }) => item.label), ["Overview", "Users", "Search Activity", "Trips", "Support", "Provider Management", "Content", "System", "Platforms", "Settings"]);
   const searches = entries.find(({ item }) => item.href === "/admin/searches/activity");
   const providers = entries.find(({ item }) => item.href === "/admin/provider-management");
-  assert.deepEqual(searches?.children.map((item) => item.label), []);
+  assert.deepEqual(searches?.children.map((item) => item.label), ["Provider Handoffs", "Referral Attribution"]);
   assert.deepEqual(entries.find(({ item }) => item.href === "/admin/users")?.children.map(item => item.label), ["Online Users", "Device & Access", "Pages Visited", "Bot Management"]);
   assert.deepEqual(entries.find(({ item }) => item.href === "/admin/platform-health")?.children.map(item => item.label), ["Platform Metrics"]);
-  assert.deepEqual(providers?.children.map((item) => item.label), ["Provider Health", "Hotels", "Cars", "Provider Handoffs", "Referral Attribution"]);
+  assert.deepEqual(providers?.children.map((item) => item.label), ["Provider Health", "Hotels", "Cars"]);
   // Current dev intentionally hides Admin navigation from support roles.
   assert.deepEqual(getAdminHeaderGroups("SUPPORT"), []);
 });
@@ -124,7 +132,7 @@ test("global More sections dropdown is replaced with per-workspace navigation", 
   assert.doesNotMatch(shell, /function MoreAdminSections/);
   assert.doesNotMatch(shell, /getAdminMoreGroups/);
   assert.match(shell, /function WorkspaceSidebar/);
-  assert.match(shell, /getAdminWorkspaceSections\(pathname, role\)/);
+  assert.match(shell, /getAdminWorkspaceSections\(pathname, role, searchParams\)/);
   assert.match(shell, /<WorkspaceSidebar pathname=\{pathname\} role=\{role\}/);
   assert.match(shell, /isAdminWorkspaceSectionActive\(pathname, link\.href, searchParams\)/);
 });

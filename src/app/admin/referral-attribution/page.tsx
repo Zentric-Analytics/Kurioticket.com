@@ -22,7 +22,7 @@ async function AdminReferralAttributionPage({
   const auth = await requireAdminApiSession();
   if (auth.response) {
     return <section className="min-w-0 bg-white py-4">
-      {!embedded ? <SearchWorkspaceBackLink href="/admin/providers" label="Provider Health" /> : null}
+      {!embedded ? <SearchWorkspaceBackLink href="/admin/searches/activity" label="Search Records" /> : null}
       <AdminEmptyState title="Admin access required"
         message="Referral attribution is restricted to configured ADMIN accounts." />
     </section>;
@@ -34,7 +34,7 @@ async function AdminReferralAttributionPage({
   const days = parseAttributionDays(daysValue === "today" ? null : daysValue);
   if (days === null) {
     return <section className="min-w-0 bg-white py-4">
-      {!embedded ? <SearchWorkspaceBackLink href="/admin/providers" label="Provider Health" /> : null}
+      {!embedded ? <SearchWorkspaceBackLink href="/admin/searches/activity" label="Search Records" /> : null}
       <AdminEmptyState title="Invalid date window"
         message="Choose a reporting window from 1 to 90 days." />
     </section>;
@@ -47,7 +47,7 @@ async function AdminReferralAttributionPage({
     <section aria-label="Referral Attribution" className="w-full min-w-0 bg-white text-[#0F172A]">
       {!embedded ? (
         <div className="mb-4">
-          <SearchWorkspaceBackLink href="/admin/providers" label="Provider Health" />
+          <SearchWorkspaceBackLink href="/admin/searches/activity" label="Search Records" />
           <header className="border-b border-[#D8E1EC] pb-4 pt-1">
             <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-[#020617]">
               Referral Attribution

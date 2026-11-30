@@ -32,7 +32,8 @@ function HeaderNavLink({ item, pathname, selected }: { item: HeaderItem; pathnam
 }
 
 function Navigation({ groups, pathname }: { groups: HeaderGroup[]; pathname: string }) {
-  const activeHref = getActiveAdminHeaderEntry(groups, pathname)?.item.href;
+  const searchParams = useSearchParams();
+  const activeHref = getActiveAdminHeaderEntry(groups, pathname, searchParams)?.item.href;
   return (
     <nav aria-label="Admin navigation" className="flex w-max min-w-full flex-nowrap items-center justify-start gap-2 whitespace-nowrap lg:gap-1 xl:gap-2">
       {groups.flatMap(group => group.links).map(entry =>
@@ -44,7 +45,7 @@ function Navigation({ groups, pathname }: { groups: HeaderGroup[]; pathname: str
 
 function WorkspaceSidebar({ pathname, role }: { pathname: string; role: AdminRole }) {
   const searchParams = useSearchParams();
-  const sections = getAdminWorkspaceSections(pathname, role);
+  const sections = getAdminWorkspaceSections(pathname, role, searchParams);
   const title = sections?.label ?? "Workspace";
 
   return (
