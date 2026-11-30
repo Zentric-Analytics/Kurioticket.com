@@ -50,8 +50,8 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
         <div className="min-w-0">
           <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
           {searches ? (
-            <div role="region" aria-label="Platform search activity by application" tabIndex={0}
-              className="mt-0.5 w-full min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
+            <div role="region" aria-label="Platform search activity by application"
+              className="mt-0.5 w-full min-w-0">
               <OverviewDonut total={searches.combined.total} totalLabel="Total"
                 chartLink={{ href: searchInvestigationHref(window, "ALL"), label: "View search records by platform" }} segments={chartSegments} />
               {unverifiedSearches > 0 ? (
