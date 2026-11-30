@@ -258,7 +258,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
         {/* Visitor Activity remains date-sensitive; workloads are current status counts. */}
         <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-3">
           <AdminOverviewRangeSensitive fill>
-            <Section title="Visitor Activity" href="/admin/journeys" fill compact iconOnly>
+            <Section title="Visitor Activity" href="/admin/journeys" fill compact>
               <OverviewDonut total={visitorSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Events"
                 segments={visitorSegments} chartLink={{ href: "/admin/journeys", label: "View visitor activity" }} />
             </Section>
