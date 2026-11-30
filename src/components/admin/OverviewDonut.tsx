@@ -64,7 +64,7 @@ export function OverviewDonut({ total, totalLabel, chartLink, segments, suppleme
       {chartLink ? (
         <Link href={chartLink.href} prefetch={false}
           aria-label={chartLink.label + ": " + formattedTotal + " " + totalLabel.toLowerCase()}
-          className="focus-ring block shrink-0 rounded-lg transition hover:bg-slate-50 hover:ring-1 hover:ring-indigo-300">
+          className="block shrink-0 cursor-pointer rounded-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
           {ring}
         </Link>
       ) : ring}

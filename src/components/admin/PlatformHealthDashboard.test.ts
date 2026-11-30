@@ -87,6 +87,8 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />By Platform</);
     assert.match(overview, />By Performance</);
     assert.match(overview, />Provider Handoffs</);
+    assert.match(overview, /grid min-w-0 items-stretch gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3/);
+    assert.doesNotMatch(overview, /(?:border-[ltrb]|divide-[xy])(?:-|\s|")/);
     assert.match(overview, /aria-label="View search records by platform: 55 total"/);
     assert.match(overview, /aria-label="View search records by performance: 55 total"/);
     assert.match(overview, /aria-label="View provider handoffs: 9 recorded"/);
@@ -96,7 +98,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(overview, /Separate from website presence/);
     assert.match(overview, /aria-label="Platform search activity by application"/);
     assert.match(overview, /role="region"/);
-    assert.match(overview, /tabindex="0"/);
+    assert.doesNotMatch(overview, /tabindex="0"/);
     assert.doesNotMatch(overview, /overflow-x-auto/);
     assert.match(overview, /data-testid="overview-donut-ring"/);
     assert.equal((overview.match(/width="88" height="88"/g) || []).length, 3);

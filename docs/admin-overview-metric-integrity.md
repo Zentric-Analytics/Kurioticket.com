@@ -261,3 +261,11 @@ Keep the existing Visitor Activity card in its original Operations Snapshot posi
 ### Visitor Activity and combined Workload donuts
 
 Visitor Activity and Workload share a desktop row: Visitor Activity occupies one third and Workload two thirds, with responsive stacking. All three use the existing 88px accessible donut component. Visitor Activity retains the four consented action-event counts, the date-range loading boundary and the Journeys link. Its center is the sum of the displayed events, not a unique visitor, journey, or conversion count. The combined Workload has one general View details link to Support, with individually clickable Support and Account Deletion donuts. Support shows Open, Waiting on team and Waiting on user only (Active tickets); Account Deletion shows Pending, Ready for review and Completed only (Total shown, excluding cancelled requests). Their totals sum the displayed status counts; their current-state scope remains independent of the reporting date. All remaining sections, canonical reads, collection and backend logic are unchanged.
+
+### Donut interaction appearance
+
+All six linked Overview donuts retain native link navigation and the pointer cursor, without a hover background, rectangular border or shadow. Keyboard focus is indicated by a circular outline only when focus-visible. The By Platform region remains semantically labelled but no longer adds a redundant focusable container around its existing links. Sizes, values, legend links, destinations and the reporting window are unchanged.
+
+### Separation inside combined chart cards
+
+Search Activity and Workload use whitespace alone to separate adjacent chart groups: a 32px horizontal grid gap and a 12px vertical gap when groups stack. There are no internal divider lines, and the existing column breakpoints and responsive wrapping are preserved. The enclosing cards, header links, chart diameter, click behavior, metric typography, data and other Overview sections remain unchanged. No fixed heights are imposed; content can wrap at narrower viewports.

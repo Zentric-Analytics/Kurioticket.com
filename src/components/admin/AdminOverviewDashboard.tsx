@@ -265,7 +265,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
           </AdminOverviewRangeSensitive>
           <div className="min-w-0 lg:col-span-2">
             <Section title="Workload" href="/admin/support" fill compact>
-              <div className="grid min-w-0 items-start gap-2 sm:grid-cols-2">
+              <div className="grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2">
                 <div className="min-w-0">
                   <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Support</h3>
                   <OverviewDonut total={supportSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Active tickets"

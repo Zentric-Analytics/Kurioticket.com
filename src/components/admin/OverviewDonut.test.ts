@@ -86,3 +86,23 @@ test("large exact totals still fit the smaller donut center without truncating c
   assert.doesNotMatch(html, /truncate|overflow-hidden/);
   assert.doesNotMatch(html, /Breakdown unavailable/);
 });
+
+test("linked donuts use a pointer cursor without a hover box and retain circular keyboard focus", () => {
+  for (const total of [0, 5]) {
+    const html = renderToStaticMarkup(createElement(OverviewDonut, {
+      total, totalLabel: "Events",
+      segments: [{ label: "Search events", value: total, color: "#2563EB" }],
+      chartLink: { href: "/admin/journeys", label: "View visitor activity" },
+    }));
+    const link = html.match(/<a\b[^>]*>/)?.[0] ?? "";
+    assert.match(link, /href="\/admin\/journeys"/);
+    assert.ok(link.includes('aria-label="View visitor activity: ' + total + ' events"'));
+    assert.match(link, /cursor-pointer rounded-full outline-none/);
+    assert.match(link, /focus-visible:outline-solid/);
+    assert.match(link, /focus-visible:outline-2/);
+    assert.match(link, /focus-visible:outline-offset-2/);
+    assert.match(link, /focus-visible:outline-\[#004BB8\]/);
+    assert.doesNotMatch(link, /hover:|focus-ring|rounded-lg|tabindex="-1"/);
+    assert.match(html, /data-testid="overview-donut-ring"/);
+  }
+});
