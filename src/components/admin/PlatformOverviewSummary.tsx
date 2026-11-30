@@ -46,13 +46,13 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
         </Link>
       </div>
 
-      <div className="grid min-w-0 items-stretch gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3">
-        <div className="min-w-0">
+      <div className="grid min-w-0 grid-cols-1 gap-y-2">
+        <div className="min-w-0 lg:max-w-[50%]">
           <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
           {searches ? (
             <div role="region" aria-label="Platform search activity by application"
               className="mt-0.5 w-full min-w-0">
-              <OverviewDonut total={searches.combined.total} totalLabel="Total"
+              <OverviewDonut total={searches.combined.total} totalLabel="Total" legendPosition="below"
                 chartLink={{ href: searchInvestigationHref(window, "ALL"), label: "View search records by platform" }} segments={chartSegments} />
               {unverifiedSearches > 0 ? (
                 <p className="mt-1 text-xs leading-4 text-slate-600">
@@ -70,10 +70,10 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
             </p>
           )}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 lg:max-w-[50%]">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">By Performance</h3>
           {performance ? (
-            <OverviewDonut total={performance.total} totalLabel="Total"
+            <OverviewDonut total={performance.total} totalLabel="Total" legendPosition="below"
               chartLink={{ href: searchInvestigationHref(window, "ALL"), label: "View search records by performance" }} segments={[
               { label: "Successful", value: performance.success, color: "#16A34A" },
               { label: "Failed", value: performance.failed, color: "#DC2626" },
@@ -83,10 +83,11 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
             <p role="status" className="mt-1 text-sm text-slate-600">Search performance is unavailable.</p>
           )}
         </div>
-        <div className="min-w-0">
+        <hr className="border-0 border-t border-slate-200" />
+        <div className="min-w-0 lg:max-w-[50%]">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
           {handoffs ? (
-            <OverviewDonut total={handoffs.total} totalLabel="Recorded"
+            <OverviewDonut total={handoffs.total} totalLabel="Recorded" legendPosition="below"
               chartLink={{ href: handoffReturnHref({ from: window.from, to: window.to }), label: "View provider handoffs" }}
               segments={[
                 { label: "Flights", value: handoffs.flights, color: "#2563EB" },

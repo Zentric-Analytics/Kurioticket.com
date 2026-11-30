@@ -218,7 +218,7 @@ test("all recorded searches are separate from consented search events in one Sea
     assert.ok(platformSummary.includes('label: "' + label + '", value: performance.' + key), label);
   }
   assert.match(platformSummary, /searchInvestigationHref\(window, "ALL"\)/);
-  assert.match(platformSummary, /md:grid-cols-2 lg:grid-cols-3/);
+  assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.match(platformSummary, /bg-white p-1\.5 sm:p-2/);
   assert.match(platformSummary, /mb-0\.5 flex flex-wrap items-center justify-between gap-2/);
   assert.doesNotMatch(platformSummary, /Includes unattributed searches|success does not guarantee offers|partialWithResults|partialWithoutResults/);
@@ -402,7 +402,7 @@ test("no fake totals, old full-report panels, or hidden full diagnostics remain 
 
 test("the compact grid remains responsive without horizontal scrolling or cramped desktop cards", () => {
   assert.match(display, /grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2/);
-  assert.match(platformSummary, /grid min-w-0 items-stretch gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3/);
+  assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.match(display, /<div className="grid gap-1\.5">/);
   assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
   assert.match(display, /lg:col-span-2/);
@@ -561,18 +561,27 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("combined Overview chart groups use whitespace only without internal dividers", () => {
-  assert.match(platformSummary, /grid min-w-0 items-stretch gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3/);
+test("Search Activity stacks three left-aligned donuts with inline legends and a single handoff separator", () => {
+  assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   for (const title of ["By Platform", "By Performance", "Provider Handoffs"]) {
-    assert.match(platformSummary, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
+    assert.match(platformSummary, new RegExp('className="min-w-0 lg:max-w-\\[50%\\]">\\s*<h3[^>]*>' + title + '</h3>'));
   }
+  assert.equal((platformSummary.match(/legendPosition="below"/g) ?? []).length, 3);
+  assert.doesNotMatch(display, /legendPosition=/);
+  assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
+  assert.match(platformSummary, /<hr className="border-0 border-t border-slate-200" \/>\s*<div[^>]*>\s*<h3[^>]*>Provider Handoffs<\/h3>/);
+  assert.ok(platformSummary.indexOf(">By Platform</h3>") < platformSummary.indexOf(">By Performance</h3>"));
+  assert.ok(platformSummary.indexOf(">By Performance</h3>") < platformSummary.indexOf("<hr "));
+  assert.equal((platformSummary.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
+  assert.equal((platformSummary.match(/<section\b/g) ?? []).length, 1);
+});
+
+test("combined Workload chart groups still use whitespace only without internal dividers", () => {
   const workload = sectionSource("Workload");
   assert.match(workload, /grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2/);
   for (const title of ["Support", "Account Deletion"]) {
     assert.match(workload, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
   }
-  assert.doesNotMatch(platformSummary, /(?:border-[ltrb]|divide-[xy])(?:-|\s|")/);
   assert.doesNotMatch(workload, /(?:border-[ltrb]|divide-[xy])(?:-|\s|")/);
-  assert.equal((platformSummary.match(/<section\b/g) ?? []).length, 1);
   assert.equal((workload.match(/<Section\b/g) ?? []).length, 1);
 });

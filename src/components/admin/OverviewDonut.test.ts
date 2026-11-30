@@ -106,3 +106,20 @@ test("linked donuts use a pointer cursor without a hover box and retain circular
     assert.match(html, /data-testid="overview-donut-ring"/);
   }
 });
+
+test("below legend is opt-in, left aligned, inline and responsive without changing the 88px ring", () => {
+  const props = { total: 5, totalLabel: "Total", segments };
+  const side = renderToStaticMarkup(createElement(OverviewDonut, props));
+  assert.match(side, /class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"/);
+  assert.match(side, /class="space-y-0.5"/);
+  assert.doesNotMatch(side, /aria-hidden="true" class="mr-1"/);
+  const below = renderToStaticMarkup(createElement(OverviewDonut, { ...props, legendPosition: "below" }));
+  assert.match(below, /class="flex min-w-0 flex-col items-start gap-1"/);
+  assert.match(below, /class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0\.5"/);
+  assert.equal((below.match(/aria-hidden="true" class="mr-1">=<\/span>/g) ?? []).length, segments.length);
+  assert.ok(below.indexOf('data-testid="overview-donut-ring"') < below.indexOf('class="flex min-w-0 flex-wrap items-baseline'));
+  assert.match(below, /width="88" height="88"/);
+  assert.match(below, /data-donut-segment="Website"[^>]*stroke-dasharray="80 20"/);
+  assert.equal((below.match(/>0</g) ?? []).length, 2);
+  assert.doesNotMatch(below, /Breakdown unavailable|overflow-hidden|whitespace-nowrap/);
+});

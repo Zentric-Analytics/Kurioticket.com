@@ -88,8 +88,16 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />By Platform</);
     assert.match(overview, />By Performance</);
     assert.match(overview, />Provider Handoffs</);
-    assert.match(overview, /grid min-w-0 items-stretch gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3/);
-    assert.doesNotMatch(overview, /(?:border-[ltrb]|divide-[xy])(?:-|\s|")/);
+    assert.match(overview, /grid min-w-0 grid-cols-1 gap-y-2/);
+    assert.equal((overview.match(/class="min-w-0 lg:max-w-\[50%\]"/g) ?? []).length, 3);
+    assert.equal((overview.match(/class="flex min-w-0 flex-col items-start gap-1"/g) ?? []).length, 3);
+    assert.equal((overview.match(/class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0\.5"/g) ?? []).length, 3);
+    assert.equal((overview.match(/<hr\b/g) ?? []).length, 1);
+    assert.equal((overview.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
+    assert.match(overview, /<hr class="border-0 border-t border-slate-200"\/>/);
+    assert.ok(overview.indexOf(">By Platform</h3>") < overview.indexOf(">By Performance</h3>"));
+    assert.ok(overview.indexOf(">By Performance</h3>") < overview.indexOf("<hr "));
+    assert.ok(overview.indexOf("<hr ") < overview.indexOf(">Provider Handoffs</h3>"));
     assert.match(overview, /aria-label="View search records by platform: 55 total"/);
     assert.match(overview, /aria-label="View search records by performance: 55 total"/);
     assert.match(overview, /aria-label="View provider handoffs: 9 recorded"/);

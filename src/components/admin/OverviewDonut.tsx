@@ -10,14 +10,14 @@ type DonutSegment = {
 type SupplementaryMetric = { label: string; value: number };
 const numberFormat = new Intl.NumberFormat("en-US");
 
-function MetricRow({ label, value, color, labelContent }: DonutSegment | SupplementaryMetric & { color?: string; labelContent?: ReactNode }) {
+function MetricRow({ label, value, color, labelContent, inline = false }: SupplementaryMetric & { color?: string; labelContent?: ReactNode; inline?: boolean }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-2">
+    <div className={inline ? "flex min-w-0 max-w-full items-baseline gap-1" : "flex min-w-0 items-baseline justify-between gap-2"}>
       <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-slate-600">
         {color && <span aria-hidden="true" className="inline-block size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: color }} />}
         <span className="min-w-0 break-words">{labelContent ?? label}</span>
       </dt>
-      <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-slate-950">{numberFormat.format(value)}</dd>
+      <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-slate-950">{inline && <span aria-hidden="true" className="mr-1">=</span>}{numberFormat.format(value)}</dd>
     </div>
   );
 }
@@ -25,13 +25,15 @@ function MetricRow({ label, value, color, labelContent }: DonutSegment | Supplem
 /** A display-only chart over the existing canonical totals. Keep the chart at
  * 88px, let the legend wrap on narrow cards, and never scale a partial or
  * inconsistent breakdown into a misleading full ring. */
-export function OverviewDonut({ total, totalLabel, chartLink, segments, supplementary = [] }: {
+export function OverviewDonut({ total, totalLabel, chartLink, segments, supplementary = [], legendPosition = "side" }: {
   total: number;
   totalLabel: string;
   chartLink?: { href: string; label: string };
   segments: readonly DonutSegment[];
   supplementary?: readonly SupplementaryMetric[];
+  legendPosition?: "side" | "below";
 }) {
+  const below = legendPosition === "below";
   const valid = Number.isSafeInteger(total) && total >= 0
     && segments.every(item => Number.isSafeInteger(item.value) && item.value >= 0)
     && segments.reduce((sum, item) => sum + item.value, 0) === total;
@@ -60,7 +62,7 @@ export function OverviewDonut({ total, totalLabel, chartLink, segments, suppleme
     </div>
   );
   return (
-    <div data-testid="overview-donut" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+    <div data-testid="overview-donut" className={below ? "flex min-w-0 flex-col items-start gap-1" : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"}>
       {chartLink ? (
         <Link href={chartLink.href} prefetch={false}
           aria-label={chartLink.label + ": " + formattedTotal + " " + totalLabel.toLowerCase()}
@@ -68,9 +70,9 @@ export function OverviewDonut({ total, totalLabel, chartLink, segments, suppleme
           {ring}
         </Link>
       ) : ring}
-      <div className="min-w-0 flex-[1_1_8rem]">
-        <dl className="space-y-0.5">
-          {segments.map(segment => <MetricRow key={segment.label} {...segment} />)}
+      <div className={below ? "min-w-0 max-w-full" : "min-w-0 flex-[1_1_8rem]"}>
+        <dl className={below ? "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5" : "space-y-0.5"}>
+          {segments.map(segment => <MetricRow key={segment.label} {...segment} inline={below} />)}
         </dl>
         {supplementary.length > 0 && (
           <dl className="mt-1 space-y-0.5 border-t border-slate-200 pt-1">
