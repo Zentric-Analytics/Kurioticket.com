@@ -218,17 +218,21 @@ try {
     await checkHeader("Search Activity");
     await checkSidebar("Search Activity", searchSections, label);
   }
+  const filteredHealthLink = page.getByRole("link", { name: "Open filtered Provider Health in fixture", exact: true });
+  await expect(filteredHealthLink).toHaveAttribute("data-qa-hydrated", "true");
   const documentTimeOrigin = await page.evaluate(() => performance.timeOrigin);
-  await page.evaluate(path => window.history.pushState(null, "", path), filteredHealthPath);
+  await filteredHealthLink.click();
   await waitForRoute(filteredHealthPath);
   await checkHeader("Provider Management");
   await checkSidebar("Provider Management", providerSections, "Provider Health");
+  assert.equal(await page.evaluate(() => performance.timeOrigin), documentTimeOrigin,
+    "Switching provider views does not reload the document");
   await page.goBack({ waitUntil: "domcontentloaded" });
   await waitForRoute("/admin/providers?view=attribution");
   await checkHeader("Search Activity");
   await checkSidebar("Search Activity", searchSections, "Referral Attribution");
   assert.equal(await page.evaluate(() => performance.timeOrigin), documentTimeOrigin,
-    "Changing the provider view and restoring it on Back leaves the shared shell mounted");
+    "Returning to attribution does not reload the document");
   checks.push("Query-only provider view changes update both navigation levels without a reload");
 
   await searchSidebar.getByRole("link", { name: "Search Records", exact: true }).click();
