@@ -48,7 +48,7 @@ test("the single reporting filter precedes the two top Overview cards", () => {
   assert.doesNotMatch(display, /<AdminOverviewRangeSelect/);
 });
 
-test("Operations Snapshot retains accounts and visitor metrics without duplicating top handoffs", () => {
+test("Operations Snapshot retains account metrics without visitor activity or duplicate top handoffs", () => {
   const snapshot = display.slice(display.indexOf('aria-label="Operations Snapshot"'), display.indexOf("<AdminOverviewSecondary system={system} activity={activity} />"));
   const accountGroup = snapshot.slice(snapshot.indexOf('aria-label="Account snapshot"'));
   for (const [label, value] of [
@@ -64,7 +64,7 @@ test("Operations Snapshot retains accounts and visitor metrics without duplicati
   assert.doesNotMatch(snapshot, /<SnapshotLink href="\/admin\/users" label="Online Users"/);
   assert.match(snapshot, /aria-label="Account snapshot" className="grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2"/);
   assert.doesNotMatch(snapshot, /label="Recorded searches"|label="Customer journeys"/);
-  assert.match(snapshot, /<Section title="Visitor Activity"/);
+  assert.doesNotMatch(snapshot, /<Section title="Visitor Activity"/);
   assert.doesNotMatch(snapshot, /<Section title="Provider Handoffs"/);
 });
 
@@ -173,16 +173,13 @@ test("Attention Required separates actionable conditions from setup and waiting 
   assert.doesNotMatch(display, /deletionAttention = data\\.deletions\\.pending/);
 });
 
-test("visitor cards display exactly four real consented action-event counts", () => {
-  const visitor = sectionSource("Visitor Activity");
-  for (const stage of ["SEARCH_COMPLETED", "RESULTS_VIEWED", "OFFER_SELECTED", "PROVIDER_HANDOFF_STARTED"]) {
-    assert.match(visitor, new RegExp("stages\\." + stage + "\\.events"));
-  }
-  assert.equal((visitor.match(/<MiniMetric /g) ?? []).length, 4);
-  assert.doesNotMatch(visitor, /Events can repeat/);
-  assert.doesNotMatch(visitor, /Handoffs are not confirmed bookings/);
-  assert.doesNotMatch(visitor, /\.journeys\}/);
-  assert.match(visitor, /href="\/admin\/journeys"/);
+test("Visitor Activity is removed from Overview only; the detailed journey route and reporting service remain", () => {
+  assert.doesNotMatch(dashboard, /Visitor Activity|data\.journeys\.stages|stages\.(SEARCH_COMPLETED|RESULTS_VIEWED|OFFER_SELECTED|PROVIDER_HANDOFF_STARTED)/);
+  assert.doesNotMatch(dashboard, /label="Search events"|label="Results views"|label="Offer selections"|label="Provider handoffs"/);
+  assert.ok(existsSync("src/app/admin/journeys/page.tsx"));
+  assert.match(service, /journeys\.status !== "ok" \|\| !providers/);
+  assert.match(dashboard, /operationalHandoffs\.total/);
+  assert.match(page, /overview\.data\.journeys\.operationalSearches/);
 });
 
 test("all recorded searches are separate from consented search events in one Search Activity card", () => {
@@ -245,26 +242,19 @@ test("complete provider diagnostics remain on the linked Providers page", () => 
   assert.doesNotMatch(dashboard, /errorMessage/);
 });
 
-test("Preview places top search and handoff summaries before Attention Required and preserves the Visitor Activity row", () => {
+test("Preview places top search and handoff summaries before Attention Required and workloads without an empty visitor row", () => {
   const snapshot = display.slice(display.indexOf('aria-label="Operations Snapshot"'), display.indexOf("<AdminOverviewSecondary system={system} activity={activity} />"));
-  const activityPair = snapshot.indexOf("{/* Visitor Activity remains in its existing row until the next Overview update. */}");
   const attentionPair = snapshot.indexOf("{/* Account and live activity totals sit beside Attention Required, not above it. */}");
-  const workPair = snapshot.indexOf('<Section title="Support Workload"');
-  assert.ok(attentionPair >= 0 && activityPair > attentionPair && workPair > activityPair);
-  const activity = snapshot.slice(activityPair, workPair);
-  assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
-  assert.match(activity, /<Section title="Visitor Activity"/);
-  assert.doesNotMatch(activity, /<Section title="Provider Handoffs"/);
-  assert.equal((activity.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 1);
-  assert.ok(page.indexOf("<ProviderHandoffsSummary") < page.indexOf("<AdminOverviewDashboard"));
-  const attention = snapshot.slice(attentionPair, activityPair);
+  const workPair = snapshot.indexOf('<div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">');
+  assert.ok(attentionPair >= 0 && workPair > attentionPair);
+  const attention = snapshot.slice(attentionPair, workPair);
   assert.match(attention, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
-  assert.ok(attention.indexOf('aria-label="Attention Required"') < attention.indexOf('aria-label="Account snapshot"'));
   assert.equal((attention.match(/<SnapshotLink /g) ?? []).length, 3);
-  for (const title of ["Support Workload", "Deletion Workload"]) {
-    assert.ok(snapshot.includes('<Section title="' + title + '"'), title);
-  }
-  assert.doesNotMatch(display, /<Section title="Search Performance"/);
+  assert.ok(attention.indexOf('aria-label="Attention Required"') < attention.indexOf('aria-label="Account snapshot"'));
+  assert.equal((snapshot.match(/grid min-w-0 items-stretch gap-3 lg:grid-cols-2/g) ?? []).length, 1);
+  assert.match(snapshot.slice(workPair), /<Section title="Support Workload"[\s\S]*<Section title="Deletion Workload"/);
+  assert.ok(page.indexOf("<ProviderHandoffsSummary") < page.indexOf("<AdminOverviewDashboard"));
+  assert.doesNotMatch(display, /<Section title="(?:Visitor Activity|Provider Handoffs|Search Performance)"/);
   assert.doesNotMatch(display, /overflow-x-auto|overflow-x-scroll|whitespace-nowrap/);
 });
 
@@ -332,7 +322,6 @@ test("all summary destinations have actual administrator pages", () => {
   const destinations = [
     "/admin/users",
     "/admin/searches/activity",
-    "/admin/journeys",
     "/admin/redirects",
     "/admin/providers",
     "/admin/support",
@@ -369,7 +358,6 @@ test("the compact grid remains responsive without horizontal scrolling or crampe
   assert.match(page, /items-stretch gap-3 lg:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]/);
   assert.match(display, /<div className="grid gap-1\.5">/);
   assert.match(display, /grid min-w-0 items-start gap-3 lg:grid-cols-2/);
-  assert.match(dashboard, /grid grid-cols-2 gap-1\.5/);
   assert.match(dashboard, /grid grid-cols-3 gap-1\.5/);
   assert.match(dashboard, /flex flex-wrap items-center justify-between gap-2/);
   assert.doesNotMatch(dashboard, /overflow-x-auto|overflow-x-scroll|whitespace-nowrap/);
@@ -405,16 +393,15 @@ test("changing reporting ranges consistently exposes a shared loading indicator"
   assert.match(controls, /setFailedPeriod\(requestedPeriod\)/);
 });
 
-test("loading state covers platform, search performance, visitor and handoff metrics", () => {
+test("loading state covers platform, search performance and handoff metrics", () => {
   assert.match(controls, /export function AdminOverviewRangeSensitive/);
   assert.match(controls, /data-range-updating=\{updating \? "true" : "false"\}/);
   assert.match(controls, /inert=\{updating\}/);
   assert.match(controls, /motion-safe:animate-pulse/);
-  assert.equal((display.match(/<AdminOverviewRangeSensitive(?: fill)?>/g) ?? []).length, 1);
+  assert.equal((display.match(/<AdminOverviewRangeSensitive(?: fill)?>/g) ?? []).length, 0);
   assert.equal((page.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 2);
   assert.match(page, /<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
   assert.match(page, /<AdminOverviewRangeSensitive fill>\s*<ProviderHandoffsSummary/);
-  assert.match(display, /<AdminOverviewRangeSensitive fill>\s*<Section title="Visitor Activity"/);
   for (const title of ["Support Workload", "Deletion Workload"]) {
     assert.doesNotMatch(display, new RegExp('<AdminOverviewRangeSensitive fill>\\s*<Section title="' + title + '"'));
   }

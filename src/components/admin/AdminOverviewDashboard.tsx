@@ -15,7 +15,6 @@ import {
 
 import { ActivityDataInfo } from "@/components/admin/ActivityDataInfo";
 import { OverviewDonut } from "./OverviewDonut";
-import { AdminOverviewRangeSensitive } from "@/components/admin/AdminOverviewControls";
 import { OnlineUsersValue } from "@/components/admin/OnlineUsersValue";
 import { ActiveBotValue } from "@/components/admin/ActiveBotValue";
 import { summarizeAttentionRequired, summarizePlatformIncidents } from "@/lib/adminAttentionRequired";
@@ -237,7 +236,6 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
   activity: AuditActivity;
   incidents: AdminAlertSnapshot | null;
 }) {
-  const stages = data.journeys.stages;
   const attention = summarizeAttentionRequired(data);
   const platformIssues = incidents ? summarizePlatformIncidents(incidents.alerts) : null;
 
@@ -280,20 +278,6 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
               />
             </div>
           </div>
-        </div>
-
-        {/* Visitor Activity remains in its existing row until the next Overview update. */}
-        <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
-          <AdminOverviewRangeSensitive fill>
-            <Section title="Visitor Activity" href="/admin/journeys">
-              <div className="grid grid-cols-2 gap-1.5">
-                <MiniMetric label="Search events" value={stages.SEARCH_COMPLETED.events} />
-                <MiniMetric label="Results views" value={stages.RESULTS_VIEWED.events} />
-                <MiniMetric label="Offer selections" value={stages.OFFER_SELECTED.events} />
-                <MiniMetric label="Provider handoffs" value={stages.PROVIDER_HANDOFF_STARTED.events} />
-              </div>
-            </Section>
-          </AdminOverviewRangeSensitive>
         </div>
 
         <div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
