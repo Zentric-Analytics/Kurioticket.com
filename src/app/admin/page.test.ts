@@ -6,6 +6,7 @@ import { overviewPeriodHref, resolveOverviewRange } from "@/lib/adminOverviewRan
 
 const page = readFileSync("src/app/admin/page.tsx", "utf8");
 const dashboard = readFileSync("src/components/admin/AdminOverviewDashboard.tsx", "utf8");
+const platformSummary = readFileSync("src/components/admin/PlatformOverviewSummary.tsx", "utf8");
 const controls = readFileSync("src/components/admin/AdminOverviewControls.tsx", "utf8");
 const service = readFileSync("src/services/adminOverviewService.ts", "utf8");
 const providersPage = readFileSync("src/app/admin/providers/page.tsx", "utf8");
@@ -14,7 +15,7 @@ const adminData = readFileSync("src/lib/admin-data.ts", "utf8");
 const display = dashboard.slice(dashboard.indexOf("export function AdminOverviewDashboard("));
 
 function sectionSource(title: string): string {
-  const source = title === "Search Performance" ? dashboard : display;
+  const source = title === "Provider Handoffs" ? dashboard : display;
   const start = source.indexOf('<Section title="' + title + '"');
   assert.ok(start >= 0, title + " section must exist");
   const end = source.indexOf("</Section>", start);
@@ -37,16 +38,17 @@ test("Overview continues to use canonical authenticated, real data services", ()
   assert.match(service, /journeys\.status !== "ok" \|\| !providers/);
 });
 
-test("the single reporting filter precedes both Overview reports", () => {
+test("the single reporting filter precedes the two top Overview cards", () => {
   const selectors = Array.from(page.matchAll(/<AdminOverviewRangeSelect\b/g));
   assert.equal(selectors.length, 1);
   assert.ok(selectors[0].index < page.indexOf("<PlatformOverviewSummary"));
-  assert.ok(page.indexOf("<PlatformOverviewSummary") < page.indexOf("<SearchPerformanceSummary"));
-  assert.ok(page.indexOf("<SearchPerformanceSummary") < page.indexOf("<AdminOverviewDashboard"));
+  assert.ok(page.indexOf("<PlatformOverviewSummary") < page.indexOf("<ProviderHandoffsSummary"));
+  assert.ok(page.indexOf("<ProviderHandoffsSummary") < page.indexOf("<AdminOverviewDashboard"));
+  assert.match(page, /performance=\{overview\.status === "ok" \? overview\.data\.journeys\.operationalSearches : null\}/);
   assert.doesNotMatch(display, /<AdminOverviewRangeSelect/);
 });
 
-test("Operations Snapshot includes handoffs and visitor metrics without the removed headline cards", () => {
+test("Operations Snapshot retains accounts and visitor metrics without duplicating top handoffs", () => {
   const snapshot = display.slice(display.indexOf('aria-label="Operations Snapshot"'), display.indexOf("<AdminOverviewSecondary system={system} activity={activity} />"));
   const accountGroup = snapshot.slice(snapshot.indexOf('aria-label="Account snapshot"'));
   for (const [label, value] of [
@@ -63,7 +65,7 @@ test("Operations Snapshot includes handoffs and visitor metrics without the remo
   assert.match(snapshot, /aria-label="Account snapshot" className="grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2"/);
   assert.doesNotMatch(snapshot, /label="Recorded searches"|label="Customer journeys"/);
   assert.match(snapshot, /<Section title="Visitor Activity"/);
-  assert.match(snapshot, /<Section title="Provider Handoffs"/);
+  assert.doesNotMatch(snapshot, /<Section title="Provider Handoffs"/);
 });
 
 test("Operations Snapshot account metrics stack in two rows beside Attention Required", async () => {
@@ -183,39 +185,34 @@ test("visitor cards display exactly four real consented action-event counts", ()
   assert.match(visitor, /href="\/admin\/journeys"/);
 });
 
-test("all recorded searches are separate from consented search events", () => {
-  const search = sectionSource("Search Performance");
-  assert.match(search, /<OverviewDonut total=\{data\.journeys\.operationalSearches\.total\} totalLabel="Total"/);
+test("all recorded searches are separate from consented search events in one Search Activity card", () => {
+  assert.match(platformSummary, />Search Activity<\/h2>/);
+  assert.match(platformSummary, />By Platform<\/h3>/);
+  assert.match(platformSummary, />By Performance<\/h3>/);
+  assert.equal((platformSummary.match(/<OverviewDonut /g) ?? []).length, 2);
+  assert.equal((platformSummary.match(/View details <ArrowUpRight/g) ?? []).length, 1);
+  assert.match(platformSummary, /<OverviewDonut total=\{performance\.total\} totalLabel="Total"/);
   for (const [label, key] of [
     ["Successful", "success"], ["Failed", "failed"], ["Partial", "partial"],
   ]) {
-    assert.ok(search.includes('label: "' + label + '", value: data.journeys.operationalSearches.' + key), label);
+    assert.ok(platformSummary.includes('label: "' + label + '", value: performance.' + key), label);
   }
-  assert.match(search, /fill compact>/);
-  assert.doesNotMatch(search, /<MiniMetric /);
-  assert.doesNotMatch(search, /Includes unattributed searches/);
-  assert.doesNotMatch(search, /success does not guarantee offers/);
-  assert.match(search, /href="\/admin\/searches\/activity"/);
-  assert.doesNotMatch(search, /partialWithResults|partialWithoutResults/);
+  assert.match(platformSummary, /searchInvestigationHref\(window, "ALL"\)/);
+  assert.match(platformSummary, /sm:grid-cols-2/);
+  assert.doesNotMatch(platformSummary, /Includes unattributed searches|success does not guarantee offers|partialWithResults|partialWithoutResults/);
   assert.match(readFileSync("src/app/admin/searches/activity/page.tsx", "utf8"), /AdminPageShell/);
 });
 
-test("provider handoffs remain recorded redirects, never confirmed bookings", () => {
+test("provider handoffs remain recorded redirects with only the product breakdown shown at the top", () => {
   const handoffs = sectionSource("Provider Handoffs");
-  assert.match(handoffs, /operationalHandoffs\.total/);
-  assert.match(handoffs, /operationalHandoffs\.inConsentedJourneys/);
-  assert.match(handoffs, /operationalHandoffs\.withoutVisitorIdentity/);
-  assert.match(handoffs, /operationalHandoffs\.flights/);
-  assert.match(handoffs, /operationalHandoffs\.hotels/);
-  assert.match(handoffs, /label: "Without visitor identity"/);
-  assert.match(handoffs, /label: "In consented journeys"/);
-  assert.match(handoffs, /operationalHandoffs\.cars/);
+  for (const key of ["total", "flights", "hotels", "cars"]) {
+    assert.ok(handoffs.includes("operationalHandoffs." + key), key);
+  }
   assert.match(handoffs, /<OverviewDonut total=\{data\.journeys\.operationalHandoffs\.total\} totalLabel="Recorded"/);
-  assert.match(handoffs, /href="\/admin\/redirects" compact>/);
-  assert.match(handoffs, /supplementary=\{\[/);
-  assert.doesNotMatch(handoffs, /Redirects are not bookings|Unattributed|Recorded outbound redirects/);
-  assert.match(handoffs, /href="\/admin\/redirects"/);
-  assert.doesNotMatch(handoffs, /<MiniMetric /);
+  assert.match(handoffs, /href="\/admin\/redirects" fill compact iconOnly>/);
+  assert.doesNotMatch(handoffs, /supplementary=|inConsentedJourneys|withoutVisitorIdentity|In consented journeys|Without visitor identity|<MiniMetric /);
+  assert.match(handoffs, /Provider handoffs are unavailable/);
+  assert.match(page, /<ProviderHandoffsSummary data=\{overview\.status === "ok" \? overview\.data : null\}/);
   const contract = readFileSync("src/services/adminJourneyCore.ts", "utf8");
   assert.match(contract, /totalRedirects !== inConsentedJourneys \+ outsideConsentedJourneys/);
   assert.match(contract, /r\."type"::text = 'FLIGHT'/);
@@ -248,16 +245,18 @@ test("complete provider diagnostics remain on the linked Providers page", () => 
   assert.doesNotMatch(dashboard, /errorMessage/);
 });
 
-test("Preview places Attention Required and accounts before Visitor Activity and Provider Handoffs", () => {
+test("Preview places top search and handoff summaries before Attention Required and preserves the Visitor Activity row", () => {
   const snapshot = display.slice(display.indexOf('aria-label="Operations Snapshot"'), display.indexOf("<AdminOverviewSecondary system={system} activity={activity} />"));
-  const activityPair = snapshot.indexOf("{/* Customer activity and actual outbound provider handoffs share the snapshot row. */}");
+  const activityPair = snapshot.indexOf("{/* Visitor Activity remains in its existing row until the next Overview update. */}");
   const attentionPair = snapshot.indexOf("{/* Account and live activity totals sit beside Attention Required, not above it. */}");
   const workPair = snapshot.indexOf('<Section title="Support Workload"');
   assert.ok(attentionPair >= 0 && activityPair > attentionPair && workPair > activityPair);
   const activity = snapshot.slice(activityPair, workPair);
   assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
-  assert.ok(activity.indexOf('<Section title="Visitor Activity"') < activity.indexOf('<Section title="Provider Handoffs"'));
-  assert.equal((activity.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 2);
+  assert.match(activity, /<Section title="Visitor Activity"/);
+  assert.doesNotMatch(activity, /<Section title="Provider Handoffs"/);
+  assert.equal((activity.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 1);
+  assert.ok(page.indexOf("<ProviderHandoffsSummary") < page.indexOf("<AdminOverviewDashboard"));
   const attention = snapshot.slice(attentionPair, activityPair);
   assert.match(attention, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
   assert.ok(attention.indexOf('aria-label="Attention Required"') < attention.indexOf('aria-label="Account snapshot"'));
@@ -343,7 +342,13 @@ test("all summary destinations have actual administrator pages", () => {
   ];
   for (const href of destinations) {
     assert.ok(existsSync("src/app" + href + "/page.tsx"), href + " destination must exist");
-    assert.ok(dashboard.includes('href="' + href + '"'), href + " must be linked from Overview");
+    if (href === "/admin/searches/activity") {
+      const links = readFileSync("src/lib/platformHealthPresentation.ts", "utf8");
+      assert.match(links, /return "\/admin\/searches\/activity\?"/);
+      assert.match(platformSummary, /href=\{searchInvestigationHref\(window, "ALL"\)\}/);
+    } else {
+      assert.ok(dashboard.includes('href="' + href + '"'), href + " must be linked from Overview");
+    }
   }
   assert.match(dashboard, /aria-label=\{"View " \+ title \+ " details"\}/);
   assert.match(dashboard, /focus-ring/);
@@ -361,7 +366,7 @@ test("no fake totals, old full-report panels, or hidden full diagnostics remain 
 
 test("the compact grid remains responsive without horizontal scrolling or cramped desktop cards", () => {
   assert.match(display, /grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2/);
-  assert.match(page, /items-stretch gap-3 lg:grid-cols-2/);
+  assert.match(page, /items-stretch gap-3 lg:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]/);
   assert.match(display, /<div className="grid gap-1\.5">/);
   assert.match(display, /grid min-w-0 items-start gap-3 lg:grid-cols-2/);
   assert.match(dashboard, /grid grid-cols-2 gap-1\.5/);
@@ -405,17 +410,17 @@ test("loading state covers platform, search performance, visitor and handoff met
   assert.match(controls, /data-range-updating=\{updating \? "true" : "false"\}/);
   assert.match(controls, /inert=\{updating\}/);
   assert.match(controls, /motion-safe:animate-pulse/);
-  assert.equal((display.match(/<AdminOverviewRangeSensitive(?: fill)?>/g) ?? []).length, 2);
+  assert.equal((display.match(/<AdminOverviewRangeSensitive(?: fill)?>/g) ?? []).length, 1);
+  assert.equal((page.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 2);
   assert.match(page, /<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
-  assert.match(page, /<AdminOverviewRangeSensitive fill>\s*<SearchPerformanceSummary/);
-  for (const title of ["Visitor Activity", "Provider Handoffs"]) {
-    assert.match(display, new RegExp('<AdminOverviewRangeSensitive fill>\\s*<Section title="' + title + '"'));
-  }
+  assert.match(page, /<AdminOverviewRangeSensitive fill>\s*<ProviderHandoffsSummary/);
+  assert.match(display, /<AdminOverviewRangeSensitive fill>\s*<Section title="Visitor Activity"/);
   for (const title of ["Support Workload", "Deletion Workload"]) {
     assert.doesNotMatch(display, new RegExp('<AdminOverviewRangeSensitive fill>\\s*<Section title="' + title + '"'));
   }
   assert.doesNotMatch(display, /<AdminOverviewRangeSensitive fill>\s*<SnapshotLink/);
-  assert.match(page, /Search performance is unavailable/);
+  assert.match(platformSummary, /Search performance is unavailable/);
+  assert.match(dashboard, /Provider handoffs are unavailable/);
 });
 
 test("reporting presets and custom UTC dates resolve to their exact bounds", () => {

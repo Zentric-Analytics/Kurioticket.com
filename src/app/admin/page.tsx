@@ -1,7 +1,7 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { redirect } from "next/navigation";
 import { AdminPageShell, AdminSectionCard } from "@/components/admin/AdminPageShell";
-import { AdminOverviewDashboard, AdminOverviewSecondary, SearchPerformanceSummary } from "@/components/admin/AdminOverviewDashboard";
+import { AdminOverviewDashboard, AdminOverviewSecondary, ProviderHandoffsSummary } from "@/components/admin/AdminOverviewDashboard";
 import {
   AdminOverviewAutoRefresh,
   AdminOverviewRangeSelect,
@@ -66,20 +66,13 @@ async function AdminPage({ searchParams }: PageProps) {
               Choose valid dates within a 90-day range. Showing today in {timeZoneLabel}.
             </p>
           ) : null}
-          <div className="mb-3 grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
+          <div className="mb-3 grid min-w-0 items-stretch gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <AdminOverviewRangeSensitive fill>
-              <PlatformOverviewSummary data={platform} />
+              <PlatformOverviewSummary data={platform} performance={overview.status === "ok" ? overview.data.journeys.operationalSearches : null} />
             </AdminOverviewRangeSensitive>
-            {overview.status === "ok" ? (
-              <AdminOverviewRangeSensitive fill>
-                <SearchPerformanceSummary data={overview.data} />
-              </AdminOverviewRangeSensitive>
-            ) : (
-              <section role="status" className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-                <h2 className="text-[15px] font-semibold text-slate-950">Search Performance</h2>
-                <p className="mt-2 text-sm text-slate-600">Search performance is unavailable.</p>
-              </section>
-            )}
+            <AdminOverviewRangeSensitive fill>
+              <ProviderHandoffsSummary data={overview.status === "ok" ? overview.data : null} />
+            </AdminOverviewRangeSensitive>
           </div>
           {overview.status === "ok" ? (
             <AdminOverviewDashboard data={overview.data} system={system} activity={activity} incidents={incidents} />
