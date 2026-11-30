@@ -44,6 +44,7 @@ function Section({
   action,
   fill = false,
   compact = false,
+  iconOnly = false,
 }: {
   title: string;
   href: string;
@@ -52,6 +53,7 @@ function Section({
   action?: React.ReactNode;
   fill?: boolean;
   compact?: boolean;
+  iconOnly?: boolean;
 }) {
   return (
     <section aria-label={title} className={(compact
@@ -64,8 +66,8 @@ function Section({
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {action}
-          <Link href={href} className="focus-ring inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline" aria-label={"View " + title + " details"}>
-            View details <ArrowUpRight size={14} aria-hidden="true" />
+          <Link href={href} className={"focus-ring inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline" + (iconOnly ? " min-h-6 min-w-6 justify-center" : "")} aria-label={"View " + title + " details"}>
+            {iconOnly ? null : "View details "}<ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         </div>
       </div>
@@ -213,14 +215,18 @@ export function AdminOverviewSecondary({ system, activity }: { system: SystemSta
 }
 
 
-export function SearchPerformanceSummary({ data }: { data: OverviewData }) {
+export function ProviderHandoffsSummary({ data }: { data: OverviewData | null }) {
   return (
-    <Section title="Search Performance" href="/admin/searches/activity" fill compact>
-      <OverviewDonut total={data.journeys.operationalSearches.total} totalLabel="Total" segments={[
-        { label: "Successful", value: data.journeys.operationalSearches.success, color: "#16A34A" },
-        { label: "Failed", value: data.journeys.operationalSearches.failed, color: "#DC2626" },
-        { label: "Partial", value: data.journeys.operationalSearches.partial, color: "#EAB308" },
-      ]} />
+    <Section title="Provider Handoffs" href="/admin/redirects" fill compact iconOnly>
+      {data ? (
+        <OverviewDonut total={data.journeys.operationalHandoffs.total} totalLabel="Recorded" segments={[
+          { label: "Flights", value: data.journeys.operationalHandoffs.flights, color: "#2563EB" },
+          { label: "Hotels", value: data.journeys.operationalHandoffs.hotels, color: "#8B5CF6" },
+          { label: "Cars", value: data.journeys.operationalHandoffs.cars, color: "#0891B2" },
+        ]} />
+      ) : (
+        <p role="status" className="mt-1 text-sm text-slate-600">Provider handoffs are unavailable.</p>
+      )}
     </Section>
   );
 }
@@ -276,7 +282,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
           </div>
         </div>
 
-        {/* Customer activity and actual outbound provider handoffs share the snapshot row. */}
+        {/* Visitor Activity remains in its existing row until the next Overview update. */}
         <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
           <AdminOverviewRangeSensitive fill>
             <Section title="Visitor Activity" href="/admin/journeys">
@@ -286,18 +292,6 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
                 <MiniMetric label="Offer selections" value={stages.OFFER_SELECTED.events} />
                 <MiniMetric label="Provider handoffs" value={stages.PROVIDER_HANDOFF_STARTED.events} />
               </div>
-            </Section>
-          </AdminOverviewRangeSensitive>
-          <AdminOverviewRangeSensitive fill>
-            <Section title="Provider Handoffs" href="/admin/redirects" compact>
-              <OverviewDonut total={data.journeys.operationalHandoffs.total} totalLabel="Recorded" segments={[
-                { label: "Flights", value: data.journeys.operationalHandoffs.flights, color: "#2563EB" },
-                { label: "Hotels", value: data.journeys.operationalHandoffs.hotels, color: "#8B5CF6" },
-                { label: "Cars", value: data.journeys.operationalHandoffs.cars, color: "#0891B2" },
-              ]} supplementary={[
-                { label: "In consented journeys", value: data.journeys.operationalHandoffs.inConsentedJourneys },
-                { label: "Without visitor identity", value: data.journeys.operationalHandoffs.withoutVisitorIdentity },
-              ]} />
             </Section>
           </AdminOverviewRangeSensitive>
         </div>

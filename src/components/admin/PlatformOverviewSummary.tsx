@@ -3,9 +3,14 @@ import { ArrowUpRight } from "lucide-react";
 import { OverviewDonut } from "./OverviewDonut";
 import { applicationLabel, platformOptions, searchInvestigationHref } from "@/lib/platformHealthPresentation";
 import type { readPlatformSearchActivity } from "@/services/platformOperationsService";
+import type { getAdminOverview } from "@/services/adminOverviewService";
 
-export function PlatformOverviewSummary({ data }: {
+type OverviewData = Extract<Awaited<ReturnType<typeof getAdminOverview>>, { status: "ok" }>["data"];
+type SearchPerformance = Pick<OverviewData["journeys"]["operationalSearches"], "total" | "success" | "failed" | "partial">;
+
+export function PlatformOverviewSummary({ data, performance }: {
   data: Awaited<ReturnType<typeof readPlatformSearchActivity>>;
+  performance: SearchPerformance | null;
 }) {
   const { searches, window } = data;
   const displayedPlatforms = platformOptions.filter(option => option.value !== "UNKNOWN");
@@ -17,8 +22,9 @@ export function PlatformOverviewSummary({ data }: {
     color: colors[option.value],
     labelContent: (
       <Link href={searchInvestigationHref(window, option.value)} prefetch={false}
+        aria-label={option.value === "ALL" ? "All Platforms" : undefined}
         className="focus-ring inline-block max-w-full break-words rounded hover:text-[#004BB8] hover:underline">
-        {applicationLabel(option.value)}
+        {option.value === "ALL" ? "Total" : applicationLabel(option.value)}
       </Link>
     ),
   })) : [];
@@ -29,35 +35,52 @@ export function PlatformOverviewSummary({ data }: {
 
   return (
     <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 sm:p-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="platform-overview-title" className="text-sm font-semibold text-slate-950">Platform Search Activity</h2>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="platform-overview-title" className="text-[15px] font-semibold tracking-tight text-slate-950">Search Activity</h2>
         <Link href={searchInvestigationHref(window, "ALL")} prefetch={false}
           className="focus-ring inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
-          aria-label="View Platform Search Activity details">
+          aria-label="View Search Activity details">
           View details <ArrowUpRight size={14} aria-hidden="true" />
         </Link>
       </div>
 
-      {searches ? (
-        <div role="region" aria-label="Platform search activity by application" tabIndex={0}
-          className="mt-1 w-full min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
-          <OverviewDonut total={searches.combined.total} totalLabel="All Platforms"
-            totalLabelContent={allPlatforms?.labelContent} segments={chartSegments} />
-          {unverifiedSearches > 0 ? (
-            <p className="mt-1 text-xs leading-4 text-slate-600">
-              <Link href={searchInvestigationHref(window, "UNKNOWN")} prefetch={false}
-                className="focus-ring font-medium text-indigo-700 hover:underline">
-                {unverifiedSearches.toLocaleString()} unverified platform search{unverifiedSearches === 1 ? "" : "es"}
-              </Link>
-              {" "}included in All Platforms, but not in Bots. Investigate missing source verification.
+      <div className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
+        <div className="min-w-0">
+          <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
+          {searches ? (
+            <div role="region" aria-label="Platform search activity by application" tabIndex={0}
+              className="mt-1 w-full min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
+              <OverviewDonut total={searches.combined.total} totalLabel="Total"
+                totalLabelContent={allPlatforms?.labelContent} segments={chartSegments} />
+              {unverifiedSearches > 0 ? (
+                <p className="mt-1 text-xs leading-4 text-slate-600">
+                  <Link href={searchInvestigationHref(window, "UNKNOWN")} prefetch={false}
+                    className="focus-ring font-medium text-indigo-700 hover:underline">
+                    {unverifiedSearches.toLocaleString()} unverified platform search{unverifiedSearches === 1 ? "" : "es"}
+                  </Link>
+                  {" "}included in All Platforms, but not in Bots. Investigate missing source verification.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p role="status" className="mt-1 text-sm text-slate-600">
+              Platform activity monitoring is unavailable. No platform totals are shown.
             </p>
-          ) : null}
+          )}
         </div>
-      ) : (
-        <p role="status" className="mt-4 text-sm text-slate-600">
-          Platform activity monitoring is unavailable. No platform totals are shown.
-        </p>
-      )}
+        <div className="min-w-0">
+          <h3 className="mb-1 text-xs font-semibold text-slate-700">By Performance</h3>
+          {performance ? (
+            <OverviewDonut total={performance.total} totalLabel="Total" segments={[
+              { label: "Successful", value: performance.success, color: "#16A34A" },
+              { label: "Failed", value: performance.failed, color: "#DC2626" },
+              { label: "Partial", value: performance.partial, color: "#EAB308" },
+            ]} />
+          ) : (
+            <p role="status" className="mt-1 text-sm text-slate-600">Search performance is unavailable.</p>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
