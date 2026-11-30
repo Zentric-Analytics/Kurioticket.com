@@ -58,6 +58,8 @@ test("page searches return exactly one link per consolidated admin destination",
   assert.ok(pages?.length);
   assert.equal(new Set(pages.map(page => page.href)).size, pages.length);
   assert.ok(!pages.some(page => page.title === "Providers" || page.href === "/admin/referral-attribution"));
+  const legacyLabel = await search("Providers");
+  assert.deepEqual(Array.from(legacyLabel.pages ?? [], (page) => page.href), ["/admin/providers"]);
 });
 
 test("provider search records still link to filtered Provider Health separately from workspace results", async () => {
