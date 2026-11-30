@@ -136,7 +136,14 @@ const baseline = process.env.ADMIN_ACTIVITY_QA_BASE || "90741da62f3743bc6b431485
 const archive = path.join(temp, "baseline.tar");
 const baselineDir = path.join(temp, "baseline");
 await mkdir(baselineDir);
-execFileSync("git", ["archive", "--output", archive, baseline, "src"], { cwd: repo });
+// Newer Activity baselines import the tracked activity definitions outside src.
+// Archive that dependency from the same revision, not from the working tree;
+// older baselines without the directory must still render.
+const baselinePaths = ["src"];
+if (execFileSync("git", ["ls-tree", "--name-only", baseline, "--", "config/activity-tracking"], { cwd: repo, encoding: "utf8" }).trim()) {
+  baselinePaths.push("config/activity-tracking");
+}
+execFileSync("git", ["archive", "--output", archive, baseline, ...baselinePaths], { cwd: repo });
 execFileSync("tar", ["-xf", archive, "-C", baselineDir]);
 // The synthetic activity records are from October. Recent baselines now default
 // to Last 24 hours, so compare the same complete history with All time (QA only).
