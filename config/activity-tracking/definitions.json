@@ -413,6 +413,9 @@
     "src/app/admin/searches/activity/page.tsx#3d30a77d75da0538": {
       "definition": "admin.navigation-proposed"
     },
+    "src/app/admin/searches/activity/page.tsx#1fbcae11e9f5f333": {
+      "exclusion": "Compatibility redirect for Provider Handoffs bookmarks. The existing ADMIN-only /admin/redirects page owns any committed navigation observation under the employee activity policy. Bookmark filters and cursor values remain outside telemetry."
+    },
     "src/app/admin/users/bots/[id]/page.tsx#176fd42be59b43d3": {
       "definition": "admin.navigation-proposed"
     },
