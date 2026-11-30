@@ -14,6 +14,14 @@ const core = readFileSync("src/services/providerOperationalStatusCore.ts", "utf8
 const adminData = readFileSync("src/lib/admin-data.ts", "utf8");
 const display = dashboard.slice(dashboard.indexOf("export function AdminOverviewDashboard("));
 
+function segmentSource(name: string): string {
+  const start = display.indexOf("const " + name + " = [");
+  assert.ok(start >= 0, name + " must exist");
+  const end = display.indexOf("];", start);
+  assert.ok(end > start, name + " must close");
+  return display.slice(start, end + 2);
+}
+
 function sectionSource(title: string): string {
   const source = display;
   const start = source.indexOf('<Section title="' + title + '"');
@@ -92,8 +100,8 @@ test("compact snapshot links keep cards equal height and explanatory text readab
 });
 
 test("Overview shared sections and metric cards are compact without sacrificing text hierarchy", () => {
-  const section = dashboard.slice(dashboard.indexOf("function Section("), dashboard.indexOf("function MiniMetric("));
-  const metric = dashboard.slice(dashboard.indexOf("function MiniMetric("), dashboard.indexOf("function SnapshotLink("));
+  const section = dashboard.slice(dashboard.indexOf("function Section("), dashboard.indexOf("function SnapshotLink("));
+  const donut = readFileSync("src/components/admin/OverviewDonut.tsx", "utf8");
   const snapshot = dashboard.slice(dashboard.indexOf("function SnapshotLink("), dashboard.indexOf("function AttentionLink("));
 
   assert.match(section, /rounded-xl border border-slate-200 bg-white p-3 sm:p-4/);
@@ -101,15 +109,16 @@ test("Overview shared sections and metric cards are compact without sacrificing 
   assert.match(section, /text-\[15px\] font-semibold/);
   assert.match(section, /mt-0\.5 text-xs leading-\[18px\] text-slate-600/);
   assert.match(section, /focus-ring/);
-  assert.match(metric, /rounded-lg bg-slate-50\/75 px-3 py-2/);
-  assert.match(metric, /min-w-0 break-words text-\[12px\] font-medium leading-4/);
-  assert.match(metric, /mt-0\.5 break-words text-xl font-semibold leading-6/);
-  assert.match(metric, /tabular-nums/);
-  assert.doesNotMatch(metric, /truncate|overflow-hidden|whitespace-nowrap/);
+  assert.match(section, /bg-white p-1\.5 sm:p-2/);
+  assert.match(donut, /size-\[88px\]/);
+  assert.match(donut, /text-xs leading-4 text-slate-600/);
+  assert.match(donut, /text-xs font-semibold leading-4 tabular-nums/);
+  assert.doesNotMatch(donut, /truncate|overflow-hidden|whitespace-nowrap/);
+  assert.doesNotMatch(dashboard, /function MiniMetric\(/);
   assert.match(snapshot, /px-3 py-2 transition/);
   assert.match(snapshot, /text-\[22px\] font-semibold leading-\[26px\]/);
   assert.match(display, /className="min-w-0 space-y-3"/);
-  assert.match(display, /grid min-w-0 items-start gap-3 lg:grid-cols-2/);
+  assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
   assert.match(page, /<AdminSectionCard className="min-w-0 p-4 sm:p-5 lg:p-6">/);
 });
 
@@ -175,16 +184,23 @@ test("Attention Required separates actionable conditions from setup and waiting 
   assert.doesNotMatch(display, /deletionAttention = data\\.deletions\\.pending/);
 });
 
-test("visitor cards display exactly four real consented action-event counts", () => {
+test("Visitor Activity donut retains exactly four consented action-event counts and labels their sum as events", () => {
   const visitor = sectionSource("Visitor Activity");
-  for (const stage of ["SEARCH_COMPLETED", "RESULTS_VIEWED", "OFFER_SELECTED", "PROVIDER_HANDOFF_STARTED"]) {
-    assert.match(visitor, new RegExp("stages\\." + stage + "\\.events"));
+  const segments = segmentSource("visitorSegments");
+  for (const [label, stage] of [
+    ["Search events", "SEARCH_COMPLETED"],
+    ["Results views", "RESULTS_VIEWED"],
+    ["Offer selections", "OFFER_SELECTED"],
+    ["Provider handoffs", "PROVIDER_HANDOFF_STARTED"],
+  ]) {
+    assert.ok(segments.includes('label: "' + label + '", value: stages.' + stage + ".events"), label);
   }
-  assert.equal((visitor.match(/<MiniMetric /g) ?? []).length, 4);
-  assert.doesNotMatch(visitor, /Events can repeat/);
-  assert.doesNotMatch(visitor, /Handoffs are not confirmed bookings/);
-  assert.doesNotMatch(visitor, /\.journeys\}/);
-  assert.match(visitor, /href="\/admin\/journeys"/);
+  assert.equal((segments.match(/\{ label:/g) ?? []).length, 4);
+  assert.match(visitor, /<OverviewDonut total=\{visitorSegments\.reduce\(\(sum, item\) => sum \+ item\.value, 0\)\} totalLabel="Events"/);
+  assert.match(visitor, /segments=\{visitorSegments\}/);
+  assert.match(visitor, /href="\/admin\/journeys" fill compact iconOnly/);
+  assert.match(visitor, /chartLink=\{\{ href: "\/admin\/journeys", label: "View visitor activity" \}\}/);
+  assert.doesNotMatch(visitor, /unique visitors|<MiniMetric /);
 });
 
 test("all recorded searches are separate from consented search events in one Search Activity card", () => {
@@ -250,26 +266,25 @@ test("complete provider diagnostics remain on the linked Providers page", () => 
   assert.doesNotMatch(dashboard, /errorMessage/);
 });
 
-test("Preview places top search and handoff summaries before Attention Required and preserves the Visitor Activity row", () => {
+test("Preview keeps Attention Required and account cards before a shared Visitor Activity and Workload row", () => {
   const snapshot = display.slice(display.indexOf('aria-label="Operations Snapshot"'), display.indexOf("<AdminOverviewSecondary system={system} activity={activity} />"));
-  const activityPair = snapshot.indexOf("{/* Keep visitor journey activity in its own reporting-range-sensitive card. */}");
   const attentionPair = snapshot.indexOf("{/* Account and live activity totals sit beside Attention Required, not above it. */}");
-  const workPair = snapshot.indexOf('<Section title="Support Workload"');
-  assert.ok(attentionPair >= 0 && activityPair > attentionPair && workPair > activityPair);
-  const activity = snapshot.slice(activityPair, workPair);
-  assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
-  assert.match(activity, /<Section title="Visitor Activity"/);
-  assert.doesNotMatch(activity, /<Section title="Provider Handoffs"/);
-  assert.equal((activity.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 1);
-  assert.ok(page.indexOf("<PlatformOverviewSummary") < page.indexOf("<AdminOverviewDashboard"));
+  const activityPair = snapshot.indexOf("{/* Visitor Activity remains date-sensitive; workloads are current status counts. */}");
+  assert.ok(attentionPair >= 0 && activityPair > attentionPair);
   const attention = snapshot.slice(attentionPair, activityPair);
+  const activity = snapshot.slice(activityPair);
   assert.match(attention, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
   assert.ok(attention.indexOf('aria-label="Attention Required"') < attention.indexOf('aria-label="Account snapshot"'));
   assert.equal((attention.match(/<SnapshotLink /g) ?? []).length, 3);
-  for (const title of ["Support Workload", "Deletion Workload"]) {
-    assert.ok(snapshot.includes('<Section title="' + title + '"'), title);
-  }
-  assert.doesNotMatch(display, /<Section title="Search Performance"/);
+  assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
+  assert.match(activity, /lg:col-span-2/);
+  assert.match(activity, /<Section title="Visitor Activity"[\s\S]*<Section title="Workload"/);
+  assert.equal((activity.match(/<OverviewDonut /g) ?? []).length, 3);
+  assert.equal((activity.match(/<Section title=/g) ?? []).length, 2);
+  assert.equal((activity.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 1);
+  assert.ok(activity.indexOf("</AdminOverviewRangeSensitive>") < activity.indexOf('<Section title="Workload"'));
+  assert.ok(page.indexOf("<PlatformOverviewSummary") < page.indexOf("<AdminOverviewDashboard"));
+  assert.doesNotMatch(display, /<Section title="(?:Search Performance|Support Workload|Deletion Workload|Provider Handoffs)"/);
   assert.doesNotMatch(display, /overflow-x-auto|overflow-x-scroll|whitespace-nowrap/);
 });
 
@@ -291,19 +306,29 @@ test("Attention Required is compact and vertically stacked in its own card", () 
   assert.match(link, /tabular-nums/);
 });
 
-test("operational workloads each show only three counts with dedicated destination links", () => {
-  const support = sectionSource("Support Workload");
-  const deletion = sectionSource("Deletion Workload");
-  for (const key of ["open", "waitingOnTeam", "waitingOnUser"]) {
-    assert.match(support, new RegExp("data\\.support\\." + key));
+test("combined Workload preserves independent displayed status totals and has one support details link", () => {
+  const workload = sectionSource("Workload");
+  const support = segmentSource("supportSegments");
+  const deletion = segmentSource("deletionSegments");
+  for (const [label, key] of [["Open", "open"], ["Waiting on team", "waitingOnTeam"], ["Waiting on user", "waitingOnUser"]]) {
+    assert.ok(support.includes('label: "' + label + '", value: data.support.' + key), label);
   }
-  for (const key of ["pending", "readyForReview", "completed"]) {
-    assert.match(deletion, new RegExp("data\\.deletions\\." + key));
+  for (const [label, key] of [["Pending", "pending"], ["Ready for review", "readyForReview"], ["Completed", "completed"]]) {
+    assert.ok(deletion.includes('label: "' + label + '", value: data.deletions.' + key), label);
   }
-  assert.equal((support.match(/<MiniMetric /g) ?? []).length, 3);
-  assert.equal((deletion.match(/<MiniMetric /g) ?? []).length, 3);
-  assert.match(support, /href="\/admin\/support"/);
-  assert.match(deletion, /href="\/admin\/account-deletions"/);
+  assert.equal((support.match(/\{ label:/g) ?? []).length, 3);
+  assert.equal((deletion.match(/\{ label:/g) ?? []).length, 3);
+  assert.doesNotMatch(support, /resolvedOrClosed/);
+  assert.doesNotMatch(deletion, /cancelled/);
+  assert.match(workload, /<Section title="Workload" href="\/admin\/support" fill compact>/);
+  assert.match(workload, />Support<\/h3>/);
+  assert.match(workload, />Account Deletion<\/h3>/);
+  assert.match(workload, /<OverviewDonut total=\{supportSegments\.reduce\(\(sum, item\) => sum \+ item\.value, 0\)\} totalLabel="Active tickets"/);
+  assert.match(workload, /<OverviewDonut total=\{deletionSegments\.reduce\(\(sum, item\) => sum \+ item\.value, 0\)\} totalLabel="Total shown"/);
+  assert.match(workload, /segments=\{supportSegments\} chartLink=\{\{ href: "\/admin\/support", label: "View support workload" \}\}/);
+  assert.match(workload, /segments=\{deletionSegments\} chartLink=\{\{ href: "\/admin\/account-deletions", label: "View account deletion workload" \}\}/);
+  assert.equal((workload.match(/<OverviewDonut /g) ?? []).length, 2);
+  assert.doesNotMatch(workload, /<Link|<ArrowUpRight|iconOnly|<MiniMetric /);
 });
 
 test("platform readiness shows four concise indicators without claiming auth or email works", () => {
@@ -377,9 +402,9 @@ test("the compact grid remains responsive without horizontal scrolling or crampe
   assert.match(display, /grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2/);
   assert.match(platformSummary, /grid min-w-0 items-start gap-2 md:grid-cols-2 lg:grid-cols-3/);
   assert.match(display, /<div className="grid gap-1\.5">/);
-  assert.match(display, /grid min-w-0 items-start gap-3 lg:grid-cols-2/);
-  assert.match(dashboard, /grid grid-cols-2 gap-1\.5/);
-  assert.match(dashboard, /grid grid-cols-3 gap-1\.5/);
+  assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
+  assert.match(display, /lg:col-span-2/);
+  assert.match(display, /grid min-w-0 items-start gap-2 sm:grid-cols-2/);
   assert.match(dashboard, /flex flex-wrap items-center justify-between gap-2/);
   assert.doesNotMatch(dashboard, /overflow-x-auto|overflow-x-scroll|whitespace-nowrap/);
 });
@@ -423,9 +448,8 @@ test("loading state covers the unified Search Activity card and Visitor Activity
   assert.equal((page.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 1);
   assert.match(page, /<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
   assert.match(display, /<AdminOverviewRangeSensitive fill>\s*<Section title="Visitor Activity"/);
-  for (const title of ["Support Workload", "Deletion Workload"]) {
-    assert.doesNotMatch(display, new RegExp('<AdminOverviewRangeSensitive fill>\\s*<Section title="' + title + '"'));
-  }
+  assert.doesNotMatch(display, /<AdminOverviewRangeSensitive fill>\s*<Section title="Workload"/);
+  assert.ok(display.indexOf("</AdminOverviewRangeSensitive>") < display.indexOf('<Section title="Workload"'));
   assert.doesNotMatch(display, /<AdminOverviewRangeSensitive fill>\s*<SnapshotLink/);
   assert.match(platformSummary, /Search performance is unavailable/);
   assert.match(platformSummary, /Provider handoffs are unavailable/);
