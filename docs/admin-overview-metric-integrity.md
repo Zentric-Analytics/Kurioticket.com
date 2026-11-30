@@ -269,3 +269,7 @@ All six linked Overview donuts retain native link navigation and the pointer cur
 ### Separation inside combined chart cards
 
 Search Activity and Workload use whitespace alone to separate adjacent chart groups: a 32px horizontal grid gap and a 12px vertical gap when groups stack. There are no internal divider lines, and the existing column breakpoints and responsive wrapping are preserved. The enclosing cards, header links, chart diameter, click behavior, metric typography, data and other Overview sections remain unchanged. No fixed heights are imposed; content can wrap at narrower viewports.
+
+### Vertically stacked Search Activity donuts
+
+The full-width Search Activity card now stacks By Platform, By Performance and Provider Handoffs from the left. Each preserves its existing 88px ring and clickable destination. The three charts opt into a wrapping inline legend below the ring (label = value), while the shared donut component defaults to its existing side legend for Visitor Activity and Workload. At the existing desktop breakpoint the chart content occupies at most half the card width; the remaining right side is intentionally empty for a future graph. Narrower screens use available width. One subtle slate divider precedes Provider Handoffs; no divider separates the two search breakdowns. The general View details link, exact values, colors, independent unavailable states, unverified-source investigation and reporting window remain unchanged. No graphs, placeholders, collection changes or changes to other Overview sections are introduced.
