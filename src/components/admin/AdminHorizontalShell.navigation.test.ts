@@ -8,7 +8,7 @@ import * as jsxRuntime from "react/jsx-runtime";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { getAdminHeaderGroups, isAdminNavItemActive } from "@/lib/adminNavigation";
+import { getActiveAdminHeaderEntry, getAdminHeaderGroups } from "@/lib/adminNavigation";
 
 const shell = readFileSync("src/components/admin/AdminHorizontalShell.tsx", "utf8");
 
@@ -40,42 +40,38 @@ test("selected workspaces use the public Hotel navbar palette and underline", ()
   const className = headers[0].attributes.properties.find((attribute) => ts.isJsxAttribute(attribute) && attribute.name.getText(document) === "className");
   assert.ok(className && ts.isJsxAttribute(className) && className.initializer && ts.isStringLiteral(className.initializer));
   assert.ok(className.initializer.text.split(/\s+/).includes("bg-white/95"));
-  const link = document.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "HeaderNavLink");
-  assert.ok(link);
-  type Entry = ReturnType<typeof getAdminHeaderGroups>[number]["links"][number];
-  type LinkProps = { href: string; className: string; "aria-current"?: string; onClick: () => void };
-  const exports: { render?: (props: { entry: Entry; pathname: string; close: () => void }) => ReactElement<LinkProps> } = {};
-  runInNewContext(ts.transpileModule(`${link.getText(document)}; exports.render = HeaderNavLink;`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
-    exports, Link: "a", isAdminNavItemActive,
-    require: (name: string) => { assert.equal(name, "react/jsx-runtime"); return jsxRuntime; },
-  });
+  const functions = document.statements.filter((node) =>
+    ts.isFunctionDeclaration(node) && ["HeaderNavLink", "Navigation"].includes(node.name?.text ?? "")
+  );
+  assert.equal(functions.length, 2);
+  type Groups = ReturnType<typeof getAdminHeaderGroups>;
+  const exports: { render?: (props: { groups: Groups; pathname: string }) => ReactElement } = {};
+  runInNewContext(
+    ts.transpileModule(functions.map((node) => node.getText(document)).join("\n") + "\nexports.render = Navigation;", {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText,
+    {
+      exports, Link: "a", getActiveAdminHeaderEntry,
+      require: (name: string) => { assert.equal(name, "react/jsx-runtime"); return jsxRuntime; },
+    },
+  );
   assert.ok(exports.render);
-  const entries = getAdminHeaderGroups("ADMIN", true).flatMap((group) => group.links);
-  for (const [href, pathname, active] of [
-    ["/admin", "/admin", true], ["/admin", "/admin/users", false],
-    ["/admin/users", "/admin/users/fixture", true], ["/admin/users", "/admin/settings", false],
-    ["/admin/searches/activity", "/admin/searches/fixture", true], ["/admin/providers", "/admin/hotels", true],
-    ["/admin/searches/activity", "/admin/journeys", false], ["/admin/searches/activity", "/admin/settings", false],
-  ] as const) {
-    const entry = entries.find(({ item }) => item.href === href);
-    assert.ok(entry);
-    let clicks = 0;
-    const element: ReactElement<LinkProps> = exports.render({ entry, pathname, close: () => { clicks += 1; } });
-    const classes: Set<string> = new Set(element.props.className.split(/\s+/));
-    assert.ok(classes.has("text-[#021C2B]/85"));
-    assert.equal(classes.has("after:bg-[#004BB8]"), active);
-    assert.equal(classes.has("after:h-0.5"), active);
-    const currentPage = pathname === href || pathname === href + "/";
-    assert.equal(element.props["aria-current"], currentPage ? "page" : undefined);
-    assert.equal(element.props.href, href);
-    element.props.onClick();
-    assert.equal(clicks, 1);
-    const html = renderToStaticMarkup(element);
-    assert.ok(html.includes(entry.item.label));
-    assert.equal(html.includes('aria-current="page"'), currentPage);
+  const groups = getAdminHeaderGroups("ADMIN", true);
+  for (const [pathname, activeHref, current] of [
+    ["/admin", "/admin", "page"],
+    ["/admin/users", "/admin/users", "page"],
+    ["/admin/journeys/fixture", "/admin/users", "location"],
+    ["/admin/searches/fixture", "/admin/searches/activity", "location"],
+    ["/admin/redirects/fixture", "/admin/provider-management", "location"],
+    ["/admin/homepage-fares/routes", "/admin/content", "location"],
+    ["/admin/settings", "/admin/settings", "page"],
+  ]) {
+    const html = renderToStaticMarkup(exports.render({ groups, pathname }));
+    assert.equal((html.match(/<a\b/g) || []).length, 10, pathname);
+    assert.equal((html.match(/aria-current=/g) || []).length, 1, pathname);
+    assert.equal((html.match(/after:bg-\[#004BB8\]/g) || []).length, 1, pathname);
+    assert.ok(html.includes('href="' + activeHref + '" aria-current="' + current + '"'), pathname);
   }
-  assert.equal(isAdminNavItemActive("/admin", "/admin"), true);
-  assert.equal(isAdminNavItemActive("/admin", "/admin/users"), false);
 });
 
 test("navigation keeps parent workspaces visible while child routes stay nested", () => {
@@ -88,13 +84,13 @@ test("navigation keeps parent workspaces visible while child routes stay nested"
   assert.match(shell, /Official Kurioticket mark stays in the top-left header beside the title at every width/);
   const groups = getAdminHeaderGroups("ADMIN", true);
   const entries = groups.flatMap(group => group.links);
-  assert.deepEqual(entries.map(({ item }) => item.label), ["Overview", "Users", "Search Activity", "Trips", "Support", "Providers", "Provider Management", "Content", "System", "Platforms", "Settings"]);
+  assert.deepEqual(entries.map(({ item }) => item.label), ["Overview", "Users", "Search Activity", "Trips", "Support", "Provider Management", "Content", "System", "Platforms", "Settings"]);
   const searches = entries.find(({ item }) => item.href === "/admin/searches/activity");
-  const providers = entries.find(({ item }) => item.href === "/admin/providers");
-  assert.deepEqual(searches?.children.map((item) => item.label), ["Provider Handoffs"]);
+  const providers = entries.find(({ item }) => item.href === "/admin/provider-management");
+  assert.deepEqual(searches?.children.map((item) => item.label), []);
   assert.deepEqual(entries.find(({ item }) => item.href === "/admin/users")?.children.map(item => item.label), ["Online Users", "Device & Access", "Pages Visited", "Bot Management"]);
   assert.deepEqual(entries.find(({ item }) => item.href === "/admin/platform-health")?.children.map(item => item.label), ["Platform Metrics"]);
-  assert.deepEqual(providers?.children.map((item) => item.label), ["Homepage Fares", "Hotels", "Cars", "Referral Attribution"]);
+  assert.deepEqual(providers?.children.map((item) => item.label), ["Provider Health", "Hotels", "Cars", "Provider Handoffs", "Referral Attribution"]);
   // Current dev intentionally hides Admin navigation from support roles.
   assert.deepEqual(getAdminHeaderGroups("SUPPORT"), []);
 });
@@ -127,11 +123,10 @@ test("navbar search opens the dedicated global-search workspace", () => {
 test("global More sections dropdown is replaced with per-workspace navigation", () => {
   assert.doesNotMatch(shell, /function MoreAdminSections/);
   assert.doesNotMatch(shell, /getAdminMoreGroups/);
-  assert.match(shell, /function WorkspaceSectionNavigation/);
+  assert.match(shell, /function WorkspaceSidebar/);
   assert.match(shell, /getAdminWorkspaceSections\(pathname, role\)/);
   assert.match(shell, /<WorkspaceSidebar pathname=\{pathname\} role=\{role\}/);
-  assert.match(shell, /const providerAttribution = pathname === "\/admin\/providers"/);
-  assert.match(shell, /isAdminWorkspaceSectionActive\(pathname, link\.href, searchParams\.get\("activityReturn"\)\)/);
+  assert.match(shell, /isAdminWorkspaceSectionActive\(pathname, link\.href, searchParams\)/);
 });
 
 test("Platforms uses the standard sidebar layout for Platform Health and Platform Metrics", () => {
@@ -141,7 +136,7 @@ test("Platforms uses the standard sidebar layout for Platform Health and Platfor
 });
 
 test("new section navigation remains responsive and Team Access uses the Settings surface", () => {
-  assert.match(shell, /flex min-w-0 flex-wrap items-end gap-x-5 gap-y-1/);
+  assert.match(shell, /grid min-w-0 grid-cols-1 gap-5 bg-white lg:grid-cols-/);
   assert.match(shell, /pathname === "\/admin\/preview-testers"/);
   assert.match(shell, /overflow-x-auto overscroll-x-contain/);
 });
@@ -151,8 +146,8 @@ test("top-level navbar fits standard desktop widths without wrapping or a menu t
   assert.match(shell, /h-9 shrink-0 items-center gap-1\.5 whitespace-nowrap/);
   assert.match(shell, /px-1\.5 text-\[13px\]/);
   assert.match(shell, /<Icon size=\{13\}/);
-  assert.match(shell, /px-2 pb-2 pt-2 sm:px-3 lg:px-5/);
-  assert.match(shell, /groups=\{isOverview \? groups : overviewGroups\}/);
+  assert.match(shell, /px-2 pb-2 pt-2 sm:px-3 xl:px-5/);
+  assert.match(shell, /<Navigation groups=\{groups\} pathname=\{pathname\}/);
   assert.doesNotMatch(shell, /flex-wrap items-center justify-start gap-x-5/);
   assert.doesNotMatch(shell, /mobileOpen|aria-label=\{mobileOpen/);
 });

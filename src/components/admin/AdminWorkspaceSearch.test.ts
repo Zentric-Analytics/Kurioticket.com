@@ -22,14 +22,23 @@ test("inline admin search preserves keyboard focus, account recents, query cance
     await input.fill("current");
     await page.waitForFunction("window.requests.length===2");
     assert.equal(await page.evaluate("window.requests[0].signal.aborted"), true);
-    await page.evaluate(`window.requests[1].resolve({ok:true,json:async()=>({pages:[{id:'page-health',href:'/admin/system',title:'Platform Health',detail:'Workspace',status:'AVAILABLE'}],users:[{id:'u',href:'/admin/users/u',title:'Current user',detail:'Fixture',status:'ACTIVE'}],searches:[],providers:[{id:'p',href:'/admin/providers',title:'Fixture provider',detail:'Fixture',status:'OK'}]})})`);
+    await page.evaluate(`window.requests[1].resolve({ok:true,json:async()=>({
+      pages:[
+        {id:'page-health',href:'/admin/platform-health',title:'Platforms',detail:'Platform Health',status:'Workspace'},
+        {id:'page-attribution',href:'/admin/providers?view=attribution',title:'Referral Attribution',detail:'Workspace',status:'Workspace'},
+        {id:'page-homepage-fares',href:'/admin/homepage-fares',title:'Homepage Fares',detail:'Workspace',status:'Workspace'}
+      ],users:[{id:'u',href:'/admin/users/u',title:'Current user',detail:'Fixture',status:'ACTIVE'}],
+      searches:[],providers:[{id:'p',href:'/admin/providers?product=Hotels',title:'Fixture provider',detail:'Fixture',status:'OK'}]
+    })})`);
     await page.getByText("Current user", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Pages", exact: true }).click();
-    assert.equal(await page.getByRole("link", { name: /Platform Health/ }).getAttribute("href"), "/admin/system");
+    assert.equal(await page.getByRole("link", { name: /^Platforms/ }).getAttribute("href"), "/admin/platform-health");
+    assert.equal(await page.getByRole("link", { name: /Referral Attribution/ }).getAttribute("href"), "/admin/providers?view=attribution");
+    assert.equal(await page.getByRole("link", { name: /Homepage Fares/ }).getAttribute("href"), "/admin/homepage-fares");
     assert.equal(await page.getByText("Current user", { exact: true }).count(), 0);
     await page.getByRole("button", { name: "Providers", exact: true }).click();
     assert.equal(await page.getByText("Current user", { exact: true }).count(), 0);
-    assert.equal(await page.getByText("Fixture provider", { exact: true }).count(), 1);
+    assert.equal(await page.getByRole("link", { name: /Fixture provider/ }).getAttribute("href"), "/admin/providers?product=Hotels");
     await input.fill("denied");
     await page.waitForFunction("window.requests.length===3");
     await page.evaluate("window.requests[2].resolve({ok:false,status:403})");

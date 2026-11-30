@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { getAdminNavForRole } from "./adminNavigation";
 import { searchWorkspaceHref } from "./adminSearchWorkspace";
 
 const activity = readFileSync("src/app/admin/searches/activity/page.tsx","utf8");
@@ -91,9 +92,9 @@ test("Search Activity filters use one consistent boxed dropdown treatment and ex
   assert.match(activity, /href=\{productHref\(raw, item\.value, range\)\}/);
 });
 
-test("Search Activity owns Provider Handoffs navigation, without a misleading Provider reports return link", () => {
-  const nav = readFileSync("src/lib/adminNavigation.ts", "utf8");
-  assert.match(nav, /href: "\/admin\/redirects", parentHref: "\/admin\/searches\/activity"/);
+test("Provider Management owns Provider Handoffs and their existing record and pagination links", () => {
+  const handoffs = getAdminNavForRole("ADMIN").filter(item => item.href === "/admin/redirects");
+  assert.deepEqual(handoffs.map(item => item.parentHref), ["/admin/provider-management"]);
   assert.doesNotMatch(redirects, /<SearchWorkspaceBackLink href="\/admin\/providers\?view=attribution" label="Provider reports"/);
   assert.match(redirects, /handoffDetailHref\(handoff\.id, handoff\.environment, scopedRaw\)/);
   assert.match(redirects, /handoffPreviousPageHref\(scopedRaw\)/);

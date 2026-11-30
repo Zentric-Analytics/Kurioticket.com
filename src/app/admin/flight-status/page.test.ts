@@ -282,7 +282,7 @@ test("legacy Flight Status links redirect securely to the expanded monitoring pa
   assert.match(searchActivity, /{ label: "Flights", value: "FLIGHT" }/);
   assert.match(searchActivity, /one\(raw\.product\) === item\.value/);
   assert.match(navigation, /href: "\/admin\/searches\/activity", label: "Search Activity"/);
-  assert.match(navigation, /href: "\/admin\/homepage-fares", label: "Homepage Fares"/);
+  assert.match(navigation, /href: "\/admin\/homepage-fares", parentHref: "\/admin\/content", label: "Homepage Fares"/);
   assert.doesNotMatch(navigation, /href: "\/admin\/flights"/);
 });
 

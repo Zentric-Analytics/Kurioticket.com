@@ -6,6 +6,10 @@ on:
     paths:
       - src/components/admin/AdminHorizontalShell.tsx
       - src/components/admin/AdminHorizontalShell.navigation.test.ts
+      - src/lib/adminNavigation.ts
+      - src/lib/adminNavigation.test.ts
+      - src/app/globals.css
+      - src/app/admin/layout.tsx
       - qa/admin-identity-directory-design/run.mjs
       - qa/admin-identity-directory-design/browser-check-navigation.mjs
       - .github/workflows/admin-navigation-visual.yml

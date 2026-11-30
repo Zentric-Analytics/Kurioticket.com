@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { adminNavigation, getAdminWorkspaceSections } from "@/lib/adminNavigation";
 
 const service = readFileSync("src/services/homepageFareSnapshotService.ts", "utf8");
 const component = readFileSync("src/components/admin/HomepageFaresRefreshCard.tsx", "utf8");
@@ -449,18 +450,23 @@ test("homepage fare operator warnings remain concise but truthful", () => {
   assert.doesNotMatch(component, /Set HOMEPAGE_FARES_CRON_SECRET before configuring an external scheduler/);
 });
 
-test("homepage fare operations links directly to content and flight providers without a Flight Operations parent", () => {
+test("Homepage Fare Operations uses Content navigation and keeps the legacy Flights redirect", () => {
   const page = readFileSync("src/app/admin/homepage-fares/page.tsx", "utf8");
   const flights = readFileSync("src/app/admin/flights/page.tsx", "utf8");
-  const navigation = readFileSync("src/lib/adminNavigation.ts", "utf8");
 
   assert.doesNotMatch(page, /Homepage content|<Link/);
   assert.doesNotMatch(page, /Flight providers|href="\/admin\/providers\?product=flights"/);
   assert.doesNotMatch(page, /href="\/admin\/flights"/);
   assert.match(flights, /redirect\("\/admin\/searches\/activity\?product=FLIGHT"\)/);
-  assert.match(navigation, /\{ href: "\/admin\/homepage-fares", label: "Homepage Fares"/);
-  assert.doesNotMatch(navigation, /\{ href: "\/admin\/flights", label: "Flights"/);
-  assert.match(navigation, /href: "\/admin\/homepage-fares", parentHref: "\/admin\/providers"/);
+  const contentLinks = getAdminWorkspaceSections("/admin/homepage-fares", "ADMIN")?.links;
+  assert.ok(contentLinks);
+  const homepageDestinations = contentLinks.findIndex((item) => item.href === "/admin/content/homepage/destinations");
+  assert.ok(homepageDestinations >= 0);
+  const homepageFares = contentLinks[homepageDestinations + 1];
+  assert.ok(homepageFares);
+  assert.equal(homepageFares.href, "/admin/homepage-fares");
+  assert.equal(homepageFares.label, "Homepage Fares");
+  assert.equal(adminNavigation.some((item) => item.href === "/admin/flights"), false);
 });
 
 test("homepage fare page header follows the compact Providers treatment", () => {
