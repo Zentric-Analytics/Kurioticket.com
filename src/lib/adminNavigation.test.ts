@@ -1,13 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
-import { adminNavigation, adminNavigationGroups, getAdminNavForRole, getAdminHeaderGroups, getAdminWorkspaceSections, isAdminWorkspaceSectionActive, isAdminNavItemActive } from "@/lib/adminNavigation";
+import { getHomepageCmsSection } from "@/lib/adminHomepageCms";
+import { adminNavigation, adminNavigationGroups, getActiveAdminSectionHref, getAdminNavForRole, getAdminHeaderGroups, getAdminWorkspaceSections, isAdminWorkspaceSectionActive, isAdminNavItemActive } from "@/lib/adminNavigation";
 
-const originalLabels = ["Provider Management", "Overview", "Users", "Online Users", "Device & Access", "Pages Visited", "Bot Management", "Providers", "Search Activity", "Trips", "Trip monitoring", "Content", "Homepage destinations", "Flight routes", "Hotel destinations", "FAQs", "Homepage Fares", "Hotels", "Cars", "Support", "Deletion Requests", "Audit Logs", "System", "Platforms", "CMS Health", "Email Delivery", "Settings", "Platform Metrics", "Provider Handoffs", "Referral Attribution"];
+const providerSections = ["Provider Management", "Provider Health", "Hotels", "Cars", "Provider Handoffs", "Referral Attribution"];
+const contentSections = ["Content Overview", "Homepage Destinations", "Homepage Fares", "Flight Routes", "Hotel Destinations", "FAQs"];
 
-test("admin navigation restores the flat module order without a duplicate Flights workspace", () => {
-  assert.deepEqual(adminNavigation.map((item) => item.label), originalLabels);
+test("admin navigation entries have unique destinations backed by Admin pages", () => {
+  const hrefs = adminNavigation.map(item => item.href);
+  assert.equal(new Set(hrefs).size, hrefs.length);
+  for (const href of hrefs) {
+    const pathname = new URL(href, "https://fixture.invalid").pathname;
+    const cmsSection = /^\/admin\/content\/homepage\/([^/]+)$/.exec(pathname);
+    const route = cmsSection && getHomepageCmsSection(cmsSection[1])
+      ? "/admin/content/homepage/[section]"
+      : pathname;
+    assert.ok(existsSync("src/app" + route + "/page.tsx"), href);
+  }
+  assert.equal(adminNavigation.filter(item => item.label === "Referral Attribution").length, 1);
   assert.equal(adminNavigation.some((item) => item.href === "/admin/flights"), false);
   assert.equal(adminNavigation.some((item) => ["Operations", "Monitoring", "Platform"].includes(item.label)), false);
 });
@@ -15,19 +27,19 @@ test("admin navigation restores the flat module order without a duplicate Flight
 test("admin navigation exposes parent workspaces in the header", () => {
   assert.deepEqual(adminNavigationGroups, [
     { label: "Operations", hrefs: ["/admin", "/admin/users", "/admin/searches/activity", "/admin/confirmed-trips", "/admin/support"] },
-    { label: "Provider readiness", hrefs: ["/admin/providers", "/admin/provider-management"] },
+    { label: "Provider readiness", hrefs: ["/admin/provider-management"] },
     { label: "Website content", hrefs: ["/admin/content"] },
     { label: "System & security", hrefs: ["/admin/system", "/admin/platform-health", "/admin/settings"] },
   ]);
   const visibleHrefs: readonly string[] = adminNavigationGroups.flatMap((group) => group.hrefs);
-  for (const href of ["/admin/journeys", "/admin/redirects", "/admin/referral-attribution", "/admin/flight-status", "/admin/flights", "/admin/account-deletions", "/admin/hotels", "/admin/cars", "/admin/logs", "/admin/email-delivery", "/admin/homepage-fares"]) {
+  for (const href of ["/admin/providers", "/admin/journeys", "/admin/redirects", "/admin/referral-attribution", "/admin/flight-status", "/admin/flights", "/admin/account-deletions", "/admin/hotels", "/admin/cars", "/admin/logs", "/admin/email-delivery", "/admin/homepage-fares"]) {
     assert.equal(visibleHrefs.includes(href), false);
   }
 });
 
 test("admin navigation preserves role restrictions", () => {
   assert.deepEqual(getAdminNavForRole("SUPPORT"), []);
-  assert.deepEqual(getAdminNavForRole("ADMIN").filter((item) => item.parentHref).map((item) => [item.label, item.parentHref]), [
+  assert.deepEqual(new Map(getAdminNavForRole("ADMIN").filter((item) => item.parentHref).map((item) => [item.label, item.parentHref])), new Map([
     ["Online Users", "/admin/users"],
     ["Device & Access", "/admin/users"],
     ["Pages Visited", "/admin/users"],
@@ -35,12 +47,13 @@ test("admin navigation preserves role restrictions", () => {
     ["Trip monitoring", "/admin/confirmed-trips"],
     ["Homepage destinations", "/admin/content"], ["Flight routes", "/admin/content"],
     ["Hotel destinations", "/admin/content"], ["FAQs", "/admin/content"],
-    ["Homepage Fares", "/admin/providers"],
-    ["Hotels", "/admin/providers"], ["Cars", "/admin/providers"], ["Deletion Requests", "/admin/support"],
+    ["Homepage Fares", "/admin/content"],
+    ["Provider Health", "/admin/provider-management"],
+    ["Hotels", "/admin/provider-management"], ["Cars", "/admin/provider-management"], ["Deletion Requests", "/admin/support"],
     ["Audit Logs", "/admin/system"], ["CMS Health", "/admin/system"], ["Email Delivery", "/admin/system"],
-    ["Platform Metrics", "/admin/platform-health"], ["Provider Handoffs", "/admin/searches/activity"],
-    ["Referral Attribution", "/admin/providers"],
-  ]);
+    ["Platform Metrics", "/admin/platform-health"], ["Provider Handoffs", "/admin/provider-management"],
+    ["Referral Attribution", "/admin/provider-management"],
+  ]));
   assert.deepEqual(getAdminNavForRole("USER"), []);
 });
 
@@ -59,19 +72,21 @@ test("horizontal admin navigation keeps child routes under parent workspaces", (
   const adminGroups = getAdminHeaderGroups("ADMIN", true);
   const entries = adminGroups.flatMap((group) => group.links);
   const searches = entries.find(({ item }) => item.href === "/admin/searches/activity");
-  const providers = entries.find(({ item }) => item.href === "/admin/providers");
+  const providerManagement = entries.find(({ item }) => item.href === "/admin/provider-management");
   const trips = entries.find(({ item }) => item.href === "/admin/confirmed-trips");
   const support = entries.find(({ item }) => item.href === "/admin/support");
   const system = entries.find(({ item }) => item.href === "/admin/system");
   const homepageFares = entries.find(({ item }) => item.href === "/admin/homepage-fares");
   const settings = entries.find(({ item }) => item.href === "/admin/settings");
-  assert.deepEqual(searches?.children.map((item) => item.href), ["/admin/redirects"]);
+  assert.deepEqual(searches?.children.map((item) => item.href), []);
   assert.deepEqual(entries.find(({ item }) => item.href === "/admin/users")?.children.map(item => item.href), ["/admin/users/online", "/admin/users/devices", "/admin/users/pages", "/admin/users/bots"]);
   assert.deepEqual(entries.find(({ item }) => item.href === "/admin/platform-health")?.children.map(item => item.href), ["/admin/platforms/devices"]);
-  assert.deepEqual(providers?.children.map((item) => item.href), ["/admin/homepage-fares", "/admin/hotels", "/admin/cars", "/admin/referral-attribution"]);
+  assert.deepEqual(providerManagement?.children.map((item) => item.href), [
+    "/admin/providers", "/admin/hotels", "/admin/cars", "/admin/redirects", "/admin/providers?view=attribution",
+  ]);
   assert.deepEqual(trips?.children.map((item) => item.href), ["/admin/confirmed-trips/monitoring"]);
   assert.deepEqual(entries.find(({ item }) => item.href === "/admin/content")?.children.map(item => item.href), [
-    "/admin/content/homepage/destinations", "/admin/content/homepage/flight-routes",
+    "/admin/content/homepage/destinations", "/admin/homepage-fares", "/admin/content/homepage/flight-routes",
     "/admin/content/homepage/hotel-destinations", "/admin/content/faqs",
   ]);
   assert.deepEqual(support?.children.map((item) => item.href), ["/admin/account-deletions"]);
@@ -118,25 +133,33 @@ test("secondary routes are owned by a single parent workspace", () => {
     ["/admin/platform-health", ["Platform Health", "Platform Metrics"]],
     ["/admin/platforms/devices", ["Platform Health", "Platform Metrics"]],
     ["/admin/users/user/example123/devices", ["Users Directory", "Online Users", "Device & Access", "Pages Visited", "Bot Management"]],
-    ["/admin/searches/activity", ["Search Records", "Provider Handoffs"]],
-    ["/admin/redirects", ["Search Records", "Provider Handoffs"]],
+    ["/admin/searches/activity", ["Search Records"]],
+    ["/admin/searches/fixture", ["Search Records"]],
     ["/admin/support", ["Support Tickets", "Deletion Requests"]],
     ["/admin/account-deletions/fixture", ["Support Tickets", "Deletion Requests"]],
     ["/admin/confirmed-trips", ["Trips Directory", "Trip Monitoring"]],
     ["/admin/confirmed-trips/monitoring", ["Trips Directory", "Trip Monitoring"]],
     ["/admin/confirmed-trips/records", ["Trips Directory", "Trip Monitoring"]],
-    ["/admin/content", ["Content Overview", "Homepage Destinations", "Flight Routes", "Hotel Destinations", "FAQs"]],
-    ["/admin/content/faqs", ["Content Overview", "Homepage Destinations", "Flight Routes", "Hotel Destinations", "FAQs"]],
-    ["/admin/content/homepage/destinations", ["Content Overview", "Homepage Destinations", "Flight Routes", "Hotel Destinations", "FAQs"]],
-    ["/admin/providers", ["Provider Health", "Hotels", "Cars", "Homepage Fares", "Referral Attribution"]],
-    ["/admin/hotels", ["Provider Health", "Hotels", "Cars", "Homepage Fares", "Referral Attribution"]],
-    ["/admin/homepage-fares/routes", ["Provider Health", "Hotels", "Cars", "Homepage Fares", "Referral Attribution"]],
-    ["/admin/referral-attribution", ["Provider Health", "Hotels", "Cars", "Homepage Fares", "Referral Attribution"]],
+    ["/admin/content", contentSections],
+    ["/admin/content/faqs", contentSections],
+    ["/admin/content/homepage/destinations", contentSections],
+    ["/admin/homepage-fares", contentSections],
+    ["/admin/homepage-fares/routes", contentSections],
+    ["/admin/homepage-fares/diagnostics", contentSections],
+    ["/admin/provider-management", providerSections],
+    ["/admin/providers", providerSections],
+    ["/admin/hotels", providerSections],
+    ["/admin/cars", providerSections],
+    ["/admin/redirects", providerSections],
+    ["/admin/redirects/fixture", providerSections],
+    ["/admin/referral-attribution", providerSections],
     ["/admin/system", ["System Overview", "Audit Logs", "CMS Health", "Email Delivery"]],
     ["/admin/email-delivery", ["System Overview", "Audit Logs", "CMS Health", "Email Delivery"]],
   ] as const;
   for (const [path, labels] of expectations) {
-    assert.deepEqual(getAdminWorkspaceSections(path, "ADMIN")?.links.map((link) => link.label), [...labels], path);
+    const links = getAdminWorkspaceSections(path, "ADMIN")?.links;
+    assert.deepEqual(links?.map(link => link.label), [...labels], path);
+    assert.equal(new Set(links?.map(link => link.href)).size, links?.length, path);
   }
   assert.ok(!getAdminWorkspaceSections("/admin/system", "ADMIN")?.links.some(link => link.href === "/admin/platform-health"),
     "Platforms remains separate from System");
@@ -145,6 +168,35 @@ test("secondary routes are owned by a single parent workspace", () => {
   assert.equal(getAdminWorkspaceSections("/admin/content", "ADMIN")?.label, "Content");
   assert.equal(getAdminWorkspaceSections("/admin/users", "SUPPORT"), null);
   assert.equal(getAdminWorkspaceSections("/admin/system", "USER"), null);
+});
+
+test("section ownership handles main, moved, detail and legacy routes", () => {
+  const header = getAdminHeaderGroups("ADMIN").flatMap(group => group.links);
+  for (const { item: { href } } of header) {
+    assert.equal(getActiveAdminSectionHref(href), href);
+  }
+  for (const [pathname, expected] of [
+    ["/admin/", "/admin"],
+    ["/admin/journeys/old-journey-id", "/admin/users"],
+    ["/admin/searches", "/admin/searches/activity"],
+    ["/admin/searches/fixture", "/admin/searches/activity"],
+    ["/admin/confirmed-trips/records", "/admin/confirmed-trips"],
+    ["/admin/account-deletions/fixture", "/admin/support"],
+    ["/admin/providers", "/admin/provider-management"],
+    ["/admin/hotels", "/admin/provider-management"],
+    ["/admin/cars", "/admin/provider-management"],
+    ["/admin/redirects/fixture", "/admin/provider-management"],
+    ["/admin/referral-attribution", "/admin/provider-management"],
+    ["/admin/content/homepage/destinations/editor", "/admin/content"],
+    ["/admin/homepage-fares/routes", "/admin/content"],
+    ["/admin/homepage-fares/diagnostics", "/admin/content"],
+    ["/admin/email-delivery", "/admin/system"],
+    ["/admin/platforms/devices", "/admin/platform-health"],
+    ["/admin/preview-testers", "/admin/settings"],
+  ]) {
+    assert.equal(getActiveAdminSectionHref(pathname), expected, pathname);
+  }
+  assert.equal(Boolean(getActiveAdminSectionHref("/admin/provider-management-elsewhere")), false);
 });
 test("Platform Metrics keeps its canonical route and guarded legacy redirect without session filters", () => {
   const canonical = readFileSync("src/app/admin/platforms/devices/page.tsx", "utf8");
@@ -255,7 +307,7 @@ test("contextual tabs highlight the actual current subsection, including nested 
   }
 });
 
-test("Hotel and Car search records remain in Providers, without redirecting to Search Activity or Users", () => {
+test("Hotel and car search records remain in their Provider Management pages", () => {
   for (const [product, path] of [
     ["HOTEL", "src/app/admin/hotels/page.tsx"],
     ["CAR", "src/app/admin/cars/page.tsx"],
@@ -265,6 +317,31 @@ test("Hotel and Car search records remain in Providers, without redirecting to S
     assert.ok(source.includes(`<ProductSearchRecordsPanel product="${product}"`));
     assert.equal(source.includes("/admin/searches/"), false);
     assert.equal(source.includes("/admin/journeys"), false);
+  }
+});
+
+test("each moved route highlights exactly one subsection, including attribution views and deep links", () => {
+  const attribution = "/admin/providers?view=attribution";
+  for (const [pathname, view, selected] of [
+    ["/admin/provider-management", null, "/admin/provider-management"],
+    ["/admin/providers", null, "/admin/providers"],
+    ["/admin/providers", "health", "/admin/providers"],
+    ["/admin/providers", "unknown", "/admin/providers"],
+    ["/admin/providers", "attribution", attribution],
+    ["/admin/referral-attribution", null, attribution],
+    ["/admin/hotels", null, "/admin/hotels"],
+    ["/admin/cars", null, "/admin/cars"],
+    ["/admin/redirects", null, "/admin/redirects"],
+    ["/admin/redirects/fixture", null, "/admin/redirects"],
+    ["/admin/homepage-fares", null, "/admin/homepage-fares"],
+    ["/admin/homepage-fares/routes", null, "/admin/homepage-fares"],
+    ["/admin/homepage-fares/diagnostics", null, "/admin/homepage-fares"],
+  ] as const) {
+    const sections = getAdminWorkspaceSections(pathname, "ADMIN");
+    assert.ok(sections, pathname);
+    assert.deepEqual(sections.links
+      .filter(link => isAdminWorkspaceSectionActive(pathname, link.href, null, view))
+      .map(link => link.href), [selected], pathname);
   }
 });
 

@@ -32,6 +32,7 @@ await put("next.config.mjs",
   'config.resolve.alias["@/lib/adminViewerTimeZone.server$"]=path.resolve("mocks/reporting-time-zone.js");\n' +
   'config.resolve.alias["@/lib/prisma"]=path.resolve("mocks/prisma.js");\n' +
   'config.resolve.alias["@/lib/env"]=path.resolve("mocks/env.js");\n' +
+  'config.resolve.alias["@/services/adminBehavioralPolicy$"]=path.resolve("mocks/admin-behavioral-policy.js");\n' +
   'config.resolve.alias["@/services/adminJourneyService$"]=path.resolve("mocks/admin-journeys.js");\n' +
   'config.resolve.alias["@/services/onlinePresenceService$"]=path.resolve("mocks/online-presence.js");\n' +
   'config.resolve.alias["@/services/adminOnlineUsersService$"]=path.resolve("mocks/online-users.js");\n' +
@@ -89,7 +90,36 @@ await put("app/admin/users/user/[id]/devices/page.jsx",
 // The real legacy route should redirect without losing validated query inputs.
 await put("app/admin/users/platforms-devices/page.tsx",
   await readFile(path.join(source, "app/admin/users/platforms-devices/page.tsx"), "utf8"));
+if (process.env.ADMIN_DIRECTORY_QA_BROWSER === "navigation") {
+  // These route bodies isolate the real shared shell from the data services.
+  const navigationPages = {
+    "searches/activity": "Search Activity QA",
+    "confirmed-trips": "Trips QA",
+    support: "Support QA",
+    "provider-management": "Provider Management QA",
+    providers: "Provider Health and Referral Attribution QA",
+    hotels: "Hotels QA",
+    cars: "Cars QA",
+    redirects: "Provider Handoffs QA",
+    "redirects/[id]": "Provider Handoff Detail QA",
+    "referral-attribution": "Referral Attribution QA",
+    content: "Content QA",
+    "content/homepage/destinations": "Homepage Destinations QA",
+    "content/homepage/flight-routes": "Flight Routes QA",
+    "content/homepage/hotel-destinations": "Hotel Destinations QA",
+    "content/faqs": "FAQs QA",
+    "homepage-fares": "Homepage Fares QA",
+    "homepage-fares/routes": "Route Inspector QA",
+    "homepage-fares/diagnostics": "Homepage Fare Diagnostics QA",
+    system: "System QA",
+    settings: "Settings QA",
+  };
+  for (const [route, heading] of Object.entries(navigationPages)) {
+    await put("app/admin/" + route + "/page.jsx", `export default function Page(){return <h1>${heading}</h1>;}`);
+  }
+}
 await put("mocks/auth-guards.js", 'export async function requireAdminSession(){return {user:{id:"qa-admin-001",role:"ADMIN"}};}');
+await put("mocks/admin-behavioral-policy.js", 'export async function getAdminBehavioralCollectionScope(){return null;}');
 await put("mocks/reporting-time-zone.js", 'export async function getAdminViewerTimeZone(){return "Africa/Lagos";}');
 await put("mocks/env.js", 'export function getAdminEmails(){return ["alana@example.invalid"];}');
 await put("mocks/prisma.js", await readFile(path.join(qa, "data-fixture.js"), "utf8"));

@@ -26,10 +26,13 @@ import {
 } from "@/services/providerOperationalStatusCore";
 import { getProviderIntegrationStatuses } from "@/services/travel/providerIntegrationStatus";
 
-export const metadata = { title: "Admin Providers" };
-
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 type StatusTone = "good" | "bad" | "warn" | "neutral";
+
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }) {
+  const { view } = await searchParams;
+  return { title: view === "attribution" ? "Admin Referral Attribution" : "Admin Provider Health" };
+}
 
 const tableHeadingClass = "px-3 py-3 text-left text-[12px] font-medium uppercase text-[#475569]";
 const tableCellClass = "px-3 py-3 align-middle text-[13px] text-[#020617]";
@@ -130,7 +133,7 @@ async function AdminProvidersPage({ searchParams }: { searchParams: SearchParams
 
   return (
     <div className="w-full min-w-0 bg-white text-[#020617]">
-      {!attribution ? <h1 className="sr-only">Providers</h1> : null}
+      {!attribution ? <h1 className="sr-only">Provider Health</h1> : null}
 
       {attribution ? (
         <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-[#D8E1EC] pb-4 pt-1">

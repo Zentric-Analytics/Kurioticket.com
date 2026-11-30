@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { homepageCmsListNavigation, faqCmsListNavigation, contentEditorHref } from "@/lib/adminContentNavigation";
 import { sortHomepageCmsDirectoryItems } from "@/lib/adminHomepageCms";
+import { getAdminWorkspaceSections } from "@/lib/adminNavigation";
 
 const contentPage = readFileSync("src/app/admin/content/page.tsx", "utf8");
 const systemPage = readFileSync("src/app/admin/system/page.tsx", "utf8");
@@ -50,8 +51,7 @@ test("public content management exposes homepage and FAQ CMS areas while fare op
   assert.doesNotMatch(contentPage, /Upload image|Approve content/i);
 });
 
-test("homepage fare operations remain separate from CMS and remove duplicate page-header shortcuts", () => {
-  const nav = readFileSync("src/lib/adminNavigation.ts", "utf8");
+test("Content links to dedicated homepage fare operations through its sidebar", () => {
   assert.doesNotMatch(contentPage, /HomepageFaresRefreshCard/);
   assert.doesNotMatch(systemPage, /HomepageFaresRefreshCard/);
   assert.doesNotMatch(settingsPage, /HomepageFaresRefreshCard/);
@@ -60,9 +60,11 @@ test("homepage fare operations remain separate from CMS and remove duplicate pag
   assert.match(homepageFarePage, /title="Homepage Fare Operations"/);
   assert.match(homepageFarePage, /HomepageFaresRefreshCard/);
   assert.doesNotMatch(homepageFarePage, /href="\/admin\/content\/homepage"|href="\/admin\/providers\?product=flights"|<Link/);
-  assert.match(nav, /href: "\/admin\/content", label: "Content"/);
-  assert.match(nav, /href: "\/admin\/providers", label: "Providers"/);
-  assert.match(nav, /href: "\/admin\/homepage-fares", label: "Homepage Fares"/);
+  const links = getAdminWorkspaceSections("/admin/content", "ADMIN")!.links;
+  const destinationsIndex = links.findIndex(link => link.href === "/admin/content/homepage/destinations");
+  assert.ok(destinationsIndex >= 0);
+  assert.deepEqual(links[destinationsIndex + 1], { href: "/admin/homepage-fares", label: "Homepage Fares" });
+  assert.ok(!getAdminWorkspaceSections("/admin/providers", "ADMIN")?.links.some(link => link.href === "/admin/homepage-fares"));
   assert.doesNotMatch(homepageFarePage, /href="\/admin\/flights"|href="\/admin\/settings"/);
   assert.doesNotMatch(contentPage, /\/admin\/homepage-fares/);
 });

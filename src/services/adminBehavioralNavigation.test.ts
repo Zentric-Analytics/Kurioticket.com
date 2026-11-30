@@ -100,9 +100,12 @@ test("all canonical Admin pages commit an allowlisted template while redirect al
 
 test("the current Admin workspace links and Homepage CMS variants have destination definitions", () => {
   for (const { href } of getAdminNavForRole("ADMIN", true)) {
-    const cmsSection = /^\/admin\/content\/homepage\/([^/]+)$/.exec(href)?.[1];
+    const { pathname, searchParams } = new URL(href, origin);
+    const cmsSection = /^\/admin\/content\/homepage\/([^/]+)$/.exec(pathname)?.[1];
     if (cmsSection) assert.ok(adminBehavioralDestinationKey("/admin/content/homepage/[section]", cmsSection), href);
-    else assert.ok(adminBehavioralDestinationKey(href), href);
+    else if (pathname === "/admin/providers" && searchParams.get("view") === "attribution") {
+      assert.equal(adminBehavioralDestinationKey(pathname, "referral-attribution"), "/admin/providers#referral-attribution");
+    } else assert.ok(adminBehavioralDestinationKey(href), href);
   }
   for (const section of Object.keys(homepageCmsSections)) {
     assert.ok(adminBehavioralDestinationKey("/admin/content/homepage/[section]/new", section));

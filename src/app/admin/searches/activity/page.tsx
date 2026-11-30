@@ -2,7 +2,7 @@ import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralP
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { searchWorkspaceTab } from "@/lib/adminSearchWorkspace";
+import { legacySearchWorkspaceHref } from "@/lib/adminSearchWorkspace";
 
 import { resolveSearchActivityLegacyFilters, searchActivityDetailQuery, searchActivityReturnHref } from "@/lib/adminSearchActivityNavigation";
 import { searchActivityIdentityLabels } from "@/lib/adminSearchDetailPresentation";
@@ -40,17 +40,8 @@ async function AdminSearchActivityPage({ searchParams }: { searchParams: SearchP
   const supplied = await searchParams;
   // Preserve bookmarks to former workspace tabs without duplicating the
   // individual customer views or provider business reporting here.
-  const tab = searchWorkspaceTab(supplied.tab);
-  if (tab !== "searches") {
-    const old = { ...supplied }; delete old.tab;
-    const target = tab === "attribution" ? "/admin/providers?view=attribution" : tab === "journeys" ? "/admin/journeys" : "/admin/redirects";
-    const keys = tab === "attribution" ? ["days"] : tab === "journeys"
-      ? ["range","environment","product","identity","userId","visitorId","provider","stage","from","to"]
-      : ["environment","product","identity","userId","visitorId","provider","correlation","from","to"];
-    const params = new URLSearchParams();
-    for (const key of keys) if (typeof old[key] === "string" && old[key].length <= 200) params.set(key, old[key]);
-    redirect(target + (params.size ? (target.includes("?") ? "&" : "?") + params.toString() : ""));
-  }
+  const target = legacySearchWorkspaceHref(supplied);
+  if (target) redirect(target);
   const raw = { ...supplied };
   delete raw.tab;
   delete raw.environment;

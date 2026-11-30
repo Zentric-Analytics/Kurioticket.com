@@ -111,13 +111,13 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
         new URL(href.replaceAll("&amp;", "&"), "https://example.invalid"));
     assert.equal(links.length, 9);
     for (const url of links) {
-        assert.equal(url.pathname, "/admin/searches/activity");
-        assert.equal(url.searchParams.get("range"), url.searchParams.get("tab") === "handoffs" ? null : "custom");
+        assert.equal(url.searchParams.get("range"), url.pathname === "/admin/redirects" ? null : "custom");
         assert.equal(url.searchParams.get("from"), "2026-11-15T00:00:00.000Z");
         assert.equal(url.searchParams.get("to"), "2026-11-16T00:00:00.000Z");
+        assert.equal(url.searchParams.has("tab"), false);
     }
+    assert.deepEqual(links.map(url => url.pathname), [...Array(8).fill("/admin/searches/activity"), "/admin/redirects"]);
     assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", null, null]);
-    assert.deepEqual(links.map(url => url.searchParams.get("tab")), [null, null, null, null, null, null, null, null, "handoffs"]);
     assert.equal((overview.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).length, 9);
     assert.doesNotMatch(overview, /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<a\b/);
 

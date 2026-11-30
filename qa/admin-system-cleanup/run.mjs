@@ -75,13 +75,20 @@ for (const variant of ["before", "after"]) {
     const file = `mocks/mock-${n++}.js`; await put(file, content); aliases[key] = path.join(temp, file);
   }
   if (variant === "before") {
-    // The current shared header imports a secondary-menu API that did not exist
-    // in the historical navigation baseline. Keep the old menu data unchanged
-    // and provide no-op shims for new APIs in the before-only fixture.
-    // This preserves the actual before/after difference without changing prod.
+    // Adapt the historical menu data to the current shared shell's API so the
+    // before fixture still shows the sections present at the pinned revision.
     const oldNavigation = execFileSync("git", ["show", `${baseline}:src/lib/adminNavigation.ts`], { cwd: repo, encoding: "utf8" });
     if (oldNavigation.includes("getAdminMoreGroups")) throw new Error("Historical navigation shim is no longer needed");
-    await put("mocks/navigation.ts", oldNavigation + "\nexport function getAdminMoreGroups(){ return []; }\nexport function getAdminWorkspaceSections(){ return null; }\nexport function isAdminWorkspaceSectionActive(pathname, href){return pathname === href || pathname.startsWith(href + \"/\");}\n");
+    await put("mocks/navigation.ts", oldNavigation + `
+export function getAdminMoreGroups(){ return []; }
+export function getAdminWorkspaceSections(){ return null; }
+export function isAdminWorkspaceSectionActive(pathname, href){return pathname === href || pathname.startsWith(href + "/");}
+export function getActiveAdminSectionHref(pathname){
+  return getAdminHeaderGroups("ADMIN").flatMap(group => group.links).find(({item, children}) =>
+    isAdminNavItemActive(item.href, pathname) || children.some(child => isAdminNavItemActive(child.href, pathname))
+  )?.item.href;
+}
+`);
     aliases["@/lib/adminNavigation"] = path.join(temp, "mocks/navigation.ts");
   }
   await put("next.config.mjs", `export default {devIndicators:false,agentRules:false,experimental:{externalDir:true},webpack(config){Object.assign(config.resolve.alias,${JSON.stringify(aliases)});config.resolve.alias["@"]=${JSON.stringify(source)};return config;}};`);

@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
-import { normalizeAdminSearch } from "../../../../lib/adminSearch";
+import { getAdminNavForRole } from "../../../../lib/adminNavigation";
+import { adminSearchHistoryWhere, matchesAdminProvider, normalizeAdminSearch } from "../../../../lib/adminSearch";
+import type { AdminSearchResults } from "../../../../lib/adminSearchResults";
 
 function routeFixture(auth: () => Promise<object>, search: (query: string) => Promise<object>) {
   const exports: { GET?: (request: Request) => Promise<Response> } = {};
@@ -36,6 +38,35 @@ test("admin search normalizes the authorized query and keeps responses private a
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   assert.deepEqual(await response.json(), data);
+});
+
+test("admin page search returns the canonical destinations for reorganized workspaces", async () => {
+  const exports: { getAdminSearchResults?: (query: string) => Promise<AdminSearchResults> } = {};
+  const compiled = ts.transpileModule(readFileSync("src/lib/adminSearchResults.ts", "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  runInNewContext(compiled, { exports, require: (name: string) => {
+    if (name === "@/lib/adminNavigation") return { getAdminNavForRole };
+    if (name === "@/lib/adminSearch") return { adminSearchHistoryWhere, matchesAdminProvider };
+    if (name === "@/lib/admin-data") return { getProviderStatuses: async () => [] };
+    if (name === "@/lib/prisma") return { withOptionalDb: async () => null };
+    throw new Error(`Unexpected admin search results dependency ${name}`);
+  } });
+  assert.ok(exports.getAdminSearchResults);
+  const GET = routeFixture(async () => ({ session: { user: { role: "ADMIN" } } }), exports.getAdminSearchResults);
+  for (const [title, href, query = title] of [
+    ["Provider Management", "/admin/provider-management"],
+    ["Provider Health", "/admin/providers"],
+    ["Provider Health", "/admin/providers", "providers"],
+    ["Hotels", "/admin/hotels"],
+    ["Cars", "/admin/cars"],
+    ["Provider Handoffs", "/admin/redirects"],
+    ["Referral Attribution", "/admin/providers?view=attribution"],
+    ["Homepage Fares", "/admin/homepage-fares"],
+  ]) {
+    const response = await GET(new Request(`https://fixture.local/api/admin/search?q=${encodeURIComponent(query)}`));
+    assert.equal(response.status, 200);
+    const result: AdminSearchResults = await response.json();
+    assert.deepEqual(result.pages?.filter(page => page.title === title).map(page => page.href), [href]);
+  }
 });
 
 test("admin search data failure returns a truthful private 503 without leaking details", async () => {

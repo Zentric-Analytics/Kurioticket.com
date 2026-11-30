@@ -144,7 +144,7 @@ export function ReferralUnlinkedHandoffs({ window, environment, unlinkedCount, p
             <div className="min-w-0">
               <h3 className="text-[14px] font-semibold text-[#020617]">Handoff records</h3>
               <p className="mt-1 text-[12px] leading-5 text-[#64748B]">
-                Read-only provider referrals without a verified search link. Records stay within Providers.
+                Read-only provider referrals without a verified search link.
                 This list uses the selected attribution reporting window.
               </p>
             </div>

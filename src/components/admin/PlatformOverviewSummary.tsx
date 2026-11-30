@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { OverviewDonut } from "./OverviewDonut";
-import { searchWorkspaceHref } from "@/lib/adminSearchWorkspace";
+import { handoffReturnHref } from "@/lib/adminReferralHandoffNavigation";
 import { applicationLabel, platformOptions, searchInvestigationHref } from "@/lib/platformHealthPresentation";
 import type { readPlatformSearchActivity } from "@/services/platformOperationsService";
 import type { getAdminOverview } from "@/services/adminOverviewService";
@@ -87,7 +87,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
           {handoffs ? (
             <OverviewDonut total={handoffs.total} totalLabel="Recorded"
-              chartLink={{ href: searchWorkspaceHref("handoffs", { from: window.from, to: window.to }), label: "View provider handoffs" }}
+              chartLink={{ href: handoffReturnHref({ from: window.from, to: window.to }), label: "View provider handoffs" }}
               segments={[
                 { label: "Flights", value: handoffs.flights, color: "#2563EB" },
                 { label: "Hotels", value: handoffs.hotels, color: "#8B5CF6" },

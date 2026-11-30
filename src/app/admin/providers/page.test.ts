@@ -124,15 +124,15 @@ test("provider details preserve booking, readiness and audited Duffel retest", a
   });
 });
 
-test("admin navigation keeps Providers and product destinations without a duplicate Flights workspace", () => {
-  assert.equal(adminNavigation.some((item) => item.href === "/admin/providers" && item.label === "Providers"), true);
+test("admin navigation keeps Provider Health and product destinations without a duplicate Flights workspace", () => {
+  assert.equal(adminNavigation.some((item) => item.href === "/admin/providers" && item.label === "Provider Health" && item.parentHref === "/admin/provider-management"), true);
   assert.equal(adminNavigation.some((item) => item.href === "/admin/homepage-fares" && item.label === "Homepage Fares"), true);
   assert.equal(adminNavigation.some((item) => item.href === "/admin/flights"), false);
   assert.equal(adminNavigation.some((item) => item.href === "/admin/hotels" && item.label === "Hotels"), true);
   assert.equal(adminNavigation.some((item) => item.href === "/admin/cars" && item.label === "Cars"), true);
 });
 
-test("Providers owns flight provider health while the legacy Flights route redirects to Search Activity", () => {
+test("Provider Health covers flights while the legacy Flights route redirects to Search Activity", () => {
   assert.match(flightsPage, /redirect\("\/admin\/searches\/activity\?product=FLIGHT"\)/);
   assert.doesNotMatch(flightsPage, /AdminProviderStatusCard|Flight provider health|Provider exceptions|getFlightOperationsSnapshot/);
   assert.match(hotelsPage, /title="Hotel Operations"/);
@@ -198,7 +198,7 @@ test("provider health sections prioritize attention and use a flat compact layou
   assert.ok(positions.every(position => position >= 0));
   assert.deepEqual([...positions].sort((a, b) => a - b), positions);
   assert.match(providersPage, /getProviderIntegrationStatuses/);
-  assert.match(providersPage, /<h1 className="sr-only">Providers<\/h1>/);
+  assert.match(providersPage, /<h1 className="sr-only">Provider Health<\/h1>/);
   assert.doesNotMatch(providersPage, /Monitor provider availability, search reliability/);
   assert.doesNotMatch(providersPage, /<header>/);
   assert.doesNotMatch(providersPage, /AdminSectionCard/);

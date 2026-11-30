@@ -229,7 +229,7 @@ test("provider handoffs remain recorded redirects with only the product breakdow
     assert.ok(handoffs.includes("handoffs." + key), key);
   }
   assert.match(handoffs, /<OverviewDonut total=\{handoffs\.total\} totalLabel="Recorded"/);
-  assert.match(handoffs, /searchWorkspaceHref\("handoffs", \{ from: window\.from, to: window\.to \}\)/);
+  assert.match(handoffs, /handoffReturnHref\(\{ from: window\.from, to: window\.to \}\)/);
   assert.doesNotMatch(handoffs, /supplementary=|inConsentedJourneys|withoutVisitorIdentity|In consented journeys|Without visitor identity|<MiniMetric /);
   assert.match(handoffs, /Provider handoffs are unavailable/);
   assert.doesNotMatch(dashboard, /ProviderHandoffsSummary/);
@@ -255,7 +255,7 @@ test("Overview omits duplicate Provider Health and distinguishes health from set
   assert.match(core, /Math\.round\(1000 \* counts\.failed \/ n\) \/ 10/);
 });
 
-test("complete provider diagnostics remain on the linked Providers page", () => {
+test("complete provider diagnostics remain on the linked Provider Health page", () => {
   assert.match(providersPage, /getProviderOperationalStatuses\(monitoringHours, undefined, monitoringRange \?\? undefined\)/);
   assert.match(providersPage, /provider\.serviceBreakdown\.map/);
   assert.match(providersPage, /service\.failureReasons\.map/);
@@ -377,9 +377,9 @@ test("all summary destinations have actual administrator pages", () => {
       assert.match(links, /return "\/admin\/searches\/activity\?"/);
       assert.match(platformSummary, /href=\{searchInvestigationHref\(window, "ALL"\)\}/);
     } else if (href === "/admin/redirects") {
-      const workspace = readFileSync("src/app/admin/searches/activity/page.tsx", "utf8");
-      assert.match(workspace, /"\/admin\/redirects"/);
-      assert.match(platformSummary, /searchWorkspaceHref\("handoffs"/);
+      const navigation = readFileSync("src/lib/adminReferralHandoffNavigation.ts", "utf8");
+      assert.match(navigation, /"\/admin\/redirects"/);
+      assert.match(platformSummary, /handoffReturnHref\(/);
     } else {
       assert.ok(dashboard.includes('href="' + href + '"'), href + " must be linked from Overview");
     }

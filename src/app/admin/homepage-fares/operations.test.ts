@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { getAdminWorkspaceSections } from "@/lib/adminNavigation";
 
 const service = readFileSync("src/services/homepageFareSnapshotService.ts", "utf8");
 const component = readFileSync("src/components/admin/HomepageFaresRefreshCard.tsx", "utf8");
@@ -449,7 +450,7 @@ test("homepage fare operator warnings remain concise but truthful", () => {
   assert.doesNotMatch(component, /Set HOMEPAGE_FARES_CRON_SECRET before configuring an external scheduler/);
 });
 
-test("homepage fare operations links directly to content and flight providers without a Flight Operations parent", () => {
+test("homepage fare operations uses the Content sidebar while Flights retains its search redirect", () => {
   const page = readFileSync("src/app/admin/homepage-fares/page.tsx", "utf8");
   const flights = readFileSync("src/app/admin/flights/page.tsx", "utf8");
   const navigation = readFileSync("src/lib/adminNavigation.ts", "utf8");
@@ -458,9 +459,12 @@ test("homepage fare operations links directly to content and flight providers wi
   assert.doesNotMatch(page, /Flight providers|href="\/admin\/providers\?product=flights"/);
   assert.doesNotMatch(page, /href="\/admin\/flights"/);
   assert.match(flights, /redirect\("\/admin\/searches\/activity\?product=FLIGHT"\)/);
-  assert.match(navigation, /\{ href: "\/admin\/homepage-fares", label: "Homepage Fares"/);
   assert.doesNotMatch(navigation, /\{ href: "\/admin\/flights", label: "Flights"/);
-  assert.match(navigation, /href: "\/admin\/homepage-fares", parentHref: "\/admin\/providers"/);
+  assert.match(navigation, /href: "\/admin\/homepage-fares", parentHref: "\/admin\/content"/);
+  for (const path of ["/admin/homepage-fares", "/admin/homepage-fares/routes", "/admin/homepage-fares/diagnostics"]) {
+    assert.equal(getAdminWorkspaceSections(path, "ADMIN")?.label, "Content");
+    assert.ok(getAdminWorkspaceSections(path, "ADMIN")?.links.some(link => link.href === "/admin/homepage-fares" && link.label === "Homepage Fares"));
+  }
 });
 
 test("homepage fare page header follows the compact Providers treatment", () => {

@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ChevronDown, LogOut, Settings, Building2 } from "lucide-react";
-import { getAdminHeaderGroups, getAdminNavForRole, getAdminWorkspaceSections, isAdminNavItemActive, isAdminWorkspaceSectionActive, type AdminRole } from "@/lib/adminNavigation";
+import { getActiveAdminSectionHref, getAdminHeaderGroups, getAdminNavForRole, getAdminWorkspaceSections, isAdminWorkspaceSectionActive, type AdminRole } from "@/lib/adminNavigation";
 import { KurioticketLogo } from "@/components/brand/KurioticketLogo";
 import { AdminWorkspaceSearchProvider, AdminSearchTrigger, AdminSearchHeader, AdminSearchContent } from "./AdminWorkspaceSearch";
 
@@ -15,11 +15,9 @@ import { useAdminBehavioralSection } from "./AdminBehavioralObserver";
 type HeaderGroup = ReturnType<typeof getAdminHeaderGroups>[number];
 type HeaderEntry = HeaderGroup["links"][number];
 
-function HeaderNavLink({ entry, pathname, close }: { entry: HeaderEntry; pathname: string; close: () => void }) {
+function HeaderNavLink({ entry, pathname, selected }: { entry: HeaderEntry; pathname: string; selected: boolean }) {
   const { item } = entry;
-  const selected =
-    isAdminNavItemActive(item.href, pathname) ||
-    entry.children.some((child) => isAdminNavItemActive(child.href, pathname));
+  const current = selected ? (pathname === item.href || pathname === item.href + "/" ? "page" : "location") : undefined;
   const Icon = item.icon;
   // Match the public Hotel navbar: white surface, compact semibold type and dark navy copy.
   const style = "text-[#021C2B]/85 hover:bg-[#004BB8]/5 hover:text-[#021C2B]";
@@ -27,7 +25,7 @@ function HeaderNavLink({ entry, pathname, close }: { entry: HeaderEntry; pathnam
     ? " after:absolute after:-bottom-1 after:left-1 after:right-1 after:h-0.5 after:rounded-full after:bg-[#004BB8]"
     : "";
   return (
-    <Link href={item.href} onClick={close} aria-current={pathname === item.href || pathname === item.href + "/" ? "page" : undefined}
+    <Link href={item.href} aria-current={current}
       className={"relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-semibold leading-none tracking-[-0.005em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/25 " + style + underline}>
       <Icon size={13} aria-hidden="true" className="h-[13px] w-[13px] shrink-0" />
       <span>{item.label}</span>
@@ -35,45 +33,21 @@ function HeaderNavLink({ entry, pathname, close }: { entry: HeaderEntry; pathnam
   );
 }
 
-function Navigation({ groups, pathname, close }: { groups: HeaderGroup[]; pathname: string; close: () => void }) {
+function Navigation({ groups, pathname, activeSection }: { groups: HeaderGroup[]; pathname: string; activeSection?: string }) {
   return (
-    <nav aria-label="Admin navigation" className="flex w-max min-w-full flex-nowrap items-center justify-start gap-2 whitespace-nowrap">
+    <nav aria-label="Admin navigation" className="flex w-max min-w-full flex-nowrap items-center justify-start gap-1.5 whitespace-nowrap xl:gap-2">
       {groups.flatMap(group => group.links).map(entry =>
-        <HeaderNavLink key={entry.item.href} entry={entry} pathname={pathname} close={close} />
+        <HeaderNavLink key={entry.item.href} entry={entry} pathname={pathname} selected={entry.item.href === activeSection} />
       )}
     </nav>
   );
 }
 
-function WorkspaceSectionNavigation({ pathname, role }: { pathname: string; role: AdminRole }) {
-  // Providers already has its own Health / Attribution tabs. Do not render two bars.
-  if (pathname === "/admin/providers" || pathname === "/admin/providers/") return null;
-  const group = getAdminWorkspaceSections(pathname, role);
-  if (!group || group.links.length < 2) return null;
-  return (
-    <nav aria-label={group.label + " sections"} className="mb-5 flex min-w-0 flex-wrap items-end gap-x-5 gap-y-1 border-b border-[#D8E1EC] sm:gap-x-6">
-      {group.links.map((item) => {
-        const active = isAdminWorkspaceSectionActive(pathname, item.href);
-        return (
-          <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined}
-            className={"inline-flex min-h-11 items-center whitespace-nowrap border-b-2 px-1 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8] " +
-              (active ? "border-[#004BB8] text-[#004BB8]" : "border-transparent text-[#475569] hover:border-[#D8E1EC] hover:text-[#020617]")}>
-            {item.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
-function WorkspaceSidebar({ pathname, role, showPreviewTesters }: { pathname: string; role: AdminRole; showPreviewTesters: boolean }) {
-  const groups = getAdminHeaderGroups(role, showPreviewTesters);
+function WorkspaceSidebar({ pathname, role, showPreviewTesters, activeGroup }: { pathname: string; role: AdminRole; showPreviewTesters: boolean; activeGroup?: HeaderEntry }) {
   const navigation = getAdminNavForRole(role, showPreviewTesters);
   const searchParams = useSearchParams();
-  const activeGroup = groups.flatMap(group => group.links).find(entry =>
-    isAdminNavItemActive(entry.item.href, pathname)
-    || entry.children.some(child => isAdminNavItemActive(child.href, pathname))
-  );
+  const providerViews = searchParams.getAll("view");
+  const providerView = providerViews.length === 1 ? providerViews[0] : null;
   const sections = getAdminWorkspaceSections(pathname, role);
   const links = sections?.links.length
     ? sections.links
@@ -82,7 +56,6 @@ function WorkspaceSidebar({ pathname, role, showPreviewTesters }: { pathname: st
       : [];
   const uniqueLinks = links.filter((link, index) => links.findIndex(other => other.href === link.href) === index);
   const title = sections?.label || activeGroup?.item.label || "Workspace";
-  const providerAttribution = pathname === "/admin/providers" && searchParams.get("view") === "attribution";
 
   return (
     <aside aria-label={title + " navigation"} className="admin-sticky-sidebar min-w-0 border-b border-[#D8E1EC] pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
@@ -91,12 +64,8 @@ function WorkspaceSidebar({ pathname, role, showPreviewTesters }: { pathname: st
         <div>
           <div className="mt-1 flex flex-col gap-0.5">
             {uniqueLinks.map(link => {
-              const destination = link.href.split("?")[0];
-              const Icon = navigation.find(item => item.href === destination)?.icon || activeGroup?.item.icon;
-              const active = link.href === "/admin/providers?view=attribution"
-                ? providerAttribution || pathname === "/admin/referral-attribution"
-                : !(providerAttribution && link.href === "/admin/providers")
-                  && isAdminWorkspaceSectionActive(pathname, link.href, searchParams.get("activityReturn"));
+              const Icon = navigation.find(item => item.href === link.href)?.icon || activeGroup?.item.icon;
+              const active = isAdminWorkspaceSectionActive(pathname, link.href, searchParams.get("activityReturn"), providerView);
               return (
                 <Link key={link.href} href={link.href} aria-current={active ? "page" : undefined}
                   className={"flex min-h-10 min-w-0 items-center gap-2.5 rounded-r-md border-l-2 px-3 py-2 text-[13px] font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/30 " +
@@ -172,12 +141,13 @@ function AdminHeaderMenus({ adminEmail, adminName, role, headerRef }: {
 export function AdminHorizontalShell({ children, adminEmail, adminName, adminRole, showPreviewTesters = false }: {
   children: React.ReactNode; adminEmail?: string | null; adminName?: string | null; adminRole: string; showPreviewTesters?: boolean;
 }) {
-  const role: AdminRole = adminRole === "SUPPORT" || adminRole === "USER" ? adminRole : "ADMIN";
+  const role: AdminRole = adminRole === "ADMIN" || adminRole === "SUPPORT" ? adminRole : "USER";
   const groups = getAdminHeaderGroups(role, showPreviewTesters);
   const pathname = usePathname();
+  const activeSection = getActiveAdminSectionHref(pathname);
+  const activeGroup = groups.flatMap(group => group.links).find(entry => entry.item.href === activeSection);
   const isOverview = pathname === "/admin" || pathname === "/admin/";
   const isSettings = pathname === "/admin/settings" || pathname.startsWith("/admin/settings/") || pathname === "/admin/preview-testers";
-  const overviewGroups = groups.map(group => ({ ...group, links: group.links.filter(entry => entry.item.href === "/admin") })).filter(group => group.links.length > 0);
   const contentLanding = pathname === "/admin/content" || pathname === "/admin/content/";
   const workspaceRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
@@ -226,7 +196,7 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
   const settingsWorkspace = pathname === "/admin/settings" || pathname.startsWith("/admin/settings/") || pathname === "/admin/preview-testers";
   const notificationsWorkspace = pathname === "/admin/notifications" || pathname === "/admin/notifications/";
   const homepageFaresWorkspace = pathname === "/admin/homepage-fares" || pathname.startsWith("/admin/homepage-fares/");
-  // Hotel and Car Operations use the same full-white Providers workspace as Homepage Fares.
+  // Hotel and Car Operations retain their full-white workspace.
   const hotelCarsWorkspace = pathname === "/admin/hotels" || pathname === "/admin/hotels/" || pathname === "/admin/cars" || pathname === "/admin/cars/";
   const whiteWorkspace = userActivity || pathname === "/admin/platform-health" || pathname === "/admin/platform-health/" || pathname === "/admin/system" || pathname === "/admin/system/" || pathname === "/admin/system/cms-health" || pathname === "/admin/system/cms-health/" || auditLogsWorkspace || emailDeliveryWorkspace || settingsWorkspace || usersDirectory || visitorJourneysWorkspace || searchesWorkspace || supportWorkspace
     || providersWorkspace || providerReportingWorkspace || hotelCarsWorkspace || accountDeletionWorkspace || accountDeletionDetail || contentWorkspace || notificationsWorkspace || homepageFaresWorkspace || !isOverview;
@@ -253,7 +223,7 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
       <div className="min-w-0 border-t border-slate-100">
         <div role="region" aria-label="Admin navigation links" tabIndex={0}
           className="mx-auto w-full max-w-[1920px] overflow-x-auto overscroll-x-contain px-2 pb-2 pt-2 sm:px-3 lg:px-5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#004BB8]">
-          <Navigation groups={isOverview ? groups : overviewGroups} pathname={pathname} close={() => {}} />
+          <Navigation groups={groups} pathname={pathname} activeSection={activeSection} />
         </div>
       </div>
       </AdminSearchHeader>
@@ -262,7 +232,7 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
       <AdminSearchContent>
         {!isOverview && !isSettings && role === "ADMIN" ? (
           <div className="grid min-w-0 grid-cols-1 gap-5 bg-white lg:grid-cols-[196px_minmax(0,1fr)] lg:gap-4">
-            <WorkspaceSidebar pathname={pathname} role={role} showPreviewTesters={showPreviewTesters} />
+            <WorkspaceSidebar pathname={pathname} role={role} showPreviewTesters={showPreviewTesters} activeGroup={activeGroup} />
             <div data-admin-page-content className="min-w-0">{children}</div>
           </div>
         ) : (

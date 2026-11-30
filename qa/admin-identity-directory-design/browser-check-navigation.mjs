@@ -2,19 +2,87 @@ import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 
-// Navbar-specific browser QA against the CURRENT Admin shell and Users
-// components. This replaces the obsolete pre-Activity-page fixture.
+// Navbar browser QA against the shared Admin shell and real Users components.
 const root = process.env.ADMIN_DIRECTORY_QA_URL;
 const output = process.env.ADMIN_DIRECTORY_QA_OUTPUT;
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+const browser = await chromium.launch({
+  executablePath: process.env.ADMIN_DIRECTORY_QA_CHROMIUM,
+  headless: true,
+  args: ["--no-sandbox"],
+});
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.setDefaultTimeout(20_000);
 const checks = [];
 const errors = [];
 page.on("pageerror", error => errors.push(error.message));
+const topSections = [
+  ["Overview", "/admin"],
+  ["Users", "/admin/users"],
+  ["Search Activity", "/admin/searches/activity"],
+  ["Trips", "/admin/confirmed-trips"],
+  ["Support", "/admin/support"],
+  ["Provider Management", "/admin/provider-management"],
+  ["Content", "/admin/content"],
+  ["System", "/admin/system"],
+  ["Platforms", "/admin/platform-health"],
+  ["Settings", "/admin/settings"],
+];
+const expectedLabels = topSections.map(([label]) => label);
+const headerNavigation = page.getByRole("navigation", { name: "Admin navigation", exact: true });
+const headerLinks = headerNavigation.getByRole("link");
+
+async function expectHeaderSelection(label, current = "page") {
+  await expect(headerLinks).toHaveText(expectedLabels);
+  await expect(headerNavigation.locator("a[aria-current]")).toHaveCount(1);
+  await expect(headerNavigation.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", current);
+}
+
+async function expectHeaderGeometry(width) {
+  await expect(headerNavigation).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open admin navigation" })).toHaveCount(0);
+  const geometry = await page.getByRole("region", { name: "Admin navigation links", exact: true }).evaluate(region => {
+    const links = [...region.querySelectorAll("nav a")];
+    const rect = region.getBoundingClientRect();
+    return {
+      left: rect.left,
+      right: rect.right,
+      clientWidth: region.clientWidth,
+      scrollWidth: region.scrollWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      links: links.map(link => {
+        const { left, right, top, width } = link.getBoundingClientRect();
+        return { left, right, top: Math.round(top), width, clientWidth: link.clientWidth, scrollWidth: link.scrollWidth };
+      }),
+    };
+  });
+  assert.equal(new Set(geometry.links.map(link => link.top)).size, 1, "All ten links remain on one row at " + width + "px");
+  assert.ok(geometry.links[0].left >= 0 && geometry.links[0].left <= 32,
+    "Overview starts close to the left at " + width + "px");
+  assert.ok(geometry.links.every((link, index) =>
+    link.width > 0 && link.scrollWidth <= link.clientWidth + 1
+    && (index === 0 || link.left >= geometry.links[index - 1].right)),
+  "Navigation links remain readable without overlap at " + width + "px: " + JSON.stringify(geometry));
+  if (width >= 1024) {
+    assert.ok(geometry.scrollWidth <= geometry.clientWidth + 1
+      && geometry.links[0].left >= geometry.left
+      && geometry.links.at(-1).right <= geometry.right + 1,
+    "Desktop navbar fits without clipping or scrolling at " + width + "px: " + JSON.stringify(geometry));
+  }
+  assert.ok(geometry.documentWidth <= geometry.viewportWidth + 1, "Navbar cannot overflow the page at " + width + "px");
+}
+
+async function expectSidebarSelection(workspace, labels, current) {
+  const sidebar = page.getByRole("navigation", { name: workspace + " subsections", exact: true });
+  await expect(sidebar.getByRole("link")).toHaveText(labels);
+  await expect(sidebar.getByRole("link", { name: current, exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(sidebar.locator('a[aria-current="page"]')).toHaveCount(1);
+  return sidebar;
+}
+
 try {
-  for (const width of [1280, 1366, 1440, 1920, 768, 390, 320]) {
+  for (const width of [1024, 1280, 1366, 1440, 1920, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(root + "/admin/users", { waitUntil: "networkidle" });
     const logo = page.getByRole("link", { name: "Kurioticket Admin overview" });
@@ -49,29 +117,70 @@ try {
       const contentWidth = await page.locator('[data-admin-page-content]').evaluate(node => node.getBoundingClientRect().width);
       assert.ok(contentWidth > sidebarWidth * 2, "Content workspace must receive the larger share at " + width + "px");
     }
-    const headerNavigation = page.getByRole("navigation", { name: "Admin navigation" });
-    await expect(headerNavigation).toBeVisible();
-    await expect(headerNavigation.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
-    await expect(headerNavigation.getByRole("link", { name: "Users", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Open admin navigation" })).toHaveCount(0);
-    const navGeometry = await headerNavigation.evaluate(node => {
-      const links = [...node.querySelectorAll("a")];
-      const first = links[0]?.getBoundingClientRect();
-      return {
-        rowCount: new Set(links.map(link => Math.round(link.getBoundingClientRect().top))).size,
-        firstLeft: first?.left || 0,
-      };
-    });
-    assert.equal(navGeometry.rowCount, 1, "Admin navigation remains a single horizontal row at " + width + "px");
-    const dimensions = await page.evaluate(() => ({
-      document: document.documentElement.scrollWidth,
-      viewport: window.innerWidth,
-    }));
-    assert.ok(dimensions.document <= dimensions.viewport + 1, "Navigation causes horizontal drift: " + JSON.stringify(dimensions));
+    await expectHeaderSelection("Users");
+    await expectHeaderGeometry(width);
     const shellBg = await page.locator("main").evaluate(main => getComputedStyle(main.parentElement).backgroundColor);
     assert.equal(shellBg, "rgb(255, 255, 255)", "Users directory is white");
     await page.screenshot({ path: output + "/users-navbar-" + width + ".png", fullPage: false });
     checks.push("Admin navbar responsive at " + width + "px");
+  }
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const [label, destination] of [...topSections.slice(2), ...topSections.slice(0, 2)]) {
+    await headerNavigation.getByRole("link", { name: label, exact: true }).click();
+    await expect(page).toHaveURL(root + destination);
+    await expectHeaderSelection(label);
+    await expectHeaderGeometry(1280);
+  }
+  checks.push("Each main section opens directly from the shared navbar");
+
+  const providerLabels = ["Provider Management", "Provider Health", "Hotels", "Cars", "Provider Handoffs", "Referral Attribution"];
+  const contentLabels = ["Content Overview", "Homepage Destinations", "Homepage Fares", "Flight Routes", "Hotel Destinations", "FAQs"];
+  for (const [workspace, labels, routes] of [
+    ["Provider Management", providerLabels, [
+      ["Provider Health", "/admin/providers"],
+      ["Hotels", "/admin/hotels"],
+      ["Cars", "/admin/cars"],
+      ["Provider Handoffs", "/admin/redirects"],
+      ["Referral Attribution", "/admin/providers?view=attribution"],
+    ]],
+    ["Content", contentLabels, [
+      ["Homepage Destinations", "/admin/content/homepage/destinations"],
+      ["Homepage Fares", "/admin/homepage-fares"],
+      ["Flight Routes", "/admin/content/homepage/flight-routes"],
+      ["Hotel Destinations", "/admin/content/homepage/hotel-destinations"],
+      ["FAQs", "/admin/content/faqs"],
+    ]],
+  ]) {
+    await headerNavigation.getByRole("link", { name: workspace, exact: true }).click();
+    await expectHeaderSelection(workspace);
+    const sidebar = await expectSidebarSelection(workspace, labels, labels[0]);
+    for (const [label, destination] of routes) {
+      await sidebar.getByRole("link", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(root + destination);
+      await expectSidebarSelection(workspace, labels, label);
+      await expectHeaderSelection(workspace, "location");
+    }
+    checks.push(workspace + " sidebar order and subsection navigation");
+  }
+
+  for (const [route, workspace, labels, active] of [
+    ["/admin/providers?view=attribution&range=7d", "Provider Management", providerLabels, "Referral Attribution"],
+    ["/admin/referral-attribution?range=7d", "Provider Management", providerLabels, "Referral Attribution"],
+    ["/admin/redirects/example123?environment=production", "Provider Management", providerLabels, "Provider Handoffs"],
+    ["/admin/homepage-fares/routes?route=JFK-LHR", "Content", contentLabels, "Homepage Fares"],
+    ["/admin/homepage-fares/diagnostics", "Content", contentLabels, "Homepage Fares"],
+  ]) {
+    const response = await page.goto(root + route, { waitUntil: "networkidle" });
+    assert.equal(response.status(), 200);
+    await expectHeaderSelection(workspace, "location");
+    await expectSidebarSelection(workspace, labels, active);
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page).toHaveURL(root + route);
+    await expectHeaderSelection(workspace, "location");
+    await expectSidebarSelection(workspace, labels, active);
+    await page.screenshot({ path: output + "/" + route.split("?")[0].slice(7).replaceAll("/", "-") + "-active-1280.png" });
+    checks.push("Direct URL and refresh preserve navigation on " + route);
   }
 
   // Platforms reuses the old health navbar entry while owning two subsection
@@ -223,35 +332,11 @@ try {
   assert.equal(overviewBg, "rgb(241, 245, 251)", "Overview retains its original background");
   await page.screenshot({ path: output + "/overview-navbar-1280.png", fullPage: false });
   checks.push("Overview retains its original canvas");
-  const expectedLabels = ["Overview", "Users", "Search Activity", "Trips", "Support", "Providers", "Content", "System", "Platforms", "Settings"];
-  for (const width of [1280, 1366, 1440, 1920, 390]) {
+  for (const width of [1024, 1280, 1366, 1440, 1920, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(root + "/admin", { waitUntil: "networkidle" });
-    const overviewNav = page.getByRole("navigation", { name: "Admin navigation" });
-    await expect(overviewNav).toBeVisible();
-    for (const label of expectedLabels) {
-      await expect(overviewNav.getByRole("link", { name: label, exact: true })).toHaveCount(1);
-    }
-    await expect(page.getByRole("button", { name: "Open admin navigation" })).toHaveCount(0);
-    const geometry = await page.evaluate(() => {
-      const nav = document.querySelector('nav[aria-label="Admin navigation"]');
-      const region = document.querySelector('[aria-label="Admin navigation links"]');
-      const links = [...nav.querySelectorAll("a")];
-      return {
-        tops: links.map(link => Math.round(link.getBoundingClientRect().top)),
-        firstLeft: links[0].getBoundingClientRect().left,
-        regionWidth: region.clientWidth,
-        regionScrollWidth: region.scrollWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        viewportWidth: window.innerWidth,
-      };
-    });
-    assert.equal(new Set(geometry.tops).size, 1, "All ten links must remain on one row at " + width + "px");
-    assert.ok(geometry.firstLeft >= 0 && geometry.firstLeft <= 32, "Overview starts close to the left at " + width + "px");
-    if (width >= 1280) {
-      assert.ok(geometry.regionScrollWidth <= geometry.regionWidth + 1, "Desktop nav cannot scroll at " + width + "px and 100% zoom");
-    }
-    assert.ok(geometry.documentWidth <= geometry.viewportWidth + 1, "Navbar cannot overflow the page at " + width + "px");
+    await expectHeaderSelection("Overview");
+    await expectHeaderGeometry(width);
     await page.screenshot({ path: output + "/overview-navbar-" + width + ".png", fullPage: false });
     checks.push("All ten links remain horizontal at " + width + "px");
   }
