@@ -1,3 +1,7 @@
+import { parseAdminHandoffQuery } from "@/services/adminOperationalReadContract";
+import { handoffListParams, handoffReturnHref } from "./adminReferralHandoffNavigation";
+import type { PublicEnvironment } from "./stagingSafety";
+
 /** The unified Admin Search Activity workspace keeps section-specific filters separate. */
 export const searchWorkspaceTabs = [
   { id: "searches", label: "Search records" },
@@ -34,4 +38,23 @@ export function searchWorkspaceHref(tab: SearchWorkspaceTab, raw: SearchWorkspac
   }
   const query = params.toString();
   return searchWorkspacePath + (query ? "?" + query : "");
+}
+
+export function legacySearchHandoffHref(raw: SearchWorkspaceParams, environment: PublicEnvironment) {
+  const filters = Object.fromEntries(sectionFilters.handoffs.map((key) => [key, raw[key]]));
+  const params = handoffListParams(filters);
+  const limit = params.get("limit");
+  if (limit !== null && parseAdminHandoffQuery(new URLSearchParams({ limit }), environment).status !== "ok") {
+    params.delete("limit");
+  }
+  if (params.has("cursor")) {
+    // Old links can carry a cursor from an earlier filter contract. Reuse it
+    // only if it still matches the query accepted by the Handoffs reader.
+    const parsed = parseAdminHandoffQuery(params, environment);
+    if (parsed.status !== "ok") params.delete("cursor");
+    // The original tab could page without date bounds. Keep that scope even
+    // though the standalone workspace defaults to Today.
+    else if (!parsed.data.scope.from && !parsed.data.scope.to) params.set("range", "all");
+  }
+  return handoffReturnHref(Object.fromEntries(params));
 }

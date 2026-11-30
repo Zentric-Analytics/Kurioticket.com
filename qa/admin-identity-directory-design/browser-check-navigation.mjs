@@ -32,6 +32,14 @@ const contentSections = ["Content Overview", "Homepage Destinations", "Homepage 
 const headerNavigation = page.getByRole("navigation", { name: "Admin navigation", exact: true });
 const navigationRegion = page.getByRole("region", { name: "Admin navigation links", exact: true });
 
+async function waitForRoute(path) {
+  await page.waitForURL(root + path, { waitUntil: "domcontentloaded" });
+}
+
+async function screenshot(name) {
+  await page.screenshot({ path: `${output}/${name}.png`, fullPage: false, caret: "initial" });
+}
+
 async function checkHeader(selected) {
   await expect(headerNavigation).toBeVisible();
   const links = headerNavigation.getByRole("link");
@@ -129,10 +137,12 @@ try {
     await checkHeader("Users");
     const shellBg = await page.locator("main").evaluate(main => getComputedStyle(main.parentElement).backgroundColor);
     assert.equal(shellBg, "rgb(255, 255, 255)", "Users directory is white");
-    await page.screenshot({ path: output + "/users-navbar-" + width + ".png", fullPage: false });
+    await screenshot("users-navbar-" + width);
     checks.push("Admin navbar responsive at " + width + "px");
   }
 
+  await expect.poll(() => navigationRegion.evaluate(region => getComputedStyle(region).getPropertyValue("--admin-header-height")),
+    { timeout: 60_000 }).toMatch(/^[\d.]+px$/);
   await navigationRegion.focus();
   for (const [label] of workspaces) {
     await page.keyboard.press("Tab");
@@ -140,7 +150,7 @@ try {
   }
   await expect(headerNavigation.getByRole("link", { name: "Settings", exact: true })).toBeInViewport();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(root + "/admin/settings");
+  await waitForRoute("/admin/settings");
   await checkHeader("Settings");
   checks.push("All main links remain keyboard-accessible on a 320px screen");
 
@@ -148,7 +158,7 @@ try {
   const renderedHeadings = { Overview: "Admin Overview QA", Users: "Users directory", Platforms: "Platform Health QA" };
   for (const [label, path] of [...workspaces.slice(2), workspaces[1], workspaces[0]]) {
     await headerNavigation.getByRole("link", { name: label, exact: true }).click();
-    await expect(page).toHaveURL(root + path);
+    await waitForRoute(path);
     const heading = renderedHeadings[label] ?? "Admin navigation QA — " + path.slice("/admin/".length);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     await checkHeader(label);
@@ -176,7 +186,7 @@ try {
   checks.push("Section and subsection highlights are exclusive on Search Activity, Trips, Support, System and Settings detail URLs");
 
   await headerNavigation.getByRole("link", { name: "Provider Management", exact: true }).click();
-  await expect(page).toHaveURL(root + "/admin/provider-management");
+  await waitForRoute("/admin/provider-management");
   const providerSidebar = await checkSidebar("Provider Management", providerSections, "Provider Management");
   for (const [label, path] of [
     ["Provider Health", "/admin/providers"],
@@ -186,7 +196,7 @@ try {
     ["Referral Attribution", "/admin/providers?view=attribution"],
   ]) {
     await providerSidebar.getByRole("link", { name: label, exact: true }).click();
-    await expect(page).toHaveURL(root + path);
+    await waitForRoute(path);
     await checkHeader("Provider Management");
     await checkSidebar("Provider Management", providerSections, label);
   }
@@ -204,11 +214,11 @@ try {
     await checkHeader("Provider Management");
     await checkSidebar("Provider Management", providerSections, selected);
   }
-  await page.screenshot({ path: output + "/provider-handoffs-navbar-1280.png", fullPage: false });
+  await screenshot("provider-handoffs-navbar-1280");
   checks.push("Provider Management groups all five routes, retains filters across reload and highlights handoff detail");
 
   await headerNavigation.getByRole("link", { name: "Content", exact: true }).click();
-  await expect(page).toHaveURL(root + "/admin/content");
+  await waitForRoute("/admin/content");
   const contentSidebar = await checkSidebar("Content", contentSections, "Content Overview");
   for (const [label, path] of [
     ["Homepage Destinations", "/admin/content/homepage/destinations"],
@@ -218,7 +228,7 @@ try {
     ["FAQs", "/admin/content/faqs"],
   ]) {
     await contentSidebar.getByRole("link", { name: label, exact: true }).click();
-    await expect(page).toHaveURL(root + path);
+    await waitForRoute(path);
     await checkHeader("Content");
     await checkSidebar("Content", contentSections, label);
   }
@@ -238,13 +248,13 @@ try {
   const fareTabs = page.getByRole("navigation", { name: "Homepage fare sections" });
   await expect(fareTabs.locator('[aria-current="page"]')).toHaveText(["Route Inspector"]);
   await fareTabs.getByRole("link", { name: "Fare Diagnostics", exact: true }).click();
-  await expect(page).toHaveURL(root + "/admin/homepage-fares/diagnostics");
+  await waitForRoute("/admin/homepage-fares/diagnostics");
   await expect(fareTabs.locator('[aria-current="page"]')).toHaveText(["Fare Diagnostics"]);
   await checkHeader("Content");
   await checkSidebar("Content", contentSections, "Homepage Fares");
-  await page.screenshot({ path: output + "/homepage-fares-navbar-1280.png", fullPage: false });
+  await screenshot("homepage-fares-navbar-1280");
   await page.getByRole("link", { name: "Back to Homepage Fare Operations" }).click();
-  await expect(page).toHaveURL(root + "/admin/homepage-fares");
+  await waitForRoute("/admin/homepage-fares");
   await checkHeader("Content");
   await checkSidebar("Content", contentSections, "Homepage Fares");
   checks.push("Content preserves subsection order and highlights Homepage Fares through both details, refresh and back navigation");
@@ -384,7 +394,7 @@ try {
     assert.ok(dims.actions.every(a => a.href?.startsWith("/admin/journeys/qa-journey-000")),
       "Journey Actions must still open scoped journey details");
     await journeys.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: output + "/visitor-journeys-" + width + ".png", fullPage: false });
+    await screenshot("visitor-journeys-" + width);
     checks.push("Visitor Journeys Action visibility at " + width + "px");
   }
 
@@ -394,14 +404,14 @@ try {
   await checkHeader();
   const otherBg = await page.locator("main").evaluate(main => getComputedStyle(main.parentElement).backgroundColor);
   assert.equal(otherBg, "rgb(255, 255, 255)", "Non-Overview pages have a pure-white canvas");
-  await page.screenshot({ path: output + "/other-route-navbar-1280.png", fullPage: false });
+  await screenshot("other-route-navbar-1280");
   checks.push("Other Admin routes have the required white canvas");
 
   // The sole background exception is the Admin Overview route.
   await page.goto(root + "/admin", { waitUntil: "domcontentloaded" });
   const overviewBg = await page.locator("main").evaluate(main => getComputedStyle(main.parentElement).backgroundColor);
   assert.equal(overviewBg, "rgb(241, 245, 251)", "Overview retains its original background");
-  await page.screenshot({ path: output + "/overview-navbar-1280.png", fullPage: false });
+  await screenshot("overview-navbar-1280");
   checks.push("Overview retains its original canvas");
   for (const width of [1024, 1280, 1366, 1440, 1920, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -410,7 +420,7 @@ try {
     const firstLeft = await headerNavigation.getByRole("link", { name: "Overview", exact: true })
       .evaluate(link => link.getBoundingClientRect().left);
     assert.ok(firstLeft >= 0 && firstLeft <= 32, "Overview starts close to the left at " + width + "px");
-    await page.screenshot({ path: output + "/overview-navbar-" + width + ".png", fullPage: false });
+    await screenshot("overview-navbar-" + width);
     checks.push("All ten links remain horizontal at " + width + "px");
   }
   assert.deepEqual(errors, [], "No browser errors");

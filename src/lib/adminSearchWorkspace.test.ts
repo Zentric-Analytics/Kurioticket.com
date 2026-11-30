@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { encodeAdminOperationalCursor, parseAdminHandoffQuery } from "@/services/adminOperationalReadContract";
+import { withHandoffDateScope } from "./adminHandoffDateRange";
 import { getAdminNavForRole } from "./adminNavigation";
-import { searchWorkspaceHref } from "./adminSearchWorkspace";
+import { legacySearchHandoffHref, searchWorkspaceHref } from "./adminSearchWorkspace";
 
 const activity = readFileSync("src/app/admin/searches/activity/page.tsx","utf8");
 const redirects = readFileSync("src/app/admin/redirects/page.tsx","utf8");
@@ -12,9 +14,48 @@ const referralWindow = readFileSync("src/components/admin/ReferralWindowFilter.t
 const searchDetail = readFileSync("src/app/admin/searches/[id]/page.tsx","utf8");
 
 test("Search Activity retains independent search monitoring and redirects old section links", () => {
+  assert.match(activity, /if \(tab === "handoffs"\) redirect\(legacySearchHandoffHref\(supplied, getPublicEnvironment\(\)\)\)/);
   assert.match(activity, /redirect\(target/);
+  assert.match(activity, /if \(tab === "attribution" && supplied\.period === "today"\) params\.set\("period", "today"\)/);
   assert.doesNotMatch(activity, /<SearchWorkspaceTabs active=/);
   assert.doesNotMatch(activity, /AdminJourneysPage\(\{/);
+});
+
+test("legacy handoff bookmarks retain date bounds, agreed cursor scope and page size", () => {
+  const windows: Array<Record<string, string>> = [{}, { from: "2026-11-01T00:00:00.000Z", to: "2026-11-08T00:00:00.000Z" }];
+  for (const dates of windows) {
+    const filters = { ...dates, product: "HOTEL", provider: "KAYAK", limit: "25" };
+    const scope = parseAdminHandoffQuery(new URLSearchParams(filters), "staging");
+    assert.ok(scope.status === "ok");
+    const cursor = encodeAdminOperationalCursor("handoffs", scope.data.scope, { at: "2026-11-04T12:00:00.000Z", id: "handoff_123" });
+    assert.ok(cursor.length > 200);
+    const href = legacySearchHandoffHref({ ...filters, cursor, requestSource: "discard", view: ["health", "attribution"] }, "staging");
+    const url = new URL(href, "https://example.invalid");
+    assert.equal(url.pathname, "/admin/redirects");
+    const query = Object.fromEntries(url.searchParams);
+    assert.deepEqual(query, {
+      ...filters, cursor, ...(!dates.from ? { range: "all" } : {}),
+    });
+    const backendQuery = withHandoffDateScope(query, new Date("2026-11-15T12:00:00.000Z"), "America/Los_Angeles");
+    const backendParams = new URLSearchParams();
+    for (const [key, value] of Object.entries(backendQuery)) {
+      if (key !== "range" && typeof value === "string") backendParams.set(key, value);
+    }
+    assert.equal(parseAdminHandoffQuery(backendParams, "staging").status, "ok");
+  }
+});
+
+test("legacy handoff bookmarks discard invalid or stale paging values without losing valid filters", () => {
+  const filters = { environment: "staging", identity: "registered", userId: "account_123" };
+  const scope = parseAdminHandoffQuery(new URLSearchParams(filters), "staging");
+  assert.ok(scope.status === "ok");
+  // Earlier cursor payloads did not include the source-page filter.
+  const oldScope: Partial<typeof scope.data.scope> = { ...scope.data.scope };
+  delete oldScope.sourcePage;
+  const stale = encodeAdminOperationalCursor("handoffs", oldScope, { at: "2026-11-04T12:00:00.000Z", id: "handoff_123" });
+  const href = legacySearchHandoffHref({ ...filters, limit: "0", cursor: stale, pageTrail: "first", activityReturn: "/admin/users" }, "staging");
+  assert.equal(href, "/admin/redirects?environment=staging&identity=registered&userId=account_123");
+  assert.equal(legacySearchHandoffHref({ ...filters, limit: "25", cursor: [stale, stale] }, "staging"), href + "&limit=25");
 });
 test("tab destinations cannot carry incompatible backend filter keys", () => {
   assert.equal(searchWorkspaceHref("handoffs",{status:"FAILED",product:"HOTEL",environment:"staging"}),"/admin/searches/activity?tab=handoffs&environment=staging&product=HOTEL");

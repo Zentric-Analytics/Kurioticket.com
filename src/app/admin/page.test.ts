@@ -378,7 +378,7 @@ test("all summary destinations have actual administrator pages", () => {
       assert.match(platformSummary, /href=\{searchInvestigationHref\(window, "ALL"\)\}/);
     } else if (href === "/admin/redirects") {
       const workspace = readFileSync("src/app/admin/searches/activity/page.tsx", "utf8");
-      assert.match(workspace, /"\/admin\/redirects"/);
+      assert.match(workspace, /redirect\(legacySearchHandoffHref\(/);
       assert.match(platformSummary, /handoffReturnHref\(/);
     } else {
       assert.ok(dashboard.includes('href="' + href + '"'), href + " must be linked from Overview");
