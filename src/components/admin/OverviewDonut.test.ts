@@ -13,10 +13,16 @@ const segments = [
   { label: "Bots", value: 0, color: "#EA580C" },
 ];
 
-test("compact donut keeps the 116px diameter and displays all real counts without zero-sized segments", () => {
+test("compact donut keeps the 88px diameter and displays all real counts without zero-sized segments", () => {
   const html = renderToStaticMarkup(createElement(OverviewDonut, { total: 5, totalLabel: "All Platforms", segments }));
-  assert.match(html, /width="116" height="116"/);
-  assert.match(html, /size-\[116px\]/);
+  assert.match(html, /width="88" height="88" viewBox="0 0 88 88"/);
+  assert.match(html, /size-\[88px\]/);
+  assert.equal((html.match(/cx="44" cy="44" r="35"/g) ?? []).length, 3);
+  assert.equal((html.match(/stroke-width="12"/g) ?? []).length, 3);
+  assert.match(html, /rotate\(-90 44 44\)/);
+  assert.match(html, /text-xs leading-4 text-slate-600/);
+  assert.match(html, /text-xs font-semibold leading-4 tabular-nums/);
+  assert.match(html, /font-size:20px/);
   assert.equal((html.match(/data-donut-segment=/g) ?? []).length, 2);
   assert.match(html, /data-donut-segment="Website"[^>]*stroke-dasharray="80 20"/);
   assert.match(html, /data-donut-segment="iOS"[^>]*stroke-dasharray="20 80"[^>]*stroke-dashoffset="-80"/);
@@ -66,4 +72,17 @@ test("a single positive outcome draws a full ring and preserves the other zero o
   assert.match(html, /data-donut-segment="Successful"[^>]*stroke-dasharray="100 0"/);
   assert.match(html, /Failed/);
   assert.match(html, /Partial/);
+});
+
+test("large exact totals still fit the smaller donut center without truncating counts", () => {
+  const total = 123456789;
+  const html = renderToStaticMarkup(createElement(OverviewDonut, {
+    total, totalLabel: "Recorded",
+    segments: [{ label: "Flights", value: total, color: "#2563EB" }],
+  }));
+  assert.equal((html.match(/>123,456,789</g) ?? []).length, 2);
+  assert.match(html, /font-size:8px/);
+  assert.match(html, /max-w-\[56px\]/);
+  assert.doesNotMatch(html, /truncate|overflow-hidden/);
+  assert.doesNotMatch(html, /Breakdown unavailable/);
 });

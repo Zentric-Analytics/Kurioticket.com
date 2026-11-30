@@ -1,7 +1,7 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { redirect } from "next/navigation";
 import { AdminPageShell, AdminSectionCard } from "@/components/admin/AdminPageShell";
-import { AdminOverviewDashboard, AdminOverviewSecondary, ProviderHandoffsSummary } from "@/components/admin/AdminOverviewDashboard";
+import { AdminOverviewDashboard, AdminOverviewSecondary } from "@/components/admin/AdminOverviewDashboard";
 import {
   AdminOverviewAutoRefresh,
   AdminOverviewRangeSelect,
@@ -66,12 +66,13 @@ async function AdminPage({ searchParams }: PageProps) {
               Choose valid dates within a 90-day range. Showing today in {timeZoneLabel}.
             </p>
           ) : null}
-          <div className="mb-3 grid min-w-0 items-stretch gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="mb-3 min-w-0">
             <AdminOverviewRangeSensitive fill>
-              <PlatformOverviewSummary data={platform} performance={overview.status === "ok" ? overview.data.journeys.operationalSearches : null} />
-            </AdminOverviewRangeSensitive>
-            <AdminOverviewRangeSensitive fill>
-              <ProviderHandoffsSummary data={overview.status === "ok" ? overview.data : null} />
+              <PlatformOverviewSummary
+                data={platform}
+                performance={overview.status === "ok" ? overview.data.journeys.operationalSearches : null}
+                handoffs={overview.status === "ok" ? overview.data.journeys.operationalHandoffs : null}
+              />
             </AdminOverviewRangeSensitive>
           </div>
           {overview.status === "ok" ? (

@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 
 import { ActivityDataInfo } from "@/components/admin/ActivityDataInfo";
-import { OverviewDonut } from "./OverviewDonut";
 import { AdminOverviewRangeSensitive } from "@/components/admin/AdminOverviewControls";
 import { OnlineUsersValue } from "@/components/admin/OnlineUsersValue";
 import { ActiveBotValue } from "@/components/admin/ActiveBotValue";
@@ -57,9 +56,9 @@ function Section({
 }) {
   return (
     <section aria-label={title} className={(compact
-      ? "min-w-0 rounded-xl border border-slate-200 bg-white p-2 sm:p-2.5"
+      ? "min-w-0 rounded-xl border border-slate-200 bg-white p-1.5 sm:p-2"
       : "min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4") + (fill ? " h-full" : "")}>
-      <div className={compact ? "mb-1 flex flex-wrap items-center justify-between gap-2" : "mb-2 flex flex-wrap items-center justify-between gap-2"}>
+      <div className={compact ? "mb-0.5 flex flex-wrap items-center justify-between gap-2" : "mb-2 flex flex-wrap items-center justify-between gap-2"}>
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold tracking-tight text-slate-950">{title}</h2>
           {description ? <p className="mt-0.5 text-xs leading-[18px] text-slate-600">{description}</p> : null}
@@ -215,22 +214,6 @@ export function AdminOverviewSecondary({ system, activity }: { system: SystemSta
 }
 
 
-export function ProviderHandoffsSummary({ data }: { data: OverviewData | null }) {
-  return (
-    <Section title="Provider Handoffs" href="/admin/redirects" fill compact iconOnly>
-      {data ? (
-        <OverviewDonut total={data.journeys.operationalHandoffs.total} totalLabel="Recorded" segments={[
-          { label: "Flights", value: data.journeys.operationalHandoffs.flights, color: "#2563EB" },
-          { label: "Hotels", value: data.journeys.operationalHandoffs.hotels, color: "#8B5CF6" },
-          { label: "Cars", value: data.journeys.operationalHandoffs.cars, color: "#0891B2" },
-        ]} />
-      ) : (
-        <p role="status" className="mt-1 text-sm text-slate-600">Provider handoffs are unavailable.</p>
-      )}
-    </Section>
-  );
-}
-
 export function AdminOverviewDashboard({ data, system, activity, incidents }: {
   data: OverviewData;
   system: SystemStatus;
@@ -282,7 +265,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
           </div>
         </div>
 
-        {/* Visitor Activity remains in its existing row until the next Overview update. */}
+        {/* Keep visitor journey activity in its own reporting-range-sensitive card. */}
         <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
           <AdminOverviewRangeSensitive fill>
             <Section title="Visitor Activity" href="/admin/journeys">

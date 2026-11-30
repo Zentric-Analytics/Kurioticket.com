@@ -75,7 +75,8 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     const fixture = platformFixture();
     const data = { environment: fixture.environment, window: fixture.window, searches: fixture.activity.data!.searches };
     const performance = { total: 55, success: 31, failed: 9, partial: 15 };
-    const overview = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance }));
+    const handoffs = { total: 9, flights: 4, hotels: 3, cars: 2 };
+    const overview = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs }));
     for (const label of ["All Platforms", "Website", "iOS", "Android", "Bots", "unverified platform searches"])
         assert.ok(overview.includes(label));
     assert.match(overview, />55</);
@@ -85,6 +86,10 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />Search Activity</);
     assert.match(overview, />By Platform</);
     assert.match(overview, />By Performance</);
+    assert.match(overview, />Provider Handoffs</);
+    assert.match(overview, /aria-label="View search records by platform: 55 total"/);
+    assert.match(overview, /aria-label="View search records by performance: 55 total"/);
+    assert.match(overview, /aria-label="View provider handoffs: 9 recorded"/);
     assert.equal((overview.match(/View details/g) || []).length, 1);
     assert.match(overview, /View details/);
     assert.doesNotMatch(overview, /View Search Activity →/);
@@ -94,35 +99,45 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /tabindex="0"/);
     assert.doesNotMatch(overview, /overflow-x-auto/);
     assert.match(overview, /data-testid="overview-donut-ring"/);
-    assert.match(overview, /width="116" height="116"/);
-    assert.equal((overview.match(/data-testid="overview-donut-ring"/g) || []).length, 2);
-    assert.equal((overview.match(/data-donut-segment=/g) || []).length, 8);
-    for (const label of ["Successful", "Failed", "Partial"]) assert.ok(overview.includes('data-donut-segment="' + label + '"'));
+    assert.equal((overview.match(/width="88" height="88"/g) || []).length, 3);
+    assert.equal((overview.match(/data-testid="overview-donut-ring"/g) || []).length, 3);
+    assert.equal((overview.match(/data-donut-segment=/g) || []).length, 11);
+    for (const label of ["Successful", "Failed", "Partial", "Flights", "Hotels", "Cars"]) assert.ok(overview.includes('data-donut-segment="' + label + '"'));
     assert.match(overview, /data-donut-segment="Unverified"/);
     assert.doesNotMatch(overview, /min-h-\[72px\]|bg-slate-50 p-3/);
     const links = Array.from(overview.matchAll(/href="([^"]+)"/g), ([, href]) =>
         new URL(href.replaceAll("&amp;", "&"), "https://example.invalid"));
-    assert.equal(links.length, 7);
+    assert.equal(links.length, 9);
     for (const url of links) {
         assert.equal(url.pathname, "/admin/searches/activity");
-        assert.equal(url.searchParams.get("range"), "custom");
+        assert.equal(url.searchParams.get("range"), url.searchParams.get("tab") === "handoffs" ? null : "custom");
         assert.equal(url.searchParams.get("from"), "2026-11-15T00:00:00.000Z");
         assert.equal(url.searchParams.get("to"), "2026-11-16T00:00:00.000Z");
     }
-    assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN"]);
+    assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", null, null]);
+    assert.deepEqual(links.map(url => url.searchParams.get("tab")), [null, null, null, null, null, null, null, null, "handoffs"]);
+    assert.equal((overview.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).length, 9);
+    assert.doesNotMatch(overview, /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<a\b/);
 
-    const missing = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance: null }));
+    const missing = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance: null, handoffs: null }));
     assert.match(missing, /Platform activity monitoring is unavailable/);
     assert.match(missing, /Search performance is unavailable/);
+    assert.match(missing, /Provider handoffs are unavailable/);
     assert.doesNotMatch(missing, />0<|data-testid="overview-donut-ring"/);
-    const missingPlatform = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance }));
+    const missingPlatform = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance, handoffs }));
     assert.match(missingPlatform, /Platform activity monitoring is unavailable/);
     assert.match(missingPlatform, /data-donut-segment="Successful"/);
     assert.doesNotMatch(missingPlatform, /data-donut-segment="Website"/);
-    const missingPerformance = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance: null }));
+    const missingPerformance = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance: null, handoffs }));
     assert.match(missingPerformance, /Search performance is unavailable/);
     assert.match(missingPerformance, /data-donut-segment="Website"/);
     assert.doesNotMatch(missingPerformance, /data-donut-segment="Successful"/);
+    const missingHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: null }));
+    assert.match(missingHandoffs, /Provider handoffs are unavailable/);
+    assert.doesNotMatch(missingHandoffs, /data-donut-segment="Flights"/);
+    const zeroHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: { total: 0, flights: 0, hotels: 0, cars: 0 } }));
+    assert.match(zeroHandoffs, /aria-label="View provider handoffs: 0 recorded"/);
+    assert.doesNotMatch(zeroHandoffs, /data-donut-segment="Flights"/);
 });
 
 test("Platform Health filter dropdowns use polished accessible Admin selectors with native SSR fallback", () => {
