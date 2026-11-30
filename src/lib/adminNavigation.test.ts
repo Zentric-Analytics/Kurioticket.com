@@ -146,14 +146,14 @@ test("secondary routes are owned by a single parent workspace", () => {
   assert.equal(getAdminWorkspaceSections("/admin/users", "SUPPORT"), null);
   assert.equal(getAdminWorkspaceSections("/admin/system", "USER"), null);
 });
-test("Platform device history keeps one canonical route and a guarded legacy redirect", () => {
+test("Platform Metrics keeps its canonical route and guarded legacy redirect without session filters", () => {
   const canonical = readFileSync("src/app/admin/platforms/devices/page.tsx", "utf8");
   const legacy = readFileSync("src/app/admin/users/platforms-devices/page.tsx", "utf8");
   const links = readFileSync("src/lib/adminPlatformAccessQuery.ts", "utf8");
   const health = readFileSync("src/components/admin/PlatformHealthDashboard.tsx", "utf8");
   assert.match(canonical, /requireAdminSession\("\/admin\/platforms\/devices"\)/);
-  assert.match(canonical, /<form action="\/admin\/platforms\/devices"/);
-  assert.match(canonical, /loadPlatformAccess\(query, timeZone\)/);
+  assert.doesNotMatch(canonical, /<form\b|loadPlatformAccess|parsePlatformAccessQuery|getOnlinePresenceSnapshot/);
+  assert.match(canonical, /readPlatformOperations\(24, "today", timeZone\)/);
   assert.match(links, /"\/admin\/platforms\/devices\?"/);
   assert.match(health, /href="\/admin\/platforms\/devices"/);
   assert.match(legacy, /requireAdminSession\("\/admin\/users\/platforms-devices"\)/);
