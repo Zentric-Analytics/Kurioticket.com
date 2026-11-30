@@ -400,11 +400,11 @@ test("no fake totals, old full-report panels, or hidden full diagnostics remain 
 
 test("the compact grid remains responsive without horizontal scrolling or cramped desktop cards", () => {
   assert.match(display, /grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2/);
-  assert.match(platformSummary, /grid min-w-0 items-stretch gap-y-3 md:grid-cols-2 lg:grid-cols-3/);
+  assert.match(platformSummary, /grid min-w-0 items-stretch gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3/);
   assert.match(display, /<div className="grid gap-1\.5">/);
   assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
   assert.match(display, /lg:col-span-2/);
-  assert.match(display, /grid min-w-0 items-stretch gap-y-3 sm:grid-cols-2/);
+  assert.match(display, /grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2/);
   assert.match(dashboard, /flex flex-wrap items-center justify-between gap-2/);
   assert.doesNotMatch(dashboard, /overflow-x-auto|overflow-x-scroll|whitespace-nowrap/);
 });
@@ -559,13 +559,18 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("combined Overview chart groups have responsive dividers and breathing room without separate cards", () => {
-  assert.match(platformSummary, /className="min-w-0 md:pr-4">\s*<h3[^>]*>By Platform<\/h3>/);
-  assert.match(platformSummary, /className="min-w-0 border-t border-slate-200 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0 lg:pr-4">\s*<h3[^>]*>By Performance<\/h3>/);
-  assert.match(platformSummary, /className="min-w-0 border-t border-slate-200 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">\s*<h3[^>]*>Provider Handoffs<\/h3>/);
+test("combined Overview chart groups use whitespace only without internal dividers", () => {
+  assert.match(platformSummary, /grid min-w-0 items-stretch gap-x-8 gap-y-3 md:grid-cols-2 lg:grid-cols-3/);
+  for (const title of ["By Platform", "By Performance", "Provider Handoffs"]) {
+    assert.match(platformSummary, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
+  }
   const workload = sectionSource("Workload");
-  assert.match(workload, /className="min-w-0 sm:pr-4">\s*<h3[^>]*>Support<\/h3>/);
-  assert.match(workload, /className="min-w-0 border-t border-slate-200 pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">\s*<h3[^>]*>Account Deletion<\/h3>/);
+  assert.match(workload, /grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2/);
+  for (const title of ["Support", "Account Deletion"]) {
+    assert.match(workload, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
+  }
+  assert.doesNotMatch(platformSummary, /(?:border-[ltrb]|divide-[xy])(?:-|\s|")/);
+  assert.doesNotMatch(workload, /(?:border-[ltrb]|divide-[xy])(?:-|\s|")/);
   assert.equal((platformSummary.match(/<section\b/g) ?? []).length, 1);
   assert.equal((workload.match(/<Section\b/g) ?? []).length, 1);
 });

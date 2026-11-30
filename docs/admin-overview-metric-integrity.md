@@ -268,4 +268,4 @@ All six linked Overview donuts retain native link navigation and the pointer cur
 
 ### Separation inside combined chart cards
 
-Search Activity uses light slate dividers between adjacent desktop chart groups, with 16px inline padding on either side. Workload uses the same divider and spacing between Support and Account Deletion. Stacked groups use horizontal dividers instead, preserving the existing column breakpoints and responsive wrapping. The enclosing cards, header links, chart diameter, click behavior, metric typography, data and other Overview sections remain unchanged. No fixed heights are imposed; content can wrap at narrower viewports.
+Search Activity and Workload use whitespace alone to separate adjacent chart groups: a 32px horizontal grid gap and a 12px vertical gap when groups stack. There are no internal divider lines, and the existing column breakpoints and responsive wrapping are preserved. The enclosing cards, header links, chart diameter, click behavior, metric typography, data and other Overview sections remain unchanged. No fixed heights are imposed; content can wrap at narrower viewports.

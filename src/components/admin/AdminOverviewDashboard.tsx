@@ -265,13 +265,13 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
           </AdminOverviewRangeSensitive>
           <div className="min-w-0 lg:col-span-2">
             <Section title="Workload" href="/admin/support" fill compact>
-              <div className="grid min-w-0 items-stretch gap-y-3 sm:grid-cols-2">
-                <div className="min-w-0 sm:pr-4">
+              <div className="grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2">
+                <div className="min-w-0">
                   <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Support</h3>
                   <OverviewDonut total={supportSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Active tickets"
                     segments={supportSegments} chartLink={{ href: "/admin/support", label: "View support workload" }} />
                 </div>
-                <div className="min-w-0 border-t border-slate-200 pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+                <div className="min-w-0">
                   <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Account Deletion</h3>
                   <OverviewDonut total={deletionSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Total shown"
                     segments={deletionSegments} chartLink={{ href: "/admin/account-deletions", label: "View account deletion workload" }} />
