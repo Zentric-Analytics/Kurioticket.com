@@ -22,7 +22,7 @@ function MetricRow({ label, value, color, labelContent }: DonutSegment | Supplem
 }
 
 /** A display-only chart over the existing canonical totals. Keep the chart at
- * 116px, let the legend wrap on narrow cards, and never scale a partial or
+ * 88px, let the legend wrap on narrow cards, and never scale a partial or
  * inconsistent breakdown into a misleading full ring. */
 export function OverviewDonut({ total, totalLabel, totalLabelContent, segments, supplementary = [] }: {
   total: number;
@@ -41,25 +41,25 @@ export function OverviewDonut({ total, totalLabel, totalLabelContent, segments, 
     offset: 100 * segments.slice(0, index).reduce((sum, item) => sum + item.value, 0) / total,
   })).filter(segment => segment.value > 0) : [];
   return (
-    <div data-testid="overview-donut" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      <div className="relative size-[116px] shrink-0">
-        <svg width="116" height="116" viewBox="0 0 116 116" aria-hidden="true" data-testid="overview-donut-ring">
-          <circle cx="58" cy="58" r="45" fill="none" stroke="#E2E8F0" strokeWidth="15" />
+    <div data-testid="overview-donut" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="relative size-[88px] shrink-0">
+        <svg width="88" height="88" viewBox="0 0 88 88" aria-hidden="true" data-testid="overview-donut-ring">
+          <circle cx="44" cy="44" r="35" fill="none" stroke="#E2E8F0" strokeWidth="12" />
           {arcs.map(segment => (
             <circle key={segment.label} data-donut-segment={segment.label}
-              cx="58" cy="58" r="45" fill="none" stroke={segment.color} strokeWidth="15" pathLength="100"
+              cx="44" cy="44" r="35" fill="none" stroke={segment.color} strokeWidth="12" pathLength="100"
               strokeDasharray={segment.length + " " + (100 - segment.length)}
-              strokeDashoffset={-segment.offset} transform="rotate(-90 58 58)" />
+              strokeDashoffset={-segment.offset} transform="rotate(-90 44 44)" />
           ))}
         </svg>
         <dl className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <dt className="order-2 max-w-[72px] text-[10px] font-medium leading-3 text-slate-600">{totalLabelContent ?? totalLabel}</dt>
+          <dt className="order-2 max-w-[56px] text-[10px] font-medium leading-3 text-slate-600">{totalLabelContent ?? totalLabel}</dt>
           <dd className="order-1 font-semibold leading-none tabular-nums text-slate-950"
-            style={{ fontSize: Math.min(24, 124 / Math.max(1, formattedTotal.length)) + "px" }}>{formattedTotal}</dd>
+            style={{ fontSize: Math.min(20, 88 / Math.max(1, formattedTotal.length)) + "px" }}>{formattedTotal}</dd>
         </dl>
       </div>
       <div className="min-w-0 flex-[1_1_8rem]">
-        <dl className="space-y-1">
+        <dl className="space-y-0.5">
           {segments.map(segment => <MetricRow key={segment.label} {...segment} />)}
         </dl>
         {supplementary.length > 0 && (

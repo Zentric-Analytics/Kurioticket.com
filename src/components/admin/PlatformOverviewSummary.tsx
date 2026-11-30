@@ -34,8 +34,8 @@ export function PlatformOverviewSummary({ data, performance }: {
     : segments;
 
   return (
-    <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 sm:p-2.5">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+    <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-1.5 sm:p-2">
+      <div className="mb-0.5 flex flex-wrap items-center justify-between gap-2">
         <h2 id="platform-overview-title" className="text-[15px] font-semibold tracking-tight text-slate-950">Search Activity</h2>
         <Link href={searchInvestigationHref(window, "ALL")} prefetch={false}
           className="focus-ring inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
@@ -44,12 +44,12 @@ export function PlatformOverviewSummary({ data, performance }: {
         </Link>
       </div>
 
-      <div className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
+      <div className="grid min-w-0 items-start gap-2 sm:grid-cols-2">
         <div className="min-w-0">
           <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
           {searches ? (
             <div role="region" aria-label="Platform search activity by application" tabIndex={0}
-              className="mt-1 w-full min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
+              className="mt-0.5 w-full min-w-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
               <OverviewDonut total={searches.combined.total} totalLabel="Total"
                 totalLabelContent={allPlatforms?.labelContent} segments={chartSegments} />
               {unverifiedSearches > 0 ? (
@@ -69,7 +69,7 @@ export function PlatformOverviewSummary({ data, performance }: {
           )}
         </div>
         <div className="min-w-0">
-          <h3 className="mb-1 text-xs font-semibold text-slate-700">By Performance</h3>
+          <h3 className="mb-0.5 text-xs font-semibold text-slate-700">By Performance</h3>
           {performance ? (
             <OverviewDonut total={performance.total} totalLabel="Total" segments={[
               { label: "Successful", value: performance.success, color: "#16A34A" },

@@ -56,9 +56,9 @@ function Section({
 }) {
   return (
     <section aria-label={title} className={(compact
-      ? "min-w-0 rounded-xl border border-slate-200 bg-white p-2 sm:p-2.5"
+      ? "min-w-0 rounded-xl border border-slate-200 bg-white p-1.5 sm:p-2"
       : "min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4") + (fill ? " h-full" : "")}>
-      <div className={compact ? "mb-1 flex flex-wrap items-center justify-between gap-2" : "mb-2 flex flex-wrap items-center justify-between gap-2"}>
+      <div className={compact ? "mb-0.5 flex flex-wrap items-center justify-between gap-2" : "mb-2 flex flex-wrap items-center justify-between gap-2"}>
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold tracking-tight text-slate-950">{title}</h2>
           {description ? <p className="mt-0.5 text-xs leading-[18px] text-slate-600">{description}</p> : null}

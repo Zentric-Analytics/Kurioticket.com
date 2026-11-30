@@ -94,7 +94,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /tabindex="0"/);
     assert.doesNotMatch(overview, /overflow-x-auto/);
     assert.match(overview, /data-testid="overview-donut-ring"/);
-    assert.match(overview, /width="116" height="116"/);
+    assert.equal((overview.match(/width="88" height="88"/g) || []).length, 2);
     assert.equal((overview.match(/data-testid="overview-donut-ring"/g) || []).length, 2);
     assert.equal((overview.match(/data-donut-segment=/g) || []).length, 8);
     for (const label of ["Successful", "Failed", "Partial"]) assert.ok(overview.includes('data-donut-segment="' + label + '"'));

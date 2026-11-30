@@ -196,6 +196,8 @@ test("all recorded searches are separate from consented search events in one Sea
   }
   assert.match(platformSummary, /searchInvestigationHref\(window, "ALL"\)/);
   assert.match(platformSummary, /sm:grid-cols-2/);
+  assert.match(platformSummary, /bg-white p-1\.5 sm:p-2/);
+  assert.match(platformSummary, /mb-0\.5 flex flex-wrap items-center justify-between gap-2/);
   assert.doesNotMatch(platformSummary, /Includes unattributed searches|success does not guarantee offers|partialWithResults|partialWithoutResults/);
   assert.match(readFileSync("src/app/admin/searches/activity/page.tsx", "utf8"), /AdminPageShell/);
 });
@@ -207,6 +209,7 @@ test("provider handoffs remain recorded redirects with only the product breakdow
   }
   assert.match(handoffs, /<OverviewDonut total=\{data\.journeys\.operationalHandoffs\.total\} totalLabel="Recorded"/);
   assert.match(handoffs, /href="\/admin\/redirects" fill compact iconOnly>/);
+  assert.match(dashboard, /compact\s*\? "min-w-0 rounded-xl border border-slate-200 bg-white p-1\.5 sm:p-2"/);
   assert.doesNotMatch(handoffs, /supplementary=|inConsentedJourneys|withoutVisitorIdentity|In consented journeys|Without visitor identity|<MiniMetric /);
   assert.match(handoffs, /Provider handoffs are unavailable/);
   assert.match(page, /<ProviderHandoffsSummary data=\{overview\.status === "ok" \? overview\.data : null\}/);

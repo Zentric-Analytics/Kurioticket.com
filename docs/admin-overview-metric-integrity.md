@@ -249,3 +249,7 @@ The top row combines the platform and performance breakdowns into one Search Act
 ### Remove Visitor Activity from Overview
 
 Remove only the Overview Visitor Activity card and its now-empty grid row. Attention Required and account metrics are followed directly by the existing workloads, with no other layout or metric changes. The Journeys workspace, event collection, consent controls, canonical journey aggregates, reporting range, and recorded search and handoff counts are unchanged.
+
+### Smaller top Overview charts
+
+All three top-row donuts now use an 88px chart box (previously 116px), 12px ring strokes, and a compact center total. Keep the existing legend font sizes, exact values, colors, links and independent source totals; reduce only the legend row spacing, chart gaps and top-card padding. The two-to-one desktop layout and responsive wrapping remain unchanged. No change to noncompact sections, collection or reporting logic. Actual rendered height depends on content and viewport; no fixed height or clipping is imposed.
