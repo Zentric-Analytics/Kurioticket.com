@@ -35,6 +35,7 @@ test("health renders separate measures, labels shared scope and retains explicit
     assert.match(html, /No installed-client content-consumption acknowledgment is collected/);
     for (const href of ["/admin/settings", "/admin/content", "/admin/logs", "/admin/notifications", "/admin/providers", "/admin/email-delivery"])
         assert.ok(html.includes(href));
+    assert.match(html, /href="\/admin\/providers"[^>]*>Open Provider Health/);
     assert.match(html, /overflow-x-auto/);
     assert.match(html, /scope="col"/);
     assert.match(html, /tabIndex="0"/i);
@@ -110,14 +111,17 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     const links = Array.from(overview.matchAll(/href="([^"]+)"/g), ([, href]) =>
         new URL(href.replaceAll("&amp;", "&"), "https://example.invalid"));
     assert.equal(links.length, 9);
+    const handoffLink = links.pop()!;
+    assert.equal(handoffLink.pathname, "/admin/redirects");
+    assert.deepEqual(Object.fromEntries(handoffLink.searchParams), { from: fixture.window.from, to: fixture.window.to });
     for (const url of links) {
         assert.equal(url.pathname, "/admin/searches/activity");
-        assert.equal(url.searchParams.get("range"), url.searchParams.get("tab") === "handoffs" ? null : "custom");
+        assert.equal(url.searchParams.get("range"), "custom");
         assert.equal(url.searchParams.get("from"), "2026-11-15T00:00:00.000Z");
         assert.equal(url.searchParams.get("to"), "2026-11-16T00:00:00.000Z");
     }
-    assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", null, null]);
-    assert.deepEqual(links.map(url => url.searchParams.get("tab")), [null, null, null, null, null, null, null, null, "handoffs"]);
+    assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", null]);
+    assert.ok(links.every(url => !url.searchParams.has("tab")));
     assert.equal((overview.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).length, 9);
     assert.doesNotMatch(overview, /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<a\b/);
 

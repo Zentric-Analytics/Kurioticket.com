@@ -2,7 +2,7 @@ import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralP
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { searchWorkspaceTab } from "@/lib/adminSearchWorkspace";
+import { legacySearchHandoffHref, searchWorkspaceTab } from "@/lib/adminSearchWorkspace";
 
 import { resolveSearchActivityLegacyFilters, searchActivityDetailQuery, searchActivityReturnHref } from "@/lib/adminSearchActivityNavigation";
 import { searchActivityIdentityLabels } from "@/lib/adminSearchDetailPresentation";
@@ -41,14 +41,17 @@ async function AdminSearchActivityPage({ searchParams }: { searchParams: SearchP
   // Preserve bookmarks to former workspace tabs without duplicating the
   // individual customer views or provider business reporting here.
   const tab = searchWorkspaceTab(supplied.tab);
+  if (tab === "handoffs") redirect(legacySearchHandoffHref(supplied, getPublicEnvironment()));
   if (tab !== "searches") {
-    const old = { ...supplied }; delete old.tab;
-    const target = tab === "attribution" ? "/admin/providers?view=attribution" : tab === "journeys" ? "/admin/journeys" : "/admin/redirects";
-    const keys = tab === "attribution" ? ["days"] : tab === "journeys"
-      ? ["range","environment","product","identity","userId","visitorId","provider","stage","from","to"]
-      : ["environment","product","identity","userId","visitorId","provider","correlation","from","to"];
+    const target = tab === "attribution" ? "/admin/providers?view=attribution" : "/admin/journeys";
+    const keys = tab === "attribution" ? ["days"]
+      : ["range","environment","product","identity","userId","visitorId","provider","stage","from","to"];
     const params = new URLSearchParams();
-    for (const key of keys) if (typeof old[key] === "string" && old[key].length <= 200) params.set(key, old[key]);
+    for (const key of keys) {
+      const value = supplied[key];
+      if (typeof value === "string" && value.length <= 200) params.set(key, value);
+    }
+    if (tab === "attribution" && supplied.period === "today") params.set("period", "today");
     redirect(target + (params.size ? (target.includes("?") ? "&" : "?") + params.toString() : ""));
   }
   const raw = { ...supplied };

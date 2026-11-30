@@ -32,6 +32,7 @@ await put("next.config.mjs",
   'config.resolve.alias["@/lib/adminViewerTimeZone.server$"]=path.resolve("mocks/reporting-time-zone.js");\n' +
   'config.resolve.alias["@/lib/prisma"]=path.resolve("mocks/prisma.js");\n' +
   'config.resolve.alias["@/lib/env"]=path.resolve("mocks/env.js");\n' +
+  'config.resolve.alias["@/services/adminBehavioralPolicy$"]=path.resolve("mocks/admin-behavioral-policy.js");\n' +
   'config.resolve.alias["@/services/adminJourneyService$"]=path.resolve("mocks/admin-journeys.js");\n' +
   'config.resolve.alias["@/services/onlinePresenceService$"]=path.resolve("mocks/online-presence.js");\n' +
   'config.resolve.alias["@/services/adminOnlineUsersService$"]=path.resolve("mocks/online-users.js");\n' +
@@ -89,7 +90,51 @@ await put("app/admin/users/user/[id]/devices/page.jsx",
 // The real legacy route should redirect without losing validated query inputs.
 await put("app/admin/users/platforms-devices/page.tsx",
   await readFile(path.join(source, "app/admin/users/platforms-devices/page.tsx"), "utf8"));
+if (process.env.ADMIN_DIRECTORY_QA_BROWSER === "navigation") {
+  // Exercise the shared shell with fixture bodies for workspaces whose real
+  // pages read operational data. Users, Journeys and the Settings sidebar
+  // still render their current application components.
+  const navigationRoutes = [
+    "searches/activity", "searches/[id]", "confirmed-trips", "confirmed-trips/monitoring",
+    "support", "support/[id]", "provider-management", "hotels", "cars",
+    "redirects", "redirects/[id]", "referral-attribution", "content", "content/homepage/[section]",
+    "content/homepage/[section]/[id]", "content/faqs", "homepage-fares", "system", "logs",
+    "system/cms-health", "email-delivery", "settings", "settings/notifications",
+  ];
+  for (const route of navigationRoutes) {
+    await put(`app/admin/${route}/page.jsx`,
+      `export default function Workspace(){return <h1>Admin navigation QA — ${route}</h1>;}`);
+  }
+  await put("app/admin/providers/page.jsx", `
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef } from "react";
+
+export default function ProviderFixture() {
+  const healthLink = useRef(null);
+  useEffect(() => {
+    healthLink.current?.setAttribute("data-qa-hydrated", "true");
+  }, []);
+
+  return (
+    <>
+      <h1>Admin navigation QA — providers</h1>
+      <Link ref={healthLink} href="/admin/providers?product=HOTEL">Open filtered Provider Health in fixture</Link>
+    </>
+  );
+}
+`);
+  await put("app/admin/settings/layout.tsx",
+    await readFile(path.join(source, "app/admin/settings/layout.tsx"), "utf8"));
+  for (const subpage of ["routes", "diagnostics"]) {
+    await put(`app/admin/homepage-fares/${subpage}/page.jsx`,
+      'import {HomepageFareSubpageNavigation} from "@/components/admin/HomepageFareSubpageNavigation";\n' +
+      `export default function Fares(){return <HomepageFareSubpageNavigation active="${subpage}" />;}`);
+  }
+}
 await put("mocks/auth-guards.js", 'export async function requireAdminSession(){return {user:{id:"qa-admin-001",role:"ADMIN"}};}');
+await put("mocks/admin-behavioral-policy.js", 'export async function getAdminBehavioralCollectionScope(){return null;}');
 await put("mocks/reporting-time-zone.js", 'export async function getAdminViewerTimeZone(){return "Africa/Lagos";}');
 await put("mocks/env.js", 'export function getAdminEmails(){return ["alana@example.invalid"];}');
 await put("mocks/prisma.js", await readFile(path.join(qa, "data-fixture.js"), "utf8"));

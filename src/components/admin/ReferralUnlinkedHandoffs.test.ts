@@ -16,6 +16,7 @@ test("Referral Attribution renders unlinked handoff records immediately without 
   assert.match(html, /12 recorded in this reporting window/);
   assert.match(html, /aria-label="Unlinked provider handoff records"/);
   assert.match(html, /aria-label="Filter unlinked handoff records"/);
+  assert.match(html, /Records stay on this page/);
   assert.match(html, /Loading provider handoffs/);
   assert.match(html, /Refreshing…/);
   assert.doesNotMatch(html, /View 12 handoffs without a linked search|Hide unlinked handoff records/);

@@ -75,13 +75,20 @@ for (const variant of ["before", "after"]) {
     const file = `mocks/mock-${n++}.js`; await put(file, content); aliases[key] = path.join(temp, file);
   }
   if (variant === "before") {
-    // The current shared header imports a secondary-menu API that did not exist
-    // in the historical navigation baseline. Keep the old menu data unchanged
-    // and provide no-op shims for new APIs in the before-only fixture.
-    // This preserves the actual before/after difference without changing prod.
+    // The current shell renders the pinned navigation data. Use the historical
+    // route matcher for the header and keep the sidebar absent in this variant.
     const oldNavigation = execFileSync("git", ["show", `${baseline}:src/lib/adminNavigation.ts`], { cwd: repo, encoding: "utf8" });
-    if (oldNavigation.includes("getAdminMoreGroups")) throw new Error("Historical navigation shim is no longer needed");
-    await put("mocks/navigation.ts", oldNavigation + "\nexport function getAdminMoreGroups(){ return []; }\nexport function getAdminWorkspaceSections(){ return null; }\nexport function isAdminWorkspaceSectionActive(pathname, href){return pathname === href || pathname.startsWith(href + \"/\");}\n");
+    await put("mocks/navigation.ts", oldNavigation + `
+export function getActiveAdminHeaderEntry(groups: AdminHeaderGroup[], pathname: string) {
+  return groups.flatMap(group => group.links).find(({ item, children }) =>
+    isAdminNavItemActive(item.href, pathname) || children.some(child => isAdminNavItemActive(child.href, pathname))
+  );
+}
+export function getAdminWorkspaceSections() { return null; }
+export function isAdminWorkspaceSectionActive(pathname: string, href: string) {
+  return isAdminNavItemActive(href, pathname);
+}
+`);
     aliases["@/lib/adminNavigation"] = path.join(temp, "mocks/navigation.ts");
   }
   await put("next.config.mjs", `export default {devIndicators:false,agentRules:false,experimental:{externalDir:true},webpack(config){Object.assign(config.resolve.alias,${JSON.stringify(aliases)});config.resolve.alias["@"]=${JSON.stringify(source)};return config;}};`);

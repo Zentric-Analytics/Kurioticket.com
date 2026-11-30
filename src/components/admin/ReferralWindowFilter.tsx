@@ -13,8 +13,7 @@ const presetWindows = [
 ];
 
 /**
- * Compact User Activity-style date selection. On the Providers tab, it lives
- * beside the reporting tabs and never creates an additional toolbar row.
+ * Compact date selection for the embedded and standalone Attribution views.
  * The form remains as a progressive, no-JavaScript fallback.
  */
 export function ReferralWindowFilter({ days, embedded, period = "rolling", timeZone = "UTC" }: { days: number; embedded: boolean; period?: "today" | "rolling"; timeZone?: string }) {

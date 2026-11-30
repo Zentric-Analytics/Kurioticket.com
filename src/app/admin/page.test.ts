@@ -231,7 +231,7 @@ test("provider handoffs remain recorded redirects with only the product breakdow
     assert.ok(handoffs.includes("handoffs." + key), key);
   }
   assert.match(handoffs, /<OverviewDonut total=\{handoffs\.total\} totalLabel="Recorded"/);
-  assert.match(handoffs, /searchWorkspaceHref\("handoffs", \{ from: window\.from, to: window\.to \}\)/);
+  assert.match(handoffs, /handoffReturnHref\(\{ from: window\.from, to: window\.to \}\)/);
   assert.doesNotMatch(handoffs, /supplementary=|inConsentedJourneys|withoutVisitorIdentity|In consented journeys|Without visitor identity|<MiniMetric /);
   assert.match(handoffs, /Provider handoffs are unavailable/);
   assert.doesNotMatch(dashboard, /ProviderHandoffsSummary/);
@@ -380,8 +380,8 @@ test("all summary destinations have actual administrator pages", () => {
       assert.match(platformSummary, /href=\{searchInvestigationHref\(window, "ALL"\)\}/);
     } else if (href === "/admin/redirects") {
       const workspace = readFileSync("src/app/admin/searches/activity/page.tsx", "utf8");
-      assert.match(workspace, /"\/admin\/redirects"/);
-      assert.match(platformSummary, /searchWorkspaceHref\("handoffs"/);
+      assert.match(workspace, /redirect\(legacySearchHandoffHref\(/);
+      assert.match(platformSummary, /handoffReturnHref\(/);
     } else {
       assert.ok(dashboard.includes('href="' + href + '"'), href + " must be linked from Overview");
     }

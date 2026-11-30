@@ -17,7 +17,8 @@ The browser integration covers 55 page-specific section entries and seven shared
 | --- | --- |
 | Common shell and Overview | Notifications, Admin workspace search and its five search categories, and deliberate opening of Online Users and Active Bot counting information |
 | Users Directory and Activity | Identity tabs on Users Directory, Device & Access and Pages Visited, enabled All Activity categories, individual activity details, About this data, and Bot Management **View details** |
-| Providers, Cars and Hotels | Provider Health and Referral Attribution tabs, provider attention and directory disclosures, unlinked handoff details, and selected car and hotel search-record details |
+| Search Activity | Referral Attribution and unlinked handoff details |
+| Provider Management | Provider Health, provider attention and directory disclosures, and selected car and hotel search-record details |
 | Trips and fares | Deliberate opening of the delivery-alert disclosure and expansion of a market-readiness record |
 | Support and deletion requests | Ticket status tabs, request context, linked deletion preview and linked support preview |
 | Content, settings and audit | Homepage CMS content families on list, creation and detail routes, CMS health disclosures, recent settings-change details, Team Access member management and Audit Logs record details |

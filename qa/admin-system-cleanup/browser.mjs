@@ -23,6 +23,10 @@ try {
       const main = page.locator("main");
       await expect(main).toBeVisible();
       if (variant === "after") {
+        const adminNav = page.getByRole("navigation", { name: "Admin navigation", exact: true });
+        await expect(adminNav).toBeVisible();
+        await expect(adminNav.locator('[aria-current="page"], [aria-current="location"]'))
+          .toHaveText([route.startsWith("settings") ? "Settings" : "System"]);
         const pageContent = route.startsWith("settings") ? main : main.locator("[data-admin-page-content]");
         const systemSections = page.getByRole("navigation", { name: "System subsections" });
         if (["system", "logs", "system/cms-health", "email-delivery"].includes(route)) {
@@ -216,8 +220,6 @@ try {
         }
         if (route === "settings") {
           await expect(main.getByRole("link", { name: "Open fare operations" })).toHaveCount(0);
-          const adminNav = page.getByRole("navigation", { name: "Admin navigation" });
-          await expect(adminNav).toBeVisible();
           await expect(adminNav.getByRole("link", { name: "Homepage Fares", exact: true })).toHaveCount(0);
           await expect(page.getByRole("button", { name: "Open admin navigation" })).toHaveCount(0);
         }
