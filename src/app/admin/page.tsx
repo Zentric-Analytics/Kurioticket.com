@@ -19,6 +19,7 @@ import { requireAdminSession } from "@/lib/auth-guards";
 import { getAdminOverview } from "@/services/adminOverviewService";
 import { getAdminAlertSnapshot } from "@/services/adminAlertService";
 import { readPlatformSearchActivity } from "@/services/platformOperationsService";
+import { readOverviewSearchTrends } from "@/services/overviewSearchTrendService";
 
 export const metadata = { title: "Admin" };
 
@@ -34,12 +35,13 @@ async function AdminPage({ searchParams }: PageProps) {
   const reporting = resolveOverviewRange(await searchParams, now, timeZone);
   const timeZoneLabel = formatAdminTimeZoneLabel(timeZone, now);
   const query = new URLSearchParams({ from: reporting.from.toISOString(), to: reporting.to.toISOString() });
-  const [overview, system, activity, platform, incidents] = await Promise.all([
+  const [overview, system, activity, platform, incidents, trends] = await Promise.all([
     getAdminOverview(query, reporting.period.range === "custom" ? timeZone : undefined),
     getSafeSystemStatus(),
     getRecentAdminActivity({ timeZone }),
     readPlatformSearchActivity(reporting.from, reporting.to),
     getAdminAlertSnapshot(undefined, new Date(), { forceRefreshCandidates: false }).catch(() => null),
+    readOverviewSearchTrends(reporting.from, reporting.to, timeZone),
   ]);
 
   return (
@@ -70,6 +72,7 @@ async function AdminPage({ searchParams }: PageProps) {
             <AdminOverviewRangeSensitive fill>
               <PlatformOverviewSummary
                 data={platform}
+                trends={trends}
                 performance={overview.status === "ok" ? overview.data.journeys.operationalSearches : null}
                 handoffs={overview.status === "ok" ? overview.data.journeys.operationalHandoffs : null}
               />

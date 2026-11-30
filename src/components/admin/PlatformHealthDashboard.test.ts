@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 import { parsePlatformHealthView, failureRate, searchInvestigationHref } from "@/lib/platformHealthPresentation";
 import { platformFixture } from "../../../qa/stage06/fixtures";
+import { overviewTrendWindow, buildOverviewSearchTrends } from "@/lib/overviewSearchTrends";
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, fsCache: false });
 const { PlatformHealthDashboard } = jiti("./PlatformHealthDashboard") as typeof import("./PlatformHealthDashboard");
 const { OperationalStatus } = jiti("./OperationalStatus") as typeof import("./OperationalStatus");
@@ -77,11 +78,22 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     const data = { environment: fixture.environment, window: fixture.window, searches: fixture.activity.data!.searches };
     const performance = { total: 55, success: 31, failed: 9, partial: 15 };
     const handoffs = { total: 9, flights: 4, hotels: 3, cars: 2 };
-    const overview = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs }));
+    const trendWindow = overviewTrendWindow(new Date(data.window.from), new Date(data.window.to), "UTC");
+    const trendRows = Object.entries(data.searches.applications).map(([source, metric]) => ({ bucket: 0, kind: "searches", source, status: "SUCCESS", count: metric.total }));
+    // This fixture exercises the independent canonical partitions in markup.
+    const trends = buildOverviewSearchTrends(data.environment, trendWindow, [
+      ...trendRows,
+      { bucket: 0, kind: "handoffs", source: "FLIGHT", status: null, count: 4 },
+      { bucket: 0, kind: "handoffs", source: "HOTEL", status: null, count: 3 },
+      { bucket: 0, kind: "handoffs", source: "CAR", status: null, count: 2 },
+    ]);
+    const cumulativeFixture = (value: number) => trends.times.map((_, i) => i === 0 ? 0 : value);
+    trends.performance = { SUCCESS: cumulativeFixture(31), FAILED: cumulativeFixture(9), PARTIAL: cumulativeFixture(15) };
+    const overview = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs, trends }));
     for (const label of ["All Platforms", "Website", "iOS", "Android", "Bots", "unverified platform searches"])
         assert.ok(overview.includes(label));
     assert.match(overview, />55</);
-    assert.equal((overview.match(/data-bar-value="12"/g) || []).length, 4);
+    assert.equal((overview.match(/data-trend-final="12"/g) || []).length, 4);
     assert.match(overview, />7</);
     assert.doesNotMatch(overview, /verified search crawler attempts blocked before provider execution/);
     assert.match(overview, />Search Activity</);
@@ -90,13 +102,14 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />Provider Handoffs</);
     assert.match(overview, /grid min-w-0 grid-cols-1 gap-y-2/);
     assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2"/g) ?? []).length, 3);
-    assert.equal((overview.match(/data-testid="overview-category-bars"/g) ?? []).length, 3);
-    assert.equal((overview.match(/data-bar-category=/g) ?? []).length, 11);
-    for (const label of ["Website", "iOS", "Android", "Bots", "Unverified", "Successful", "Failed", "Partial", "Flights", "Hotels", "Cars"]) {
-      assert.ok(overview.includes('data-bar-category="' + label + '"'), label);
+    assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 3);
+    assert.equal((overview.match(/data-trend-category=/g) ?? []).length, 11);
+    for (const category of ["WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", "SUCCESS", "FAILED", "PARTIAL", "FLIGHT", "HOTEL", "CAR"]) {
+      assert.ok(overview.includes('data-trend-category="' + category + '"'), category);
     }
-    assert.match(overview, /aria-label="Searches by performance: Successful 31, Failed 9, Partial 15; total 55"/);
-    assert.match(overview, /aria-label="Handoffs by product: Flights 4, Hotels 3, Cars 2; total 9"/);
+    assert.match(overview, /aria-label="Accumulated search outcomes: Successful 31, Failed 9, Partial 15; total 55"/);
+    assert.match(overview, /aria-label="Accumulated handoffs by product: Flights 4, Hotels 3, Cars 2; total 9"/);
+    assert.doesNotMatch(overview, /Trend unavailable/);
     assert.equal((overview.match(/class="flex min-w-0 flex-col items-start gap-1"/g) ?? []).length, 3);
     assert.equal((overview.match(/class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0\.5"/g) ?? []).length, 3);
     assert.equal((overview.match(/<hr\b/g) ?? []).length, 1);
@@ -144,22 +157,25 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(missing, /Platform activity monitoring is unavailable/);
     assert.match(missing, /Search performance is unavailable/);
     assert.match(missing, /Provider handoffs are unavailable/);
-    assert.doesNotMatch(missing, />0<|data-testid="overview-donut-ring"|data-testid="overview-category-bars"/);
+    assert.doesNotMatch(missing, />0<|data-testid="overview-donut-ring"|data-testid="overview-cumulative-trend"/);
     const missingPlatform = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance, handoffs }));
     assert.match(missingPlatform, /Platform activity monitoring is unavailable/);
     assert.match(missingPlatform, /data-donut-segment="Successful"/);
-    assert.doesNotMatch(missingPlatform, /data-donut-segment="Website"|data-bar-category="Website"/);
+    assert.doesNotMatch(missingPlatform, /data-donut-segment="Website"|data-trend-category="WEB"/);
     const missingPerformance = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance: null, handoffs }));
     assert.match(missingPerformance, /Search performance is unavailable/);
     assert.match(missingPerformance, /data-donut-segment="Website"/);
-    assert.doesNotMatch(missingPerformance, /data-donut-segment="Successful"|data-bar-category="Successful"/);
+    assert.doesNotMatch(missingPerformance, /data-donut-segment="Successful"|data-trend-category="SUCCESS"/);
     const missingHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: null }));
     assert.match(missingHandoffs, /Provider handoffs are unavailable/);
-    assert.doesNotMatch(missingHandoffs, /data-donut-segment="Flights"|data-bar-category="Flights"/);
-    const zeroHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: { total: 0, flights: 0, hotels: 0, cars: 0 } }));
+    assert.doesNotMatch(missingHandoffs, /data-donut-segment="Flights"|data-trend-category="FLIGHT"/);
+    const zeroHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: { total: 0, flights: 0, hotels: 0, cars: 0 }, trends: { ...trends, handoffs: { FLIGHT: cumulativeFixture(0), HOTEL: cumulativeFixture(0), CAR: cumulativeFixture(0) } } }));
     assert.match(zeroHandoffs, /aria-label="View provider handoffs: 0 recorded"/);
     assert.doesNotMatch(zeroHandoffs, /data-donut-segment="Flights"/);
-    assert.match(zeroHandoffs, /data-bar-category="Flights" data-bar-value="0"/);
+    assert.match(zeroHandoffs, /data-trend-category="FLIGHT" data-trend-final="0"/);
+    const mismatched = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs, trends: { ...trends, environment: data.environment === "staging" ? "production" : "staging" } }));
+    assert.doesNotMatch(mismatched, /data-testid="overview-cumulative-trend"/);
+    assert.equal((mismatched.match(/Trend unavailable\./g) ?? []).length, 3);
 });
 
 test("Platform Health filter dropdowns use polished accessible Admin selectors with native SSR fallback", () => {

@@ -508,6 +508,8 @@ test("the Overview and platform report use the same bounds while live operationa
   assert.match(page, /timeZoneLabel=\{timeZoneLabel\}/);
   assert.match(page, /const query = new URLSearchParams\(\{ from: reporting\.from\.toISOString\(\), to: reporting\.to\.toISOString\(\) \}\)/);
   assert.match(page, /readPlatformSearchActivity\(reporting\.from, reporting\.to\)/);
+  assert.match(page, /readOverviewSearchTrends\(reporting\.from, reporting\.to, timeZone\)/);
+  assert.match(page, /trends=\{trends\}/);
   assert.match(controls, /role="listbox"/);
   assert.match(controls, /aria-haspopup="listbox"/);
   assert.match(controls, /aria-expanded=\{open\}/);
@@ -563,17 +565,19 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("Search Activity pairs three left-aligned donuts with compact category bars and one handoff separator", () => {
+test("Search Activity pairs three left-aligned donuts with compact cumulative lines and one handoff separator", () => {
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2/g) ?? []).length, 3);
   for (const title of ["By Platform", "By Performance", "Provider Handoffs"]) {
     assert.match(platformSummary, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
   }
-  assert.equal((platformSummary.match(/<OverviewCategoryBars /g) ?? []).length, 3);
+  assert.equal((platformSummary.match(/<OverviewCumulativeTrend /g) ?? []).length, 3);
   for (const segments of ["chartSegments", "performanceSegments", "handoffSegments"]) {
     assert.equal((platformSummary.match(new RegExp("segments=\\{" + segments + "\\}", "g")) ?? []).length, 2);
   }
-  assert.doesNotMatch(display, /OverviewCategoryBars/);
+  assert.doesNotMatch(display, /OverviewCumulativeTrend/);
+  assert.doesNotMatch(platformSummary, /OverviewCategoryBars/);
+  assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
   assert.equal((platformSummary.match(/legendPosition="below"/g) ?? []).length, 3);
   assert.doesNotMatch(display, /legendPosition=/);
   assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
