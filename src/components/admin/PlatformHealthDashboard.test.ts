@@ -104,6 +104,11 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2"/g) ?? []).length, 3);
     assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 3);
     assert.equal((overview.match(/data-trend-category=/g) ?? []).length, 11);
+    assert.doesNotMatch(overview, /data-trend-label=|viewBox="0 0 12 80"/);
+    const accessibleTables = Array.from(overview.matchAll(/<div class="sr-only" data-testid="overview-trend-accessible-data">(<table>[\s\S]*?<\/table>)<\/div>/g));
+    assert.equal(accessibleTables.length, 3);
+    for (const [, table] of accessibleTables) assert.match(table, /<caption>[^<]+ — accumulated counts at bucket boundaries<\/caption>/);
+    assert.doesNotMatch(overview.replace(/<div class="sr-only" data-testid="overview-trend-accessible-data">[\s\S]*?<\/div>/g, ""), /accumulated counts at bucket boundaries/);
     for (const category of ["WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", "SUCCESS", "FAILED", "PARTIAL", "FLIGHT", "HOTEL", "CAR"]) {
       assert.ok(overview.includes('data-trend-category="' + category + '"'), category);
     }
