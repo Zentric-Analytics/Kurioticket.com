@@ -4,7 +4,6 @@ const numberFormat = new Intl.NumberFormat("en-US");
 const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const plotHeight = 80;
 const plotWidth = 1000;
-const labelGap = 13;
 
 function axisLabel(value: number) {
   return value >= 1_000_000 ? compactFormat.format(value) : numberFormat.format(value);
@@ -16,21 +15,6 @@ function smoothPath(xs: readonly number[], ys: readonly number[]) {
     const middle = (xs[i] + x) / 2;
     return " C " + middle + " " + ys[i] + ", " + middle + " " + ys[i + 1] + ", " + x + " " + ys[i + 1];
   }).join("");
-}
-
-/** Move only labels, not data. Leader lines keep tied endpoints identifiable. */
-function labelPositions(ends: readonly number[]) {
-  const ordered = ends.map((y, index) => ({ y, index })).sort((a, b) => a.y - b.y || a.index - b.index);
-  const positions: number[] = [];
-  for (let i = 0; i < ordered.length; i++) {
-    positions[i] = Math.max(6, ordered[i].y, i ? positions[i - 1] + labelGap : 0);
-  }
-  for (let i = positions.length - 1; i >= 0; i--) {
-    positions[i] = Math.min(positions[i], i === positions.length - 1 ? plotHeight - 6 : positions[i + 1] - labelGap);
-  }
-  const result: number[] = [];
-  ordered.forEach((item, i) => { result[item.index] = positions[i]; });
-  return result;
 }
 
 export function OverviewCumulativeTrend({ total, segments, trends, series, label }: {
@@ -55,8 +39,6 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const ceiling = divisions * step;
   const ticks = Array.from({ length: divisions + 1 }, (_, index) => index * step);
   const y = (value: number) => plotHeight * (1 - value / ceiling);
-  const ends = lines.map(item => y(item.value));
-  const labels = labelPositions(ends);
   const id = "overview-trend-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const hour = trends.window.granularity === "hour";
   const timeZone = trends.window.timeZone;
@@ -81,9 +63,9 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   });
   const paintOrder = [...plotLines].sort((a, b) => b.value - a.value || a.index - b.index);
   return (
-    <figure data-testid="overview-cumulative-trend" className="min-w-0">
+    <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
       <figcaption className="mb-2 text-xs font-medium text-slate-600">{label}</figcaption>
-      <div role="img" aria-label={description} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-x-1 gap-y-1">
+      <div role="img" aria-label={description} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
         <div aria-hidden="true" className="relative h-20 text-right text-[10px] leading-3 tabular-nums text-slate-500"
           style={{ width: Math.max(...ticks.map(tick => axisLabel(tick).length)) + "ch" }}>
           {ticks.map(tick => <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: y(tick) }}>{axisLabel(tick)}</span>)}
@@ -119,25 +101,20 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             return <span key={time} title={tooltip} className="absolute inset-y-0" style={{ left: left / 10 + "%", width: (right - left) / 10 + "%" }} />;
           })}
         </div>
-        <div aria-hidden="true" className="relative h-20 flex min-w-0 items-start">
-          <svg viewBox="0 0 12 80" preserveAspectRatio="none" className="h-20 w-3 shrink-0 overflow-visible">
-            {plotLines.map((item, i) => <path key={item.category} d={"M 0 " + ends[i] + " L 9 " + labels[i] + " L 12 " + labels[i]} stroke={item.color} strokeWidth="1" fill="none" vectorEffect="non-scaling-stroke" />)}
-          </svg>
-          <div className="relative h-20" style={{ width: Math.max(...lines.map(item => item.label.length)) + "ch", fontSize: "10px" }}>
-            {lines.map((item, i) => <span key={item.category} data-trend-label={item.category} className="absolute left-0 -translate-y-1/2 font-medium leading-3" style={{ color: item.color, top: labels[i] }}>{item.label}</span>)}
-          </div>
-        </div>
         <div aria-hidden="true" className="relative col-start-2 h-4 text-[10px] leading-3 text-slate-500">
           {axisIndices.map((index, i) => <span key={times[index]}
             className={"absolute whitespace-nowrap " + (i === 0 ? "" : i === axisIndices.length - 1 ? "-translate-x-full" : "-translate-x-1/2") + (i > 0 && i < axisIndices.length - 1 && i !== Math.floor(axisIndices.length / 2) ? " hidden xl:block" : "")}
             style={{ left: xs[index] / 10 + "%" }}>{formatShort(times[index])}</span>)}
         </div>
       </div>
-      <table className="sr-only">
-        <caption>{label} — accumulated counts at bucket boundaries</caption>
-        <thead><tr><th scope="col">Through (local time)</th>{lines.map(item => <th key={item.category} scope="col">{item.label}</th>)}</tr></thead>
-        <tbody>{times.map((time, i) => <tr key={time}><th scope="row">{exactTime.format(new Date(time))}</th>{lines.map(item => <td key={item.category}>{numberFormat.format(item.values[i])}</td>)}</tr>)}</tbody>
-      </table>
+      {/* Clip the entire table wrapper, including the CSS table caption box. */}
+      <div className="sr-only" data-testid="overview-trend-accessible-data">
+        <table>
+          <caption>{label} — accumulated counts at bucket boundaries</caption>
+          <thead><tr><th scope="col">Through (local time)</th>{lines.map(item => <th key={item.category} scope="col">{item.label}</th>)}</tr></thead>
+          <tbody>{times.map((time, i) => <tr key={time}><th scope="row">{exactTime.format(new Date(time))}</th>{lines.map(item => <td key={item.category}>{numberFormat.format(item.values[i])}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
     </figure>
   );
 }
