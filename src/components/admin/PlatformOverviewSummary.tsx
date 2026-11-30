@@ -46,8 +46,8 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
         </Link>
       </div>
 
-      <div className="grid min-w-0 items-start gap-2 md:grid-cols-2 lg:grid-cols-3">
-        <div className="min-w-0">
+      <div className="grid min-w-0 items-stretch gap-y-3 md:grid-cols-2 lg:grid-cols-3">
+        <div className="min-w-0 md:pr-4">
           <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
           {searches ? (
             <div role="region" aria-label="Platform search activity by application"
@@ -70,7 +70,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
             </p>
           )}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 border-t border-slate-200 pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0 lg:pr-4">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">By Performance</h3>
           {performance ? (
             <OverviewDonut total={performance.total} totalLabel="Total"
@@ -83,7 +83,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs }: {
             <p role="status" className="mt-1 text-sm text-slate-600">Search performance is unavailable.</p>
           )}
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 border-t border-slate-200 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
           {handoffs ? (
             <OverviewDonut total={handoffs.total} totalLabel="Recorded"

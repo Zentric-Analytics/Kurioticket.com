@@ -87,6 +87,10 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />By Platform</);
     assert.match(overview, />By Performance</);
     assert.match(overview, />Provider Handoffs</);
+    assert.equal((overview.match(/class="min-w-0 border-t border-slate-200 pt-3 /g) || []).length, 2);
+    assert.match(overview, /md:pr-4/);
+    assert.match(overview, /md:border-l md:border-t-0 md:pl-4 md:pt-0 lg:pr-4/);
+    assert.match(overview, /lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0/);
     assert.match(overview, /aria-label="View search records by platform: 55 total"/);
     assert.match(overview, /aria-label="View search records by performance: 55 total"/);
     assert.match(overview, /aria-label="View provider handoffs: 9 recorded"/);
