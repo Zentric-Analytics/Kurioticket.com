@@ -198,7 +198,9 @@ test("Visitor Activity donut retains exactly four consented action-event counts 
   assert.equal((segments.match(/\{ label:/g) ?? []).length, 4);
   assert.match(visitor, /<OverviewDonut total=\{visitorSegments\.reduce\(\(sum, item\) => sum \+ item\.value, 0\)\} totalLabel="Events"/);
   assert.match(visitor, /segments=\{visitorSegments\}/);
-  assert.match(visitor, /href="\/admin\/journeys" fill compact iconOnly/);
+  assert.match(visitor, /href="\/admin\/journeys" fill compact>/);
+  assert.doesNotMatch(visitor, /iconOnly/);
+  assert.match(dashboard, /\{iconOnly \? null : "View details "\}<ArrowUpRight/);
   assert.match(visitor, /chartLink=\{\{ href: "\/admin\/journeys", label: "View visitor activity" \}\}/);
   assert.doesNotMatch(visitor, /unique visitors|<MiniMetric /);
 });
