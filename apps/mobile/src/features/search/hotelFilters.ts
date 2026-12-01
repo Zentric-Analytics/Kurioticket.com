@@ -1,5 +1,6 @@
 import type { HotelResult } from "../../api/travelApi";
 import { convertAmount, type ExchangeRates } from "../currency/displayCurrency";
+import { createHotelFilterTextLookup, type HotelFilterTextLookup } from "./hotelFilterTextLookup";
 
 export type HotelStarRating = 1 | 2 | 3 | 4 | 5;
 export type HotelFilterGroup = "areas" | "propertyTypes" | "roomTypes" | "bedTypes" | "meals" | "cancellationPolicies" | "facilities" | "travellerFeatures" | "accessibility";
@@ -26,6 +27,7 @@ const termGroups = {
 
 const normalize = (value: string) => value.trim().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ").toLocaleLowerCase();
 const includesTerms = (text: string, terms: readonly string[]) => terms.some(term => text.toLocaleLowerCase().includes(term));
+const ordinaryText: HotelFilterTextLookup = { normalize, includesTerms };
 const searchable = (hotel: HotelResult) => [hotel.name, hotel.location, hotel.roomType, hotel.cancellationInfo, ...hotel.amenities].join(" ");
 const legacyText = (hotel: HotelResult, group: keyof typeof termGroups) => group === "propertyTypes" ? `${hotel.name} ${hotel.roomType}` : group === "roomTypes" || group === "bedTypes" ? hotel.roomType : group === "cancellationPolicies" ? `${hotel.cancellationInfo} ${hotel.amenities.join(" ")}` : searchable(hotel);
 const structuredText = (hotel: HotelResult, group: "propertyTypes" | "roomTypes" | "bedTypes") => group === "propertyTypes" ? hotel.catalogueProfile?.propertyType : group === "roomTypes" ? hotel.catalogueProfile?.room.name : hotel.catalogueProfile?.room.bedConfiguration;
@@ -53,18 +55,18 @@ const facilityAliasValues: Record<string, string> = {
   bar:"bar","air conditioning":"airConditioning","air-conditioned":"airConditioning","climate control":"airConditioning",
 };
 const excludedFacility = (v:string) => /\b(cancellation|cancel|policy|refund|refundable|prepayment|payment|pay at property|pay later)\b/.test(v) || /\b(verified partner inventory|provider placeholder|inventory placeholder)\b/.test(v) || /^(room only|accommodation only|half board|full board|all-inclusive|all inclusive)$/.test(v) || /^(airport corridor|airport area|city centre|city center|business district|museum district|old town|waterfront|riverside quarter|central|transit-friendly area|central or transit-friendly area)$/.test(v);
-const facilitiesFor = (hotel: HotelResult) => new Map(hotel.amenities.flatMap(raw => { const label=raw.trim().replace(/[‐‑‒–—]/g,"-").replace(/\s+/g," "),n=normalize(label); if (!n || excludedFacility(n)) return []; const value=facilityAliasValues[n]; return [[value ?? `generic-${n}`,value ? facilityLabels[value] : label] as [string,string]]; }));
+const facilitiesFor = (hotel: HotelResult, text: HotelFilterTextLookup = ordinaryText) => new Map(hotel.amenities.flatMap(raw => { const label=raw.trim().replace(/[‐‑‒–—]/g,"-").replace(/\s+/g," "),n=text.normalize(label); if (!n || excludedFacility(n)) return []; const value=facilityAliasValues[n]; return [[value ?? `generic-${n}`,value ? facilityLabels[value] : label] as [string,string]]; }));
 const optionSort=(a:HotelFilterOption,b:HotelFilterOption)=>b.count-a.count||a.label.localeCompare(b.label);
 const facilityPriority=["petFriendly","parking","evCharging","pool","spa","fitness"];
 const facilitySort=(a:HotelFilterOption,b:HotelFilterOption)=>{const ai=facilityPriority.indexOf(a.value),bi=facilityPriority.indexOf(b.value);if(ai>=0||bi>=0){if(ai<0)return 1;if(bi<0)return -1;return ai-bi;}return optionSort(a,b);};
-const structuredOptions = (hotels: readonly HotelResult[], getValues: (hotel: HotelResult) => readonly string[]) => {
+const structuredOptions = (hotels: readonly HotelResult[], getValues: (hotel: HotelResult) => readonly string[], text: HotelFilterTextLookup) => {
   const found = new Map<string, HotelFilterOption>();
-  hotels.forEach(hotel => new Map(getValues(hotel).flatMap(raw => { const label=raw.trim().replace(/\s+/g," "),value=normalize(label); return value ? [[value,label] as const] : []; })).forEach((label,value)=>{const prior=found.get(value);if(prior)prior.count++;else found.set(value,{value,label,count:1});}));
+  hotels.forEach(hotel => new Map(getValues(hotel).flatMap(raw => { const label=raw.trim().replace(/\s+/g," "),value=text.normalize(label); return value ? [[value,label] as const] : []; })).forEach((label,value)=>{const prior=found.get(value);if(prior)prior.count++;else found.set(value,{value,label,count:1});}));
   return [...found.values()].filter(option=>option.count>=2&&option.count<hotels.length).sort(optionSort);
 };
-const buildPropertyTypeOptions = (hotels: readonly HotelResult[]) => {
+const buildPropertyTypeOptions = (hotels: readonly HotelResult[], text: HotelFilterTextLookup) => {
   const found=new Map<string,HotelFilterOption>();
-  hotels.forEach(hotel=>{const raw=structuredText(hotel,"propertyTypes");if(raw?.trim()){const label=raw.trim().replace(/\s+/g," "),value=normalize(label),prior=found.get(value);if(prior)prior.count++;else found.set(value,{value,label,count:1});return;} for(const [value,label,terms] of termGroups.propertyTypes)if(includesTerms(legacyText(hotel,"propertyTypes"),terms)){const prior=found.get(value);if(prior)prior.count++;else found.set(value,{value,label,count:1});}});
+  hotels.forEach(hotel=>{const raw=structuredText(hotel,"propertyTypes");if(raw?.trim()){const label=raw.trim().replace(/\s+/g," "),value=text.normalize(label),prior=found.get(value);if(prior)prior.count++;else found.set(value,{value,label,count:1});return;} for(const [value,label,terms] of termGroups.propertyTypes)if(text.includesTerms(legacyText(hotel,"propertyTypes"),terms)){const prior=found.get(value);if(prior)prior.count++;else found.set(value,{value,label,count:1});}});
   return [...found.values()].sort(optionSort);
 };
 // Provider rates can carry a room name without a static catalogue profile.
@@ -75,14 +77,14 @@ const providerRoomName = (hotel: HotelResult) => {
 };
 const roomOrBedText = (hotel: HotelResult, group: "roomTypes" | "bedTypes") =>
   structuredText(hotel, group)?.trim() || (group === "bedTypes" ? hotel.roomType : "") || "";
-const canonicalRoomOrBedOptions = (hotels: readonly HotelResult[], group: "roomTypes" | "bedTypes") => {
-  const options: HotelFilterOption[] = termGroups[group].map(([value,label,terms])=>({value,label,count:hotels.filter(h=>includesTerms(roomOrBedText(h,group),terms)).length})).filter(option=>option.count>0&&(group==="roomTypes"||option.count<hotels.length));
+const canonicalRoomOrBedOptions = (hotels: readonly HotelResult[], group: "roomTypes" | "bedTypes", text: HotelFilterTextLookup) => {
+  const options: HotelFilterOption[] = termGroups[group].map(([value,label,terms])=>({value,label,count:hotels.filter(h=>text.includesTerms(roomOrBedText(h,group),terms)).length})).filter(option=>option.count>0&&(group==="roomTypes"||option.count<hotels.length));
   if (group === "roomTypes") {
     const providerOptions = new Map<string, HotelFilterOption>();
     for (const hotel of hotels) {
       const label = providerRoomName(hotel);
       if (!label) continue;
-      const value = `provider-room:${normalize(label)}`;
+      const value = `provider-room:${text.normalize(label)}`;
       const prior = providerOptions.get(value);
       if (prior) prior.count++;
       else providerOptions.set(value, { value, label, count: 1 });
@@ -99,11 +101,12 @@ export function resolveHotelPriceContext(hotels: readonly HotelResult[], rates: 
 }
 
 export function buildHotelFilterOptions(hotels: readonly HotelResult[], destination: string, rates: ExchangeRates = {}): HotelFilterOptions {
+  const text = createHotelFilterTextLookup();
   const starCounts:HotelFilterOptions["starCounts"]={0:hotels.length,1:0,2:0,3:0,4:0,5:0};hotels.forEach(h=>{if(Number.isInteger(h.classificationStars)&&h.classificationStars!>=1&&h.classificationStars!<=5)starCounts[h.classificationStars as HotelStarRating]++;});
-  const primaryCity=normalize(destination.split(",")[0]||""),areasMap=new Map<string,HotelFilterOption>();hotels.forEach(h=>{if(!h.neighbourhood)return;const clean=h.neighbourhood.trim().replace(/\s+/g," "),value=normalize(clean);if(!value)return;const prior=areasMap.get(value);if(prior)prior.count++;else{const segments=clean.split(",").map(normalize);areasMap.set(value,{value,label:primaryCity&&segments.includes(primaryCity)?clean:`${clean}, ${destination.trim().replace(/\s+/g," ")}`,count:1});}});
-  const legacyOptions=(group:"meals"|"cancellationPolicies")=>termGroups[group].map(([value,label,terms])=>({value,label,count:hotels.filter(h=>includesTerms(legacyText(h,group),terms)).length})).filter(x=>x.count>0).sort(optionSort);
-  const facilityMap=new Map<string,HotelFilterOption>();hotels.forEach(h=>facilitiesFor(h).forEach((label,value)=>{const p=facilityMap.get(value);if(p)p.count++;else facilityMap.set(value,{value,label,count:1});}));
-  return {starCounts,price:resolveHotelPriceContext(hotels,rates),areas:[...areasMap.values()].sort(optionSort),propertyTypes:buildPropertyTypeOptions(hotels),roomTypes:canonicalRoomOrBedOptions(hotels,"roomTypes"),bedTypes:canonicalRoomOrBedOptions(hotels,"bedTypes"),meals:legacyOptions("meals"),cancellationPolicies:legacyOptions("cancellationPolicies"),facilities:[...facilityMap.values()].sort(facilitySort),travellerFeatures:structuredOptions(hotels,h=>h.catalogueProfile?.travellerFeatures??[]),accessibility:structuredOptions(hotels,h=>h.catalogueProfile?.accessibilityFeatures??[])};
+  const primaryCity=text.normalize(destination.split(",")[0]||""),areasMap=new Map<string,HotelFilterOption>();hotels.forEach(h=>{if(!h.neighbourhood)return;const clean=h.neighbourhood.trim().replace(/\s+/g," "),value=text.normalize(clean);if(!value)return;const prior=areasMap.get(value);if(prior)prior.count++;else{const segments=clean.split(",").map(text.normalize);areasMap.set(value,{value,label:primaryCity&&segments.includes(primaryCity)?clean:`${clean}, ${destination.trim().replace(/\s+/g," ")}`,count:1});}});
+  const legacyOptions=(group:"meals"|"cancellationPolicies")=>termGroups[group].map(([value,label,terms])=>({value,label,count:hotels.filter(h=>text.includesTerms(legacyText(h,group),terms)).length})).filter(x=>x.count>0).sort(optionSort);
+  const facilityMap=new Map<string,HotelFilterOption>();hotels.forEach(h=>facilitiesFor(h,text).forEach((label,value)=>{const p=facilityMap.get(value);if(p)p.count++;else facilityMap.set(value,{value,label,count:1});}));
+  return {starCounts,price:resolveHotelPriceContext(hotels,rates),areas:[...areasMap.values()].sort(optionSort),propertyTypes:buildPropertyTypeOptions(hotels,text),roomTypes:canonicalRoomOrBedOptions(hotels,"roomTypes",text),bedTypes:canonicalRoomOrBedOptions(hotels,"bedTypes",text),meals:legacyOptions("meals"),cancellationPolicies:legacyOptions("cancellationPolicies"),facilities:[...facilityMap.values()].sort(facilitySort),travellerFeatures:structuredOptions(hotels,h=>h.catalogueProfile?.travellerFeatures??[],text),accessibility:structuredOptions(hotels,h=>h.catalogueProfile?.accessibilityFeatures??[],text)};
 }
 
 const matchesPropertyType = (hotel:HotelResult,selected:string[]) => {const structured=structuredText(hotel,"propertyTypes");if(structured?.trim())return selected.includes(normalize(structured));return selected.some(value=>{const term=termGroups.propertyTypes.find(x=>x[0]===value);return term?includesTerms(legacyText(hotel,"propertyTypes"),term[2]):false;});};
