@@ -29,6 +29,13 @@ test("an unverified, web, bot, incomplete or malformed source can never initiate
   for (const source of ["UNKNOWN", "WEB", "BOT"] as const) {
     assert.equal(verifiedNativeGuestSessionEvidence({ ...base, applicationSource: source }, "staging"), null);
   }
+  // UUIDs use 8-4-4-4-12 groups; reject a missing fifth-group delimiter and wrong v4/variant bits.
+  for (const badId of [
+    "00000000-0000-4000-8000000000000123",
+    "00000000-0000-1000-8000-000000000123",
+    "00000000-0000-4000-7000-000000000123",
+    "00000000-0000-4000-8000-000000000123-extra",
+  ]) assert.equal(verifiedNativeGuestSessionEvidence({ ...base, query: { ...base.query, operationalSessionId: badId } }, "staging"), null);
   assert.equal(verifiedNativeGuestSessionEvidence({ ...base, query: { ...base.query, operationalSessionId: "not-a-session" } }, "staging"), null);
   assert.equal(verifiedNativeGuestSessionEvidence({ ...base, query: { ...base.query, operationalSessionExpiresAtMs: null } }, "staging"), null);
   assert.equal(verifiedNativeGuestSessionEvidence({ ...base, query: { ...base.query, searchNetwork: { ipAddress: null } } }, "staging"), null);
