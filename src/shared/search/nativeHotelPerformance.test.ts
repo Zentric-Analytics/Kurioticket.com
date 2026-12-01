@@ -83,6 +83,17 @@ test("strict metadata and event budgets exclude arbitrary values", () => {
   f.model.dispose();
 });
 
+test("cooperative completion exposes bounded numeric work metrics without payloads or invented timing", () => {
+  const f = fixture();
+  f.model.mark("cooperative-complete", "hotel-options", { count: 10204, workUnits: 350000, sliceCount: 900, maxSliceMs: 8.4, computationMs: 6040 });
+  assert.equal(f.events[0].phase, "cooperative-complete"); assert.equal(f.events[0].maxSliceMs, 8.4);
+  assert.equal(f.events[0].sliceCount, 900); assert.equal(f.events[0].computationMs, 6040);
+  f.model.mark("cooperative-complete", "hotel-options", { workUnits: -1, maxSliceMs: Infinity, computationMs: NaN });
+  assert.equal(f.events[1].maxSliceMs, undefined); assert.equal(f.events[1].computationMs, undefined); assert.equal(f.events[1].workUnits, undefined);
+  for (let index = 0; index < 100; index++) f.model.mark("cooperative-complete", "hotel-options", { sliceCount: index });
+  assert.equal(f.events.length, 8); f.model.dispose();
+});
+
 test("backwards and invalid clocks do not create invented scheduling delays", () => {
   const f = fixture(); const stop = f.model.monitor("session");
   f.time(-500); f.tick(); f.time(1000); f.tick(); f.time(NaN); stop();

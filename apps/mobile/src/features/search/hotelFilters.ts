@@ -14,6 +14,7 @@ export type HotelFilters = Record<HotelFilterGroup, string[]> & {
 export type HotelFilterOption = { value: string; label: string; count: number };
 export type HotelPriceContext = { currency: "USD"; minimum: number; maximum: number; valueForResult: (hotel: HotelResult) => number | null };
 export type HotelFilterOptions = Record<HotelFilterGroup, HotelFilterOption[]> & { starCounts: Record<0 | HotelStarRating, number>; price: HotelPriceContext | null };
+export type HotelFilterEvaluation = { price: Pick<HotelPriceContext, "valueForResult"> | null };
 
 const groups: HotelFilterGroup[] = ["areas", "propertyTypes", "roomTypes", "bedTypes", "meals", "cancellationPolicies", "facilities", "travellerFeatures", "accessibility"];
 export const emptyHotelFilters = (): HotelFilters => ({ propertyNameQuery: "", minimumPrice: null, maximumPrice: null, starRatings: [], areas: [], propertyTypes: [], roomTypes: [], bedTypes: [], meals: [], cancellationPolicies: [], facilities: [], travellerFeatures: [], accessibility: [] });
@@ -307,7 +308,7 @@ const matchesCanonicalRoomOrBed = (hotel:HotelResult,group:"roomTypes"|"bedTypes
   return term?includesTerms(roomOrBedText(hotel,group),term[2]):false;
 });
 const matchesStructured = (values:readonly string[]|undefined,selected:string[]) => selected.some(value=>(values??[]).some(raw=>normalize(raw)===value));
-export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, options: HotelFilterOptions): boolean {
+export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, options: HotelFilterEvaluation): boolean {
   if(filters.propertyNameQuery.trim()&&!normalize(hotel.name).includes(normalize(filters.propertyNameQuery)))return false;
   if(filters.minimumPrice!==null||filters.maximumPrice!==null){const total=options.price?.valueForResult(hotel);if(total===null||total===undefined)return false;if(filters.minimumPrice!==null&&total<filters.minimumPrice)return false;if(filters.maximumPrice!==null&&total>filters.maximumPrice)return false;}
   if(filters.starRatings.length&&!filters.starRatings.includes(hotel.classificationStars as HotelStarRating))return false;
@@ -320,5 +321,5 @@ export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, o
   if(filters.accessibility.length&&!matchesStructured(hotel.catalogueProfile?.accessibilityFeatures,filters.accessibility))return false;
   return true;
 }
-export const filterHotels=(hotels:readonly HotelResult[],filters:HotelFilters,options:HotelFilterOptions)=>hotels.filter(h=>hotelMatchesFilters(h,filters,options));
+export const filterHotels=(hotels:readonly HotelResult[],filters:HotelFilters,options:HotelFilterEvaluation)=>hotels.filter(h=>hotelMatchesFilters(h,filters,options));
 export const activeHotelFilterCount=(filters:HotelFilters,options?:HotelFilterOptions)=>(filters.propertyNameQuery.trim()?1:0)+((filters.minimumPrice!==null&&filters.minimumPrice>(options?.price?.minimum??0))||(filters.maximumPrice!==null&&filters.maximumPrice<(options?.price?.maximum??Infinity))?1:0)+filters.starRatings.length+groups.reduce((n,k)=>n+filters[k].length,0);

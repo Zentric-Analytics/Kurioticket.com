@@ -64,6 +64,20 @@ test("invalid budgets do not consume or publish work", () => {
   assert.equal(work.step(100).done, true); work.dispose();
 });
 
+test("both execution modes read deeply frozen inventory and FX without mutating their producer snapshots", () => {
+  const hotels = hotelWorkFixture(20), rates = { USD: 1, EUR: 0.8 };
+  function freeze(value: unknown) {
+    if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+    for (const child of Object.values(value)) freeze(child);
+    Object.freeze(value);
+  }
+  freeze(hotels); freeze(rates);
+  const before = JSON.stringify(hotels), expected = buildHotelFilterOptions(hotels, "Paris", rates);
+  const work = createHotelFilterOptionsWork(hotels, "Paris", rates);
+  for (;;) { const next = work.step(3); if (next.done) { assert.deepEqual({ ...next.value, price: null }, { ...expected, price: null }); break; } }
+  assert.equal(JSON.stringify(hotels), before); assert.deepEqual(rates, { USD: 1, EUR: 0.8 }); work.dispose();
+});
+
 test("current price evaluation requires no facet construction and respects independent FX snapshots", () => {
   const hotels = hotelWorkFixture(2), first = createHotelPriceEvaluator({ USD: 1, EUR: 0.8 });
   const second = createHotelPriceEvaluator({ USD: 1, EUR: 0.5 });

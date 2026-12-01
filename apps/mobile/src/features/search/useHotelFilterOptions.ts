@@ -31,7 +31,7 @@ function currentLocale() {
 }
 
 /** Local presentation work only. This hook never reads/writes sessions or calls a supplier. */
-export function useHotelFilterOptions(input: Inputs, services: Services = defaultServices): HotelOptionsReadiness & { retry: () => void } {
+export function useHotelFilterOptions(input: Inputs, services: Services = defaultServices): HotelOptionsReadiness & { retry: () => void; generation: object } {
   const [retrySequence, setRetrySequence] = useState(0);
   const [state, setState] = useState<OwnedState>(null);
   // Capture one locale for all text/collation operations across timer turns.
@@ -60,9 +60,9 @@ export function useHotelFilterOptions(input: Inputs, services: Services = defaul
     // not start another job. A foreground transition sees the latest state.
   }, [owner, input.cooperative, input.foreground, services.createWork, services.schedule, services.now]);
 
-  if (!input.cooperative) return { status: "ready", options: synchronous!, metrics: null, retry };
+  if (!input.cooperative) return { status: "ready", options: synchronous!, metrics: null, retry, generation: owner };
   // Render-time ownership gating is necessary before layout/effect cleanup.
-  if (state?.owner !== owner) return { status: "pending", options: null, metrics: null, retry };
-  if (state.status === "error") return { status: "error", options: null, metrics: null, retry };
-  return { status: "ready", options: state.options, metrics: state.metrics, retry };
+  if (state?.owner !== owner) return { status: "pending", options: null, metrics: null, retry, generation: owner };
+  if (state.status === "error") return { status: "error", options: null, metrics: null, retry, generation: owner };
+  return { status: "ready", options: state.options, metrics: state.metrics, retry, generation: owner };
 }

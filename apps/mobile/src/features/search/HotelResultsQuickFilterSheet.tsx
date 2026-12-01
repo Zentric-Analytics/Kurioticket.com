@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Check } from "lucide-react-native";
 import { useAppTheme } from "../../theme/AppTheme";
@@ -7,14 +7,35 @@ import { convertAmount, formatMarketCurrency, type ExchangeRates } from "../curr
 import { FlightRangeSlider } from "./FlightRangeSlider";
 import { FLIGHT_FILTER_LIGHT_CANVAS, FLIGHT_FILTER_LIGHT_OUTLINE, FlightResultsSheetShell } from "./FlightResultsSheetShell";
 import { ui } from "./SearchUi";
+import { HotelFilterOptionsStatus } from "./HotelFilterOptionsStatus";
 import type { HotelFilterOptions, HotelFilters, HotelStarRating } from "./hotelFilters";
 import { defaultHotelSort, hotelSortOptions, type HotelSortMode } from "./hotelSort";
 
 export type HotelResultsQuickFilterKind = "sort" | "price" | "stars" | "facilities" | "roomTypes";
-type Props={kind:HotelResultsQuickFilterKind;sort:HotelSortMode;filters:HotelFilters;options:HotelFilterOptions;displayCurrency:string;rates:ExchangeRates;stayNights:number;onSortChange:(next:HotelSortMode)=>void;onChange:Dispatch<SetStateAction<HotelFilters>>;onClose:()=>void};
+type Props={generation?:object;onResetPending?:()=>void;kind:HotelResultsQuickFilterKind;sort:HotelSortMode;filters:HotelFilters;options:HotelFilterOptions|null;optionsError?:boolean;onRetryOptions?:()=>void;displayCurrency:string;rates:ExchangeRates;stayNights:number;onSortChange:(next:HotelSortMode)=>void;onChange:Dispatch<SetStateAction<HotelFilters>>;onClose:()=>void};
 
-export function HotelResultsQuickFilterSheet({kind,sort,filters,options,displayCurrency,rates,onSortChange,onChange,onClose}:Props){
- const {theme}=useAppTheme(),price=options.price;
+const quickFilterTitle=(kind:HotelResultsQuickFilterKind)=>kind==="sort"?"Sort":kind==="price"?"Total price":kind==="stars"?"Hotel class":kind==="facilities"?"Facilities":"Room & bed";
+
+export function HotelResultsQuickFilterSheet(props:Props){
+ const {theme}=useAppTheme();
+ // Reset draft ownership before committing a different options/FX generation.
+ const [owner,setOwner]=useState({options:props.options,rates:props.rates,filters:props.filters,kind:props.kind,currency:props.displayCurrency,generation:props.generation,revision:0});
+ if(owner.options!==props.options||owner.rates!==props.rates||owner.filters!==props.filters||owner.kind!==props.kind||owner.currency!==props.displayCurrency||owner.generation!==props.generation)
+  setOwner({options:props.options,rates:props.rates,filters:props.filters,kind:props.kind,currency:props.displayCurrency,generation:props.generation,revision:owner.revision+1});
+ if(!props.options&&props.kind!=="sort"){
+  const clear=()=>{if(props.onResetPending){props.onResetPending();return;}props.onChange(current=>{
+   switch(props.kind){case "price":return {...current,minimumPrice:null,maximumPrice:null};case "stars":return {...current,starRatings:[]};case "facilities":return {...current,facilities:[]};case "roomTypes":return {...current,roomTypes:[]};default:return current;}
+  });};
+  const footer=<View style={styles.footerActions}><Pressable accessibilityRole="button" accessibilityLabel="Reset hotel filter" onPress={clear} style={[styles.reset,{borderColor:theme.border}]}><Text style={[styles.buttonText,{color:theme.textPrimary}]}>Reset</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{disabled:true}} disabled style={[styles.apply,{opacity:.45}]}><Text style={[styles.buttonText,{color:"white"}]}>Apply</Text></Pressable></View>;
+  return <FlightResultsSheetShell visible title={quickFilterTitle(props.kind)} closeLabel="Close filters" onClose={props.onClose} insetFlightQuickSheet flightFilterAppearance quickBackdropVariant="flight" footer={footer}>
+   <HotelFilterOptionsStatus error={props.optionsError??false} onRetry={props.onRetryOptions}/>
+  </FlightResultsSheetShell>;
+ }
+ return <ReadyHotelQuickFilter key={owner.revision} {...props}/>;
+}
+
+function ReadyHotelQuickFilter({kind,sort,filters,options,displayCurrency,rates,onSortChange,onChange,onClose}:Props){
+ const {theme}=useAppTheme(),price=options?.price;
  const filterCanvas=theme.dark?theme.background:FLIGHT_FILTER_LIGHT_CANVAS;
  const filterOutline=theme.dark?theme.border:FLIGHT_FILTER_LIGHT_OUTLINE;
  const visibleCurrency=displayCurrency==="USD"||convertAmount(1,"USD",displayCurrency,rates)!==null?displayCurrency:"USD";
@@ -29,11 +50,13 @@ export function HotelResultsQuickFilterSheet({kind,sort,filters,options,displayC
  const [roomTypes,setRoomTypes]=useState<string[]>([...filters.roomTypes]);
  const [sortMode,setSortMode]=useState<HotelSortMode>(sort);
  const title=kind==="sort"?"Sort":kind==="price"?"Total price":kind==="stars"?"Hotel class":kind==="facilities"?"Facilities":"Room & bed";
+ const live=useRef(true);
+ useLayoutEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  const selectSortMode=(next:HotelSortMode)=>{if(next!==sortMode)setSortMode(next);};
  const syncText=(next:{min:number;max:number})=>{setRange(next);setMinimumText(String(Math.round(toDisplay(next.min))));setMaximumText(String(Math.round(toDisplay(next.max))));};
  const commitText=(edge:"min"|"max",text:string)=>{if(!price||!text.trim())return syncText(range);const parsed=Number(text);if(!Number.isFinite(parsed))return syncText(range);const usd=fromDisplay(parsed);if(usd===null||!Number.isFinite(usd))return syncText(range);syncText(edge==="min"?{min:Math.min(Math.max(price.minimum,usd),range.max),max:range.max}:{min:range.min,max:Math.max(Math.min(price.maximum,usd),range.min)});};
  const reset=()=>{switch(kind){case "sort":setSortMode(defaultHotelSort);break;case "price":if(price)syncText({min:price.minimum,max:price.maximum});break;case "stars":setStars([]);break;case "facilities":setFacilities([]);break;case "roomTypes":setRoomTypes([]);break;}};
- const apply=()=>{if(kind==="sort"){onSortChange(sortMode);onClose();return;}onChange(current=>{switch(kind){case "price":return price?{...current,minimumPrice:range.min<=price.minimum?null:range.min,maximumPrice:range.max>=price.maximum?null:range.max}:current;case "stars":return {...current,starRatings:stars};case "facilities":return {...current,facilities};case "roomTypes":return {...current,roomTypes};}});onClose();};
+ const apply=()=>{if(!live.current)return;if(kind==="sort"){onSortChange(sortMode);onClose();return;}onChange(current=>{switch(kind){case "price":return price?{...current,minimumPrice:range.min<=price.minimum?null:range.min,maximumPrice:range.max>=price.maximum?null:range.max}:current;case "stars":return {...current,starRatings:stars};case "facilities":return {...current,facilities};case "roomTypes":return {...current,roomTypes};}});onClose();};
  const toggleStar=(star:HotelStarRating)=>setStars(current=>(current.includes(star)?current.filter(value=>value!==star):[...current,star]).sort((a,b)=>b-a) as HotelStarRating[]);
  const toggleFacility=(value:string)=>setFacilities(current=>current.includes(value)?current.filter(item=>item!==value):[...current,value]);
  const toggleRoomType=(value:string)=>setRoomTypes(current=>current.includes(value)?current.filter(item=>item!==value):[...current,value]);
@@ -42,9 +65,9 @@ export function HotelResultsQuickFilterSheet({kind,sort,filters,options,displayC
      <ScrollView style={[styles.body,{backgroundColor:filterCanvas}]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={kind==="facilities"||kind==="roomTypes"}>
       {kind==="sort"?<View accessibilityRole="radiogroup" style={styles.sortOptions}>{hotelSortOptions.map(option=>{const selected=sortMode===option.value;return <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{selected}} onPress={()=>selectSortMode(option.value)} style={styles.sortOption}><View style={styles.sortCopy}><Text style={[styles.sortLabel,{color:theme.textPrimary}]}>{option.label}</Text><Text style={[styles.sortDescription,{color:theme.textSecondary}]}>{option.description}</Text></View>{selected?<Check size={17} strokeWidth={1.3} color={theme.dark?"#8FB5FF":ui.blue}/>:null}</Pressable>})}</View>:null}
       {kind==="price"&&price?<View style={styles.priceCard}><View style={styles.inputs}><PriceInput label="Minimum" value={minimumText} filterOutline={filterOutline} onChange={setMinimumText} onEnd={()=>commitText("min",minimumText)}/><PriceInput label="Maximum" value={maximumText} filterOutline={filterOutline} onChange={setMaximumText} onEnd={()=>commitText("max",maximumText)}/></View><FlightRangeSlider available={{min:price.minimum,max:price.maximum}} selected={range} step={25} accessibilityLabel="Estimated stay total range" formatValue={value=>formatMarketCurrency(toDisplay(value),visibleCurrency)} onChange={syncText}/><View style={styles.endpoints}><Text style={[styles.endpoint,{color:theme.textSecondary}]}>{formatMarketCurrency(toDisplay(range.min),visibleCurrency)}</Text><Text style={[styles.endpoint,{color:theme.textSecondary}]}>{formatMarketCurrency(toDisplay(range.max),visibleCurrency)}</Text></View></View>:null}
-      {kind==="stars"?([5,4,3,2,1] as HotelStarRating[]).filter(star=>options.starCounts[star]>0).map(star=><Choice key={star} label={`${star}-star hotel`} count={options.starCounts[star]} selected={stars.includes(star)} onPress={()=>toggleStar(star)}/>):null}
-      {kind==="facilities"?(options.facilities.length?options.facilities.map(option=><Choice key={option.value} label={option.label} count={option.count} selected={facilities.includes(option.value)} onPress={()=>toggleFacility(option.value)}/>):<Text style={[styles.empty,{color:theme.textSecondary}]}>No facilities available for this search.</Text>):null}
-      {kind==="roomTypes"?(options.roomTypes.length?options.roomTypes.map(option=><Choice key={option.value} label={option.label} count={option.count} selected={roomTypes.includes(option.value)} onPress={()=>toggleRoomType(option.value)}/>):<Text style={[styles.empty,{color:theme.textSecondary}]}>No room types available for this search.</Text>):null}
+      {kind==="stars"&&options?([5,4,3,2,1] as HotelStarRating[]).filter(star=>options.starCounts[star]>0).map(star=><Choice key={star} label={`${star}-star hotel`} count={options.starCounts[star]} selected={stars.includes(star)} onPress={()=>toggleStar(star)}/>):null}
+      {kind==="facilities"&&options?(options.facilities.length?options.facilities.map(option=><Choice key={option.value} label={option.label} count={option.count} selected={facilities.includes(option.value)} onPress={()=>toggleFacility(option.value)}/>):<Text style={[styles.empty,{color:theme.textSecondary}]}>No facilities available for this search.</Text>):null}
+      {kind==="roomTypes"&&options?(options.roomTypes.length?options.roomTypes.map(option=><Choice key={option.value} label={option.label} count={option.count} selected={roomTypes.includes(option.value)} onPress={()=>toggleRoomType(option.value)}/>):<Text style={[styles.empty,{color:theme.textSecondary}]}>No room types available for this search.</Text>):null}
      </ScrollView>
  </FlightResultsSheetShell>;
 }

@@ -11,7 +11,8 @@ test("Hotel filter controls no longer block local draft changes behind timed fee
   for (const source of [full, quick]) {
     assert.doesNotMatch(source, /filterUpdating|markUpdating|NATIVE_FILTER_SELECTION_FEEDBACK_MS|Updating filters…|ActivityIndicator/);
   }
-  assert.match(full, /disabled=\{matchingCount===0\}/);
+  assert.match(full, /const viewDisabled=!options\|\|matchingCount===0/);
+  assert.match(full, /disabled=\{viewDisabled\}/);
   assert.match(quick, /accessibilityRole="button" onPress=\{apply\}/);
 });
 
@@ -33,7 +34,7 @@ test("Hotel filter Apply keeps the existing results shell mounted without a time
 test("quick Apply defers only filter derivation while dismissal stays urgent", () => {
   const apply = screen.slice(screen.indexOf("const changeHotelQuickFilters"), screen.indexOf("const transitionHotelFilters"));
   const close = screen.slice(screen.indexOf("const closeHotelQuickFilter"), screen.indexOf("const clearHotelQuickFilter"));
-  assert.match(apply, /startHotelFilterTransition\(\(\) => setHotelFilters\(next\)\)/);
+  assert.match(apply, /startHotelFilterTransition\(\(\) => setOwnedHotelFilters\(next\)\)/);
   assert.doesNotMatch(apply, /setHotelQuickFilter|setTimeout|travelApi|setStatus/);
   assert.match(close, /setHotelQuickFilter\(null\)/);
   assert.doesNotMatch(close, /startHotelFilterTransition|setTimeout|setStatus/);
