@@ -150,6 +150,19 @@ export function carSearchClientHeaders(platform: string, version?: string): Reco
   return { "User-Agent": `KurioticketMobile/${version} (Android; Native) OkHttp` };
 }
 const operationalCredentialPattern = /^v(?:1\.[0-9a-f-]{36}\.[0-9]{10,13}\.(?:staging|production)|2\.[0-9a-f-]{36}\.[0-9]{10,13}\.(?:staging|production)\.(?:ios|android))\.[A-Za-z0-9_-]{43}$/;
+
+/** Drop a stale search-only credential before a new native search. Sending an
+ * expired credential makes the server replace it without attributing that
+ * first request to the declared OS. Leave authorization and visitor state alone.
+ * The clock cushion prevents expiration between sending and server receipt. */
+function usableOperationalSearchCredential(credential: string | null, platform: string, now = Date.now()): string | null {
+  if (!credential || !operationalCredentialPattern.test(credential)) return null;
+  const parts = credential.split(".");
+  const expiresAt = Number(parts[2]);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now + 30_000) return null;
+  if (parts[0] === "v2" && parts[4] !== platform) return null;
+  return credential;
+}
 // Only successful first-party search responses can supply this temporary
 // handoff context. No analytics identity, event queue or disk persistence.
 const operationalSearchReferences = new Map<string, { epoch: number; credential: string; expiresAt: number }>();
@@ -273,7 +286,14 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   trace("timer-start", { deadlineMs });
   const timeout = setTimeout(() => { trace("timer-expired", { deadlineMs, category: "timeout" }); abortTravelRequest(controller, "timeout"); }, deadlineMs);
   try {
-    const sentOperationalCredential = operationalPaths.has(path) && epoch === accountEpoch && actor === operationalSearchActor ? operationalSearchCredential : null;
+    const cachedOperationalCredential = operationalPaths.has(path) && epoch === accountEpoch && actor === operationalSearchActor
+      ? operationalSearchCredential : null;
+    const sentOperationalCredential = usableOperationalSearchCredential(cachedOperationalCredential, Platform.OS);
+    // Retire expired/mismatched continuity rather than carrying it into the next
+    // user-initiated search. The response will provide new signed continuity.
+    if (cachedOperationalCredential && !sentOperationalCredential && cachedOperationalCredential === operationalSearchCredential) {
+      setOperationalSearchCredential(null);
+    }
     const response = await fetch(`${base.baseUrl}${path}`, {
       ...init,
       ...(options.body ? { body: JSON.stringify(options.body()) } : {}),

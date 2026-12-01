@@ -104,3 +104,29 @@ test("native guest client never stores invalid server continuity credentials", a
   await h.api.searchHotels({});
   assert.equal(new Headers(h.calls[1].init.headers).get("X-Kt-Search-Session"), null);
 });
+
+test("expired or near-expiry iOS/Android search continuity is not resent on the next search", async () => {
+  for (const platform of ["ios", "android"] as const) {
+    for (const remainingMs of [-10_000, 15_000]) {
+      const old = `v2.00000000-0000-4000-8000-000000000111.${Date.now() + remainingMs}.staging.${platform}.${"A".repeat(43)}`;
+      const replacement = `v2.00000000-0000-4000-8000-000000000222.${Date.now() + 10 * 60_000}.staging.${platform}.${"B".repeat(43)}`;
+      let responses = 0;
+      const h = nativeTravelApiHarness(platform, "0.3.0", "https://staging.kurioticket.com",
+        async () => Response.json({ results: [], status: "empty" }, {
+          headers: { "X-Kt-Search-Session": responses++ === 0 ? old : replacement },
+        }), { registered: false });
+      await h.api.searchFlights({});
+      await h.api.searchCars({});
+      await h.api.searchHotels({});
+      const first = new Headers(h.calls[0].init.headers);
+      const second = new Headers(h.calls[1].init.headers);
+      const third = new Headers(h.calls[2].init.headers);
+      assert.equal(first.get("X-Kt-Search-Session"), null);
+      assert.equal(second.get("X-Kt-Search-Protocol"), "v2");
+      assert.equal(second.get("X-Kt-Search-Session"), null, "discard stale continuity before search");
+      assert.equal(second.get("Authorization"), null, "guest remains unauthenticated");
+      assert.equal(second.get("X-Mobile-Platform"), platform);
+      assert.equal(third.get("X-Kt-Search-Session"), replacement, "reuse replacement signed continuity");
+    }
+  }
+});
