@@ -17,6 +17,14 @@ export function hotelWorkProbeEnvironmentEnabled(env: Record<string, string | un
 }
 
 type ProbeSession = { user: { role: string; status: string } } | null;
+function browserOriginAllowed(request: Request) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null && !["same-origin", "same-site", "none"].includes(site)) return false;
+  const origin = request.headers.get("origin");
+  // Native GETs omit Origin. Never reconstruct public identity from Host or
+  // Forwarded: Next's request.url can contain the internal bind address.
+  return origin === null || origin === stagingOrigin;
+}
 export function createHotelWorkProbeGate(dependencies: {
   environment: () => Record<string, string | undefined>;
   authenticate: (request: Request) => Promise<ProbeSession>;
@@ -24,7 +32,9 @@ export function createHotelWorkProbeGate(dependencies: {
   return async (request: Request) => {
     // Fail closed before authentication bookkeeping outside the one staging
     // service. Native platform/channel headers are never authorization.
-    if (!hotelWorkProbeEnvironmentEnabled(dependencies.environment()) || new URL(request.url).origin !== stagingOrigin) {
+    // Deployment identity and fresh ADMIN authentication are the authority;
+    // browser Origin is a separate defense, not framework URL metadata.
+    if (!hotelWorkProbeEnvironmentEnabled(dependencies.environment()) || !browserOriginAllowed(request)) {
       return mobileApiError({ code: "NOT_AVAILABLE", message: "Not available." }, { status: 404 });
     }
     try {
