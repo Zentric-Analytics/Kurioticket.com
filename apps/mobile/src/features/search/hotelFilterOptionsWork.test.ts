@@ -99,7 +99,7 @@ test("high-cardinality inputs retain late options and exact filtering beyond loo
 });
 
 test("mixed structured and fallback facets preserve first labels and per-rate facility deduplication", () => {
-  const structured = { ...rate(0), catalogueProfile: { propertyType: " hOtEl ", room: { name: "Double Room", bedConfiguration: "Queen bed" }, travellerFeatures: [" FAMILY friendly ", "family friendly"], accessibilityFeatures: [] }, amenities: ["Rooftop TERRACE", "rooftop terrace", "Wi-Fi", "Free Wi-Fi"] } as HotelResult;
+  const structured = { ...rate(0), catalogueProfile: { propertyType: " hOtEl ", room: { name: "Double Room", bedConfiguration: "Queen bed" }, travellerFeatures: [" FAMILY friendly ", "family friendly"], accessibilityFeatures: [], amenities: [] }, amenities: ["Rooftop TERRACE", "rooftop terrace", "Wi-Fi", "Free Wi-Fi"] } as HotelResult;
   const fallback = { ...rate(1), name: "Hotel", catalogueProfile: undefined, amenities: ["ROOFTOP TERRACE", "Wi-Fi"] };
   const options = buildHotelFilterOptions([structured, fallback], "İstanbul", { USD: 1 });
   assert.deepEqual(options.propertyTypes.find(option => option.value === "hotel"), { value: "hotel", label: "hOtEl", count: 2 });
