@@ -15,3 +15,9 @@ These events do not establish physical-device software identity, supplier entitl
 Pool acquisition events measure the interval until pg hands a client to its caller. That interval can include queueing, DNS/TLS and new connection establishment; it is not isolated SQL execution time or proof of a queue bottleneck. Only waiting/total/idle connection counts and timing are recorded. SQL, connection strings, server addresses, errors and credentials are excluded. Existing request/cache-stage context is captured before acquisition so completion retains that correlation.
 
 The diagnostic pool preserves Promise and callback APIs, caller-owned client release, original errors, and unchanged pool configuration. The adapter factory creates a fresh pool on each Prisma connection lifecycle and disposes each owned pool. A single disposable external pool cannot be reused as the factory baseline: the installed adapter clears it on dispose and would otherwise reconnect using an ordinary pool. No connection cap, timeout, TLS option or database parameter is tuned by this instrumentation.
+
+## Cancellation during native search preparation
+
+Cancelling a flight, hotel, car or progressive-hotel search stops that request's wait for session or visitor-header preparation. Shared storage work is not aborted or rewritten. A late storage completion/rejection cannot resume the cancelled request, emit another terminal event or start a fetch. Abort listeners are removed after settlement. Existing ordinary storage-failure fallbacks and non-search request behavior remain unchanged.
+
+Preparation completion marked failed followed by a cancelled/superseded/UI-deadline terminal event represents the cancelled wait; it does not establish a storage fault. This correction does not make storage faster or unify transport/UI deadlines, and cannot explain a supplier HTTP403. No timeout, provider identity, authorization or consent behavior changes.
