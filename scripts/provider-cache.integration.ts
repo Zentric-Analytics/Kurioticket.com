@@ -7,11 +7,15 @@ import type { NormalizedHotelResult } from "../src/lib/types";
 import { createPrismaFlightCacheBackend, type SharedFlightCacheRecord } from "../src/lib/searchCache";
 import { GET as hotelDetails } from "../src/app/api/hotels/details/route";
 import { deleteExpiredCacheBatch } from "../src/lib/cacheMaintenance";
+import { persistHotelInventory } from "../src/services/travel/persistHotelInventory";
 
 // Deliberately refuse non-disposable targets, including all Render hosts.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
 assert.ok(["localhost", "127.0.0.1"].includes(target.hostname));
 assert.equal(target.pathname, "/kurioticket_cache_test");
+assert.equal(target.protocol, "postgresql:");
+assert.equal(target.search, "", "Connection query overrides are forbidden");
+assert.equal(target.hash, "");
 
 test("PostgreSQL persists every batched offer, duplicate update and complete cohort", async t => {
   const db = getPrisma();
@@ -174,5 +178,69 @@ test("flight cache batches commit all identities and roll back a later batch fai
       await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(6213, 1)`;
       assert.equal((await deleteExpiredCacheBatch(cutoff, db)).skipped, true);
     });
+  } finally { await db.$disconnect(); }
+});
+
+test("a representative complete hotel cohort supports exact cold details while deferred individual writes fail", async () => {
+  // Synthetic PostgreSQL-only inventory. This is not a supplier acceptance run
+  // and does not enable HOTEL_DEFER_INDIVIDUAL_WRITES in any environment.
+  // The preceding flight rollback intentionally opens the shared cache circuit.
+  await new Promise(resolve => setTimeout(resolve, 5100));
+  const db = getPrisma();
+  const snapshot = randomUUID();
+  const prefix = `kayak-sandbox:${snapshot}:`;
+  const search = { destination: "Mission synthetic hotel fixture", checkIn: "2035-01-01", checkOut: "2035-01-03", guests: 2, rooms: 1 };
+  const results: NormalizedHotelResult[] = Array.from({ length: 10_205 }, (_, index) => ({
+    id: `${prefix}${index}`, propertyGroupId: `${snapshot}:property-${Math.floor(index / 4)}`,
+    name: `Synthetic property ${Math.floor(index / 4)}`, provider: "KAYAK sandbox", currency: "USD",
+    pricePerNight: 100 + index / 100, totalPrice: 200 + index / 50,
+    bookingUrl: "https://example.invalid/synthetic", partnerRedirectUrl: "https://example.invalid/synthetic",
+    rating: 4, location: "Synthetic city", amenities: [randomBytes(128).toString("hex")],
+    roomType: `Fixture variant ${index % 4}`, cancellationInfo: `Fixture policy ${index % 3}`,
+    valueScore: 80, travelConfidenceScore: 80, arrivalSuitabilityScore: 80, recommendationReasons: [], badges: [],
+  }));
+  const deferred: Array<() => Promise<void>> = [];
+  try {
+    await persistHotelInventory(
+      () => rememberHotelSearchCohort(results, search),
+      requireComplete => rememberProviderResults("hotel", results, search, Date.now(), { requireComplete }),
+      task => { deferred.push(task); },
+    );
+    assert.equal(deferred.length, 1, "complete publication must precede scheduling optional rows");
+    assert.equal(await db.providerResultCache.count({ where: { resultId: { startsWith: prefix } } }), 0);
+    assert.deepEqual(await getHotelSearchCohort(search, undefined, results[0].id), results);
+    // Read through the durable fallback without rememberHotels or an individual row.
+    for (const index of [0, 97, 5102, 10_204]) {
+      const selected = await getProviderResultWithContext("hotel", results[index].id);
+      assert.deepEqual(selected?.result, results[index]); assert.deepEqual(selected?.searchContext, search);
+    }
+    const params = new URLSearchParams({ ...search, guests: "2", rooms: "1", id: results[0].id });
+    const response = await hotelDetails(new Request(`https://kurioticket.test/api/hotels/details?${params}`));
+    assert.equal(response.status, 200);
+    const details = await response.json();
+    assert.deepEqual(details.propertyOffers.map((offer: { hotel: { id: string; totalPrice: number; roomType: string } }) =>
+      [offer.hotel.id, offer.hotel.totalPrice, offer.hotel.roomType]),
+    results.slice(0, 4).map(row => [row.id, row.totalPrice, row.roomType]));
+
+    // Only the disposable loopback database above can reach this trigger.
+    // Sequence advancement survives rollback, proving the failing DB write ran.
+    await db.$executeRawUnsafe('CREATE SEQUENCE deferred_individual_attempts');
+    await db.$executeRawUnsafe(`CREATE FUNCTION reject_deferred_individual() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW."resultId" LIKE '${prefix}%' THEN PERFORM nextval('deferred_individual_attempts'); RAISE EXCEPTION 'synthetic optional individual failure'; END IF; RETURN NEW; END $$`);
+    await db.$executeRawUnsafe('CREATE TRIGGER reject_deferred_individual BEFORE INSERT OR UPDATE ON "ProviderResultCache" FOR EACH ROW EXECUTE FUNCTION reject_deferred_individual()');
+    try {
+      await deferred[0]();
+      const attempts = await db.$queryRaw<Array<{ is_called: boolean }>>`SELECT is_called FROM deferred_individual_attempts`;
+      assert.equal(attempts[0]?.is_called, true, "optional writer must reach the intentional PostgreSQL failure");
+      assert.equal(await db.providerResultCache.count({ where: { resultId: { startsWith: prefix } } }), 0);
+      assert.deepEqual((await getProviderResultWithContext("hotel", results[10_204].id))?.result, results[10_204]);
+      assert.deepEqual(await getHotelSearchCohort(search, undefined, results[0].id), results);
+      assert.deepEqual(await getHotelSearchCohort({ ...search, checkOut: "2035-01-04" }, undefined, results[0].id), []);
+      assert.equal(await getProviderResultWithContext("hotel", results[0].id, Date.now() + 31 * 60_000), null);
+    } finally {
+      await db.$executeRawUnsafe('DROP TRIGGER reject_deferred_individual ON "ProviderResultCache"');
+      await db.$executeRawUnsafe('DROP FUNCTION reject_deferred_individual()');
+      await db.$executeRawUnsafe('DROP SEQUENCE deferred_individual_attempts');
+    }
   } finally { await db.$disconnect(); }
 });
