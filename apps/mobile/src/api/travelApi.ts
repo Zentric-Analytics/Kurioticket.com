@@ -151,15 +151,19 @@ export function carSearchClientHeaders(platform: string, version?: string): Reco
 }
 const operationalCredentialPattern = /^v(?:1\.[0-9a-f-]{36}\.[0-9]{10,13}\.(?:staging|production)|2\.[0-9a-f-]{36}\.[0-9]{10,13}\.(?:staging|production)\.(?:ios|android))\.[A-Za-z0-9_-]{43}$/;
 
-/** Drop a stale search-only credential before a new native search. Sending an
- * expired credential makes the server replace it without attributing that
- * first request to the declared OS. Leave authorization and visitor state alone.
- * The clock cushion prevents expiration between sending and server receipt. */
-function usableOperationalSearchCredential(credential: string | null, platform: string, now = Date.now()): string | null {
+/** New searches must not send near-expiry continuity: the server would
+ * replace an expired credential without attributing that first request.
+ * Provider handoffs do not mint replacements. Keep their existing, signed
+ * correlation credential valid until its actual expiry. This never changes
+ * account authorization, visitor consent or server-side signature checks. */
+function usableOperationalSearchCredential(
+  credential: string | null, platform: string, forSearch: boolean, now = Date.now(),
+): string | null {
   if (!credential || !operationalCredentialPattern.test(credential)) return null;
   const parts = credential.split(".");
   const expiresAt = Number(parts[2]);
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now + 30_000) return null;
+  const earliestExpiry = now + (forSearch ? 30_000 : 0);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= earliestExpiry) return null;
   if (parts[0] === "v2" && parts[4] !== platform) return null;
   return credential;
 }
@@ -288,9 +292,11 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   try {
     const cachedOperationalCredential = operationalPaths.has(path) && epoch === accountEpoch && actor === operationalSearchActor
       ? operationalSearchCredential : null;
-    const sentOperationalCredential = usableOperationalSearchCredential(cachedOperationalCredential, Platform.OS);
-    // Retire expired/mismatched continuity rather than carrying it into the next
-    // user-initiated search. The response will provide new signed continuity.
+    const sentOperationalCredential = usableOperationalSearchCredential(
+      cachedOperationalCredential, Platform.OS, operationalSearchPaths.has(path),
+    );
+    // Only a new search uses the pre-expiry refresh margin; provider handoffs
+    // retain the credential and its search references until actual expiry.
     if (cachedOperationalCredential && !sentOperationalCredential && cachedOperationalCredential === operationalSearchCredential) {
       setOperationalSearchCredential(null);
     }
