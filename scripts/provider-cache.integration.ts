@@ -369,14 +369,15 @@ test("a representative complete hotel cohort supports exact cold details while d
     // legacy cohort, then certify it through the actual bounded publication path.
     await new Promise(resolve => setTimeout(resolve, 5100));
     const upgradeSnapshot = randomUUID(), upgradePrefix = `kayak-sandbox:${upgradeSnapshot}:`;
+    const upgradeSearch = { ...search, destination: "Mission synthetic legacy upgrade fixture" };
     const upgrade = results.map((row, index) => ({ ...row, id: upgradePrefix + index, propertyGroupId: `${upgradeSnapshot}:property-${Math.floor(index / 4)}` }));
     for (let offset = 0; offset < upgrade.length; offset += 100) await db.providerResultCache.createMany({ data: upgrade.slice(offset, offset + 100).map(row => ({
       cacheKey: "hotel:" + row.id, vertical: "hotel", resultId: row.id,
-      normalizedResult: row as unknown as Prisma.InputJsonValue, searchContext: search,
+      normalizedResult: row as unknown as Prisma.InputJsonValue, searchContext: upgradeSearch,
       expiresAt: new Date(Date.now() + 30 * 60_000), updatedAt: new Date(),
     })) });
     const publicationStarted = performance.now();
-    assert.equal(await rememberHotelSearchCohort(upgrade, search), true);
+    assert.equal(await rememberHotelSearchCohort(upgrade, upgradeSearch), true);
     const publicationMs = performance.now() - publicationStarted;
     const marked = await db.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS count FROM "ProviderResultCache"
       WHERE "vertical" = 'hotel' AND "resultId" LIKE ${upgradePrefix + "%"}
