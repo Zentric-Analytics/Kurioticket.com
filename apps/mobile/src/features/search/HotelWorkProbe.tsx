@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, Platform, Pressable, Text, View } from "react-native";
+import * as Updates from "expo-updates";
+import { getRuntimeEnvironment } from "../../config/environment";
+import { travelApi } from "../../api/travelApi";
+import { readSession, subscribeSession } from "../../storage/sessionStorage";
+import { getSessionRevision } from "../../storage/sessionEvents";
+import { hotelWorkFixture } from "./hotelFilterWork.fixture";
+import { useHotelFilterOptions, type HotelOptionsWorkObservation } from "./useHotelFilterOptions";
+import { createHotelWorkProbeController, type HotelProbeState } from "./hotelWorkProbeController";
+
+function eligible() {
+  try {
+    const environment = getRuntimeEnvironment();
+    return Platform.OS === "android" && Updates.channel === "preview" && environment.variant === "preview"
+      && environment.channel === "preview" && environment.apiBaseUrl === "https://staging.kurioticket.com";
+  } catch { return false; }
+}
+
+function freezeFixture<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeFixture(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function ProbeWork({ run, supersede, observe, complete }: {
+  run: HotelProbeState;
+  supersede: boolean;
+  observe: (runId: number, event: HotelOptionsWorkObservation) => void;
+  complete: (id: number, success: boolean) => void;
+}) {
+  // Synthetic offers never enter a result screen, search cache or API.
+  const [count, setCount] = useState<3710 | 10204>(supersede ? 3710 : run.count);
+  const hotels = useMemo(() => freezeFixture(hotelWorkFixture(count)), [count]);
+  const rates = useMemo(() => Object.freeze({ USD: 1, EUR: 0.8 }), []);
+  const observeJob = useCallback((event: HotelOptionsWorkObservation) => {
+    observe(run.runId, event);
+    // One fixed continuation transition exercises the same committed-owner
+    // cancellation as initial inventory being replaced by final inventory.
+    if (supersede && event.phase === "progress" && event.inputCount === 3710 && event.slices === 8) setCount(10204);
+  }, [run.runId, supersede, observe]);
+  const result = useHotelFilterOptions({ hotels, destination: "Paris", rates, attempt: `offline-probe:${run.runId}`,
+    cooperative: true, foreground: true }, { observe: observeJob });
+  useEffect(() => {
+    if (result.status === "ready" && count === run.count) complete(run.runId, true);
+    else if (result.status === "error") complete(run.runId, false);
+  }, [result.status, run.runId, run.count, count, complete]);
+  return null;
+}
+
+/** Parent requires a server-returned ADMIN profile; every Run checks again. */
+export function HotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
+  const [state, setState] = useState<HotelProbeState>({ phase: "idle", runId: 0, count: 3710 });
+  const [events, setEvents] = useState<readonly HotelOptionsWorkObservation[]>([]);
+  const [capped, setCapped] = useState(false);
+  const [supersede, setSupersede] = useState(false);
+  const mounted = useRef(false);
+  const busy = useRef(false);
+  const controller = useRef<ReturnType<typeof createHotelWorkProbeController> | null>(null);
+  const budget = useRef({ runId: 0, ordinary: 0, terminals: new Set<number>(), jobs: new Set<number>() });
+  useEffect(() => {
+    mounted.current = true;
+    const owned = createHotelWorkProbeController({ eligible,
+      foreground: () => AppState.currentState === "active", revision: getSessionRevision,
+      readOwner: async () => { const session = await readSession(); return session?.user.id === expectedUserId ? { id: session.user.id, token: session.token } : null; },
+      authorize: async (owner, signal) => {
+        const session = await readSession();
+        if (!session || session.user.id !== owner.id || session.token !== owner.token) throw new Error("Account changed");
+        return travelApi.hotelWorkProbeAccess(session, signal);
+      },
+      now: () => performance.now(),
+      schedule: (callback, delay) => { const timer = setTimeout(callback, delay); return () => clearTimeout(timer); },
+      publish: next => {
+        busy.current = next.phase === "authorizing" || next.phase === "running";
+        if (next.phase === "authorizing") {
+          budget.current = { runId: next.runId, ordinary: 0, terminals: new Set(), jobs: new Set() };
+          if (mounted.current) { setEvents([]); setCapped(false); }
+        }
+        if (mounted.current) setState(next);
+      },
+    });
+    controller.current = owned;
+    const stopSession = subscribeSession(() => owned.cancel("account-changed"));
+    const subscription = AppState.addEventListener("change", next => { if (next !== "active") owned.cancel("background"); });
+    return () => {
+      mounted.current = false; controller.current = null;
+      owned.dispose(); stopSession(); subscription.remove();
+    };
+  }, [expectedUserId]);
+  const observe = useCallback((runId: number, event: HotelOptionsWorkObservation) => {
+    const owned = budget.current;
+    if (owned.runId !== runId) return;
+    if (!owned.jobs.has(event.jobOrdinal)) {
+      if (owned.jobs.size >= 4) { if (mounted.current) setCapped(true); return; }
+      owned.jobs.add(event.jobOrdinal);
+    }
+    if (event.phase === "terminal") {
+      if (owned.terminals.has(event.jobOrdinal)) return;
+      owned.terminals.add(event.jobOrdinal);
+    } else {
+      if (owned.ordinary >= 28) { if (mounted.current) setCapped(true); return; }
+      owned.ordinary++;
+    }
+    // Fixed scalar schema; no account IDs, queries, hotel IDs or URLs.
+    console.info("[search:hotel-work-probe]", JSON.stringify({ version: 1, synthetic: true, runOrdinal: runId, ...event }));
+    if (mounted.current) setEvents(previous => [...previous, event]);
+  }, []);
+  const complete = useCallback((id: number, success: boolean) => controller.current?.complete(id, success), []);
+  const start = (count: 3710 | 10204, continuation = false) => {
+    if (busy.current || !controller.current) return;
+    setSupersede(continuation);
+    void controller.current.start(count);
+  };
+  if (!eligible()) return null;
+  const running = state.phase === "authorizing" || state.phase === "running";
+  const last = events.at(-1);
+  return <View style={{ padding: 16, gap: 10 }}>
+    <Text style={{ fontWeight: "700" }}>Admin: offline hotel work probe</Text>
+    <Text>Synthetic data only. No supplier search or booking. Maximum 60 seconds; a stalled JS thread can delay the watchdog.</Text>
+    <Text>{state.phase}{state.outcome ? `: ${state.outcome}` : ""}</Text>
+    <Pressable accessibilityRole="button" disabled={running} onPress={() => start(3710)}><Text>Run 3,710 synthetic offers</Text></Pressable>
+    <Pressable accessibilityRole="button" disabled={running} onPress={() => start(10204)}><Text>Run 10,204 synthetic offers</Text></Pressable>
+    <Pressable accessibilityRole="button" disabled={running} onPress={() => start(10204, true)}><Text>Run staged 3,710 to 10,204 offers</Text></Pressable>
+    {running ? <Pressable accessibilityRole="button" onPress={() => controller.current?.cancel()}><Text>Cancel probe</Text></Pressable> : null}
+    {last ? <Text selectable>{JSON.stringify(last)}</Text> : null}
+    {capped ? <Text>Diagnostic event limit reached; work execution is unchanged.</Text> : null}
+    {state.phase === "running" ? <ProbeWork key={state.runId} run={state} supersede={supersede} observe={observe} complete={complete} /> : null}
+  </View>;
+}

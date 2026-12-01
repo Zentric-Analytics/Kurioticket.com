@@ -146,3 +146,19 @@ test("completed work remains complete when observers throw or unmount cleanup ru
   assert.equal(complete.cancellationReason, null);
   assert.equal(events.filter(event => event.phase === "terminal" && event.jobOrdinal === complete.jobOrdinal).length, 1);
 });
+
+test("initialization failures identify locale versus construction without a scheduled callback", async () => {
+  const events: import("./useHotelFilterOptions").HotelOptionsWorkObservation[] = [];
+  const locale = await mount({ Collator: undefined } as unknown as typeof Intl, event => events.push(event));
+  try {
+    assert.equal(locale.value().status, "error"); assert.equal(locale.callbacks.size, 0);
+    assert.ok(events.some(event => event.phase === "terminal" && event.failureReason === "locale-unavailable" && event.units === 0));
+  } finally { await locale.dispose(); }
+  events.length = 0;
+  const construction = await mount(Intl, event => { events.push(event); throw new Error("observer failed"); });
+  try {
+    await construction.services({ createWork() { throw new Error("fixture construction failure"); } });
+    assert.equal(construction.value().status, "error"); assert.equal(construction.callbacks.size, 0);
+    assert.equal(events.at(-1)?.failureReason, "work-construction"); assert.equal(events.at(-1)?.outcome, "failed");
+  } finally { await construction.dispose(); }
+});

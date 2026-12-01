@@ -20,6 +20,7 @@ export type HotelOptionsReadiness = { status: "ready"; options: HotelFilterOptio
   | { status: "pending" | "error"; options: null; metrics: null };
 export type HotelOptionsWorkObservation = HotelWorkObservation & Readonly<{
   jobOrdinal: number; inputCount: number;
+  failureReason: "locale-unavailable" | "work-construction" | "runner" | null;
   cancellationReason: "inputs-superseded" | "background" | "disabled" | "unmount" | "owner-cleanup" | null;
 }>;
 type Services = {
@@ -69,15 +70,26 @@ export function useHotelFilterOptions(input: Inputs, services: Services = defaul
   useLayoutEffect(() => {
     setState(previous => !input.cooperative || previous?.owner !== owner ? null : previous);
     if (!input.cooperative || !input.foreground || (state?.owner === owner && state.status === "ready")) return;
-    if (!owner.locale) { setState({ owner, status: "error" }); return; }
+    const ordinal = ++jobOrdinal.current;
+    const publish = observer.current;
+    const failInitialization = (failureReason: "locale-unavailable" | "work-construction") => {
+      for (const phase of ["started", "terminal"] as const) {
+        try { publish?.(Object.freeze({ phase, outcome: phase === "terminal" ? "failed" : null,
+          slices: 0, units: 0, callbackPending: false, maximumSliceMs: null, computationMs: null,
+          schedulerWaitMs: null, maximumSchedulerWaitMs: null, timingValid: null,
+          jobOrdinal: ordinal, inputCount: owner.hotels.length, cancellationReason: null, failureReason })); }
+        catch { /* Initialization diagnostics are optional too. */ }
+      }
+      setState({ owner, status: "error" });
+    };
+    if (!owner.locale) { failInitialization("locale-unavailable"); return; }
     let current = true;
     let work: HotelFilterOptionsWork;
     try { work = (services.createWork ?? createHotelFilterOptionsWork)(owner.hotels, owner.destination, owner.rates, owner.locale); }
-    catch { setState({ owner, status: "error" }); return; }
-    const ordinal = ++jobOrdinal.current;
-    const publish = observer.current;
+    catch { failInitialization("work-construction"); return; }
     const observe = publish ? (snapshot: HotelWorkObservation) => {
-      const event = Object.freeze({ ...snapshot, jobOrdinal: ordinal, inputCount: owner.hotels.length, cancellationReason: null });
+      const event: HotelOptionsWorkObservation = Object.freeze({ ...snapshot, jobOrdinal: ordinal, inputCount: owner.hotels.length,
+        cancellationReason: null, failureReason: snapshot.outcome === "failed" ? "runner" : null });
       if (snapshot.phase === "terminal" && snapshot.outcome === "cancelled") {
         pendingTerminal.current = { owner, event, publish };
       } else {

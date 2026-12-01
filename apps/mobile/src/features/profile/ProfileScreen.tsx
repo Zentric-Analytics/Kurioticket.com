@@ -12,6 +12,7 @@ import { authApi } from "../auth/authApi";
 import { FlowIcon } from "../flow/FlowIcon";
 import { flowColors } from "../flow/flowStyles";
 import { AppVersionFooter } from "./AppVersionFooter";
+import { HotelWorkProbe } from "../search/HotelWorkProbe";
 import { ProfileCardSection } from "./ProfileCardSection";
 import { authenticatedProfileSections, profileFirstName } from "./profileModel";
 import { subscribeUnreadCountChanged } from "../notifications/notificationUnreadRefresh";
@@ -39,13 +40,16 @@ function WelcomeCard({ name, email }: { name: string | null; email: string | nul
 
 export function AuthenticatedProfileScreen() {
   const { theme } = useAppTheme(); const { t } = useMobileLocalization(); const [unreadCount, setUnreadCount] = useState(0); const [authenticated, setAuthenticated] = useState(false); const [name, setName] = useState<string | null>(null); const [email, setEmail] = useState<string | null>(null); const loadGeneration = useRef(0);
+  const [adminOwner, setAdminOwner] = useState<string | null>(null);
+  const adminGeneration = useRef(0);
   const load = useCallback(() => {
     const generation = ++loadGeneration.current;
+    const roleGeneration = ++adminGeneration.current;
     void readSession().then(session => {
       if (generation !== loadGeneration.current) return;
       setAuthenticated(Boolean(session));
       setEmail(session?.user.email ?? null);
-      if (!session) { setName(null); return; }
+      if (!session) { setName(null); setAdminOwner(null); return; }
       const userId = session.user.id;
       const memoryName = peekProfileName(userId);
       if (memoryName !== undefined) setName(memoryName);
@@ -57,11 +61,17 @@ export function AuthenticatedProfileScreen() {
         const authoritativeName = profile?.fullName?.trim() || null;
         setName(authoritativeName);
         setEmail(user.email || session.user.email || null);
+        void readSession().then(current => {
+          if (roleGeneration === adminGeneration.current && current?.token === session.token && current.user.id === user.id) {
+            setAdminOwner(user.role === "ADMIN" ? user.id : null);
+          }
+        }).catch(() => undefined);
         void writeProfileName(userId, authoritativeName).catch(() => undefined);
       }).catch(() => undefined);
     }).catch(() => {
       if (generation !== loadGeneration.current) return;
       setAuthenticated(false);
+      setAdminOwner(null);
       setName(null);
       setEmail(null);
     });
@@ -72,9 +82,12 @@ export function AuthenticatedProfileScreen() {
   useFocusEffect(load);
   useEffect(() => {
     const unsubscribe = subscribeUnreadCountChanged(load);
-    const stopWatchingSession = subscribeSession(session => { if (!session) loadGeneration.current++; });
+    const stopWatchingSession = subscribeSession(session => {
+      adminGeneration.current++; setAdminOwner(null);
+      if (!session) loadGeneration.current++;
+    });
     const appState = AppState.addEventListener("change", state => { if (state === "active") load(); });
-    return () => { loadGeneration.current++; unsubscribe(); stopWatchingSession(); appState.remove(); };
+    return () => { loadGeneration.current++; adminGeneration.current++; unsubscribe(); stopWatchingSession(); appState.remove(); };
   }, [load]);
   const logout = () => Alert.alert(t("logoutConfirm"), t("logoutExplanation"), [{ text: t("cancel"), style: "cancel" }, { text: t("logout"), style: "destructive", onPress: () => void authApi.logout().catch(() => undefined).finally(() => router.replace("/(tabs)/profile")) }]);
   const [manageAccount, ...remainingSections] = authenticatedProfileSections;
@@ -86,6 +99,7 @@ export function AuthenticatedProfileScreen() {
     <View style={styles.manageAccountOverlap}><ProfileCardSection section={manageAccount} /></View>
     <View style={styles.sections}>{remainingSections.map(section => <ProfileCardSection key={section.title} section={section} />)}</View>
     {authenticated ? <Pressable accessibilityRole="button" accessibilityLabel={t("logout")} accessibilityHint={t("logoutHint")} onPress={logout} style={({ pressed }) => [styles.logout, { backgroundColor: theme.dark ? theme.surface : "#FFFFFF", borderColor: theme.border }, pressed && styles.pressed]}><Text style={styles.logoutText}>{t("logout")}</Text></Pressable> : null}
+    {adminOwner ? <HotelWorkProbe key={adminOwner} expectedUserId={adminOwner} /> : null}
     <AppVersionFooter />
   </ScrollView></SafeAreaView>;
 }
