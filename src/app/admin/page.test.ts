@@ -629,3 +629,13 @@ test("trend time-label density uses actual chart container width rather than vie
     assert.match(css, new RegExp("@container\\s*\\(width\\s*>=\\s*" + size + "\\)"));
   }
 });
+
+test("only the Support donut opts into a medium-width legend; Visitor Activity and Account Deletion retain the original default alignment", () => {
+  const visitor = sectionSource("Visitor Activity");
+  const workload = sectionSource("Workload");
+  assert.doesNotMatch(visitor, /sideLegendWidth=/);
+  assert.equal((dashboard.match(/sideLegendWidth=/g) ?? []).length, 1);
+  assert.match(workload, /segments=\{supportSegments\} chartLink=\{\{ href: "\/admin\/support", label: "View support workload" \}\} sideLegendWidth="medium"/);
+  assert.match(workload, /segments=\{deletionSegments\} chartLink=\{\{ href: "\/admin\/account-deletions", label: "View account deletion workload" \}\} \/>/);
+  assert.doesNotMatch(platformSummary, /sideLegendWidth=/);
+});
