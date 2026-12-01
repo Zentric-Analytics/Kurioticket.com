@@ -8,6 +8,7 @@ import { compareHotelsByAvailablePrice } from "@/lib/hotels/hotelResultAvailabil
 import { searchKayakHotels, type KayakRequestContext } from "./kayakMetasearchProvider";
 import { getHotelSearchSnapshotCohort, rememberHotelSearchCohort, rememberProviderResults } from "./providerResultCache";
 import { persistHotelInventory } from "./persistHotelInventory";
+import { isHotelSnapshotResultId, HotelSnapshotPublicationError } from "./hotelSnapshotPublication";
 type HotelSearchOptions = { signal?: AbortSignal; deadlineMs?: number; requestId?: string; providers?: readonly ProviderRegistration<"hotels">[]; kayak?: KayakRequestContext; defer?: (task: () => Promise<void>) => void;
   dependencies?: { searchKayak: typeof searchKayakHotels; persist: typeof persistHotelProviderResults } };
 
@@ -26,12 +27,19 @@ async function persistHotelProviderResults(
   defer?: HotelSearchOptions["defer"],
   individualResults: NormalizedHotelResult[] = results,
 ) {
-  if (results.length) rememberHotels(results, search);
   await persistHotelInventory(
-    () => rememberHotelSearchCohort(results, search),
-    requireComplete => rememberProviderResults("hotel", individualResults, search, Date.now(), { requireComplete }),
+    async () => {
+      const published = await rememberHotelSearchCohort(results, search);
+      if (!published && results.some(row => isHotelSnapshotResultId(row.id))) throw new HotelSnapshotPublicationError();
+      return published;
+    },
+    requireComplete => rememberProviderResults("hotel", individualResults, search, Date.now(), { requireComplete, requiresHotelSnapshot: true }),
     defer,
   );
+  // UUID snapshot readers use their certified durable generation. A late local
+  // memory write must not shadow newer rates or expose a rejected candidate.
+  const legacy = results.filter(row => !isHotelSnapshotResultId(row.id));
+  if (legacy.length) rememberHotels(legacy, search);
 }
 
 /** Provider-only search mode used by gated diagnostics while retaining the canonical Hotel UI contract. */

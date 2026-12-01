@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { persistHotelInventory } from "./persistHotelInventory";
+import { HotelSnapshotPublicationError } from "./hotelSnapshotPublication";
+
+test("a rejected snapshot certificate never falls back to individual-only success", async () => {
+  let writes = 0; let scheduled = 0;
+  await assert.rejects(persistHotelInventory(async () => { throw new HotelSnapshotPublicationError(); },
+    async () => { writes++; }, () => { scheduled++; }), HotelSnapshotPublicationError);
+  assert.equal(writes, 0); assert.equal(scheduled, 0);
+});
 
 test("published complete inventory releases response without waiting for individual writes", async () => {
   const calls: string[] = [];

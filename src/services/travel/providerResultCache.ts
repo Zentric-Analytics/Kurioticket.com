@@ -4,9 +4,11 @@ import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import { encodeCohort, decodeCohort, isCohortManifest } from "@/lib/search/cohortEncoding";
 import { getPrisma } from "@/lib/prisma";
 import { runCacheWrite } from "@/lib/search/cacheWriteGate";
-import { withCacheDiagnosticStage } from "@/lib/search/diagnosticContext";
+import { withCacheDiagnosticStage, currentSearchDiagnostics } from "@/lib/search/diagnosticContext";
 import { publishCohort } from "@/lib/search/publishCohort";
 import { publishHotelCohortAliases } from "./publishHotelCohortAliases";
+import { assertHotelSnapshotExtension, HotelSnapshotPublicationError, isHotelSnapshotResultId, sameSnapshotJson,
+  HOTEL_SNAPSHOT_CERTIFICATE_KEY, HOTEL_SNAPSHOT_CERTIFICATE, certifiedHotelSnapshotContext, hasHotelSnapshotCertificate, hotelBusinessSearchContext } from "./hotelSnapshotPublication";
 import { Prisma } from "@/generated/prisma/client";
 import type { HotelSearchParams, NormalizedHotelResult } from "@/lib/types";
 import type { LocationBoundCarSearchParams, NormalizedCarResult } from "@/lib/cars/types";
@@ -25,34 +27,90 @@ const memoryCarResults = new Map<
 const cacheKey = (vertical: ProviderDetailsVertical, resultId: string) =>
   `${vertical}:${resultId}`;
 
-function boundedCacheWrite<T>(task: (db: Prisma.TransactionClient) => Promise<T>, deadline?: number) {
-  return withCacheDiagnosticStage("cohort", true, () => runCacheWrite(() => getPrisma().$transaction(async db => {
-    await db.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
-    return task(db);
-  }, { maxWait: 1000, timeout: 5000 }), deadline));
+async function boundedCacheWrite<T>(task: (db: Prisma.TransactionClient) => Promise<T>, deadline?: number) {
+  const outcome = await withCacheDiagnosticStage("cohort", true, () => runCacheWrite(async () => {
+    try {
+      return { ok: true as const, value: await getPrisma().$transaction(async db => {
+        await db.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
+        return task(db);
+      }, { maxWait: 1000, timeout: 5000 }) };
+    } catch (error) {
+      // The transaction has already rolled back. Logical contention is not a
+      // database outage and must not open the shared infrastructure circuit.
+      if (error instanceof HotelSnapshotPublicationError) return { ok: false as const, error };
+      throw error;
+    }
+  }, deadline));
+  if (!outcome.ok) {
+    throw outcome.error;
+  }
+  return outcome.value;
 }
 
 // Compress and bound each database value; a small manifest publishes only a
 // complete immutable generation. Compression is in the app, not PostgreSQL.
 async function writeSearchCohort(vertical: ProviderDetailsVertical, resultId: string, results: unknown[], search: unknown, now: number, encoded?: Awaited<ReturnType<typeof encodeCohort>>) {
   const startedAt = performance.now();
-  const { manifest, chunks } = encoded ?? await encodeCohort(results, randomUUID());
-  const encodedAt = performance.now();
   const deadline = Date.now() + 10_000;
+  const snapshot = vertical === "hotel" ? /:snapshot:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(resultId)?.[1] : undefined;
+  const previous = snapshot ? await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey(vertical, resultId) } }) : null;
+  if (snapshot) {
+    if (previous && (previous.expiresAt.getTime() <= now || !sameSnapshotJson(previous.searchContext, search))) throw new HotelSnapshotPublicationError();
+    // Decode precisely the captured generation; never reread a mutable alias
+    // between validation and capturing the compare-and-publish expectation.
+    const priorOffers = previous ? await readStoredSearchCohort(vertical, resultId, now, previous, true) : [];
+    if (previous && !priorOffers.length) throw new HotelSnapshotPublicationError();
+    assertHotelSnapshotExtension(results, priorOffers);
+  }
+  const generation = encoded ?? await encodeCohort(results, randomUUID());
+  const { chunks } = generation;
+  const manifest = vertical === "hotel" && results.some(row => Boolean(row && typeof row === "object" && "id" in row && typeof row.id === "string" && isHotelSnapshotResultId(row.id)))
+    ? { ...generation.manifest, [HOTEL_SNAPSHOT_CERTIFICATE_KEY]: HOTEL_SNAPSHOT_CERTIFICATE } : generation.manifest;
+  const encodedAt = performance.now();
   const write = (entries: { id: string; value: unknown; contextValue: unknown }[]) => {
+    const guarded = Boolean(snapshot && entries.some(entry => entry.id === resultId));
+    if (guarded && now + TTL_MS <= Date.now()) throw new HotelSnapshotPublicationError();
     const rows = entries.map(({ id, value, contextValue }) => {
     const payload = JSON.stringify(value);
     const context = JSON.stringify(contextValue);
     return Prisma.sql`(${cacheKey(vertical, id)}, ${vertical}, ${id}, ${payload}::jsonb, ${context}::jsonb, ${new Date(now + TTL_MS)}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`;
     });
-    return boundedCacheWrite(db => db.$executeRaw(Prisma.sql`
+    const guard = guarded ? Prisma.sql`WHERE
+      ("ProviderResultCache"."cacheKey" = ${cacheKey(vertical, resultId)}
+        AND "ProviderResultCache"."normalizedResult" = ${JSON.stringify(previous?.normalizedResult ?? null)}::jsonb
+        AND "ProviderResultCache"."searchContext" = ${JSON.stringify(search)}::jsonb
+        AND "ProviderResultCache"."expiresAt" > ${new Date(now)}
+        AND "ProviderResultCache"."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+        AND EXCLUDED."expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC'))
+      OR ("ProviderResultCache"."cacheKey" = ${cacheKey(vertical, HOTEL_SNAPSHOT_LOOKUP_PREFIX + snapshot)}
+        AND "ProviderResultCache"."normalizedResult" = ${JSON.stringify({ format: "hotel-snapshot-lookup-v1", cohortId: resultId })}::jsonb
+        AND "ProviderResultCache"."searchContext" = ${JSON.stringify(search)}::jsonb)` : Prisma.empty;
+    return boundedCacheWrite(async db => {
+      const affected = await db.$executeRaw(Prisma.sql`
     INSERT INTO "ProviderResultCache" ("cacheKey", "vertical", "resultId", "normalizedResult", "searchContext", "expiresAt", "createdAt", "updatedAt")
     VALUES ${Prisma.join(rows)}
     ON CONFLICT ("cacheKey") DO UPDATE SET
       "normalizedResult" = EXCLUDED."normalizedResult",
       "searchContext" = EXCLUDED."searchContext",
       "expiresAt" = EXCLUDED."expiresAt", "updatedAt" = CURRENT_TIMESTAMP
-    `), deadline);
+      ${guard}
+    `);
+      // A losing manifest CAS must roll back a possibly updated lookup too.
+      if (guarded && affected !== entries.length) throw new HotelSnapshotPublicationError();
+      if (guarded) {
+        // Upgrade already present legacy individuals in the same transaction.
+        // Optional writes may never arrive, so they cannot carry this boundary.
+        await db.$executeRaw(Prisma.sql`
+          UPDATE "ProviderResultCache" SET "updatedAt" = CURRENT_TIMESTAMP, "searchContext" =
+            CASE WHEN jsonb_typeof("searchContext") = 'object'
+              THEN "searchContext" || jsonb_build_object(${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text, ${HOTEL_SNAPSHOT_CERTIFICATE}::text)
+              ELSE jsonb_build_object(${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text, ${HOTEL_SNAPSHOT_CERTIFICATE}::text) END
+          WHERE "vertical" = 'hotel' AND "resultId" LIKE ${`kayak-sandbox:${snapshot}:%`}
+            AND NOT COALESCE(jsonb_typeof("searchContext") = 'object' AND "searchContext" ? ${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text, false)
+        `);
+      }
+      return affected;
+    }, deadline);
   };
   // Readers see either the previous complete generation or this complete one.
   // Failed/abandoned chunks expire normally; never publish a partial manifest.
@@ -61,7 +119,6 @@ async function writeSearchCohort(vertical: ProviderDetailsVertical, resultId: st
       id: `${resultId}:chunk:${manifest.generation}:${offset + index}`, value, contextValue: null,
     }))),
     () => {
-      const snapshot = vertical === "hotel" ? /:snapshot:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(resultId)?.[1] : undefined;
       // Publish the lookup and complete manifest atomically. Every downstream
       // reader can recover the original search without optional individual rows.
       return write([{ id: resultId, value: manifest, contextValue: search },
@@ -76,6 +133,11 @@ async function writeSearchCohort(vertical: ProviderDetailsVertical, resultId: st
 async function readSearchCohort(vertical: ProviderDetailsVertical, resultId: string, now: number): Promise<unknown[]> {
   const db = getPrisma();
   const row = await db.providerResultCache.findUnique({ where: { cacheKey: cacheKey(vertical, resultId) } });
+  return readStoredSearchCohort(vertical, resultId, now, row);
+}
+
+async function readStoredSearchCohort(vertical: ProviderDetailsVertical, resultId: string, now: number, row: { expiresAt: Date; normalizedResult: unknown } | null, certifying = false): Promise<unknown[]> {
+  const db = getPrisma();
   if (!row || row.expiresAt.getTime() <= now) return [];
   // Existing unexpired cohorts remain readable through the rolling deploy.
   if (Array.isArray(row.normalizedResult)) return structuredClone(row.normalizedResult);
@@ -88,6 +150,10 @@ async function readSearchCohort(vertical: ProviderDetailsVertical, resultId: str
     });
     if (!chunk || chunk.expiresAt.getTime() <= now) return [];
     chunks.push(chunk.normalizedResult);
+  }
+  if (certifying) {
+    try { return await decodeCohort(manifest, chunks); }
+    catch { throw new HotelSnapshotPublicationError(); }
   }
   return decodeCohort(manifest, chunks);
 }
@@ -177,7 +243,7 @@ export async function rememberProviderResults<T extends { id: string }>(
   results: T[],
   searchContext: unknown,
   now = Date.now(),
-  options: { requireComplete?: boolean } = {},
+  options: { requireComplete?: boolean; requiresHotelSnapshot?: boolean } = {},
 ) {
   results = results.filter(result=>!productionSandboxInventory(result));
   if (!results.length) return;
@@ -198,7 +264,8 @@ export async function rememberProviderResults<T extends { id: string }>(
     for (let offset = 0; offset < uniqueResults.length; offset += 50) {
       const rows = uniqueResults.slice(offset, offset + 50).map(result => Prisma.sql`(
         ${cacheKey(vertical, result.id)}, ${vertical}, ${result.id},
-        ${JSON.stringify(result)}::jsonb, ${JSON.stringify(searchContext ?? null)}::jsonb,
+        ${JSON.stringify(result)}::jsonb, ${JSON.stringify(vertical === "hotel" && options.requiresHotelSnapshot && isHotelSnapshotResultId(result.id)
+          ? certifiedHotelSnapshotContext(searchContext) : searchContext ?? null)}::jsonb,
         ${expiresAt}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       )`);
       await withCacheDiagnosticStage("individual-rows", options.requireComplete, () => runCacheWrite(() => getPrisma().$transaction(async db => {
@@ -208,7 +275,13 @@ export async function rememberProviderResults<T extends { id: string }>(
           VALUES ${Prisma.join(rows)}
           ON CONFLICT ("cacheKey") DO UPDATE SET
             "normalizedResult" = EXCLUDED."normalizedResult",
-            "searchContext" = EXCLUDED."searchContext",
+            "searchContext" = CASE WHEN "ProviderResultCache"."vertical" = 'hotel'
+              AND jsonb_typeof("ProviderResultCache"."searchContext") = 'object'
+              AND "ProviderResultCache"."searchContext" ? ${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text
+              THEN CASE WHEN jsonb_typeof(EXCLUDED."searchContext") = 'object'
+                THEN EXCLUDED."searchContext" || jsonb_build_object(${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text, "ProviderResultCache"."searchContext" -> ${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text)
+                ELSE "ProviderResultCache"."searchContext" END
+              ELSE EXCLUDED."searchContext" END,
             "expiresAt" = EXCLUDED."expiresAt", "updatedAt" = CURRENT_TIMESTAMP
         `);
         if (options.requireComplete && persisted !== rows.length) throw new Error("Provider inventory publication incomplete");
@@ -234,7 +307,7 @@ async function readHotelSnapshotResultWithContext<T>(resultId: string, now: numb
   const cohort = await readSearchCohort("hotel", lookup.cohortId as string, now);
   const result = cohort.find(candidate => candidate && typeof candidate === "object" && "id" in candidate && candidate.id === resultId);
   if (!result || productionSandboxInventory(result)) return null;
-  return { result: structuredClone(result) as T, searchContext: structuredClone(search) };
+  return { result: structuredClone(result) as T, searchContext: structuredClone(hotelBusinessSearchContext(search)) };
 }
 
 export async function getProviderResult<T>(
@@ -247,10 +320,15 @@ export async function getProviderResult<T>(
     if (memory && !productionSandboxInventory(memory)) return memory;
   }
   try {
+    if (vertical === "hotel" && isHotelSnapshotResultId(resultId)) {
+      const snapshot = await readHotelSnapshotResultWithContext<T>(resultId, now);
+      if (snapshot) return snapshot.result;
+    }
     const row = await getPrisma().providerResultCache.findUnique({
       where: { cacheKey: cacheKey(vertical, resultId) },
     });
     if (!row || row.expiresAt.getTime() <= now) return vertical === "hotel" ? (await readHotelSnapshotResultWithContext<T>(resultId, now))?.result ?? null : null;
+    if (vertical === "hotel" && isHotelSnapshotResultId(resultId) && hasHotelSnapshotCertificate(row.searchContext)) return null;
     return productionSandboxInventory(row.normalizedResult) ? null : structuredClone(row.normalizedResult) as T;
   } catch {
     console.error("[provider-result-cache]", { event: "read_error", vertical });
@@ -264,14 +342,19 @@ export async function getProviderResultWithContext<T>(
   now = Date.now(),
 ): Promise<{ result: T; searchContext: unknown } | null> {
   try {
+    if (vertical === "hotel" && isHotelSnapshotResultId(resultId)) {
+      const snapshot = await readHotelSnapshotResultWithContext<T>(resultId, now);
+      if (snapshot) return snapshot;
+    }
     const row = await getPrisma().providerResultCache.findUnique({
       where: { cacheKey: cacheKey(vertical, resultId) },
     });
     if (!row || row.expiresAt.getTime() <= now) return vertical === "hotel" ? await readHotelSnapshotResultWithContext<T>(resultId, now) : null;
     if (productionSandboxInventory(row.normalizedResult)) return null;
+    if (vertical === "hotel" && isHotelSnapshotResultId(resultId) && hasHotelSnapshotCertificate(row.searchContext)) return null;
     return {
       result: structuredClone(row.normalizedResult) as T,
-      searchContext: row.searchContext ? structuredClone(row.searchContext) : null,
+      searchContext: row.searchContext ? structuredClone(vertical === "hotel" ? hotelBusinessSearchContext(row.searchContext) : row.searchContext) : null,
     };
   } catch {
     console.error("[provider-result-cache]", { event: "context_read_error", vertical });
@@ -332,7 +415,12 @@ export async function rememberHotelSearchCohort(
       row => hotelSnapshotCohortId(search, row.id),
       (key, rows, encoded) => writeSearchCohort("hotel", key, rows, search, now, encoded));
     return true;
-  } catch {
+  } catch (error) {
+    if (error instanceof HotelSnapshotPublicationError) {
+      currentSearchDiagnostics()?.("cache-complete", { stage: "cohort", required: true, category: "validation", durationMs: 0 });
+      throw error;
+    }
+    if (results.some(row => isHotelSnapshotResultId(row.id))) throw new HotelSnapshotPublicationError();
     console.error("[provider-result-cache]", { event: "cohort_write_error", vertical: "hotel" });
     return false;
   }
@@ -347,12 +435,17 @@ export async function getHotelSearchCohort(
   try {
     const snapshotId = selectedResultId ? hotelSnapshotCohortId(search, selectedResultId) : null;
     if (snapshotId) {
-      const snapshot = await readSearchCohort("hotel", snapshotId, now) as NormalizedHotelResult[];
-      if (snapshot.some(result => result.id === selectedResultId)) return snapshot.filter(result=>!productionSandboxInventory(result));
+      const row = await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", snapshotId) } });
+      if (row) {
+        const snapshot = await readStoredSearchCohort("hotel", snapshotId, now, row) as NormalizedHotelResult[];
+        return snapshot.some(result => result.id === selectedResultId) ? snapshot.filter(result=>!productionSandboxInventory(result)) : [];
+      }
     }
     // Rolling deployments can still have only the old criteria-keyed cohort.
     // Never attach it to an offer from a different snapshot.
-    const cohort = await readSearchCohort("hotel", resultId, now) as NormalizedHotelResult[];
+    const row = await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", resultId) } });
+    if (selectedResultId && hasHotelSnapshotCertificate(row?.normalizedResult)) return [];
+    const cohort = await readStoredSearchCohort("hotel", resultId, now, row) as NormalizedHotelResult[];
     return !selectedResultId || cohort.some(result => result.id === selectedResultId) ? cohort.filter(result=>!productionSandboxInventory(result)) : [];
   } catch {
     console.error("[provider-result-cache]", { event: "cohort_read_error", vertical: "hotel" });
@@ -365,10 +458,14 @@ export async function getHotelSearchSnapshotCohort(search: HotelSearchParams, sn
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(snapshot)) return [];
   const prefix = `kayak-sandbox:${snapshot}:`;
   try {
-    const exact = await readSearchCohort("hotel", `${hotelSearchCohortId(search)}:snapshot:${snapshot}`, now) as NormalizedHotelResult[];
-    if (exact.length) return exact.filter(row => row.id.startsWith(prefix) && !productionSandboxInventory(row));
+    const resultId = hotelSearchCohortId(search);
+    const snapshotId = `${resultId}:snapshot:${snapshot}`;
+    const row = await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", snapshotId) } });
+    if (row) return (await readStoredSearchCohort("hotel", snapshotId, now, row) as NormalizedHotelResult[]).filter(row => row.id.startsWith(prefix) && !productionSandboxInventory(row));
     // Older rolling-deployment records may have only a criteria alias. It is
     // eligible only when it still contains this exact server-owned snapshot.
-    return (await getHotelSearchCohort(search, now)).filter(row => row.id.startsWith(prefix));
+    const legacy = await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", resultId) } });
+    if (hasHotelSnapshotCertificate(legacy?.normalizedResult)) return [];
+    return (await readStoredSearchCohort("hotel", resultId, now, legacy) as NormalizedHotelResult[]).filter(row => row.id.startsWith(prefix) && !productionSandboxInventory(row));
   } catch { return []; }
 }
