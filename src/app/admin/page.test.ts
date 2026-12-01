@@ -569,7 +569,7 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
 
 test("Search Activity pairs three left-aligned donuts with compact cumulative lines and one handoff separator", () => {
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
-  assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,13fr\)\]/g) ?? []).length, 2);
+  assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]/g) ?? []).length, 2);
   assert.match(platformSummary, /const trendAxisWidth = overviewTrendAxisWidth\(\[chartSegments, performanceSegments, handoffSegments\]\)/);
   assert.equal((platformSummary.match(/axisWidth=\{trendAxisWidth\}/g) ?? []).length, 2);
   for (const heading of ["Search activity trend", "Handoff trend"]) assert.ok(platformSummary.includes('heading="' + heading + '"'));
@@ -616,4 +616,16 @@ test("Overview details use bottom-right blue chevrons and preserve full-card des
   assert.match(snapshot, /View details <ChevronRight/);
   assert.doesNotMatch(dashboard, /ArrowUpRight|iconOnly/);
   assert.match(dashboard.slice(dashboard.indexOf("function AttentionLink("), dashboard.indexOf("function PlatformSummary(")), /<ChevronRight/);
+});
+
+test("trend time-label density uses actual chart container width rather than viewport breakpoints", async () => {
+  const trend = readFileSync("src/components/admin/OverviewCumulativeTrend.tsx", "utf8");
+  assert.match(trend, /relative col-start-2 h-4 @container/);
+  assert.doesNotMatch(trend, /hidden xl:block|markerIndices/);
+  const engine = await compile("@theme { --container-xs: 20rem; } @tailwind utilities;");
+  const css = engine.build(["@container", "@min-[16rem]:block", "@min-[16rem]:hidden", "@min-[24rem]:block", "@min-[24rem]:hidden", "@min-[42rem]:block", "@min-[42rem]:hidden"]);
+  assert.match(css, /container-type:\s*inline-size/);
+  for (const size of ["16rem", "24rem", "42rem"]) {
+    assert.match(css, new RegExp("@container\\s*\\(width\\s*>=\\s*" + size + "\\)"));
+  }
 });
