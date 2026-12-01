@@ -42,6 +42,7 @@ test("saved transport refuses wrong-owner work and discards a response after sig
     "./exploreCatalogueContract": {}, "../features/search/flightSearchDiagnostics": {},
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
+    "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => { throw Error("Non-hotel account flow must not start hotel diagnostics"); } },
     "../features/privacy/visitorIdentity": { visitorIdentity: { headers: async () => ({}), trackingContext: () => null } },
     "../features/privacy/journeyResponseContext": {}, "../features/auth/authApi": {}, "../../../../src/lib/providerHandoffClient": {},
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },

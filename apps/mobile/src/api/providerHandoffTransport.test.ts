@@ -9,6 +9,7 @@ import { createSearchDiagnostics, measureSearchPreparation } from "../../../../s
 import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
+import { createNativeHotelPerformance } from "../../../../src/shared/search/nativeHotelPerformance";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
 const searchId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
@@ -26,6 +27,7 @@ function fixture(platform: "ios" | "android" = "ios") {
   const coordinator = new JourneyEventCoordinator({ context: () => context, createId: () => receipt, send: async () => ({ accepted: true }) });
   coordinator.rememberSearch(searchId, coordinator.captureContext());
   const dependencies: Record<string, unknown> = {
+    "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => createNativeHotelPerformance(undefined, { platform, apiBaseUrl: "", operation: "request" }) },
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },

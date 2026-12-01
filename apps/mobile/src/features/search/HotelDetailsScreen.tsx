@@ -16,6 +16,7 @@ import { ArrowLeft, Heart, Users } from "lucide-react-native";
 import { travelApi, type HotelResult, type MobileHotelDetailsResponse } from "../../api/travelApi";
 import { useAppTheme } from "../../theme/AppTheme";
 import { getApiBaseUrl } from "../../config/apiUrl";
+import { nativeHotelPerformance } from "../../diagnostics/nativeHotelPerformance";
 import { colors } from "../../theme/tokens";
 import { appFonts } from "../../theme/typography";
 import { readCurrencyPreference } from "../../storage/preferenceStorage";
@@ -216,10 +217,18 @@ function HotelDetail({
     ? detailsState.status
     : "loading";
 
+  const diagnosticRequestIdRef = useRef(journeyRequestId);
+  diagnosticRequestIdRef.current = journeyRequestId;
   useEffect(() => {
     const controller = new AbortController();
+    // Snapshot correlation for this existing request; it is never an execution key.
+    const diagnosticRequestId = diagnosticRequestIdRef.current;
+    const observation = nativeHotelPerformance(diagnosticRequestId, "details", controller.signal);
+    observation.mark("effect-entry", "hotel-details");
+    const stopMonitoring = observation.monitor("hotel-details");
     let eligible = true;
     setDetailsState({ key: enrichmentKey, status: "loading", response: null });
+    observation.mark("preparation-start", "hotel-details");
     void travelApi
       .hotelDetails(
         {
@@ -230,24 +239,28 @@ function HotelDetail({
           guests: guestCount,
           rooms: roomCount,
         },
-        { signal: controller.signal },
+        { signal: controller.signal, diagnosticRequestId },
       )
       .then((response) => {
         if (!eligible) return;
+        observation.mark("response-received", "hotel-details");
         if (response.hotel?.id !== result.id) {
           setDetailsState({ key: enrichmentKey, status: "error", response: null });
           return;
         }
         setDetailsState({ key: enrichmentKey, status: "ready", response });
+        observation.mark("state-publication", "hotel-details");
       })
       .catch(() => {
         if (eligible && !controller.signal.aborted) {
           setDetailsState({ key: enrichmentKey, status: "error", response: null });
         }
-      });
+      })
+      .finally(() => { stopMonitoring(); observation.dispose(); });
     return () => {
       eligible = false;
       controller.abort();
+      observation.dispose();
     };
   }, [enrichmentKey, result.id, destination, checkIn, checkOut, guestCount, roomCount]);
 
