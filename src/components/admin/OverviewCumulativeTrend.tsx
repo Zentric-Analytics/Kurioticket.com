@@ -28,6 +28,33 @@ export function overviewTrendAxisWidth(groups: readonly (readonly Pick<TrendSegm
   }));
 }
 
+/** Choose readable labels from actual recorded boundaries. Use a regular
+ * integer stride and always preserve the first and exact final boundary.
+ * Width is the lower bound of the plot's active CSS container-query tier. */
+export function overviewTrendTimeIndices(xs: readonly number[], labels: readonly string[], width: number, maxLabels: number) {
+  const last = xs.length - 1;
+  if (last <= 0) return last === 0 ? [0] : [];
+  if (maxLabels <= 2) return [0, last];
+  const stride = Math.ceil(last / (maxLabels - 1));
+  const step = [1, 2, 3, 4, 6, 8, 12, 16, 24, 30, 48, 60, 90].find(value => value >= stride) ?? stride;
+  const bounds = (index: number) => {
+    // Conservative estimate for the existing 10px axis font, including
+    // the full-width, inward-aligned labels at both edges.
+    const size = Math.max(22, labels[index].length * 5.5);
+    const center = xs[index] / plotWidth * width;
+    const left = center - (index === 0 ? 0 : index === last ? size : size / 2);
+    return { left, right: left + size };
+  };
+  const result = [0];
+  for (let i = step; i < last; i += step) {
+    const current = bounds(i);
+    if (current.left >= bounds(result[result.length - 1]).right + 5
+      && current.right + 5 <= bounds(last).left) result.push(i);
+  }
+  result.push(last);
+  return result;
+}
+
 // Monotone cubic interpolation between exact cumulative observations.
 function smoothPath(xs: readonly number[], ys: readonly number[]) {
   return "M " + xs[0] + " " + ys[0] + xs.slice(1).map((x, i) => {
@@ -85,13 +112,15 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const description = comparison
     ? label + ": By Platform: " + describe(segments) + "; By Performance: " + describe(comparison.segments) + "; total searches " + numberFormat.format(total)
     : label + ": " + describe(lines) + "; total " + numberFormat.format(total);
-  const axisIndices = [0];
-  for (const fraction of [0.25, 0.5, 0.75]) {
-    const nearest = xs.reduce((best, x, i) => Math.abs(x - fraction * plotWidth) < Math.abs(xs[best] - fraction * plotWidth) ? i : best, 0);
-    if (xs[nearest] - xs[axisIndices[axisIndices.length - 1]] >= 190 && plotWidth - xs[nearest] >= 190) axisIndices.push(nearest);
-  }
-  axisIndices.push(times.length - 1);
-  const markerIndices = new Set(times.length <= 26 ? times.map((_, i) => i) : axisIndices);
+  const timeLabels = times.map(formatShort);
+  // Base density on actual plot width, not the viewport or the number of
+  // observations. On a wide plot a partial final hour remains legible.
+  const timeAxisLayouts = [
+    { density: "compact", className: "block @min-[16rem]:hidden", indices: [0, times.length - 1] },
+    { density: "small", className: "hidden @min-[16rem]:block @min-[24rem]:hidden", indices: overviewTrendTimeIndices(xs, timeLabels, 256, 4) },
+    { density: "medium", className: "hidden @min-[24rem]:block @min-[42rem]:hidden", indices: overviewTrendTimeIndices(xs, timeLabels, 384, 6) },
+    { density: "wide", className: "hidden @min-[42rem]:block", indices: overviewTrendTimeIndices(xs, timeLabels, 672, 6) },
+  ];
   // Cumulative series ending at zero contain no recorded activity. Keep
   // those categories in reconciliation, legend, hover and accessible data,
   // but do not overlay colored zero paths or markers on the neutral axis.
@@ -128,10 +157,12 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
                 strokeDashoffset={item.index * 3} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             ))}
           </svg>
-          {plotLines.flatMap(item => item.ys.map((value, i) => markerIndices.has(i) ? (
-            <span key={item.category + "-" + i} data-trend-marker={item.category} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white"
-              style={{ left: xs[i] / 10 + "%", top: value, borderColor: item.color }} />
-          ) : null))}
+          {/* Keep only the final marker for each active series; every actual
+              sample remains available in the unchanged hover regions. */}
+          {plotLines.map(item => (
+            <span key={item.category} data-trend-marker={item.category} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white"
+              style={{ left: "100%", top: item.ys[item.ys.length - 1], borderColor: item.color }} />
+          ))}
           {times.map((time, i) => {
             const left = i === 0 ? 0 : (xs[i - 1] + xs[i]) / 2;
             const right = i === times.length - 1 ? plotWidth : (xs[i] + xs[i + 1]) / 2;
@@ -140,10 +171,14 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             return <span key={time} title={tooltip} className="absolute inset-y-0" style={{ left: left / 10 + "%", width: (right - left) / 10 + "%" }} />;
           })}
         </div>
-        <div aria-hidden="true" className="relative col-start-2 h-4 text-[10px] leading-3 text-slate-500">
-          {axisIndices.map((index, i) => <span key={times[index]}
-            className={"absolute whitespace-nowrap " + (i === 0 ? "" : i === axisIndices.length - 1 ? "-translate-x-full" : "-translate-x-1/2") + (i > 0 && i < axisIndices.length - 1 && i !== Math.floor(axisIndices.length / 2) ? " hidden xl:block" : "")}
-            style={{ left: xs[index] / 10 + "%" }}>{formatShort(times[index])}</span>)}
+        <div aria-hidden="true" className="relative col-start-2 h-4 @container text-[10px] leading-3 text-slate-500">
+          {timeAxisLayouts.map(layout => (
+            <div key={layout.density} data-trend-axis-density={layout.density} className={layout.className}>
+              {layout.indices.map(index => <span key={times[index]} data-trend-time-index={index}
+                className={"absolute whitespace-nowrap " + (index === 0 ? "" : index === times.length - 1 ? "-translate-x-full" : "-translate-x-1/2")}
+                style={{ left: xs[index] / 10 + "%" }}>{timeLabels[index]}</span>)}
+            </div>
+          ))}
         </div>
       </div>
       {/* Clip the entire table wrapper, including the CSS table caption box. */}

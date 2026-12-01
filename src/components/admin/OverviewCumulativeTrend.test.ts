@@ -6,7 +6,7 @@ import { createJiti } from "jiti";
 import { buildOverviewSearchTrends, overviewTrendWindow, type TrendSegment } from "@/lib/overviewSearchTrends";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, fsCache: false });
-const { OverviewCumulativeTrend, overviewTrendAxisWidth } = jiti("./OverviewCumulativeTrend") as typeof import("./OverviewCumulativeTrend");
+const { OverviewCumulativeTrend, overviewTrendAxisWidth, overviewTrendTimeIndices } = jiti("./OverviewCumulativeTrend") as typeof import("./OverviewCumulativeTrend");
 const segments: TrendSegment[] = [
   { category: "WEB", label: "Website", value: 13, color: "#2563EB" },
   { category: "IOS", label: "iOS", value: 3, color: "#8B5CF6" },
@@ -28,9 +28,9 @@ test("cumulative chart uses short heading, color-matched active lines and comple
   assert.equal((html.match(/data-trend-category=/g) ?? []).length, 3);
   assert.match(html, /<figcaption[^>]*>Platform trend<\/figcaption>/);
   assert.match(html, /data-testid="overview-trend-axis-gutter"[^>]*style="width:4ch;height:80px"/);
-  assert.equal((html.match(/data-trend-marker="WEB"/g) ?? []).length, trends.times.length);
-  assert.equal((html.match(/data-trend-marker="IOS"/g) ?? []).length, trends.times.length);
-  assert.equal((html.match(/data-trend-marker="ANDROID"/g) ?? []).length, trends.times.length);
+  assert.equal((html.match(/data-trend-marker="WEB"/g) ?? []).length, 1);
+  assert.equal((html.match(/data-trend-marker="IOS"/g) ?? []).length, 1);
+  assert.equal((html.match(/data-trend-marker="ANDROID"/g) ?? []).length, 1);
   assert.doesNotMatch(html, /data-trend-label=|viewBox="0 0 12 80"/);
   assert.match(html, /grid-cols-\[auto_minmax\(0,1fr\)\]/);
   assert.match(html, /aria-label="Accumulated searches by platform: Website 13, iOS 3, Android 3, Bots 0; total 19"/);
@@ -39,6 +39,8 @@ test("cumulative chart uses short heading, color-matched active lines and comple
   assert.match(html, /title="[^"]*Bots: 0/);
   assert.match(html, /<linearGradient/);
   assert.match(html, /title="[^"]*Website: 4/);
+  assert.equal((html.match(/data-trend-marker="[^"]+"[^>]*style="left:100%;/g) ?? []).length, 3);
+  assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, trends.times.length);
   const accessibleData = html.match(/<div class="sr-only" data-testid="overview-trend-accessible-data">([\s\S]*?)<\/div>/);
   assert.ok(accessibleData);
   assert.match(accessibleData[1], /^<table><caption>Accumulated searches by platform — accumulated counts at bucket boundaries<\/caption>/);
@@ -108,4 +110,48 @@ test("one shared graph reconciles both search partitions without doubling the to
     assert.match(missing, /Trend unavailable/);
     assert.doesNotMatch(missing, /<svg|data-trend-category=/);
   }
+});
+
+test("time labels adapt to plot width, preserving exact first and partial final boundaries", () => {
+  const times = [...Array.from({ length: 9 }, (_, i) => i), 8.75];
+  const xs = times.map(value => value / 8.75 * 1000);
+  const labels = ["12 AM", "1 AM", "2 AM", "3 AM", "4 AM", "5 AM", "6 AM", "7 AM", "8 AM", "8:45 AM"];
+  assert.deepEqual(overviewTrendTimeIndices(xs, labels, 672, 6), [0, 2, 4, 6, 8, 9]);
+  assert.deepEqual(overviewTrendTimeIndices(xs, labels, 384, 6), [0, 2, 4, 6, 9]);
+  assert.deepEqual(overviewTrendTimeIndices(xs, labels, 256, 4), [0, 3, 6, 9]);
+  assert.deepEqual(overviewTrendTimeIndices(xs, labels, 160, 2), [0, 9]);
+  assert.deepEqual(overviewTrendTimeIndices([0, 1000], ["12 AM", "12:10 AM"], 672, 6), [0, 1]);
+  const daily = Array.from({ length: 91 }, (_, i) => i / 90 * 1000);
+  const dates = daily.map((_, i) => "Jan " + (i % 31 + 1));
+  const ticks = overviewTrendTimeIndices(daily, dates, 672, 6);
+  assert.equal(ticks[0], 0);
+  assert.equal(ticks.at(-1), 90);
+  assert.ok(ticks.length <= 6);
+});
+
+test("the shared graph renders more actual time labels at wide sizes without extra point markers", () => {
+  const partialWindow = overviewTrendWindow(new Date("2026-12-01T08:00:00Z"), new Date("2026-12-01T16:45:00Z"), "America/Los_Angeles");
+  const partialTrends = buildOverviewSearchTrends("staging", partialWindow, [
+    { bucket: 8, kind: "searches", source: "WEB", status: "SUCCESS", count: 11 },
+  ]);
+  const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
+    total: 11, segments: segments.map(item => ({ ...item, value: item.category === "WEB" ? 11 : 0 })),
+    trends: partialTrends, series: partialTrends.platforms, label: "Accumulated search activity",
+    comparison: { total: 11, segments: [
+      { category: "SUCCESS", label: "Successful", color: "#0891B2", value: 11 },
+      { category: "FAILED", label: "Failed", color: "#DC2626", value: 0 },
+      { category: "PARTIAL", label: "Partial", color: "#EAB308", value: 0 },
+    ], series: partialTrends.performance },
+  }));
+  const wide = html.match(/data-trend-axis-density="wide"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+  const medium = html.match(/data-trend-axis-density="medium"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+  assert.equal((wide.match(/data-trend-time-index=/g) ?? []).length, 6);
+  for (const label of ["12 AM", "2 AM", "4 AM", "6 AM", "8 AM", "8:45 AM"]) assert.ok(wide.includes(">" + label + "</span>"), label);
+  assert.equal((medium.match(/data-trend-time-index=/g) ?? []).length, 5);
+  assert.match(medium, />8:45 AM<\/span>/);
+  assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 2);
+  assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, partialTrends.times.length);
+  assert.match(html, /<linearGradient/);
+  assert.match(html, /viewBox="0 0 1000 208"/);
+  assert.doesNotMatch(html, /Trend unavailable/);
 });
