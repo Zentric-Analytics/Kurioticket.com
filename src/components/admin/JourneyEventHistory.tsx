@@ -46,8 +46,8 @@ export function JourneyEventHistory({ events, timeZone = "UTC" }: { events: Admi
       <h2 id="journey-history-heading" className="text-[15px] font-semibold text-[#020617]">Event History</h2>
       <p className="text-xs text-[#64748B]">{events.length} recorded {events.length === 1 ? "event" : "events"} in this view · {formatAdminTimeZoneLabel(timeZone)}</p>
     </div>
-    <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#64748B]" role="region" aria-label="Journey event history" tabIndex={0}>
-      <table className="w-full min-w-[820px] table-fixed text-left text-[13px] text-[#334155]">
+    <div className="admin-responsive-records min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#64748B]" role="region" aria-label="Journey event history" tabIndex={0}>
+      <table className="w-full min-w-0 table-fixed text-left text-[13px] text-[#334155]">
         <caption className="sr-only">Journey event chronology in the recorded order</caption>
         <colgroup><col className="w-[17%]" /><col className="w-[21%]" /><col className="w-[38%]" /><col className="w-[24%]" /></colgroup>
         <thead className="border-b border-[#D8E1EC] bg-white text-[12px] text-[#475569]">
@@ -60,13 +60,13 @@ export function JourneyEventHistory({ events, timeZone = "UTC" }: { events: Admi
             const at = new Date(event.createdAt);
             const searchTitle = event.search ? [event.search.origin, event.search.destination].filter(Boolean).join(" → ") : "";
             return <tr key={event.id} data-journey-event={event.id} className="align-top transition-colors hover:bg-[#F8FAFC]">
-              <td className="px-3 py-3">
+              <td data-label="Time" className="px-3 py-3">
                 <time dateTime={event.createdAt} className="block tabular-nums">
                   <span className="block font-medium text-[#020617]">{timeFormat.format(at)}</span>
                   <span className="mt-1 block text-xs text-[#64748B]">{dateFormat.format(at)}</span>
                 </time>
               </td>
-              <td className="px-3 py-3 [overflow-wrap:anywhere]">
+              <td data-label="Event" className="px-3 py-3 [overflow-wrap:anywhere]">
                 <span className="block text-[11px] font-semibold tabular-nums text-[#64748B]">Step {index + 1}</span>
                 <span className="mt-1 inline-flex rounded-md border border-[#D8E1EC] bg-white px-2 py-1 text-[11px] font-medium text-[#475569]">{event.type === "PAGE_VIEW" ? event.pageView?.label ?? "Page visited" : event.type === "RESULTS_VIEWED" ? "Results page viewed" : event.type === "RESULT_SHARED"
                   ? event.action === "share_link_copied" ? "Result link copied" : event.action === "share_sheet_completed" ? "Share sheet completed" : event.action === "share_sheet_requested" ? "Share sheet requested" : "Result shared"
@@ -81,7 +81,7 @@ export function JourneyEventHistory({ events, timeZone = "UTC" }: { events: Admi
                       : readable(event.type)}</span>
                 {event.product ? <p className="mt-1 text-xs text-[#64748B]">{readable(event.product)}</p> : null}
               </td>
-              <td className="px-3 py-3 [overflow-wrap:anywhere]">
+              <td data-label="Search details" className="px-3 py-3 [overflow-wrap:anywhere]">
                 {event.search ? <>
                   {searchTitle ? <p className="font-medium text-[#020617]">{searchTitle}</p> : null}
                   <p className={searchTitle ? "mt-1 text-xs text-[#64748B]" : "text-xs text-[#64748B]"}>Search status: {searchStatusLabel(event.search.status, event.search.resultCount)} · {event.search.product === "HOTEL" ? hotelResultSummary(event.search.resultCount, event.search.hotelPropertyCount) : event.search.resultCount + " results"}</p>
@@ -118,7 +118,7 @@ export function JourneyEventHistory({ events, timeZone = "UTC" }: { events: Admi
                 {event.pageView?.previousPath ? <p className="mt-1 text-xs break-all text-[#475569]">{event.pageView.transport === "native" ? "Previous observed screen" : "Previous observed page"}: {event.pageView.previousPath}</p> : null}
                 {event.sourcePage ? <p className="mt-1.5 break-all text-[11px] leading-4 text-[#64748B]"><span className="mr-1">Source:</span>{event.sourcePage}</p> : null}
               </td>
-              <td className="px-3 py-3 [overflow-wrap:anywhere]">
+              <td data-label="Provider / handoff" className="px-3 py-3 [overflow-wrap:anywhere]">
                 {event.provider && event.provider !== event.handoff?.provider ? <p className="mb-1 font-medium text-[#0F172A]">{event.provider}</p> : null}
                 {event.handoff ? <div>
                   <p className="font-medium text-[#020617]">Handoff → {event.handoff.provider}</p>

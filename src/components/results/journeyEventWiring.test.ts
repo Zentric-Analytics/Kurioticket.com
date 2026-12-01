@@ -58,7 +58,10 @@ test("flight and hotel detail selection is observed independently of the provide
     assert.match(selection, /journeyEvents\.offerSelected\("hotel", props\.hotelResultId, offer\.providerName, props\.searchRequestId, offer\.action\.providerOfferId\)/);
   }
   assert.match(hotel, /onSelect=\{\(\) => setSelectedRoomId\(option.id\)\}/, "room planning precedes a confirmed plan selection");
-  assert.match(source("./FlightDetailsClient.tsx"), /journeyEvents.offerSelected\("flight", flight.id, flight.provider\)/);
+  const legacy = source("./FlightDetailsClient.tsx");
+  const activate = legacy.slice(legacy.indexOf("const activateFlight ="), legacy.indexOf("const content ="));
+  assert.match(activate, /primaryAction\.onActivate\(\)/);
+  assert.doesNotMatch(activate, /offerSelected/);
 });
 
 test("handoffs carry the original result selection context for alternate fares and hotel rates", () => {

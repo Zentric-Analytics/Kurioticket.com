@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { OverviewDonut } from "./OverviewDonut";
-import { OverviewCumulativeTrend } from "./OverviewCumulativeTrend";
+import { OverviewCumulativeTrend, overviewTrendAxisWidth } from "./OverviewCumulativeTrend";
 import type { OverviewSearchTrends } from "@/lib/overviewSearchTrends";
 import { handoffReturnHref } from "@/lib/adminReferralHandoffNavigation";
 import { applicationLabel, platformOptions, searchInvestigationHref } from "@/lib/platformHealthPresentation";
@@ -49,6 +49,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
     { category: "HOTEL" as const, label: "Hotels", value: handoffs.hotels, color: "#8B5CF6" },
     { category: "CAR" as const, label: "Cars", value: handoffs.cars, color: "#0891B2" },
   ] : [];
+  const trendAxisWidth = overviewTrendAxisWidth([chartSegments, performanceSegments, handoffSegments]);
 
   return (
     <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-1.5 sm:p-2">
@@ -62,7 +63,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
       </div>
 
       <div className="grid min-w-0 grid-cols-1 gap-y-2">
-        <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2">
+        <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)]">
           <div className="min-w-0">
             <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
             {searches ? (
@@ -86,9 +87,9 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
               </p>
             )}
           </div>
-          {searches && <OverviewCumulativeTrend total={searches.combined.total} segments={chartSegments} trends={scopedTrends} series={scopedTrends?.platforms ?? null} label="Accumulated searches by platform" />}
+          {searches && <OverviewCumulativeTrend total={searches.combined.total} segments={chartSegments} trends={scopedTrends} series={scopedTrends?.platforms ?? null} label="Accumulated searches by platform" heading="Platform trend" axisWidth={trendAxisWidth} />}
         </div>
-        <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2">
+        <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)]">
           <div className="min-w-0">
             <h3 className="mb-0.5 text-xs font-semibold text-slate-700">By Performance</h3>
             {performance ? (
@@ -98,21 +99,30 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
               <p role="status" className="mt-1 text-sm text-slate-600">Search performance is unavailable.</p>
             )}
           </div>
-          {performance && <OverviewCumulativeTrend total={performance.total} segments={performanceSegments} trends={scopedTrends} series={scopedTrends?.performance ?? null} label="Accumulated search outcomes" />}
+          {performance && <OverviewCumulativeTrend total={performance.total} segments={performanceSegments} trends={scopedTrends} series={scopedTrends?.performance ?? null} label="Accumulated search outcomes" heading="Performance trend" axisWidth={trendAxisWidth} />}
         </div>
         <hr className="border-0 border-t border-slate-200" />
-        <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2">
-          <div className="min-w-0">
-            <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
-            {handoffs ? (
-              <OverviewDonut total={handoffs.total} totalLabel="Recorded" legendPosition="below"
-                chartLink={{ href: handoffReturnHref({ from: window.from, to: window.to }), label: "View provider handoffs" }}
-                segments={handoffSegments} />
-            ) : (
-              <p role="status" className="mt-1 text-sm text-slate-600">Provider handoffs are unavailable.</p>
-            )}
+        <div className="min-w-0">
+          <div className="mb-0.5 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-slate-700">Provider Handoffs</h3>
+            <Link href={handoffReturnHref({ from: window.from, to: window.to })} prefetch={false}
+              className="focus-ring inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
+              aria-label="View Provider Handoffs details">
+              View details <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
           </div>
-          {handoffs && <OverviewCumulativeTrend total={handoffs.total} segments={handoffSegments} trends={scopedTrends} series={scopedTrends?.handoffs ?? null} label="Accumulated handoffs by product" />}
+          <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)]">
+            <div className="min-w-0">
+              {handoffs ? (
+                <OverviewDonut total={handoffs.total} totalLabel="Recorded" legendPosition="below"
+                  chartLink={{ href: handoffReturnHref({ from: window.from, to: window.to }), label: "View provider handoffs" }}
+                  segments={handoffSegments} />
+              ) : (
+                <p role="status" className="mt-1 text-sm text-slate-600">Provider handoffs are unavailable.</p>
+              )}
+            </div>
+            {handoffs && <OverviewCumulativeTrend total={handoffs.total} segments={handoffSegments} trends={scopedTrends} series={scopedTrends?.handoffs ?? null} label="Accumulated handoffs by product" heading="Handoff trend" axisWidth={trendAxisWidth} />}
+          </div>
         </div>
       </div>
     </section>

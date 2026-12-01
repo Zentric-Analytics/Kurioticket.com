@@ -31,6 +31,7 @@ export type ActivityRow = {
   redirectLogId?: string | null;
   /** Sanitized, server-recorded platform; the source distinguishes action from search evidence. */
   platform?: "WEB" | "IOS" | "ANDROID" | null;
+  webPlatform?: "desktop" | "mobile";
   platformSource?: "search" | "action";
   reportedActionPlatform?: "Desktop web (reported)" | "Mobile web (reported)" | "iOS app (reported)" | "Android app (reported)";
   /** Original stored search identity, never rewritten from a later visitor/account link. */

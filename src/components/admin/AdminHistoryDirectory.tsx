@@ -7,6 +7,8 @@ import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { loadAdminHistoryDirectory } from "@/services/adminHistoryDirectoryService";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
+import { AdminIdentityReference } from "./AdminIdentityReference";
+import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
 import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
 
 const linkClass = "focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
@@ -21,6 +23,7 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
     <AdminEmptyState title="Invalid history filters" message={parsed.error} action={<Link className={linkClass} href={historyDirectoryPath(section)}>Reset filters</Link>}/>
   </div>;
   const query = parsed.query;
+  const directoryHref = historyDirectoryHref(section, query);
   const now = new Date();
   const result = await loadAdminHistoryDirectory(section, query, now, timeZone);
   const locations = section === "devices" && result.status === "ok"
@@ -55,8 +58,10 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
             <div className="flex min-w-0 items-start gap-2">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#F1F5F9] text-[#475569]"><UserRound size={15} aria-hidden="true"/></span>
               <div className="min-w-0">
-                <Link href={href} className="focus-ring font-medium text-[#0F172A] [overflow-wrap:anywhere] hover:text-[#004BB8] hover:underline">{row.name}</Link>
-                <p className="break-all text-[12px] text-[#64748B]">{row.email ?? row.id}</p>
+                <p className="font-medium text-[#0F172A] [overflow-wrap:anywhere]">{row.name}</p>
+                {row.email ? <p className="break-all text-[12px] text-[#64748B]">{row.email}</p> : null}
+                <AdminIdentityReference kind={row.kind} id={row.id}
+                  href={adminUsersActivityHref(row.kind, row.id, directoryHref, timeZone, now)} />
                 {section === "devices" && row.kind === "guest" ? <AdminRecordedGuestLocation
                   location={locations.get(guestRecordedLocationKey(row.id, row.guestSource === "operational" ? "operational" : "consented"))} timeZone={timeZone}/> : null}
               </div>

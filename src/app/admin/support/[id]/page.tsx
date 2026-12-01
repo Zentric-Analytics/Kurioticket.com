@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronDown } from "lucide-react";
 import { notFound } from "next/navigation";
 
 import { AdminPageShell } from "@/components/admin/AdminPageShell";
+import { AdminIdentityReference, customerActivityHref } from "@/components/admin/AdminIdentityReference";
 import { CaseDetailHeading, CaseSidebarField, caseAsideClass, caseColumnsClass, caseMainClass, casePageClass } from "@/components/admin/AdminCaseDetailUI";
 import { SupportReplyForm, SupportTicketStatusControl } from "@/components/admin/SupportTicketActions";
 import { LinkedCasePreview } from "@/components/admin/LinkedCasePreview";
@@ -149,6 +150,10 @@ function TicketContent({ ticket, timeZone }: { ticket: AdminSupportDetail; timeZ
                   {ticket.identity.kind === "registered" ? "Registered" : "Guest"}
                 </span>
               </CaseSidebarField>
+              {ticket.identity.userId ? <CaseSidebarField label="User ID">
+                <AdminIdentityReference kind="user" id={ticket.identity.userId} showLabel={false}
+                  href={ticket.user ? customerActivityHref({ kind: "user", id: ticket.user.id }) : null} />
+              </CaseSidebarField> : null}
             </dl>
           </section>
 
@@ -161,15 +166,6 @@ function TicketContent({ ticket, timeZone }: { ticket: AdminSupportDetail; timeZ
               <CaseSidebarField label="Updated">{formatViewerTimestamp(ticket.updatedAt, timeZone)}</CaseSidebarField>
               <CaseSidebarField label="Ticket ID"><span className="[overflow-wrap:anywhere] text-[12px]">{ticket.id}</span></CaseSidebarField>
             </dl>
-            {ticket.identity.userId ? (
-              <details className="group mt-2">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-2 text-[12px] font-medium text-[#64748B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#64748B] [&::-webkit-details-marker]:hidden">
-                  Account reference
-                  <ChevronDown size={14} aria-hidden="true" className="shrink-0 transition-transform group-open:rotate-180" />
-                </summary>
-                <p className="mt-1 break-all text-[12px] text-[#64748B]">{ticket.identity.userId}</p>
-              </details>
-            ) : null}
           </section>
 
         </aside>

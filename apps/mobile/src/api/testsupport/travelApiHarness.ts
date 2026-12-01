@@ -7,7 +7,8 @@ import ts from "typescript";
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../../src/shared/search/diagnostics";
 import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
-export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null}}={}) {
+import { createNativeHotelPerformance } from "../../../../../src/shared/search/nativeHotelPerformance";
+export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null}}={}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const journeyResponses:unknown[]=[];
   const journeyContexts: Array<number | null> = [];
@@ -16,6 +17,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
   let session: HarnessSession = options.registered === false ? null : { user: { id: "test-user" }, token: "test-session" };
   const sessionListeners = new Set<(next: HarnessSession) => void>();
   const dependencies: Record<string, unknown> = {
+    "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: (requestId: string, operation: "results" | "details" | "request", signal?: AbortSignal) => createNativeHotelPerformance(requestId, { platform, apiBaseUrl: baseUrl, operation, active: Boolean(options.performanceSink), sink: options.performanceSink, signal }) },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "../../../../src/shared/search/diagnostics": { measureSearchPreparation, createSearchDiagnostics: (...args: Parameters<typeof createSearchDiagnostics>) => createSearchDiagnostics(args[0],args[1],args[2],{...args[3],sink:event=>{diagnostics.push(event);if(args[3]?.sink)args[3].sink(event);else console.info("[search:lifecycle]",JSON.stringify(event));}}) },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },

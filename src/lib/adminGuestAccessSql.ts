@@ -119,6 +119,19 @@ export function guestAccessHistorySql(id: string, query: DeviceHistoryQuery, env
   `;
 }
 
+/** Verify the requested identity when the selected access filters produce no rows. */
+export function guestAccessIdentityExistsSql(id: string, environment: PublicEnvironment, now: Date) {
+  return Prisma.sql`SELECT EXISTS (
+      SELECT 1 FROM "Visitor" v
+      WHERE v."id" = ${id} AND v."currentUserId" IS NULL
+        AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL
+        AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id")
+    ) OR EXISTS (
+      SELECT 1 FROM (${guestAccessRecordsSql({ range: "all", page: 1 }, environment, now, id)}) history
+      WHERE "guestSource" = 'operational'
+    ) AS "verified"`;
+}
+
 /** Latest actual location-bearing record per eligible identity and source,
  * independent of pagination. The same access evidence/consent/environment
  * predicates are used by the detail reader. A missing later observation

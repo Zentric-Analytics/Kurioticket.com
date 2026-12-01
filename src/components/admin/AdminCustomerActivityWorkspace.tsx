@@ -31,7 +31,7 @@ const metrics: {key: ActivityMetricKey; label: string}[] = [
 type Props = {
   backHref: string; backLabel?: string; title: string; badge: string; avatar: string;
   accountStatus?: string; identityDetails?: ReactNode; management?: ReactNode;
-  firstLabel: string; firstSeenAt: Date | null; lastSeenAt: Date | null; lastSeenAvailable?: boolean;
+  firstLabel: string; firstSeenAt: Date | null; firstSeenUnavailableReason?: string; lastSeenAt: Date | null; lastSeenAvailable?: boolean;
   eventCount: number | null;
   /** null means historical ownership is unavailable, not a measured zero. */
   summary: IdentityActivitySummary | null;
@@ -44,7 +44,7 @@ type Props = {
 /** The same identity, summary and activity hierarchy for accounts and guests. */
 export function AdminCustomerActivityWorkspace({
   backHref, backLabel = "Users", title, badge, avatar, accountStatus, identityDetails, management,
-  firstLabel, firstSeenAt, lastSeenAt, lastSeenAvailable, eventCount, summary, metricLinks = {},
+  firstLabel, firstSeenAt, firstSeenUnavailableReason, lastSeenAt, lastSeenAvailable, eventCount, summary, metricLinks = {},
   unavailableMetrics = {}, periodControl, periodLabel = "Today", accessContext, coverage,
   timeZone, children,
 }: Props) {
@@ -76,7 +76,8 @@ export function AdminCustomerActivityWorkspace({
           {management ? <div className="flex w-full min-w-0 shrink-0 justify-end sm:w-auto" aria-label="Identity management">{management}</div> : null}
         </div>
         <dl data-testid="activity-identity-facts" className={"grid min-w-0 grid-cols-1 gap-x-5 gap-y-2 border-t border-[#F1F5F9] pt-2 " + (summary === null ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
-          <Fact label={firstLabel}>{firstSeenAt ? <HeaderTime timeZone={timeZone} at={firstSeenAt}/> : <UnavailableValue/>}</Fact>
+          <Fact label={firstLabel}>{firstSeenAt ? <HeaderTime timeZone={timeZone} at={firstSeenAt}/>
+            : <span className="text-[#64748B]" aria-label="Unavailable" title={firstSeenUnavailableReason}>Unavailable</span>}</Fact>
           <Fact label="Last seen">{lastSeenAvailable === false ? <UnavailableValue/> : lastSeenAt ? <HeaderTime timeZone={timeZone} at={lastSeenAt}/> : <UnavailableValue/>}</Fact>
           {summary !== null ? <Fact label="Recorded actions in period" testId="activity-events-fact">{eventCount === null ? <UnavailableValue/> : eventCount.toLocaleString("en-US")}</Fact> : null}
         </dl>
@@ -108,7 +109,7 @@ export function AdminCustomerActivityWorkspace({
             </>;
             const className = "relative min-w-0 rounded-lg border border-[#E2E8F0] p-2.5 sm:p-3 " + (href ? "focus-ring hover:border-[#9DBBE7] hover:bg-[#F8FBFF]" : "bg-white");
             return href ? <Link key={key} data-testid="activity-metric" href={href} aria-label={"View " + label.toLowerCase() + ": " + count}
-              title={key === "journeysTracked" ? "Journeys with exact recorded links. All activity also includes actions recorded separately." : undefined} className={className}>{content}</Link>
+              title={key === "journeysTracked" ? "Distinct searches with verified journey activity." : undefined} className={className}>{content}</Link>
               : <div key={key} data-testid="activity-metric" title={reason} className={className}>{content}</div>;
           })}
         </div>}

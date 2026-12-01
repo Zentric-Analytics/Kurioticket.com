@@ -4,6 +4,15 @@ import { buildSearchPlan, safeCanonicalCarResult, safeCanonicalHotelResult, vali
 import { isHotelTodayOrFutureLocalDate } from "./localDateModel";
 
 const now = new Date("2026-07-30T12:00:00Z");
+
+test("reselecting the same hotel destination with fresh proof starts a new execution without changing stay criteria", () => {
+  const target = { id: "hotel:tempe", kind: "city", primaryLabel: "Tempe", supportingLabel: "Arizona, United States", submittedValue: "Tempe, Arizona, United States" };
+  const params = { destination: target.submittedValue, checkIn: "2026-08-10", checkOut: "2026-08-12", guests: "2", adults: "2", children: "0", rooms: "1" };
+  const first = buildSearchPlan("hotel", { ...params, destinationLocation: JSON.stringify({ ...target, selectionToken: "synthetic-original-selection-proof" }) }, now).plan!;
+  const reselected = buildSearchPlan("hotel", { ...params, destinationLocation: JSON.stringify({ ...target, selectionToken: "synthetic-refreshed-selection-proof" }) }, now).plan!;
+  assert.notEqual(first.key, reselected.key);
+  assert.deepEqual({ ...first.payload, destinationLocation: undefined }, { ...reselected.payload, destinationLocation: undefined });
+});
 test("flight plans preserve stable parameters and premium economy", () => {
   const params = { tripType: "round-trip", from: "JFK", to: "LAX", departureDate: "2026-08-10", returnDate: "2026-08-17", travelers: "1", cabin: "Premium Economy" };
   const first = buildSearchPlan("flight", params, now).plan!;

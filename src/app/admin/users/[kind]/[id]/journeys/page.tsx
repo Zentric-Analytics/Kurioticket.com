@@ -4,20 +4,22 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ChevronRight, Route } from "lucide-react";
 
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
+import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 import { ActivityTimeline } from "@/components/admin/ActivityTimeline";
 import { JourneyDateRangeFields } from "@/components/admin/JourneyDateRangeFields";
 import { SearchMonitorSelect } from "@/components/admin/SearchMonitorSelect";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { decodeActivityJourneyReturn, encodeActivityJourneyReturn } from "@/lib/adminActivityJourneyNavigation";
-import { journeyCalendarTimeZone, JOURNEY_ALL_TIME_FROM } from "@/lib/adminJourneyDateRange";
+import { journeyCalendarTimeZone } from "@/lib/adminJourneyDateRange";
 import { identityJourneyHistoryHref, identityJourneyHistoryQuery, resetStaleIdentityJourneyDateCursor } from "@/lib/adminIdentityJourneyHistory";
-import { activityHref, validActivityIdentity, type ActivityFilters } from "@/lib/adminIdentityActivity";
+import { activityHref, activityJourneyStages, validActivityIdentity, type ActivityFilters } from "@/lib/adminIdentityActivity";
+import { journeyActivityLabels } from "@/lib/adminIdentityJourney";
 import { safeActivityQueryParams } from "@/lib/adminActivityDateQuery";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { requireAdminSession } from "@/lib/auth-guards";
 import { adminJourneys } from "@/services/adminJourneyService";
-import { parseAdminJourneyQuery, type AdminJourneyRow, type AdminJourneyScope } from "@/services/adminJourneyContract";
+import { parseAdminJourneyQuery, type AdminJourneyScope } from "@/services/adminJourneyContract";
 import { loadAdminIdentityActivity } from "@/services/adminIdentityActivityService";
 
 export const metadata = { title: "Admin User Journey History" };
@@ -28,14 +30,8 @@ type PageProps = {
   searchParams: Promise<RawQuery>;
 };
 
-const stages = [
-  { value: "SEARCH_COMPLETED", label: "Search completed" },
-  { value: "RESULTS_VIEWED", label: "Results viewed" },
-  { value: "FLIGHT_DETAILS_VIEWED", label: "Flight details viewed" },
-  { value: "OFFER_SELECTED", label: "Offer selected" },
-  { value: "PROVIDER_DEAL_SELECTED", label: "Provider deal selected" },
-  { value: "PROVIDER_HANDOFF_STARTED", label: "Provider handoff" },
-] as const;
+const stages = activityJourneyStages.map(value => ({ value, label: journeyActivityLabels[value] }));
+const observedStages = [...stages, { value: "PAGE_VIEW" as const, label: "Page visited" }];
 
 const products = [
   { value: "", label: "All products" },
@@ -56,23 +52,19 @@ function metric(label: string, count: number) {
 }
 
 function detailHref(
-  item: AdminJourneyRow,
+  searchId: string,
   scope: AdminJourneyScope,
   returnPath: string,
 ) {
-  const query = new URLSearchParams();
-  // Journey Details shows the complete recorded chronology of this
-  // selected journey, not only events matching the history-list filters.
-  // Keep environment/identity authorization scoped to the selected owner.
-  query.set("from", JOURNEY_ALL_TIME_FROM);
-  query.set("to", new Date().toISOString());
-  query.set("environment", scope.environment);
-  query.set("identity", scope.identity);
-  if (scope.userId) query.set("userId", scope.userId);
-  if (scope.visitorId) query.set("visitorId", scope.visitorId);
+  const query = new URLSearchParams({ view: "search", from: scope.from, to: scope.to,
+    environment: scope.environment, identity: scope.identity });
+  for (const key of ["userId", "visitorId", "product", "provider", "stage"] as const) {
+    const value = scope[key];
+    if (value) query.set(key, value);
+  }
   const back = encodeActivityJourneyReturn(returnPath);
   if (back) query.set("activityReturn", back);
-  return "/admin/journeys/" + encodeURIComponent(item.id) + "?" + query.toString();
+  return "/admin/journeys/" + encodeURIComponent(searchId) + "?" + query.toString();
 }
 
 async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PageProps) {
@@ -105,7 +97,7 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
 
   // Validate every scoped query before reading identity or activity. This also
   // pins a continuation to the selected user, date window and environment.
-  const validated = parseAdminJourneyQuery(requested.input, "list", now, environment, undefined, calendarTimeZone);
+  const validated = parseAdminJourneyQuery(requested.input, "search-list", now, environment, undefined, calendarTimeZone);
   if (validated.status !== "ok") return <div className="min-w-0 space-y-4 bg-white">
     {returnLink}
     <AdminEmptyState title="Invalid journey filters"
@@ -148,10 +140,15 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
     q: null, cursor: null, order: null,
   });
   const accountActivityLabel = kind === "user" ? "View account activity" : "View other activity";
-  const list = operational ? null : await adminJourneys.list(requested.input, calendarTimeZone);
-  const summary = list?.status === "ok"
-    ? await adminJourneys.summary(list.data.scope, calendarTimeZone)
-    : null;
+  const unassociatedActivityHref = activityHref(route + "/activity/all", backContext, {
+    range: accountActivityRange,
+    from: accountActivityRange === "custom" ? scope.from : null,
+    to: accountActivityRange === "custom" ? scope.to : null,
+    tab: "journeys", stage: scope.stage ?? null, product: scope.product ?? null,
+    interface: null, q: null, cursor: null, order: null,
+  });
+  const list = operational ? null : await adminJourneys.listSearchJourneys(requested.input, calendarTimeZone);
+  const summary = list?.status === "ok" ? list.data.summary : null;
   const filterContext = { ...raw, range: requested.range };
   const preserved = identityJourneyHistoryHref(kind, id, filterContext);
   const returnToken = encodeActivityJourneyReturn(backHref);
@@ -186,19 +183,22 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
           </div>
         </div>
       </div>
+      <div className="mt-3">
+        <AdminIdentityReference kind={kind} id={id} href={route + "/activity"} />
+      </div>
       <p className="mt-3 text-[12px] leading-5 text-[#64748B]">
         {operational
-          ? "This essential-only guest session contains recorded operational activity. It does not establish a consented tracked journey."
-          : "Searches and steps with a recorded journey link. These totals cover journeys in the selected period; All activity also includes actions recorded separately."}
+          ? "This essential-only guest session contains recorded operational activity."
+          : "Each row represents one search with verified journey activity in the selected period."}
       </p>
-      {!operational && summary?.status === "ok" ? (
+      {summary ? (
         <section aria-label="Selected visitor journey summary" className="mt-4 grid min-w-0 grid-cols-2 border-t border-[#E7ECF5] pt-2 sm:grid-cols-3 lg:grid-cols-5">
           {[
-            ["Journeys", summary.data.journeys],
-            ["Searches in journeys", summary.data.recordedSearches.total],
-            ["Results viewed", summary.data.stages.RESULTS_VIEWED.events],
-            ["Offers selected", summary.data.stages.OFFER_SELECTED.events],
-            ["Provider handoffs", summary.data.stages.PROVIDER_HANDOFF_STARTED.events],
+            ["Tracked searches", summary.searches],
+            ["Results viewed", summary.resultsViewed],
+            ["Offers selected", summary.offersSelected],
+            ["Provider handoffs", summary.providerHandoffs],
+            ["Recorded events", summary.events],
           ].map(([label, value]) => metric(String(label), Number(value)))}
         </section>
       ) : null}
@@ -225,9 +225,6 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
     {operational ? (
       <section aria-label="Operational guest session history" className="min-w-0 rounded-xl border border-[#E2E8F0] p-4">
         <h2 className="mb-2 text-[16px] font-semibold">Recorded session activity</h2>
-        <p className="mb-4 text-[12px] leading-5 text-[#64748B]">
-          These records are searches and handoffs associated with this operational session. They are not reconstructed or attributed to a consented journey.
-        </p>
         <ActivityTimeline timeZone={timeZone} events={identity.data.events} nextHref={nextOperationalHref}
           environment={environment} order="newest" />
       </section>
@@ -235,51 +232,62 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
       <AdminEmptyState title="Journey records unavailable"
         message="The journey reader could not return the selected visitor's records. No missing records have been treated as zero." />
     ) : list.data.items.length === 0 ? (
-      <AdminEmptyState title="No tracked journeys in this range"
-        message="No recorded journeys match these filters. Other account actions remain available in All activity."
+      <AdminEmptyState title="No tracked searches in this range"
+        message="Searches with verified journey activity will appear here."
         action={<Link href={accountActivityHref} className={linkStyle}>{accountActivityLabel} <ChevronRight size={14} aria-hidden="true"/></Link>}
       />
     ) : (
       <section aria-label="Selected visitor journey records" className="min-w-0">
-        <h2 className="pb-3 text-[16px] font-semibold">Recorded journeys</h2>
-        <div className="admin-responsive-records min-w-0 overflow-x-auto" role="region" aria-label="Journey history table" tabIndex={0}>
-          <table className="w-full min-w-[880px] table-fixed text-left text-[13px]">
+        <h2 className="pb-3 text-[16px] font-semibold">Tracked search journeys</h2>
+        <div className="admin-responsive-records min-w-0" role="region" aria-label="Journey history table" tabIndex={0}>
+          <table className="w-full min-w-0 table-fixed text-left text-[13px]">
+            <colgroup><col className="w-[23%]" /><col className="w-[10%]" /><col className="w-[19%]" />
+              <col className="w-[13%]" /><col className="w-[24%]" /><col className="w-[11%]" /></colgroup>
             <thead className="border-b border-[#D8E1EC] text-[11px] uppercase text-[#475569]">
               <tr>
-                <th scope="col" className="w-[18%] px-3 py-3 font-medium">Started / Last activity</th>
-                <th scope="col" className="w-[14%] px-3 py-3 font-medium">Products</th>
-                <th scope="col" className="w-[18%] px-3 py-3 font-medium">Providers</th>
-                <th scope="col" className="w-[12%] px-3 py-3 font-medium">Searches / Events</th>
-                <th scope="col" className="w-[25%] px-3 py-3 font-medium">Observed stages</th>
-                <th scope="col" className="w-[13%] px-3 py-3 font-medium">Action</th>
+                {["Search", "Product", "Original identity", "Providers", "Observed stages", "Action"].map(label =>
+                  <th key={label} scope="col" className="px-3 py-3 font-medium">{label}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E7ECF5]">
               {list.data.items.map(item => (
                 <tr key={item.id} data-users-refresh-anchor={item.id} className="align-top hover:bg-[#F8FAFC]">
-                  <td data-label="Started / Last activity" className="px-3 py-3">
-                    <p className="font-medium">{formatViewerTimestamp(item.startedAt, timeZone)}</p>
-                    <p className="mt-1 text-[11px] text-[#64748B]">Last {formatViewerTimestamp(item.lastEventAt, timeZone)}</p>
+                  <td data-label="Search" className="px-3 py-3">
+                    {item.route ? <p className="font-medium">{item.route}</p> : null}
+                    <p className="text-[12px] text-[#64748B]">{formatViewerTimestamp(item.searchedAt, timeZone)}</p>
+                    <p className="mt-1 text-[11px] text-[#64748B]">Search History ID</p>
+                    <Link href={"/admin/searches/" + encodeURIComponent(item.id) + "?" + new URLSearchParams({ environment })}
+                      className="block text-[11px] text-[#004BB8] hover:underline"
+                      aria-label={"Search History ID " + item.id}>{item.id}</Link>
                   </td>
-                  <td data-label="Products" className="break-words px-3 py-3 text-[#334155]">{item.products.map(product => products.find(option => option.value === product)?.label ?? product).join(", ") || "—"}</td>
+                  <td data-label="Product" className="break-words px-3 py-3 text-[#334155]">{item.product[0] + item.product.slice(1).toLowerCase()}</td>
+                  <td data-label="Original identity" className="min-w-0 px-3 py-3">
+                    <p className="mb-1 text-[12px] text-[#475569]">{item.originalIdentity === "guest" ? "Guest" : "Registered"}</p>
+                    <AdminIdentityReference
+                      kind={item.originalIdentity === "guest" ? "guest" : "user"}
+                      id={item.originalIdentity === "guest" ? item.identity.visitorId : item.identity.userId}
+                      href={item.originalIdentity === "registered" || item.identity.kind === "guest" ? route + "/activity" : null}
+                    />
+                    {item.originalIdentity === "registered" ? <AdminIdentityReference kind="visitor" id={item.identity.visitorId} /> : null}
+                  </td>
                   <td data-label="Providers" className="break-words px-3 py-3 text-[#334155]">
                     {item.providers.join(", ") || "—"}
                     {item.providerCount > item.providers.length ? " +" + (item.providerCount - item.providers.length) : ""}
                   </td>
-                  <td data-label="Searches / Events" className="px-3 py-3 tabular-nums text-[#334155]">{item.searchCount} / {item.eventCount}</td>
                   <td data-label="Observed stages" className="px-3 py-3">
+                    <p className="mb-1 text-[12px] text-[#475569]">{item.eventCount} recorded {item.eventCount === 1 ? "event" : "events"}</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {stages.filter(stage => item.stages[stage.value] > 0).map(stage => (
+                      {observedStages.filter(stage => item.stages[stage.value]).map(stage => (
                         <span key={stage.value} className="rounded-md border border-[#D8E1EC] px-1.5 py-1 text-[11px] text-[#475569]">
-                          {stage.label}: {item.stages[stage.value]}
+                          {stage.label} · {item.stages[stage.value]}
                         </span>
                       ))}
                     </div>
                   </td>
                   <td data-label="Action" className="px-3 py-3">
-                    <Link href={detailHref(item, list.data.scope, returnPath)}
-                      className="inline-flex min-h-8 items-center gap-1 whitespace-nowrap text-[12px] font-medium text-[#004BB8] hover:underline focus-visible:outline-2">
-                      View journey <ChevronRight size={14} aria-hidden="true" />
+                    <Link href={detailHref(item.id, list.data.scope, returnPath)}
+                      className="inline-flex min-h-8 items-center gap-1 text-[12px] font-medium text-[#004BB8] hover:underline focus-visible:outline-2">
+                      View journey <ChevronRight size={14} className="shrink-0" aria-hidden="true" />
                     </Link>
                   </td>
                 </tr>
@@ -294,6 +302,9 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
         </div> : null}
       </section>
     )}
+    {summary && summary.unassociatedEvents > 0 ? <aside className="min-w-0 rounded-lg bg-[#F8FAFC] px-4 py-3 text-[13px] leading-5 text-[#64748B]">
+      {summary.unassociatedEvents} {summary.unassociatedEvents === 1 ? "event is" : "events are"} outside a tracked search. Review <Link href={unassociatedActivityHref} className="text-[#004BB8] hover:underline">all journey activity</Link>.
+    </aside> : null}
     {!operational && list?.status === "ok" && list.data.items.length > 0 ? <aside aria-label="Account activity" className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg bg-[#F8FAFC] px-4 py-3">
       <p className="min-w-0 text-[13px] leading-5 text-[#64748B]">{kind === "user" ? "Saved items, alert changes and other account actions recorded separately are available in All activity." : "Other recorded actions for this guest are available in All activity."}</p>
       <Link href={accountActivityHref} className={linkStyle}>{accountActivityLabel} <ChevronRight size={14} aria-hidden="true"/></Link>

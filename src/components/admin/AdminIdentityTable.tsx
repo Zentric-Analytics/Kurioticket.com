@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { ChevronRight, UserRound } from "lucide-react";
-import { CopyIdentityId } from "./CopyIdentityId";
+import { UserRound } from "lucide-react";
+import { AdminIdentityReference } from "./AdminIdentityReference";
 import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
 import type { RecordedGuestLocation } from "@/lib/guestAccessObservation";
 import type { AdminIdentitySort as IdentitySort, GuestDirectoryStatus } from "@/lib/adminIdentityDirectory";
@@ -66,8 +66,6 @@ export function AdminIdentityTable({
     for (const [key, value] of Object.entries(values)) params.set(key, value);
     return `${path}?${params}`;
   }
-  const activityClass =
-    "focus-ring inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-sm px-0.5 text-[13px] font-medium text-[#004BB8] underline-offset-4 transition-colors hover:underline";
   const directory = pageHref.split("?")[1] || "";
   const active = new URLSearchParams(directory);
   const hasSearch = Boolean(active.get("q"));
@@ -89,12 +87,12 @@ export function AdminIdentityTable({
             Registered accounts and consent-eligible guest identities, sorted by {sort === "newest" ? "latest recorded activity" : sort.replaceAll("_", " ")}
           </caption>
           <colgroup>
-            <col className="w-[30%]" />
+            <col className="w-[25%]" />
             <col className="w-[15%]" />
             <col className="w-[10%]" />
             <col className="w-[17%]" />
             <col className="w-[16%]" />
-            <col className="w-[12%]" />
+            <col className="w-[17%]" />
           </colgroup>
           <thead className="border-b border-[#D8E1EC] bg-white text-[12px] text-[#475569]">
             <tr>
@@ -121,10 +119,7 @@ export function AdminIdentityTable({
               const record = row.record;
               const lastSeen = row.lastSeenAt ?? (row.kind === "guest" ? row.record.lastSeenAt : null);
               const user = row.kind === "user" ? row.record : null;
-              const name = user ? user.name || "Unnamed user" : "Guest visitor";
-              const secondary = user
-                ? user.email || "No email recorded"
-                : record.id;
+              const name = user ? user.name || "Unnamed user" : row.kind === "guest" && row.guestSource === "operational" ? "Essential guest" : "Consented guest";
               return (
                 <tr
                   key={`${row.kind}:${record.id}`}
@@ -153,16 +148,7 @@ export function AdminIdentityTable({
                         <p className="truncate text-[13px] font-semibold leading-5 text-[#020617]" title={name}>
                           {name}
                         </p>
-                        <div className="flex min-w-0 items-center gap-1">
-                          <span
-                            className="min-w-0 truncate text-[12px] font-normal text-[#64748B]"
-                            title={secondary}
-                            aria-label={row.kind === "guest" ? `Guest ID: ${record.id}` : undefined}
-                          >
-                            {secondary}
-                          </span>
-                          <CopyIdentityId id={record.id} kind={row.kind} />
-                        </div>
+                        {user?.email ? <p className="break-words text-[12px] text-[#64748B] [overflow-wrap:anywhere]">{user.email}</p> : null}
                         {row.kind === "guest" ? <AdminRecordedGuestLocation location={row.lastRecordedLocation} timeZone={timeZone}/> : null}
                       </div>
                     </div>
@@ -204,15 +190,8 @@ export function AdminIdentityTable({
                       ? <IdentityDate timeZone={timeZone} at={lastSeen} />
                       : <span aria-label="No recorded last seen" className="text-[13px] text-[#64748B]">—</span>}
                   </td>
-                  <td data-label="Activity" className="px-3 py-1.5">
-                    <Link
-                      className={activityClass}
-                      href={activityHref(row.kind, record.id)}
-                      aria-label={`View Activity for ${name} (${record.id})`}
-                    >
-                      View Activity
-                      <ChevronRight size={15} aria-hidden="true" />
-                    </Link>
+                  <td data-label="Activity" className="min-w-0 px-3 py-1.5">
+                    <AdminIdentityReference kind={row.kind} id={record.id} href={activityHref(row.kind, record.id)} />
                   </td>
 
                 </tr>

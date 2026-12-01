@@ -332,7 +332,7 @@ test("search detail renders the reorganized read-only diagnostics without the vi
   assert.doesNotMatch(page, /<Field label="Bot name"/);
   assert.match(page, /<Field label="Verification" value=\{searchDetailCrawlerEvidenceLabel/);
   assert.match(page, /isBot \? searchDetailCrawlerName\(search\.crawler\?\.name\)/);
-  assert.match(page, /isBot \? null : search\.searcher\.activity/);
+  assert.match(page, /!isBot \? <AdminRecordedIdentity identity=\{search\.identity\}/);
   assert.match(page, /Provider outcomes/);
   assert.doesNotMatch(page, /What happened/);
   assert.match(page, /What to check/);
@@ -617,23 +617,11 @@ test("hotel display currency changes cannot restart inventory searches", () => {
 });
 
 test("search detail identifies the searcher without guessing from guest IDs", () => {
-  const core = readFileSync("src/services/adminOperationalReadCore.ts", "utf8");
   const page = readFileSync("src/app/admin/searches/[id]/page.tsx", "utf8");
-  assert.match(core, /const \{ userId, visitorId \} = search\.identity/);
-  assert.match(core, /userId\s*\?\s*await db\.user\.findUnique\(\{ where: \{ id: userId \}/);
-  assert.match(core, /eligibleGuestVisitorWhere\(visitorId\)/);
-  assert.match(core, /activityInCurrentEnvironment && !userId && visitorId/);
-  assert.match(core, /activityInCurrentEnvironment = env\.data === dependencies\.environment\(\)/);
-  assert.match(core, /activity: activityInCurrentEnvironment/);
-  assert.match(core, /name: account \? text\(account\.name, 160\) : null/);
-  assert.match(core, /email: account \? text\(account\.email, 320\) : null/);
-  assert.match(page, /Searched by/);
-  assert.match(page, /search\.searcher\.activity/);
+  assert.match(page, /Searched by[\s\S]*?<AdminRecordedIdentity identity=\{search\.identity\}/);
   assert.match(page, /searchActivityIdentityLabels\[identityKind\]/);
-  assert.match(page, /activity && validActivityIdentity\(activityKind, activity\.id\)/);
   assert.doesNotMatch(page, /Unidentified visitor|Unattributed/);
-  assert.match(page, /<Field label="User ID"/);
-  assert.match(page, /<Field label="Visitor ID"/);
+  assert.doesNotMatch(page, /label="Operational session ID"/);
 });
 
 const operationalSession = "38d77b62-f43d-40d5-9597-a6ff76f02c28";
@@ -666,8 +654,49 @@ test("Search Activity links only an exact guest session with no other attached i
     const result = await service.searchActivity.detail(row.id, new URLSearchParams({ environment }));
     assert.equal(result.status, "ok");
     if (result.status !== "ok") return;
-    assert.deepEqual(result.data.identity, { kind: "guest", userId: null, visitorId: null });
+    assert.deepEqual(result.data.identity, { kind: "guest", userId: null, visitorId: null,
+      ...(session === operationalSession && visitorId === null ? { guestId: operationalSession } : {}),
+      ...(linked ? { activity: { kind: "guest", id: operationalSession } } : {}),
+    });
     assert.deepEqual(result.data.searcher.activity, linked ? { kind: "operationalGuest", id: operationalSession } : null);
+  }
+});
+
+test("Search Activity preserves original guest identity and links only an exclusively owned account", async () => {
+  const userId = "user_owner";
+  const visitorId = "visitor_owner";
+  const base = {
+    id: "historic-search", visitorId, requestId: null, type: "CAR", origin: "LAX", destination: null,
+    checkIn: null, checkOut: null, resultCount: 1, latencyMs: 420, status: "SUCCESS",
+    query: { environment: "staging", operationalSessionId: operationalSession },
+    createdAt: new Date("2026-11-23T16:07:58.632Z"), journeyEvents: [],
+  };
+  const eligible = { consentStatus: "GRANTED", trackingDisabledAt: null };
+  const userActivity = { kind: "user", id: userId };
+  for (const fixture of [
+    { userId: null, visitor: { ...eligible, currentUserId: null, identityLinks: [] }, expectedVisitor: visitorId, activity: { kind: "guest", id: visitorId } },
+    { userId: null, visitor: { ...eligible, currentUserId: userId, identityLinks: [{ userId }] }, expectedVisitor: visitorId, activity: userActivity },
+    { userId: null, visitor: { ...eligible, currentUserId: userId, identityLinks: [{ userId }, { userId: "other_user" }] }, expectedVisitor: visitorId, activity: undefined },
+    { userId, visitor: { ...eligible, currentUserId: "other_user", identityLinks: [{ userId: "other_user" }] }, expectedVisitor: null, activity: userActivity },
+    { userId, visitor: { ...eligible, currentUserId: userId, identityLinks: [{ userId }] }, expectedVisitor: visitorId, activity: userActivity },
+    { userId, visitor: { ...eligible, trackingDisabledAt: new Date(), currentUserId: userId, identityLinks: [{ userId }] }, expectedVisitor: null, activity: userActivity },
+  ]) {
+    const row = { ...base, userId: fixture.userId, visitor: fixture.visitor };
+    const service = createAdminOperationalReadService({
+      authorize: async () => true, environment: () => "staging",
+      database: () => ({
+        searchHistory: { findFirst: async () => row },
+        user: { findUnique: async () => ({ id: userId, name: "Recorded owner", email: "owner@example.invalid" }) },
+      }) as never,
+    });
+    const result = await service.searchActivity.detail(row.id, new URLSearchParams());
+    assert.equal(result.status, "ok");
+    if (result.status !== "ok") continue;
+    assert.deepEqual(result.data.identity, {
+      kind: fixture.userId ? "registered" : "guest", userId: fixture.userId, visitorId: fixture.expectedVisitor,
+      ...(fixture.activity ? { activity: fixture.activity } : {}),
+    });
+    assert.equal(result.data.searcher.name, fixture.userId ? "Recorded owner" : null);
   }
 });
 
@@ -729,7 +758,7 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
     price: null, currency: "USD", sourcePage: "/flight_details",
     destinationUrl: "https://affiliates.kayak.com/private?token=secret",
     metadata: { environment: "staging", operationalSessionId: operationalSession, requestId: originalSearchRequest },
-    createdAt, journeyEvents: [],
+    createdAt, journeyEvents: [{ searchHistoryId: "contradictory-raw-search" }],
   };
   let listQuery: { sql: string; values: unknown[] } | undefined;
   let detailQuery: { sql: string; values: unknown[] } | undefined;
@@ -749,11 +778,15 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
         return [{ searchHistoryId: searchId }];
       },
       redirectLog: {
-        findMany: async (options: { where: { id: { in: string[] }; metadata: unknown } }) => {
+        findMany: async (options: { where: { id: { in: string[] }; metadata: unknown }; select: object }) => {
           assert.deepEqual(options.where.id.in, [redirectId], "only the current page is materialized");
+          assert.equal(Object.hasOwn(options.select, "journeyEvents"), false);
           return [handoff];
         },
-        findFirst: async () => handoff,
+        findFirst: async ({ select }: { select: object }) => {
+          assert.equal(Object.hasOwn(select, "journeyEvents"), false);
+          return handoff;
+        },
       },
     }) as never,
   });
@@ -769,7 +802,9 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
   assert.deepEqual(item.searchCorrelation, { kind: "exact", searchHistoryId: searchId });
   assert.equal(item.destinationDomain, "affiliates.kayak.com");
   assert.equal(item.sourcePage, "/flight_details");
-  assert.ok(!JSON.stringify(item).includes(operationalSession), "internal session ID is not displayed");
+  assert.equal(item.identity.guestId, operationalSession);
+  assert.deepEqual(item.identity.activity, { kind: "guest", id: operationalSession });
+  assert.ok(!JSON.stringify(item).includes(originalSearchRequest), "handoff request IDs are not displayed");
   assert.ok(!JSON.stringify(item).includes("token=secret"), "the referral URL is redacted");
   assert.ok(listQuery?.sql.includes('correlation."searchHistoryId" IS NOT NULL'));
 
@@ -789,21 +824,22 @@ test("unverified and withdrawn handoff visitors never gain fabricated identities
     price: null, currency: "USD", sourcePage: "/hotel_details",
     destinationUrl: "https://affiliates.kayak.com/book?secret=1",
     metadata: { environment: "staging", operationalSessionId: "not-a-verified-session" },
-    createdAt: new Date("2026-11-17T19:40:00.000Z"), journeyEvents: [],
+    createdAt: new Date("2026-11-17T19:40:00.000Z"),
+    journeyEvents: [{ searchHistoryId: "rejected-raw-search" }],
   };
   const { handoffDto } = __adminOperationalReadCoreTest;
-  const unknown = handoffDto(row as never, "staging");
+  const unknown = handoffDto(row as never, "staging", null);
   assert.equal(unknown.identity.kind, "unattributed");
-  assert.equal(unknown.searchCorrelation.kind, "unavailable");
+  assert.deepEqual(unknown.searchCorrelation, { kind: "unavailable", searchHistoryId: null });
   assert.equal(unknown.sourcePage, "/hotel_details");
   const realGuest = handoffDto({
     ...row, metadata: { environment: "staging", operationalSessionId: operationalSession },
-  } as never, "staging");
+  } as never, "staging", null);
   assert.equal(realGuest.identity.kind, "guest");
   assert.equal(realGuest.searchCorrelation.kind, "unavailable", "identity alone cannot prove a search link");
   const withdrawn = handoffDto({
     ...row, visitorId: "former-visitor", visitor: { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date() },
-  } as never, "staging");
+  } as never, "staging", null);
   assert.equal(withdrawn.identity.kind, "unattributed");
   assert.equal(withdrawn.identity.visitorId, null);
   const registered = handoffDto({ ...row, userId: "registered-account", sourcePage: "/hotels/details/private-reference?token=secret#account" } as never,

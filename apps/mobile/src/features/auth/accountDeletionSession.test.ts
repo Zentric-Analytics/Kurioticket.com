@@ -77,6 +77,7 @@ function native(
     "../features/search/flightSearchDiagnostics": {},
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
+    "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => { throw Error("Non-hotel auth flow must not start hotel diagnostics"); } },
     "../features/privacy/visitorIdentity": {
       visitorIdentity: { headers: async () => ({}), trackingContext: () => null },
     },

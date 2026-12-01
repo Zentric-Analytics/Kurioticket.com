@@ -158,11 +158,14 @@ export async function POST(request: Request) {
   const hotelResultAccounting = countHotelInventory(returnedResults);
   // Server-side offer membership, independent of client memory/consent. Only
   // current staging KAYAK snapshots have this inventory identity contract.
-  const snapshot = !productionSandboxHost() && operationalSession?.reference.environment === "staging"
-    ? returnedKayakHotelSnapshot(aggregate.results) : undefined;
-  const operationalHotelSnapshotId = snapshot && await rememberHotelOperationalBinding(
-    snapshot, requestId, operationalSession?.reference, (await resolveSearchIdentity()).userId,
-  ) ? snapshot : undefined;
+  const operationalHotelSnapshotId = !productionSandboxHost() && operationalSession?.reference.environment === "staging"
+    ? returnedKayakHotelSnapshot(returnedResults) : undefined;
+  if (operationalHotelSnapshotId) {
+    // Keep the authoritative search-side snapshot even if the temporary cache
+    // misses a write. The binding still covers a handoff before history commits.
+    await rememberHotelOperationalBinding(operationalHotelSnapshotId, requestId,
+      operationalSession?.reference, (await resolveSearchIdentity()).userId);
+  }
   console.info("[hotel-search-summary]", {
     requestId,
     searchFingerprint: createHash("sha256").update(JSON.stringify(providerSearch)).digest("hex"),
@@ -188,7 +191,9 @@ export async function POST(request: Request) {
       destination: search.destination,
       checkIn: new Date(search.checkIn),
       checkOut: new Date(search.checkOut),
-      query: { ...recordedSearch, hotelResultAccounting, ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}) },
+      query: { ...recordedSearch, hotelResultAccounting, ...(operationalHotelSnapshotId ? {
+        operationalHotelSnapshotId, operationalHotelSnapshotOwner: userId ? "registered" : "guest",
+      } : {}) },
       resultCount: returnedResults.length,
       latencyMs: aggregate.latencyMs,
       status,

@@ -91,7 +91,7 @@ try{
   };
   await expect(searchRows).toHaveCount(1);
   await expect(searchRows.locator('td[data-label="Platform"]')).toHaveText('iOSv1.2.3');
-  await expect(searchRows.locator('td[data-label="Identity"]')).toHaveText('Guest');
+  await expect(searchRows.locator('td[data-label="Identity"]')).toContainText('Guest');
   await openSearchDetail(searchRows);
   await expect(page.getByText('Platform',{exact:true})).toBeVisible();
   await expect(page.getByText('1.2.3',{exact:true})).toBeVisible();
@@ -115,7 +115,7 @@ try{
   await searchRows.last().scrollIntoViewIfNeeded();
   await expect(searchRows).toHaveCount(5);
   const historicalRow=searchRows.filter({hasText:'Source not recorded'});
-  await expect(historicalRow.locator('td[data-label="Identity"]')).toHaveText('Guest');
+  await expect(historicalRow.locator('td[data-label="Identity"]')).toContainText('Guest');
   await page.evaluate(()=>window.scrollTo(0,0));
   const searchOverflow=await page.evaluate(()=>{
     const content=Array.from(document.querySelectorAll('body *'));
@@ -158,10 +158,10 @@ try{
     }
     await page.goto(allTimeSearches+'&applicationSource=WEB&identity=registered');
     await expect(total).toHaveText('1');
-    await expect(searchRows.locator('td[data-label="Identity"]')).toHaveText('Registered');
+    await expect(searchRows.locator('td[data-label="Identity"]')).toContainText('Registered');
     await openSearchDetail(searchRows);
     await expect(page.getByText('Registered',{exact:true})).toBeVisible();
-    await expect(page.getByRole('link',{name:/View user details/})).toHaveAttribute('href','/admin/users/user/user_qa000/activity');
+    await expect(page.getByRole('link',{name:'User ID: user_qa000'})).toHaveAttribute('href','/admin/users/user/user_qa000/activity');
 
     await page.goto(allTimeSearches+'&applicationSource=UNKNOWN');
     await expect(total).toHaveText('1');

@@ -8,24 +8,23 @@ export function CopyIdentityId({
   kind,
 }: {
   id: string;
-  kind: "user" | "guest";
+  kind: "user" | "guest" | "visitor";
 }) {
   const [message, setMessage] = useState("");
+  const label = kind === "user" ? "User ID" : kind === "guest" ? "Guest ID" : "Visitor ID";
   return (
     <span className="inline-flex shrink-0 items-center">
       <button
         type="button"
         aria-label={`Copy ${kind} ID: ${id}`}
-        title={`${kind === "user" ? "User" : "Guest"} ID: ${id}`}
-        className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        title={`${label}: ${id}`}
+        className="focus-ring inline-flex size-6 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-700"
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(id);
             setMessage("ID copied.");
           } catch {
-            setMessage(
-              `Could not copy. ${kind === "user" ? "User" : "Guest"} ID: ${id}`,
-            );
+            setMessage(`Could not copy. ${label}: ${id}`);
           }
         }}
       >

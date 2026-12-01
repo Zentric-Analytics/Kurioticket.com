@@ -2,6 +2,7 @@ import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { countTrackedSearchJourneys } from "./adminJourneyCore";
 import { eligibleGuestVisitorWhere, eligibleJourneyLinkedVisitorWhere, eligibleJourneyEventCandidateWhere, eligibleLinkedVisitorWhere, journeyActivityLabels, mergeAdminActivity, recordedSearchContext, sharedJourneyActionLabels, toAdminJourneyActivity, type ActivityRow, type IdentityKind, type JourneyEventRecord } from "@/lib/adminIdentityJourney";
 import {
   ACTIVITY_OVERVIEW_LIMIT, ACTIVITY_PAGE_SIZE, activityEnvironmentScope, activityWindow, allowedActivityStages,
@@ -16,6 +17,7 @@ import { getOptionalPrisma } from "@/lib/prisma";
 import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafety";
 import { pageViewCatalog, pageViewInfo, type PageViewKey } from "@/lib/pageViewCatalog";
 import { toAdminPageView } from "@/lib/adminPageView";
+import { recordedOperationalWebPlatform } from "@/lib/adminDevicePlatform";
 import { handoffEvidenceForActivitySql } from "@/services/adminHandoffEvidence";
 import { isPageHistoryPlatform, pageHistoryPlatformValues, pageHistoryTransport, validPageHistoryPage, type PageHistoryPlatform } from "@/lib/adminPageHistory";
 import { adminSecurityAuditActivityWhere, toAdminSecurityAuditActivity } from "@/lib/adminSecurityAuditActivity";
@@ -157,7 +159,7 @@ export type IdentityActivitySummary = {
   resultsViewed: number;
   offersSelected: number;
   providerHandoffs: number;
-  /** Distinct authorized journeys containing at least one matching recorded event. */
+  /** Distinct searches with verified consented journey evidence. */
   journeysTracked: number;
 };
 
@@ -477,11 +479,18 @@ export async function loadAdminIdentityActivity(
     // when a source record and its JourneyEvent are inserted concurrently.
     // The timeline, all totals and every visitor-ID batch observe one snapshot.
     const [journey, searches, handoffs, analytics, customerPages, audits, adminNavigation, canonicalCounts, legacySearchTotal, legacyHandoffTotal, journeysTracked, pagesVisited,
-      operationalHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts] =
+      operationalHandoffLinks, journeyHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts] =
       await db.$transaction(async tx => {
         const counts = new Map<string, number>();
         const searchProducts = { flights: 0, hotels: 0, cars: 0, other: 0, packages: 0 };
-        let distinctJourneyCount = 0;
+        const distinctTrackedSearchCount = isOperationalGuest ? 0 : await countTrackedSearchJourneys(tx, {
+          from: window.gte?.toISOString() ?? "1970-01-01T00:00:00.000Z",
+          to: window.lt?.toISOString() ?? new Date().toISOString(),
+          environment,
+          identity: kind === "user" ? "registered" : "guest",
+          ...(kind === "user" ? { userId: id } : { visitorId: id }),
+          ...(product ? { product } : {}),
+        }, stages, filters.q);
         const countVisitorBatch = async (visitorIds: string[]) => {
           if (!visitorIds.length) return;
           // Count only events whose referenced records belong to the same authorized
@@ -513,19 +522,6 @@ export async function loadAdminIdentityActivity(
             searchProducts.other += (grouped.find(row => row.type === "SEARCH_COMPLETED")?._count._all ?? 0)
               - totals.reduce((total, count) => total + count, 0);
           }
-          // SearchJourney is unique by ID: count distinct journeys server-side
-          // within the same repeatable-read snapshot, not from the current page.
-          // The existing "Journeys tracked" funnel metric retains its
-          // original four-stage meaning. Newly visible saved/shared/alert
-          // actions do not silently inflate this established metric.
-          const funnelEvents: Prisma.JourneyEventWhereInput = {
-            AND: [validEvents, { type: { in: [
-              "SEARCH_COMPLETED", "RESULTS_VIEWED", "OFFER_SELECTED", "PROVIDER_HANDOFF_STARTED",
-            ] } }],
-          };
-          distinctJourneyCount += await tx.searchJourney.count({
-            where: { visitorId: { in: visitorIds }, events: { some: funnelEvents } },
-          });
         };
         phase = "journey_ownership_counts";
         if (stages.length && !isOperationalGuest) {
@@ -583,7 +579,7 @@ export async function loadAdminIdentityActivity(
         const handoffEligible = (row: { journeyEvents?: JourneyEventRecord[] }) =>
           !validateHandoffReplacements || hasNoValidReplacement(row);
         const searchSelect = { id: true, userId: true, type: true, origin: true, destination: true, status: true, resultCount: true, query: true, createdAt: true } as const;
-        const handoffSelect = { id: true, type: true, provider: true, route: true, createdAt: true } as const;
+        const handoffSelect = { id: true, type: true, provider: true, route: true, metadata: true, createdAt: true } as const;
         type SearchSourceRow = Prisma.SearchHistoryGetPayload<{ select: typeof searchSelect }> & { journeyEvents?: JourneyEventRecord[] };
         type HandoffSourceRow = Prisma.RedirectLogGetPayload<{ select: typeof handoffSelect }> & { journeyEvents?: JourneyEventRecord[] };
         const readSearchBatch = (after: ActivityCursor | undefined, take: number): Promise<SearchSourceRow[]> => {
@@ -726,16 +722,22 @@ export async function loadAdminIdentityActivity(
             row => analyticsActivityRow(row, environment) !== null);
         // Resolve only rows already authorized by the identity/environment
         // scope. Bound the SQL parameter count without losing complete history.
-        const operationalHandoffLinks = new Map<string, string>();
-        const handoffIds = pageHandoffs.map(row => row.id);
-        for (let offset = 0; offset < handoffIds.length; offset += 500) {
-          const links = await tx.$queryRaw<Array<{ id: string; searchHistoryId: string | null }>>(
-            handoffEvidenceForActivitySql(handoffIds.slice(offset, offset + 500), environment),
-          );
-          for (const link of links) if (link.searchHistoryId) operationalHandoffLinks.set(link.id, link.searchHistoryId);
+        async function readHandoffLinks(ids: string[], includeCanonical: boolean) {
+          const verified = new Map<string, string>();
+          for (let offset = 0; offset < ids.length; offset += 500) {
+            const links = await tx.$queryRaw<Array<{ id: string; searchHistoryId: string | null }>>(
+              handoffEvidenceForActivitySql(ids.slice(offset, offset + 500), environment, includeCanonical),
+            );
+            for (const link of links) if (link.searchHistoryId) verified.set(link.id, link.searchHistoryId);
+          }
+          return verified;
         }
-        return [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageCustomers.rows, pageAudits, pageAdminNavigation, counts, searchTotals.total, handoffTotal, distinctJourneyCount, pageCustomers.total,
-          operationalHandoffLinks, accountTotal, securityAuditTotal, behavioralTotal, searchProducts] as const;
+        const operationalHandoffLinks = await readHandoffLinks(pageHandoffs.map(row => row.id), false);
+        const journeyHandoffIds = pageJourney.flatMap(event => event.type === "PROVIDER_HANDOFF_STARTED"
+          && event.redirectLogId && toAdminJourneyActivity(event, kind, id) ? [event.redirectLogId] : []);
+        const journeyHandoffLinks = await readHandoffLinks(journeyHandoffIds, true);
+        return [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageCustomers.rows, pageAudits, pageAdminNavigation, counts, searchTotals.total, handoffTotal, distinctTrackedSearchCount, pageCustomers.total,
+          operationalHandoffLinks, journeyHandoffLinks, accountTotal, securityAuditTotal, behavioralTotal, searchProducts] as const;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: transactionTimeout });
     snapshotMilliseconds = Date.now() - snapshotAt;
 
@@ -758,16 +760,24 @@ export async function loadAdminIdentityActivity(
       // All eligible canonical stages are visible to the authorized activity
       // reader; the existing five top-level metrics still count only their
       // original funnel categories. Never turn an account audit into a journey.
-      const row = toAdminJourneyActivity(event, kind, id);
+      let row = toAdminJourneyActivity(event, kind, id);
+      if (!row) return [];
+      const isHandoff = event.type === "PROVIDER_HANDOFF_STARTED";
+      const verifiedHandoffLink = isHandoff && event.redirectLogId ? journeyHandoffLinks.get(event.redirectLogId) ?? null : null;
+      const rejectedHandoffLink = isHandoff && event.searchHistoryId && verifiedHandoffLink !== event.searchHistoryId;
+      const search = rejectedHandoffLink ? null : event.searchHistory;
+      if (rejectedHandoffLink) row = toAdminJourneyActivity({ ...event, searchHistoryId: null, searchHistory: null }, kind, id);
       const actionPlatform = safeSearchPlatform(event.metadata);
       const reportedActionPlatform = safeReportedActionPlatform(event.metadata);
       return row ? [{
         ...row,
-        platform: actionPlatform ?? safeSearchPlatform(event.searchHistory?.query),
-        platformSource: actionPlatform ? "action" as const : "search" as const,
+        ...(isHandoff && !event.searchHistoryId ? { searchHistoryId: verifiedHandoffLink } : {}),
+        platform: actionPlatform ?? safeSearchPlatform(search?.query),
+        webPlatform: recordedOperationalWebPlatform(actionPlatform ? event.metadata : search?.query),
+        ...(actionPlatform || search ? { platformSource: actionPlatform ? "action" as const : "search" as const } : {}),
         ...(reportedActionPlatform ? { reportedActionPlatform } : {}),
-        resultCount: event.searchHistory?.resultCount ?? null,
-        hotelPropertyCount: recordedHotelPropertyCount(event.searchHistory?.type, event.searchHistory?.query, event.searchHistory?.resultCount),
+        resultCount: search?.resultCount ?? null,
+        hotelPropertyCount: recordedHotelPropertyCount(search?.type, search?.query, search?.resultCount),
       }] : [];
     });
     const legacy: ActivityRow[] = [
@@ -775,7 +785,7 @@ export async function loadAdminIdentityActivity(
         id: "s-" + s.id, stage: "SEARCH_COMPLETED" as const, product: s.type,
         interface: "customer" as const,
         searchHistoryId: s.id, dedupeKey: "search:" + s.id,
-        platform: safeSearchPlatform(s.query), resultCount: s.resultCount,
+        platform: safeSearchPlatform(s.query), webPlatform: recordedOperationalWebPlatform(s.query), resultCount: s.resultCount,
         platformSource: "search" as const, ...recordedSearchContext(s),
         hotelPropertyCount: recordedHotelPropertyCount(s.type, s.query, s.resultCount),
         label: "Search completed", detail: [s.type, [s.origin, s.destination].filter(Boolean).join(" → "), s.status].filter(Boolean).join(" · "),
@@ -785,6 +795,7 @@ export async function loadAdminIdentityActivity(
         id: "r-" + r.id, stage: "PROVIDER_HANDOFF_STARTED" as const, product: r.type, provider: r.provider,
         interface: "customer" as const,
         redirectLogId: r.id, dedupeKey: "handoff:" + r.id,
+        platform: safeSearchPlatform(r.metadata), webPlatform: recordedOperationalWebPlatform(r.metadata), platformSource: "action" as const,
         searchHistoryId: operationalHandoffLinks.get(r.id) ?? null,
         label: "Provider handoff started", detail: [r.type, r.route, r.provider].filter(Boolean).join(" · "),
         at: r.createdAt,

@@ -28,11 +28,9 @@ test("Search Detail renders an inline interaction section without a View activit
 test("Search Detail shows scoped activity separately from verified account navigation", () => {
   assert.match(detailPage, /<SearchDetailActivityPanel/);
   assert.match(detailPage, /searchId=\{search\.id\}/);
-  assert.match(detailPage, /View user details/);
-  assert.match(detailPage, /search\.searcher\.activity/);
+  assert.match(detailPage, /<AdminRecordedIdentity identity=\{search\.identity\}/);
   assert.match(detailPage, /Country/);
   assert.match(detailPage, /IP address/);
-  assert.doesNotMatch(detailPage, /search\.searcher\.activity\.id\)\}\s*<SearchDetailActivityPanel/);
 });
 
 test("Search Activity endpoint independently requires admin authorization and never reads Users activity", () => {
@@ -46,5 +44,6 @@ test("Search Activity endpoint independently requires admin authorization and ne
   assert.match(reader, /eligibleGuestVisitorWhere/);
   assert.match(reader, /eligibleJourneyLinkedVisitorWhere/);
   assert.match(reader, /environment !== deps\.environment\(\)/);
+  assert.match(reader, /handoffEvidenceForSearchSql/);
   assert.doesNotMatch(reader, /loadAdminIdentityActivity|\/admin\/users|db\.user\.findMany/);
 });

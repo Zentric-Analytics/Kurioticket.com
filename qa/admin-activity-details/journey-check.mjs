@@ -53,12 +53,14 @@ try {
   });
   assert.ok(typeof positions.summary === "number" && typeof positions.identity === "number" && positions.identity < positions.summary,
     "The selected identity must precede its journey metrics");
-  await expect(page.getByRole("heading",{name:"Recorded journeys"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Tracked search journeys"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Search History ID qa-flight-search"})).toBeVisible();
   await page.getByRole("link",{name:"View journey",exact:true}).first().click();
-  await expect(page).toHaveURL(/\/admin\/journeys\/qa-journey-flight\?/);
+  await expect(page).toHaveURL(/\/admin\/journeys\/qa-flight-search\?/);
   await expect(page.locator("[data-journey-event]")).toHaveCount(4);
   // Journey History still owns the full authorized detail action.
   const detailUrl = new URL(page.url());
+  assert.equal(detailUrl.searchParams.get("view"), "search");
   assert.equal(detailUrl.searchParams.get("from"),"1970-01-01T00:00:00.000Z");
   assert.equal(detailUrl.searchParams.get("identity"),"guest");
   assert.equal(detailUrl.searchParams.get("visitorId"),"qa-guest-activity-0001");
@@ -159,7 +161,7 @@ try {
   // Direct visits use Today, not a surprising All-time view.
   await page.goto(base + "/admin/users/guest/qa-guest-activity-0001/journeys");
   await expect(page.getByRole("button",{name:"Date range: Today"})).toBeVisible();
-  await expect(page.getByText("No tracked journeys in this range")).toBeVisible();
+  await expect(page.getByText("No tracked searches in this range")).toBeVisible();
   console.log("PASS scoped Journey History filters, nested return and Today default");
   console.log('PASS journey association, recorded sequence, filtered return and long international context');
 } finally { await browser.close(); }

@@ -133,12 +133,37 @@ test("non-Latin location names retain their identity during provider matching", 
   assert.equal(result.supported, true);
   if (result.supported && result.search.vertical === "hotels") assert.equal(result.search.destination, "kplace:3");
 });
-const locationTarget = (provider: "kayak", value: string, product: "hotels" | "cars" = "hotels") => { const location = {
+const locationTarget = (provider: "kayak", value: string, product: "hotels" | "cars" = "hotels", issuedAt = Date.now()) => { const location = {
   id: "city:us-boston", kind: "city", primaryLabel: "Boston", supportingLabel: "Massachusetts, United States",
   submittedValue: "Boston, Massachusetts, United States", verification: "verified",
   providerBindings: [{ provider, value, kind: "city", verification: "verified", provenance: "provider-discovery" }],
   staticCoverage: { flights: "none", hotels: "none", cars: "none", packages: "none" }, source: { catalog: "kurioticket", datasetVersion: "test" },
-} as const; return JSON.stringify({ ...location, selectionToken: issueLocationSelection(location, product) }); };
+} as const; return JSON.stringify({ ...location, selectionToken: issueLocationSelection(location, product, issuedAt) }); };
+
+test("expired hotel selection requires reselection without rediscovery or trusting carried bindings", async () => {
+  let discoveries = 0;
+  const expired = locationTarget("kayak", "kplace:58075", "hotels", Date.now() - 16 * 60_000);
+  const result = await resolveRegularKayakSearch("hotels", { ...hotel, destinationLocation: expired }, async () => { discoveries++; return []; });
+  assert.equal(result.supported, false);
+  if (!result.supported) assert.equal(result.reasonCode, "LOCATION_RESOLUTION_FAILED");
+  assert.equal(discoveries, 0);
+  const fresh = await resolveRegularKayakSearch("hotels", { ...hotel, destinationLocation: locationTarget("kayak", "kplace:58075") }, async () => { discoveries++; return []; });
+  assert.equal(fresh.supported, true);
+  if (fresh.supported && fresh.search.vertical === "hotels") assert.equal(fresh.search.destination, "kplace:58075");
+  assert.equal(discoveries, 0, "a fresh authorized selection also needs no replacement discovery");
+});
+
+test("missing, tampered and wrong-product hotel proofs remain local resolution failures", async () => {
+  const target = JSON.parse(locationTarget("kayak", "kplace:58075"));
+  const missing = { ...target }; delete missing.selectionToken;
+  for (const selected of [missing, { ...target, selectionToken: "synthetic-tampered-proof" },
+    JSON.parse(locationTarget("kayak", "kplace:58075", "cars"))]) {
+    const result = await resolveRegularKayakSearch("hotels", { ...hotel, destinationLocation: JSON.stringify(selected) },
+      async () => { assert.fail("invalid selections must not initiate discovery"); });
+    assert.equal(result.supported, false);
+    if (!result.supported) assert.equal(result.reasonCode, "LOCATION_RESOLUTION_FAILED");
+  }
+});
 test("regular hotel search uses the selected verified provider binding without rediscovery", async () => {
   const result = await resolveRegularKayakSearch("hotels", { ...hotel, destinationLocation: locationTarget("kayak", "kplace:58075") }, async () => { throw new Error("post-submit discovery is forbidden"); });
   assert.equal(result.supported, true);
@@ -170,7 +195,7 @@ test("an unbound selected hotel destination is not rediscovered as a different p
     throw new Error("selected destinations must not be silently rediscovered");
   });
   assert.equal(result.supported, false);
-  if (!result.supported) assert.match(result.reason, /selected destination/i);
+  if (!result.supported) { assert.match(result.reason, /selected destination/i); assert.equal(result.reasonCode, "UNSUPPORTED_LOCATION"); }
 });
 test("tampering with client-carried provider IDs cannot replace the server-authoritative binding", async () => {
   const duffelOnly = JSON.stringify({ ...JSON.parse(locationTarget("kayak", "kplace:1")), providerBindings: [{ provider: "duffel", value: "pla_1", verification: "verified", provenance: "provider-discovery" }] });

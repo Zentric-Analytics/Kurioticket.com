@@ -9,6 +9,7 @@ import { formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { useEffect, useRef, useState } from "react";
 
 import type { AdminSearchActivityRead } from "@/services/adminOperationalReadContract";
+import { AdminRecordedIdentity } from "./AdminIdentityReference";
 
 function SearchMonitorTableState({
   initialItems,
@@ -138,7 +139,7 @@ function SearchMonitorTableState({
                 <td data-label="Created" className="px-2 py-3 align-top">{formatViewerTimestamp(search.createdAt, timeZone, referenceNow)}</td>
                 <td data-label="Product" className="px-2 py-3 align-top font-semibold text-[#111827]">{productLabel(search.product)}</td>
                 <td data-label="Platform" className="break-words px-2 py-3 align-top">
-                  {searchActivityPlatformLabel(search.applicationSource)}
+                  {searchActivityPlatformLabel(search.applicationSource, search.webPlatform)}
                   {search.appVersion ? <span className="mt-0.5 block text-[11px] text-slate-500">v{search.appVersion}</span> : null}
                 </td>
                 <td data-label="Route / stay" className="min-w-0 px-2 py-3 align-top">
@@ -157,9 +158,10 @@ function SearchMonitorTableState({
                 <td data-label="Currency" className="px-2 py-3 align-top">{search.currency || "—"}</td>
                 <td data-label="Results" className="px-2 py-3 align-top">{search.product === "HOTEL" ? <span className="block whitespace-normal break-words leading-4">{hotelResultSummary(search.resultCount, search.hotelPropertyCount)}</span> : formatNumber(search.resultCount)}</td>
                 <td data-label="Providers" className="px-2 py-3 align-top" title={search.providerTelemetry ? [search.providers.join(", "), search.providerTelemetry.successful + " successful", search.providerTelemetry.failed + " failed", search.providerTelemetry.degraded + " degraded", search.providerTelemetry.disabled + " disabled"].filter(Boolean).join(" · ") : "No exact provider telemetry recorded"}>{search.providerTelemetry ? search.providerTelemetry.total : "—"}</td>
-                <td data-label="Identity" className="px-2 py-3 align-top">
+                <td data-label="Identity" className="min-w-0 px-2 py-3 align-top">
                   {searchActivityIdentityLabels[search.identity.kind]}
-                  {search.identity.kind === "bot" && <span className="block break-words text-[11px] text-slate-600">{searchDetailCrawlerName(search.crawlerName)}</span>}
+                  {search.identity.kind === "bot" ? <span className="block break-words text-[11px] text-slate-600">{searchDetailCrawlerName(search.crawlerName)}</span>
+                    : <div className="relative z-10 mt-1 min-w-0 whitespace-normal"><AdminRecordedIdentity identity={search.identity} /></div>}
                 </td>
                 <td data-label="Status" className="px-2 py-3 align-top"><MonitorStatus status={search.status} /></td>
                 <td data-label="Action" className="px-2 py-3 align-top">

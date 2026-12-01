@@ -70,5 +70,5 @@ test("Cars server diagnostics retain the request id and provider skip reason", (
   assert.match(aggregator, /\[car-search:provider-diagnostics\]/);
   assert.match(aggregator, /errorReason: kayak\.errorReason/);
   assert.match(aggregator, /pickupLocationTargetPresent: Boolean\(search\.pickupLocationTarget\)/);
-  assert.match(route, /searchCars\(search, \{ requestId, kayak:/);
+  assert.match(route, /searchCars\(search, \{\s*requestId,[\s\S]*?kayak: \{ trackId: reference\?\.id, requestId, clientIp: getKayakClientIp\(request\)/);
 });

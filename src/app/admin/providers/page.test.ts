@@ -346,7 +346,7 @@ test("Task 2: breakdown reasons are stacked with aligned counts, not comma-joine
 test("Task 3: referral attribution uses compact preset auto-apply and white metric summaries", () => {
   assert.match(referralPage, /requireAdminApiSession\(\)/);
   assert.match(referralPage, /parseAttributionDays\(daysValue === "today" \? null : daysValue\)/);
-  assert.match(referralPage, /getReferralAttributionSummary\(days, environment, period, timeZone\)/);
+  assert.match(referralPage, /getReferralAttributionSummary\(days, environment, period, timeZone, asOf\)/);
   assert.match(referralPage, /<ReferralWindowFilter days=\{days\} embedded=\{false\} period=\{period\} timeZone=\{timeZone\} \/>/);
   assert.match(referralWindowFilter, /router\.replace\(target, \{ scroll: false \}\)/);
   assert.match(referralWindowFilter, /name="days"/);
@@ -371,7 +371,8 @@ test("Task 3: referral attribution uses compact preset auto-apply and white metr
   assert.doesNotMatch(inlineUnlinkedPanel, /aria-expanded=\{expanded\}|hidden=\{!expanded\}/);
   assert.match(inlineUnlinkedPanel, /aria-label="Unlinked provider handoff records"/);
   assert.match(inlineUnlinkedPanel, /aria-label="Unlinked handoff pagination"/);
-  assert.match(inlineUnlinkedPanel, /setSelectedId\(current => current === handoff.id/);
+  assert.match(inlineUnlinkedPanel, /<Link href=\{referralHandoffDetailHref\(/);
+  assert.doesNotMatch(inlineUnlinkedPanel, /setSelectedId|aria-controls=\{selectedId/);
   assert.match(inlineUnlinkedPanel, /credentials: "include"/);
   assert.match(inlineUnlinkedPanel, /cache: "no-store"/);
   assert.doesNotMatch(inlineUnlinkedPanel, /\/admin\/redirects|\/admin\/searches|router\.push|router\.replace/);
@@ -411,7 +412,7 @@ test("Task 3: standalone handoffs preserve filters, records and next-cursor beha
   for (const label of ["Created", "Product", "Provider", "Route / property", "Price", "Source", "Destination", "Identity", "Search link", "Action"]) {
     assert.ok(handoffsPage.includes('"' + label + '"'), "Missing handoff column " + label);
   }
-  assert.match(handoffsPage, /handoff\.identity\.userId \|\| handoff\.identity\.visitorId/);
+  assert.match(handoffsPage, /<AdminRecordedIdentity identity=\{handoff\.identity\}/);
   assert.match(handoffsPage, /handoff\.searchCorrelation\.kind === "exact"/);
   assert.match(handoffsPage, /handoffDetailHref\(handoff\.id, handoff\.environment, scopedRaw\)/);
   assert.match(handoffsPage, /handoffNextPageHref\(scopedRaw, result\.data\.nextCursor\)/);
@@ -431,7 +432,7 @@ test("Task 3: handoff detail groups every field without tiles or losing verifica
   assert.match(handoffDetailPage, /"HOTEL" \? "Property" : "Route"/);
   for (const label of ["Provider", "Product", "Created", "Price",
     "Source page", "Destination domain", "Environment", "Handoff ID",
-    "Identity", "Search correlation", "Search history ID", "User ID", "Visitor ID"]) {
+    "Identity", "Search correlation", "Search History ID", "Platform"]) {
     assert.ok(handoffDetailPage.includes('label="' + label + '"'), "Missing detail field " + label);
   }
   assert.doesNotMatch(handoffDetailPage, /Outbound referral recorded; booking and payment are not confirmed/);
@@ -600,13 +601,14 @@ test("Tasks 9–10 simplify only the handoff detail header and move back navigat
   assert.match(handoffDetailPage, /<h1 className="sr-only">Provider handoff detail<\/h1>/);
   assert.match(handoffDetailPage, /<ArrowLeft size=\{16\}/);
   assert.match(handoffDetailPage, /<Link href=\{backHref\}/);
-  assert.match(handoffDetailPage, /Back to handoffs/);
+  assert.match(handoffDetailPage, /referralReturn \? "Back to Referral Attribution" : "Back to handoffs"/);
+  assert.match(handoffDetailPage, /referralReturn \?\? handoffReturnHref\(raw\)/);
   assert.ok(handoffDetailPage.indexOf("Back to handoffs") < handoffDetailPage.indexOf("Handoff overview"));
   assert.doesNotMatch(handoffDetailPage, /justify-between gap-3 border-b/);
   assert.match(handoffDetailPage, /Referral information/);
   assert.doesNotMatch(handoffDetailPage, /Outbound referral recorded; booking and payment are not confirmed/);
-  assert.match(handoffDetailPage, /<Field label="User ID"/);
-  assert.match(handoffDetailPage, /<Field label="Visitor ID"/);
+  assert.match(handoffDetailPage, /<AdminRecordedIdentity identity=\{result\.data\.identity\}/);
+  assert.match(handoffDetailPage, /No verified search association/);
 });
 
 test("product filtering retains truthful timing metrics for a single-service provider", () => {

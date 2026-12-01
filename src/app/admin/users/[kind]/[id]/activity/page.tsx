@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { AdminCustomerActivityWorkspace } from "@/components/admin/AdminCustomerActivityWorkspace";
 import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivity";
 
-import { CopyIdentityId } from "@/components/admin/CopyIdentityId";
+import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 import { UserStatusActions } from "@/components/admin/UserStatusActions";
 import { GuestTrackingActions } from "@/components/admin/GuestTrackingActions";
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
@@ -134,7 +134,7 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const latestGuest = guestAccess?.status === "ok" ? guestAccess.records[0] : undefined;
   const access: AccessPreview | null = latestDevice
     ? { at: latestDevice.lastSeenAt, href: accessHref, detail: [platformLabel(latestDevice), latestDevice.deviceLabel, latestDevice.os, latestDevice.browser, latestDevice.locationLabel ?? "Location unavailable"].filter(Boolean).join(" · ") }
-    : latestGuest ? { at: latestGuest.at, href: accessHref, detail: [latestGuest.platform, latestGuest.deviceLabel, latestGuest.os, latestGuest.browser].filter(Boolean).join(" · ") }
+    : latestGuest ? { at: latestGuest.at, href: accessHref, detail: [latestGuest.platform, latestGuest.deviceLabel, latestGuest.os, latestGuest.browser, latestGuest.locationLabel ?? "Location unavailable"].filter(Boolean).join(" · ") }
     : null;
   const recentEvents = data.events;
   const allHref = activityHref(basePath + "/all", queryParams, { cursor: null });
@@ -165,13 +165,7 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
       location={kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}/>}
     identityDetails={<>
       {data.email ? <p className="mt-1 break-words text-sm text-[#475569] [overflow-wrap:anywhere]">{data.email}</p> : null}
-      <details className="mt-1.5 min-w-0 text-[12px] text-[#64748B]">
-        <summary className="focus-ring w-fit cursor-pointer rounded-sm">{kind === "user" ? "Account reference" : "Guest reference"}</summary>
-        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-          <code className="break-all text-xs">{id}</code>
-          <CopyIdentityId id={id} kind={kind}/>
-        </div>
-      </details>
+      <div className="mt-1.5"><AdminIdentityReference kind={kind} id={id} /></div>
     </>}
     management={kind === "user"
       ? <RegisteredManage id={id} email={data.email} role={data.role || "USER"} status={data.status} actorId={session.user.id}/>

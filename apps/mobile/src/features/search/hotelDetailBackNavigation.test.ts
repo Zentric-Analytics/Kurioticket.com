@@ -63,6 +63,11 @@ test("related Details inherit Results-stack provenance only when present", () =>
   assert.match(relatedHotelPush, /\.\.\.\(hotelResultsStack \? \{ hotelResultsStack: "1" \} : \{\}\)/);
 });
 
+test("opening related hotel details records a details view with the original search reference", () => {
+  assert.match(relatedHotelPush, /workflowDecision\("RESULT_DETAILS_OPENED", journeyRequestId, "\/hotel-details", \{ offerId: item\.result\.id \}\)/);
+  assert.doesNotMatch(relatedHotelPush, /offerSelected\(/);
+});
+
 test("Hotel navigation contains no stack reset or timing workaround", () => {
   const changedHotelNavigation = `${resultsHotelDetailsPush}\n${relatedHotelPush}\n${returnToHotelResults}`;
   assert.doesNotMatch(

@@ -32,6 +32,17 @@ jobs:
       - run: npx prisma generate
       - run: node --test scripts/local-diagnosis-target.test.mjs
       - run: node --test scripts/cache-recovery-target.test.mjs
+      - run: node --test scripts/full-schema-recovery.test.mjs
+      - name: Verify full migrated schema and history recovery on isolated PostgreSQL
+        env:
+          POSTGRES_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: node scripts/full-schema-recovery.mjs
+      - run: node --test scripts/flight-cache-batch-target.test.mjs
+      - name: Compare bounded flight cache batches on restored isolated PostgreSQL
+        env:
+          FLIGHT_BATCH_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/kurioticket_schema_restore_test
+          JITI_TSCONFIG_PATHS: ./tsconfig.json
+        run: node --import jiti/register scripts/flight-cache-batch.integration.ts
       - name: Isolated PostgreSQL cache integration
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/kurioticket_cache_test

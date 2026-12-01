@@ -2,28 +2,14 @@ import { viewerTodayStart } from "@/lib/adminLocalTime";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { journeySourcePath } from "@/lib/search-journey";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
+import type { Prisma } from "@/generated/prisma/client";
+import { handoffAttributionGroupsSql, type HandoffAttributionGroup } from "./adminHandoffEvidence";
 
 export const DEFAULT_ATTRIBUTION_DAYS = 1;
 const maximumDays = 90;
 
-type AttributionGroupRow = {
-  provider: string;
-  type: "FLIGHT" | "HOTEL" | "CAR";
-  sourcePage: string;
-  _count: { _all: number };
-};
-type ReferralAttributionTransaction = {
-  redirectLog: {
-    count(args: unknown): Promise<number>;
-    groupBy(args: unknown): Promise<AttributionGroupRow[]>;
-  };
-};
-
 type ReferralAttributionDatabase = {
-  $transaction<T>(
-    operation: (tx: ReferralAttributionTransaction) => Promise<T>,
-    options?: { isolationLevel?: "RepeatableRead" },
-  ): Promise<T>;
+  $queryRaw(query: Prisma.Sql): Promise<HandoffAttributionGroup[]>;
 };
 
 export type ReferralAttributionSummary = {
@@ -46,26 +32,37 @@ export function parseAttributionDays(value: string | null): number | null {
   return days <= maximumDays ? days : null;
 }
 
-function summarizeGroups(groups: AttributionGroupRow[]) {
+function summarizeGroups(groups: HandoffAttributionGroup[]) {
+  let total = 0;
+  let linkedToSearch = 0;
   const providers = new Map<string, { provider: string; product: "flight" | "hotel" | "car"; handoffs: number }>();
   const sourcePages = new Map<string, number>();
 
   for (const group of groups) {
+    const count = Number(group.total);
+    const linked = Number(group.linkedToSearch);
+    if (!Number.isSafeInteger(count) || count <= 0 || !Number.isSafeInteger(linked) || linked < 0 || linked > count) {
+      throw new Error("Invalid verified handoff counts");
+    }
+    total += count;
+    linkedToSearch += linked;
     const product = group.type === "FLIGHT" ? "flight" : group.type === "HOTEL" ? "hotel" : "car";
     const provider = group.provider.trim().slice(0, 100) || "Unknown provider";
     const providerKey = `${provider}\u0000${product}`;
     const existingProvider = providers.get(providerKey);
-    if (existingProvider) existingProvider.handoffs += group._count._all;
-    else providers.set(providerKey, { provider, product, handoffs: group._count._all });
+    if (existingProvider) existingProvider.handoffs += count;
+    else providers.set(providerKey, { provider, product, handoffs: count });
 
     const sourcePage = group.sourcePage === "unknown" || group.sourcePage === "/unknown"
       ? "unknown" : journeySourcePath(group.sourcePage) ?? "unknown";
-    sourcePages.set(sourcePage, (sourcePages.get(sourcePage) ?? 0) + group._count._all);
+    sourcePages.set(sourcePage, (sourcePages.get(sourcePage) ?? 0) + count);
   }
+  if (!Number.isSafeInteger(total)) throw new Error("Invalid total handoff count");
 
   return {
+    handoffs: { total, linkedToSearch, notLinkedToSearch: total - linkedToSearch },
     providers: [...providers.values()].sort((left, right) =>
-      right.handoffs - left.handoffs || left.provider.localeCompare(right.provider)),
+      right.handoffs - left.handoffs || left.provider.localeCompare(right.provider) || left.product.localeCompare(right.product)),
     sourcePages: [...sourcePages.entries()]
       .map(([sourcePage, handoffs]) => ({ sourcePage, handoffs }))
       .sort((left, right) => right.handoffs - left.handoffs || left.sourcePage.localeCompare(right.sourcePage)),
@@ -101,56 +98,25 @@ export function createReferralAttributionService(
     environment: ReferralAttributionSummary["environment"],
     period: "today" | "rolling" = "rolling",
     timeZone = "UTC",
+    windowEnd?: Date,
   ): Promise<ReferralAttributionSummary> {
-    const end = now();
+    const end = windowEnd ?? now();
     const start = period === "today"
       ? new Date(viewerTodayStart(end, timeZone))
       : new Date(end.getTime() - days * 86_400_000);
     const unavailable = emptySummary(days, environment, start, end);
     const db = getDatabase();
     if (!db) return unavailable;
-    // New handoff records carry their originating environment. Excluding legacy,
-    // unlabelled rows avoids combining staging and production attribution.
-    const redirectWhere = {
-      createdAt: { gte: start, lte: end },
-      metadata: { path: ["environment"], equals: environment },
-    };
-
     try {
-      const [total, linkedToSearch, groups] = await db.$transaction(
-        async tx => Promise.all([
-          tx.redirectLog.count({ where: redirectWhere }),
-          // Count distinct handoff records rather than linked events: multiple
-          // events for one redirect must never inflate the linked total.
-          tx.redirectLog.count({
-            where: {
-              ...redirectWhere,
-              journeyEvents: {
-                some: { type: "PROVIDER_HANDOFF_STARTED", searchHistoryId: { not: null } },
-              },
-            },
-          }),
-          tx.redirectLog.groupBy({
-            by: ["provider", "type", "sourcePage"],
-            where: redirectWhere,
-            _count: { _all: true },
-          }),
-        ]),
-        { isolationLevel: "RepeatableRead" },
-      );
+      const groups = await db.$queryRaw(handoffAttributionGroupsSql({
+        environment, from: start.toISOString(), to: end.toISOString(), product: null, provider: null,
+      }));
 
-      const summary = summarizeGroups(groups);
-      if (linkedToSearch > total) throw new Error("Linked handoffs cannot exceed total handoffs");
       return {
         dataAvailable: true,
         environment,
         window: { start: start.toISOString(), end: end.toISOString(), days },
-        handoffs: {
-          total,
-          linkedToSearch,
-          notLinkedToSearch: total - linkedToSearch,
-        },
-        ...summary,
+        ...summarizeGroups(groups),
       };
     } catch {
       console.warn("[referral-attribution]", { outcome: "query_unavailable" });
@@ -162,7 +128,7 @@ export function createReferralAttributionService(
 }
 
 export const { getSummary: getReferralAttributionSummary } = createReferralAttributionService(
-  () => getOptionalPrisma() as unknown as ReferralAttributionDatabase | null,
+  getOptionalPrisma,
 );
 
 export function currentReferralAttributionEnvironment() {

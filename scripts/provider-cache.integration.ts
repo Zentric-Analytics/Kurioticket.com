@@ -2,12 +2,40 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { getPrisma } from "../src/lib/prisma";
-import { rememberProviderResults, getProviderResultWithContext, rememberHotelSearchCohort, getHotelSearchCohort } from "../src/services/travel/providerResultCache";
+import { rememberProviderResults, getProviderResult, getProviderResultWithContext, rememberHotelSearchCohort, getHotelSearchCohort } from "../src/services/travel/providerResultCache";
 import type { NormalizedHotelResult } from "../src/lib/types";
 import { createPrismaFlightCacheBackend, type SharedFlightCacheRecord } from "../src/lib/searchCache";
 import { GET as hotelDetails } from "../src/app/api/hotels/details/route";
 import { deleteExpiredCacheBatch } from "../src/lib/cacheMaintenance";
 import { persistHotelInventory } from "../src/services/travel/persistHotelInventory";
+import { fork } from "node:child_process";
+import { HotelSnapshotPublicationError, HOTEL_SNAPSHOT_CERTIFICATE_KEY, HOTEL_SNAPSHOT_CERTIFICATE } from "../src/services/travel/hotelSnapshotPublication";
+import type { Prisma } from "../src/generated/prisma/client";
+
+function pausedSnapshotWriter(key: string, results: NormalizedHotelResult[], search: Parameters<typeof rememberHotelSearchCohort>[1]) {
+  const child = fork(new URL("./hotel-snapshot-race-child.ts", import.meta.url), [], {
+    execArgv: ["--import", "jiti/register"], stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  let wasCaptured = false; let wasCompleted = false;
+  let captured!: () => void; let failCaptured!: (error: Error) => void;
+  let complete!: (rejected: boolean) => void; let failComplete!: (error: Error) => void;
+  const ready = new Promise<void>((resolve, reject) => { captured = resolve; failCaptured = reject; });
+  const done = new Promise<boolean>((resolve, reject) => { complete = resolve; failComplete = reject; });
+  void ready.catch(() => {}); void done.catch(() => {});
+  const fail = () => { const error = new Error("Isolated snapshot child failed"); failCaptured(error); failComplete(error); };
+  const watchdog = setTimeout(() => { fail(); child.kill(); }, 25_000);
+  child.on("message", (message: { kind?: string; rejected?: boolean }) => {
+    if (message.kind === "captured") { wasCaptured = true; captured(); }
+    if (message.kind === "completed") { wasCompleted = true; complete(message.rejected === true); }
+  });
+  child.on("error", fail);
+  const exited = new Promise<void>((resolve, reject) => child.on("exit", code => {
+    clearTimeout(watchdog); if (code !== 0 || !wasCaptured || !wasCompleted) { fail(); reject(new Error("Isolated snapshot child exit failed")); } else resolve();
+  }));
+  void exited.catch(() => {});
+  child.send({ kind: "init", value: { key, results, search } });
+  return { ready, done, exited, resume: () => { if (child.connected) child.send({ kind: "resume" }); }, dispose: () => { clearTimeout(watchdog); if (child.exitCode === null && !child.killed) child.kill(); } };
+}
 
 // Deliberately refuse non-disposable targets, including all Render hosts.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -86,6 +114,101 @@ test("PostgreSQL persists every batched offer, duplicate update and complete coh
     assert.equal(details.propertyOffers[1].hotel.totalPrice, 280);
     assert.equal(details.propertyOffers[1].hotel.roomType, "Suite");
     assert.deepEqual(await getHotelSearchCohort(search, Date.now() + 31 * 60_000, original.id), []);
+    await t.test("independent PostgreSQL writers cannot regress snapshots, initial aliases or expiration", async () => {
+      for (const scenario of ["delayed", "initial", "divergent", "expiry"] as const) {
+        const snapshot = randomUUID();
+        const raceSearch = { ...search, destination: "Synthetic race " + snapshot };
+        const offer = (suffix: string, price: number): NormalizedHotelResult => ({
+          ...results[0], id: `kayak-sandbox:${snapshot}:${suffix}`, propertyGroupId: `${snapshot}:property`, provider: "KAYAK sandbox",
+          inventoryKind: "bookable", pricePerNight: price, totalPrice: price, currency: "USD",
+          bookingUrl: "https://example.test/deal", partnerRedirectUrl: "https://example.test/deal",
+        });
+        const first = offer("a", 100), second = offer("b", 120), third = offer("c", 140);
+        assert.equal(await rememberHotelSearchCohort([first], raceSearch), true);
+        const manifest = await db.providerResultCache.findFirstOrThrow({ where: { resultId: { endsWith: ":snapshot:" + snapshot } } });
+        const lookupKey = `hotel:__hotel-snapshot-lookup-v1__:${snapshot}`;
+        if (scenario === "initial") await db.providerResultCache.deleteMany({ where: { OR: [
+          { resultId: { contains: ":snapshot:" + snapshot } }, { cacheKey: lookupKey },
+        ] } });
+        const child = pausedSnapshotWriter(manifest.cacheKey, [first, second], raceSearch);
+        try {
+          await child.ready;
+          if (scenario === "expiry") {
+            await db.providerResultCache.update({ where: { cacheKey: manifest.cacheKey }, data: { expiresAt: new Date(Date.now() - 1) } });
+          } else {
+            if (scenario === "delayed") assert.equal(await rememberHotelSearchCohort([first, second], raceSearch), true);
+            assert.equal(await rememberHotelSearchCohort(scenario === "divergent" ? [first, third] : [first, second, third], raceSearch), true);
+          }
+          const before = await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: lookupKey } });
+          child.resume();
+          assert.equal(await child.done, true, "the stale child must reject its certificate");
+          await child.exited;
+          assert.deepEqual(await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: lookupKey } }), before,
+            "a rejected manifest must not mutate its lookup, context or TTL");
+          const expected = scenario === "expiry" ? [] : scenario === "divergent" ? [first, third] : [first, second, third];
+          assert.deepEqual(await getHotelSearchCohort(raceSearch, undefined, first.id), expected);
+          assert.equal(await db.providerResultCache.count({ where: { resultId: { in: [first.id, second.id, third.id] } } }), 0);
+          if (expected.length) {
+            assert.deepEqual((await getProviderResultWithContext("hotel", third.id))?.result, third);
+            const params = new URLSearchParams({ id: first.id, ...raceSearch, guests: "1", rooms: "1" });
+            const response = await hotelDetails(new Request(`https://kurioticket.test/api/hotels/details?${params}`));
+            assert.equal(response.status, 200);
+            const payload = await response.json();
+            assert.deepEqual(payload.propertyOffers.map((offer: { hotel: { id: string } }) => offer.hotel.id), expected.map(row => row.id));
+            if (scenario === "divergent") assert.equal(await getProviderResultWithContext("hotel", second.id), null);
+          } else assert.equal(await getProviderResultWithContext("hotel", first.id), null);
+        } finally { child.dispose(); }
+      }
+    });
+    await t.test("fresh individual certificates stay sticky and cannot bypass expired or missing cohorts", async () => {
+      const snapshot = randomUUID(); const strictSearch = { ...search, destination: "Synthetic certificate " + snapshot };
+      const first = { ...results[0], id: `kayak-sandbox:${snapshot}:a`, provider: "KAYAK sandbox", propertyGroupId: snapshot + ":property" };
+      const sibling = { ...first, id: `kayak-sandbox:${snapshot}:b` };
+      const scalar = { ...first, id: `kayak-sandbox:${snapshot}:c` };
+      const later = Date.now() + 60_000;
+      await rememberProviderResults("hotel", [first], [HOTEL_SNAPSHOT_CERTIFICATE_KEY], later, { requireComplete: true });
+      await rememberProviderResults("hotel", [sibling], HOTEL_SNAPSHOT_CERTIFICATE_KEY, later, { requireComplete: true });
+      await rememberProviderResults("hotel", [scalar], strictSearch, later, { requireComplete: true });
+      assert.equal(await rememberHotelSearchCohort([first, sibling, scalar], strictSearch), true);
+      for (const offer of [first, sibling, scalar]) {
+        const upgraded = await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: "hotel:" + offer.id } });
+        assert.equal((upgraded.searchContext as Record<string, unknown>)[HOTEL_SNAPSHOT_CERTIFICATE_KEY], HOTEL_SNAPSHOT_CERTIFICATE,
+          "publication must upgrade legacy object, key-containing array and scalar contexts before optional writes run");
+      }
+      await rememberProviderResults("hotel", [first, sibling, scalar], strictSearch, later, { requireComplete: true, requiresHotelSnapshot: true });
+      const individualKey = "hotel:" + first.id;
+      const individual = await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: individualKey } });
+      assert.equal((individual.searchContext as Record<string, unknown>)[HOTEL_SNAPSHOT_CERTIFICATE_KEY], HOTEL_SNAPSHOT_CERTIFICATE);
+      const afterCohortExpiry = Date.now() + 30 * 60_000 + 1000;
+      assert.ok(individual.expiresAt.getTime() > afterCohortExpiry);
+      assert.equal(await getProviderResult("hotel", first.id, afterCohortExpiry), null);
+      assert.equal(await getProviderResultWithContext("hotel", first.id, afterCohortExpiry), null);
+      await rememberProviderResults("hotel", [{ ...first, totalPrice: 999 } as NormalizedHotelResult], strictSearch, later, { requireComplete: true });
+      const updated = await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: individualKey } });
+      assert.equal((updated.searchContext as Record<string, unknown>)[HOTEL_SNAPSHOT_CERTIFICATE_KEY], HOTEL_SNAPSHOT_CERTIFICATE,
+        "a compatible unmarked upsert must retain an existing certificate requirement");
+      assert.deepEqual(await getProviderResult("hotel", first.id), first);
+      assert.deepEqual(await getProviderResultWithContext("hotel", first.id), { result: first, searchContext: strictSearch });
+      await rememberProviderResults("hotel", [first], null, later, { requireComplete: true });
+      const nullContextUpdate = await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: individualKey } });
+      assert.equal((nullContextUpdate.searchContext as Record<string, unknown>)[HOTEL_SNAPSHOT_CERTIFICATE_KEY], HOTEL_SNAPSHOT_CERTIFICATE,
+        "null/scalar context concatenation must not turn the certificate into an unmarked JSON array");
+      const manifest = await db.providerResultCache.findFirstOrThrow({ where: { resultId: { endsWith: ":snapshot:" + snapshot } } });
+      await db.providerResultCache.update({ where: { cacheKey: manifest.cacheKey }, data: { expiresAt: new Date(0) } });
+      assert.equal(await getProviderResult("hotel", first.id), null);
+      assert.deepEqual(await getHotelSearchCohort(strictSearch, undefined, first.id), []);
+      const params = new URLSearchParams({ id: first.id, ...strictSearch, guests: "1", rooms: "1" });
+      assert.equal((await hotelDetails(new Request(`https://kurioticket.test/api/hotels/details?${params}`))).status, 404);
+      await db.providerResultCache.update({ where: { cacheKey: manifest.cacheKey }, data: { expiresAt: manifest.expiresAt } });
+      const chunk = await db.providerResultCache.findFirstOrThrow({ where: { resultId: { startsWith: manifest.resultId + ":chunk:" } } });
+      await db.providerResultCache.delete({ where: { cacheKey: chunk.cacheKey } });
+      assert.equal(await getProviderResultWithContext("hotel", first.id), null);
+      assert.equal((await hotelDetails(new Request(`https://kurioticket.test/api/hotels/details?${params}`))).status, 404);
+      await db.providerResultCache.delete({ where: { cacheKey: `hotel:__hotel-snapshot-lookup-v1__:${snapshot}` } });
+      await db.providerResultCache.update({ where: { cacheKey: individualKey }, data: { searchContext: { ...strictSearch, [HOTEL_SNAPSHOT_CERTIFICATE_KEY]: false } } });
+      assert.equal(await getProviderResult("hotel", first.id), null);
+      assert.equal(await getProviderResultWithContext("hotel", first.id), null);
+    });
     await t.test("snapshot-only PostgreSQL readers preserve details/context and atomic lookup publication", async () => {
       const snapshot = randomUUID();
       const deferredSearch = { ...search, destinationId: "place:fixture", guests: 2, adults: 1, children: 1 };
@@ -112,7 +235,7 @@ test("PostgreSQL persists every batched offer, duplicate update and complete coh
       const failedSnapshot = randomUUID();
       const failed = { ...deferred, id: `kayak-sandbox:${failedSnapshot}:failed`, propertyGroupId: `${failedSnapshot}:hotel` };
       try {
-        assert.equal(await rememberHotelSearchCohort([failed], deferredSearch), false);
+        await assert.rejects(rememberHotelSearchCohort([failed], deferredSearch), HotelSnapshotPublicationError);
         assert.equal(await db.providerResultCache.count({ where: { resultId: { endsWith: ":snapshot:" + failedSnapshot } } }), 0,
           "a rejected lookup must roll back its same-statement complete manifest");
         assert.equal(await db.providerResultCache.findUnique({ where: { cacheKey: `hotel:__hotel-snapshot-lookup-v1__:${failedSnapshot}` } }), null);
@@ -242,5 +365,37 @@ test("a representative complete hotel cohort supports exact cold details while d
       await db.$executeRawUnsafe('DROP FUNCTION reject_deferred_individual()');
       await db.$executeRawUnsafe('DROP SEQUENCE deferred_individual_attempts');
     }
+    // Separate setup from the runtime measurement: populate an already-existing
+    // legacy cohort, then certify it through the actual bounded publication path.
+    await new Promise(resolve => setTimeout(resolve, 5100));
+    const upgradeSnapshot = randomUUID(), upgradePrefix = `kayak-sandbox:${upgradeSnapshot}:`;
+    const upgradeSearch = { ...search, destination: "Mission synthetic legacy upgrade fixture" };
+    const upgrade = results.map((row, index) => ({ ...row, id: upgradePrefix + index, propertyGroupId: `${upgradeSnapshot}:property-${Math.floor(index / 4)}` }));
+    for (let offset = 0; offset < upgrade.length; offset += 100) await db.providerResultCache.createMany({ data: upgrade.slice(offset, offset + 100).map(row => ({
+      cacheKey: "hotel:" + row.id, vertical: "hotel", resultId: row.id,
+      normalizedResult: row as unknown as Prisma.InputJsonValue, searchContext: upgradeSearch,
+      expiresAt: new Date(Date.now() + 30 * 60_000), updatedAt: new Date(),
+    })) });
+    const publicationStarted = performance.now();
+    assert.equal(await rememberHotelSearchCohort(upgrade, upgradeSearch), true);
+    const publicationMs = performance.now() - publicationStarted;
+    const marked = await db.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS count FROM "ProviderResultCache"
+      WHERE "vertical" = 'hotel' AND "resultId" LIKE ${upgradePrefix + "%"}
+        AND jsonb_typeof("searchContext") = 'object' AND "searchContext" ->> ${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text = ${HOTEL_SNAPSHOT_CERTIFICATE}::text`;
+    assert.equal(marked[0].count, upgrade.length);
+    const plans = await db.$queryRaw<Array<{ "QUERY PLAN": Array<Record<string, unknown>> }>>`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+      UPDATE "ProviderResultCache" SET "updatedAt" = "updatedAt"
+      WHERE "vertical" = 'hotel' AND "resultId" LIKE ${upgradePrefix + "%"}
+        AND NOT COALESCE(jsonb_typeof("searchContext") = 'object' AND "searchContext" ? ${HOTEL_SNAPSHOT_CERTIFICATE_KEY}::text, false)`;
+    const plan = plans[0]["QUERY PLAN"][0]; const nodes: string[] = [];
+    const visit = (node: unknown) => { if (!node || typeof node !== "object") return;
+      const value = node as Record<string, unknown>; if (typeof value["Node Type"] === "string") nodes.push(value["Node Type"]);
+      if (Array.isArray(value.Plans)) value.Plans.forEach(visit);
+    };
+    visit(plan.Plan);
+    assert.equal(typeof plan["Execution Time"], "number");
+    assert.ok(nodes.includes("ModifyTable"));
+    console.info("[hotel-snapshot:legacy-upgrade-profile]", JSON.stringify({ synthetic: true, postgres: 18, rows: upgrade.length,
+      publicationMs, alreadyMarkedScanMs: plan["Execution Time"], planNodes: nodes, scope: "Isolated CI fixture; not Render latency or a supplier load test" }));
   } finally { await db.$disconnect(); }
 });

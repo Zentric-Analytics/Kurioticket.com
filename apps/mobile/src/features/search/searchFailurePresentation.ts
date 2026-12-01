@@ -1,6 +1,16 @@
 import { searchLifecycle } from "../../../../../src/shared/search/lifecycle";
 type Product = "flight" | "hotel" | "car";
 
+export const hotelDestinationReselectionMessage = "Choose the destination again from the suggestions in Edit search. Your dates and guests can stay the same.";
+/** Only the server's fixed local-selection code enables this recovery action. */
+export function hotelSearchRequiresDestinationReselection(failure: { status?: number; details?: unknown } | undefined) {
+  try {
+    const details = failure?.details;
+    return failure?.status === 422 && details !== null && typeof details === "object" && !Array.isArray(details)
+      && "code" in details && details.code === "LOCATION_RESOLUTION_FAILED";
+  } catch { return false; }
+}
+
 /** Never render upstream warning or error text, including from an older API. */
 export function searchUnavailableMessage(product: Product) {
   const name = product === "flight" ? "Flight" : product === "hotel" ? "Hotel" : "Car";
