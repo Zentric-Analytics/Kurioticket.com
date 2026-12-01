@@ -52,6 +52,38 @@ test("independent calls reflect changed destination, rates and mutated source te
   assert.ok(second.roomTypes.some(option => option.value === "provider-room:single room"));
 });
 
+test("repeated-rate facets avoid repeated label cleanup and matching without dropping counts", t => {
+  const counts = { replace: 0, includes: 0, join: 0, test: 0 };
+  const replace = String.prototype.replace, includes = String.prototype.includes, join = Array.prototype.join;
+  t.mock.method(String.prototype, "replace", function (this: string, ...args: Parameters<typeof replace>) {
+    counts.replace++; return replace.apply(this, args);
+  });
+  t.mock.method(String.prototype, "includes", function (this: string, ...args: Parameters<typeof includes>) {
+    counts.includes++; return includes.apply(this, args);
+  });
+  Array.prototype.join = function (this: unknown[], separator?: string) {
+    counts.join++; return join.call(this, separator);
+  };
+  t.after(() => { Array.prototype.join = join; });
+  const regexTest = RegExp.prototype.test;
+  t.mock.method(RegExp.prototype, "test", function (this: RegExp, value: string) {
+    counts.test++; return regexTest.call(this, value);
+  });
+  const small = buildHotelFilterOptions(Array.from({ length: 8 }, (_, index) => rate(index)), "İstanbul", { USD: 1, EUR: 0.8 });
+  const smallWork = { ...counts }; counts.replace = counts.includes = counts.join = counts.test = 0;
+  const size = 10204;
+  const large = buildHotelFilterOptions(Array.from({ length: size }, (_, index) => rate(index)), "İstanbul", { USD: 1, EUR: 0.8 });
+  const largeWork = { ...counts };
+  t.diagnostic(JSON.stringify({ smallWork, largeWork }));
+  assert.ok(largeWork.replace <= smallWork.replace + 128, "cleanup should follow distinct text within the admission budget");
+  assert.ok(largeWork.includes <= smallWork.includes + 128, "term matching should follow distinct text within the admission budget");
+  assert.ok(largeWork.test <= smallWork.test + 128, "facility exclusion should follow distinct normalized labels within the admission budget");
+  assert.ok(largeWork.join <= size * 2, "assemble each meals/cancellation text at most once per rate");
+  for (const group of ["areas", "propertyTypes", "roomTypes", "bedTypes", "meals", "cancellationPolicies", "facilities", "travellerFeatures", "accessibility"] as const) {
+    assert.deepEqual(large[group], small[group].map(option => ({ ...option, count: option.count * size / 8 })), group);
+  }
+});
+
 test("high-cardinality inputs retain late options and exact filtering beyond lookup admission", () => {
   const hotels = Array.from({ length: 4098 }, (_, index) => ({
     ...rate(index), name: `Distinct Hotel ${index}`, neighbourhood: `District ${index} – İstanbul`,
@@ -69,4 +101,16 @@ test("high-cardinality inputs retain late options and exact filtering beyond loo
     assert.equal(option?.label, label); assert.equal(option?.count, 1);
     assert.deepEqual(filterHotels(hotels, { ...emptyHotelFilters(), roomTypes: [value] }, options).map(item => item.id), [hotels[index].id]);
   }
+});
+
+test("mixed structured and fallback facets preserve first labels and per-rate facility deduplication", () => {
+  const structured = { ...rate(0), catalogueProfile: { propertyType: " hOtEl ", room: { name: "Double Room", bedConfiguration: "Queen bed" }, travellerFeatures: [" FAMILY friendly ", "family friendly"], accessibilityFeatures: [], amenities: [] }, amenities: ["Rooftop TERRACE", "rooftop terrace", "Wi-Fi", "Free Wi-Fi"] } as HotelResult;
+  const fallback = { ...rate(1), name: "Hotel", catalogueProfile: undefined, amenities: ["ROOFTOP TERRACE", "Wi-Fi"] };
+  const options = buildHotelFilterOptions([structured, fallback], "İstanbul", { USD: 1 });
+  assert.deepEqual(options.propertyTypes.find(option => option.value === "hotel"), { value: "hotel", label: "hOtEl", count: 2 });
+  assert.deepEqual(options.facilities.find(option => option.value === "generic-rooftop terrace"), { value: "generic-rooftop terrace", label: "rooftop terrace", count: 2 });
+  assert.equal(options.facilities.find(option => option.value === "wifi")?.count, 2);
+  const reversed = buildHotelFilterOptions([fallback, structured], "İstanbul", { USD: 1 });
+  assert.equal(reversed.propertyTypes.find(option => option.value === "hotel")?.label, "Hotel");
+  assert.equal(reversed.facilities.find(option => option.value === "generic-rooftop terrace")?.label, "ROOFTOP TERRACE");
 });
