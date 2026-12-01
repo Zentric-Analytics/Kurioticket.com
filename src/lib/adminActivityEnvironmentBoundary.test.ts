@@ -46,7 +46,7 @@ test("Activity summary counts filter-wide records instead of paginated timeline 
   assert.match(reader, /countTrackedSearchJourneys\(tx, \{/);
   assert.match(reader, /\}, stages, filters\.q\)/);
   assert.match(journeyReader, /SELECT count\(DISTINCT "searchHistoryId"\) AS "total" FROM eligible_events/);
-  assert.match(reader, /AND: \[validEvents, \{ type: \{ in: \[/);
+  assert.match(journeyReader, /WHERE "searchHistoryId" IS NOT NULL AND "type" IN/);
   assert.match(reader, /Prisma\.TransactionIsolationLevel\.RepeatableRead/);
   assert.match(reader, /canonicalForVisitor\(visitorId\)/);
   assert.match(reader, /visitorIds\.map\(visitorId => canonicalForVisitor\(visitorId\)\)/);

@@ -275,7 +275,7 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
             && visitor.identityLinks.every((link: Row) => link.userId === scope.userId)
           : event.journey.visitorId === scope.visitorId && visitor.currentUserId === null && visitor.identityLinks.length === 0;
         return eligible && visitor.consentStatus === "GRANTED" && visitor.trackingDisabledAt === null
-          && search?.id === event.searchHistoryId && search.countAsSearch && search.visitorId === event.journey.visitorId
+          && search && search.id === event.searchHistoryId && search.countAsSearch && search.visitorId === event.journey.visitorId
           && (search.userId === null || search.userId === scope.userId)
           && (!event.product || event.product === search.type)
           && event.metadata.environment === scope.environment && search.query.environment === scope.environment
