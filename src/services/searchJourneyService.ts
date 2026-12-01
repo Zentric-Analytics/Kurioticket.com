@@ -120,6 +120,116 @@ async function enrichRecordedSearchCountry(
   }
 }
 
+/**
+ * Only a later, server-attributed native guest search can justify a bounded
+ * correction to one earlier unknown search on the exact same signed operational
+ * session. This is transport correlation, NOT device attestation or user identity.
+ */
+export function verifiedNativeGuestSessionEvidence(input: Pick<SearchHistoryInput, "userId" | "visitorId" | "applicationSource" | "query">,
+  environment: string = getPublicEnvironment()) {
+  if (environment !== "staging" || input.userId || input.visitorId
+    || (input.applicationSource !== "ANDROID" && input.applicationSource !== "IOS")) return null;
+  const sessionId = input.query.operationalSessionId;
+  const expiryMs = input.query.operationalSessionExpiresAtMs;
+  const ipAddress = recordedSearchNetwork(input.query).ipAddress;
+  if (typeof sessionId !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
+    || typeof expiryMs !== "number" || !Number.isSafeInteger(expiryMs)
+    || !ipAddress) return null;
+  return { source: input.applicationSource, sessionId, expiryMs, ipAddress };
+}
+
+/**
+ * An Android progressive hotel search can initially be written as UNKNOWN and
+ * later continue under the same request ID with verified signed continuity.
+ * Keep original owner/network/search evidence; upgrade the *source only*.
+ */
+export function promoteSameProgressiveNativeSource(
+  original: Record<string, unknown>, input: SearchHistoryInput, environment: string = getPublicEnvironment(),
+) {
+  const evidence = verifiedNativeGuestSessionEvidence(input, environment);
+  if (!evidence || original.environment !== "staging" || original.applicationSource !== "UNKNOWN"
+    || original.operationalSessionId !== evidence.sessionId
+    || original.operationalSessionExpiresAtMs !== evidence.expiryMs
+    || recordedSearchNetwork(original).ipAddress !== evidence.ipAddress
+    || original.historicalSearchReconciliation !== undefined) return original;
+  return { ...original, applicationSource: evidence.source,
+    historicalSearchReconciliation: {
+      version: "native-progressive-signed-continuity-v1",
+      originalApplicationSource: "UNKNOWN",
+      sourceEvidence: "SAME_REQUEST_LATER_SERVER_ATTRIBUTED_SIGNED_NATIVE_SESSION",
+      attributionConfidence: "CORRELATED_NOT_DEVICE_ATTESTED",
+      countingRule: "SAME_SEARCH_REQUEST_ID_NO_ADDITIONAL_ROWS",
+    },
+  };
+}
+
+async function reconcileEarlierNativeGuestSource(db: SearchJourneyDatabase, history: { id: string; requestId: string | null },
+  input: SearchHistoryInput) {
+  const evidence = verifiedNativeGuestSessionEvidence(input);
+  if (!history.requestId || !evidence) return;
+  const { source, sessionId, expiryMs, ipAddress } = evidence;
+  try {
+    // The canonical search has already committed. Never block, duplicate or
+    // change a search outcome if this optional reconciliation is unavailable.
+    const changed = await db.$transaction(tx => tx.$executeRaw`
+      WITH verified AS (
+        SELECT s.id, s."createdAt"
+        FROM "SearchHistory" s
+        WHERE s.id = ${history.id} AND s."requestId" = ${history.requestId}
+          AND s."userId" IS NULL AND s."visitorId" IS NULL
+          AND s.query->>'environment' = 'staging'
+          AND s.query->>'applicationSource' = ${source}
+          AND s.query->>'operationalSessionId' = ${sessionId}
+          AND s.query->>'operationalSessionExpiresAtMs' = ${String(expiryMs)}
+          AND s.query->'searchNetwork'->>'ipAddress' = ${ipAddress}
+          AND s."createdAt" < to_timestamp(${expiryMs}::double precision / 1000.0)
+      ),
+      eligible AS (
+        SELECT earlier.id
+        FROM "SearchHistory" earlier
+        JOIN verified v ON TRUE
+        WHERE earlier."userId" IS NULL AND earlier."visitorId" IS NULL
+          AND earlier."countAsSearch" = TRUE
+          AND earlier.query->>'environment' = 'staging'
+          AND earlier.query->>'applicationSource' = 'UNKNOWN'
+          AND earlier.query->>'operationalSessionId' = ${sessionId}
+          AND earlier.query->>'operationalSessionExpiresAtMs' = ${String(expiryMs)}
+          AND earlier.query->'searchNetwork'->>'ipAddress' = ${ipAddress}
+          AND NOT (earlier.query ? 'historicalSearchReconciliation')
+          AND earlier."createdAt" < v."createdAt"
+          AND earlier."createdAt" >= v."createdAt" - INTERVAL '30 minutes'
+          AND earlier."createdAt" >= to_timestamp(${expiryMs}::double precision / 1000.0)
+            - INTERVAL '30 minutes' - INTERVAL '2 seconds'
+          AND NOT EXISTS (
+            SELECT 1 FROM "SearchHistory" other
+            WHERE other."createdAt" >= v."createdAt" - INTERVAL '30 minutes'
+              AND other."createdAt" <= v."createdAt"
+              AND other.query->>'environment' = 'staging'
+              AND other.query->>'operationalSessionId' = ${sessionId}
+              AND other.query->>'applicationSource' IN ('WEB', 'IOS', 'ANDROID', 'BOT')
+              AND other.query->>'applicationSource' <> ${source}
+          )
+      )
+      UPDATE "SearchHistory" earlier
+      SET query = jsonb_set(earlier.query, '{applicationSource}', to_jsonb(${source}::text), true)
+        || jsonb_build_object('historicalSearchReconciliation', jsonb_build_object(
+          'version', 'native-guest-signed-continuity-v1',
+          'originalApplicationSource', 'UNKNOWN',
+          'sourceEvidence', 'SAME_SERVER_ISSUED_SESSION_EXPIRY_AND_TRUSTED_INGRESS_IP',
+          'verifiedLaterSearchId', ${history.id},
+          'attributionConfidence', 'CORRELATED_NOT_DEVICE_ATTESTED',
+          'countingRule', 'NO_SEARCH_ROWS_OR_COUNTS_CHANGED'
+        ))
+      WHERE earlier.id = (SELECT id FROM eligible WHERE (SELECT COUNT(*) FROM eligible) = 1)
+        AND earlier.query->>'applicationSource' = 'UNKNOWN'
+    `);
+    if (changed === 1) console.info("[search:platform-reconciliation] one earlier native guest search was reconciled");
+  } catch {
+    // Best-effort evidence maintenance must never reject a provider search.
+  }
+}
+
 type OwnedActivity = { visitorId: string | null; userId: string | null };
 function ownsActivity(activity: OwnedActivity, visitorId: string, userId: string | null) {
   return activity.visitorId === visitorId && (!activity.userId || activity.userId === userId);
@@ -299,11 +409,13 @@ export function createSearchJourneyService(
           // A completed failure also cannot be reopened by an earlier page.
           if (input.progressive && existing.status !== "SUCCESS"
             && !(existing.status === "FAILED" && input.completed === false)) {
+            const sourceAwareOriginal = input.type === "HOTEL"
+              ? promoteSameProgressiveNativeSource(original, input) : original;
             return tx.searchHistory.update({
               where: { id: existing.id },
               data: {
                 resultCount: Math.max(existing.resultCount, input.resultCount),
-                ...(input.type === "HOTEL" ? { query: advanceHotelResultAccounting(original, existing.resultCount, input.query, input.resultCount) as Prisma.InputJsonValue } : {}),
+                ...(input.type === "HOTEL" ? { query: advanceHotelResultAccounting(sourceAwareOriginal, existing.resultCount, input.query, input.resultCount) as Prisma.InputJsonValue } : {}),
                 latencyMs: Math.max(existing.latencyMs ?? 0, input.latencyMs),
                 status: input.completed === false ? "PARTIAL" : input.status,
               },
@@ -338,6 +450,7 @@ export function createSearchJourneyService(
         });
       }
       if (history) await enrichRecordedSearchCountry(db, history, countryLookup);
+      if (history) await reconcileEarlierNativeGuestSource(db, history, input);
       return history ? { id: history.id } : null;
     } catch {
       return null;
