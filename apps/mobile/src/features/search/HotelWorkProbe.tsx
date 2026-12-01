@@ -9,7 +9,7 @@ import { hotelWorkFixture } from "./hotelFilterWork.fixture";
 import { useHotelFilterOptions, type HotelOptionsWorkObservation } from "./useHotelFilterOptions";
 import { createHotelWorkProbeController, type HotelProbeState } from "./hotelWorkProbeController";
 
-function eligible() {
+export function isHotelWorkProbeEnvironment() {
   try {
     const environment = getRuntimeEnvironment();
     return Platform.OS === "android" && Updates.channel === "preview" && environment.variant === "preview"
@@ -52,6 +52,10 @@ function ProbeWork({ run, supersede, observe, complete }: {
 
 /** Parent requires a server-returned ADMIN profile; every Run checks again. */
 export function HotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
+  return isHotelWorkProbeEnvironment() ? <PrivateHotelWorkProbe expectedUserId={expectedUserId} /> : null;
+}
+
+function PrivateHotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
   const [state, setState] = useState<HotelProbeState>({ phase: "idle", runId: 0, count: 3710 });
   const [events, setEvents] = useState<readonly HotelOptionsWorkObservation[]>([]);
   const [capped, setCapped] = useState(false);
@@ -62,7 +66,7 @@ export function HotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
   const budget = useRef({ runId: 0, ordinary: 0, terminals: new Set<number>(), jobs: new Set<number>() });
   useEffect(() => {
     mounted.current = true;
-    const owned = createHotelWorkProbeController({ eligible,
+    const owned = createHotelWorkProbeController({ eligible: isHotelWorkProbeEnvironment,
       foreground: () => AppState.currentState === "active", revision: getSessionRevision,
       readOwner: async () => { const session = await readSession(); return session?.user.id === expectedUserId ? { id: session.user.id, token: session.token } : null; },
       authorize: async (owner, signal) => {
@@ -113,7 +117,7 @@ export function HotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
     setSupersede(continuation);
     void controller.current.start(count);
   };
-  if (!eligible()) return null;
+  if (!isHotelWorkProbeEnvironment()) return null;
   const running = state.phase === "authorizing" || state.phase === "running";
   const last = events.at(-1);
   return <View style={{ padding: 16, gap: 10 }}>

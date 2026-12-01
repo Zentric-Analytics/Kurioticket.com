@@ -12,7 +12,7 @@ import { authApi } from "../auth/authApi";
 import { FlowIcon } from "../flow/FlowIcon";
 import { flowColors } from "../flow/flowStyles";
 import { AppVersionFooter } from "./AppVersionFooter";
-import { HotelWorkProbe } from "../search/HotelWorkProbe";
+import { HotelWorkProbe, isHotelWorkProbeEnvironment } from "../search/HotelWorkProbe";
 import { ProfileCardSection } from "./ProfileCardSection";
 import { authenticatedProfileSections, profileFirstName } from "./profileModel";
 import { subscribeUnreadCountChanged } from "../notifications/notificationUnreadRefresh";
@@ -61,11 +61,12 @@ export function AuthenticatedProfileScreen() {
         const authoritativeName = profile?.fullName?.trim() || null;
         setName(authoritativeName);
         setEmail(user.email || session.user.email || null);
-        void readSession().then(current => {
+        if (user.role === "ADMIN" && isHotelWorkProbeEnvironment()) void readSession().then(current => {
           if (roleGeneration === adminGeneration.current && current?.token === session.token && current.user.id === user.id) {
             setAdminOwner(user.role === "ADMIN" ? user.id : null);
           }
         }).catch(() => undefined);
+        else setAdminOwner(null);
         void writeProfileName(userId, authoritativeName).catch(() => undefined);
       }).catch(() => undefined);
     }).catch(() => {
