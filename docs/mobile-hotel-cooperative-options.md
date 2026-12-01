@@ -10,7 +10,7 @@ The runner owns one timer callback, observes an 8ms slice target and a 2,048-uni
 
 Results, destination, actual search attempt/retry, FX snapshot and locale identify a calculation generation. Input arrays/rows and exchange-rate records must remain immutable. The screen publishes fresh accepted arrays; progressive merges replace array snapshots and rate objects rather than mutating earlier snapshots. Current sorting copies its input; display-price helpers read rows. No render-time deep clone is introduced.
 
-Inventory, current price evaluation and transport status are independent of facet readiness. Selected price predicates use current FX immediately. Pending/error sheets show explicit status, retain Close/Reset, and offer local-only retry. Pending facets are never empty inventory or zero-valued price bounds. Quick drafts reset on generation/FX changes. Generation-tagged reducer actions reject old queued Apply updates during React transition rebasing; ordinary same-generation Apply survives urgent sheet dismissal. Context-free Clear remains available.
+Inventory, current price evaluation and transport status are independent of facet readiness. Selected price predicates use current FX immediately. Pending/error sheets show explicit status, retain Close/Reset, and offer local-only retry. Pending facets are never empty inventory or zero-valued price bounds. Facet-dependent quick drafts reset on generation/FX changes. The independent sort draft survives those updates and does not retain an obsolete facet generation. Generation-tagged reducer actions reject old queued Apply updates during React transition rebasing; ordinary same-generation Apply survives urgent sheet dismissal. Context-free Clear remains available.
 
 ## Rollout control
 
