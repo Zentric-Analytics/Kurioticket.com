@@ -126,7 +126,10 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /aria-label="View search records by platform: 55 total"/);
     assert.match(overview, /aria-label="View search records by performance: 55 total"/);
     assert.match(overview, /aria-label="View provider handoffs: 9 recorded"/);
-    assert.equal((overview.match(/View details/g) || []).length, 1);
+    assert.equal((overview.match(/View details/g) || []).length, 2);
+    assert.match(overview, /aria-label="View Provider Handoffs details"/);
+    assert.ok(overview.indexOf(">Provider Handoffs</h3>") < overview.indexOf('aria-label="View Provider Handoffs details"'));
+    assert.ok(overview.indexOf('aria-label="View Provider Handoffs details"') < overview.indexOf('aria-label="View provider handoffs: 9 recorded"'));
     assert.match(overview, /View details/);
     assert.doesNotMatch(overview, /View Search Activity →/);
     assert.doesNotMatch(overview, /Separate from website presence/);
@@ -143,10 +146,13 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(overview, /min-h-\[72px\]|bg-slate-50 p-3/);
     const links = Array.from(overview.matchAll(/href="([^"]+)"/g), ([, href]) =>
         new URL(href.replaceAll("&amp;", "&"), "https://example.invalid"));
-    assert.equal(links.length, 9);
-    const handoffLink = links.pop()!;
-    assert.equal(handoffLink.pathname, "/admin/redirects");
-    assert.deepEqual(Object.fromEntries(handoffLink.searchParams), { from: fixture.window.from, to: fixture.window.to });
+    assert.equal(links.length, 10);
+    const handoffLinks = links.splice(-2);
+    for (const handoffLink of handoffLinks) {
+        assert.equal(handoffLink.pathname, "/admin/redirects");
+        assert.deepEqual(Object.fromEntries(handoffLink.searchParams), { from: fixture.window.from, to: fixture.window.to });
+    }
+    assert.equal(handoffLinks[0].href, handoffLinks[1].href);
     for (const url of links) {
         assert.equal(url.pathname, "/admin/searches/activity");
         assert.equal(url.searchParams.get("range"), "custom");
@@ -155,7 +161,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     }
     assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", null]);
     assert.ok(links.every(url => !url.searchParams.has("tab")));
-    assert.equal((overview.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).length, 9);
+    assert.equal((overview.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).length, 10);
     assert.doesNotMatch(overview, /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<a\b/);
 
     const missing = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance: null, handoffs: null }));
@@ -173,9 +179,11 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(missingPerformance, /data-donut-segment="Successful"|data-trend-category="SUCCESS"/);
     const missingHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: null }));
     assert.match(missingHandoffs, /Provider handoffs are unavailable/);
+    assert.match(missingHandoffs, /aria-label="View Provider Handoffs details"/);
     assert.doesNotMatch(missingHandoffs, /data-donut-segment="Flights"|data-trend-category="FLIGHT"/);
     const zeroHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: { total: 0, flights: 0, hotels: 0, cars: 0 }, trends: { ...trends, handoffs: { FLIGHT: cumulativeFixture(0), HOTEL: cumulativeFixture(0), CAR: cumulativeFixture(0) } } }));
     assert.match(zeroHandoffs, /aria-label="View provider handoffs: 0 recorded"/);
+    assert.match(zeroHandoffs, /aria-label="View Provider Handoffs details"/);
     assert.doesNotMatch(zeroHandoffs, /data-donut-segment="Flights"/);
     assert.match(zeroHandoffs, /data-trend-category="FLIGHT" data-trend-final="0"/);
     const mismatched = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs, trends: { ...trends, environment: data.environment === "staging" ? "production" : "staging" } }));
