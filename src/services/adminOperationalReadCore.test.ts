@@ -758,7 +758,7 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
     price: null, currency: "USD", sourcePage: "/flight_details",
     destinationUrl: "https://affiliates.kayak.com/private?token=secret",
     metadata: { environment: "staging", operationalSessionId: operationalSession, requestId: originalSearchRequest },
-    createdAt, journeyEvents: [],
+    createdAt, journeyEvents: [{ searchHistoryId: "contradictory-raw-search" }],
   };
   let listQuery: { sql: string; values: unknown[] } | undefined;
   let detailQuery: { sql: string; values: unknown[] } | undefined;
@@ -778,11 +778,15 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
         return [{ searchHistoryId: searchId }];
       },
       redirectLog: {
-        findMany: async (options: { where: { id: { in: string[] }; metadata: unknown } }) => {
+        findMany: async (options: { where: { id: { in: string[] }; metadata: unknown }; select: object }) => {
           assert.deepEqual(options.where.id.in, [redirectId], "only the current page is materialized");
+          assert.equal(Object.hasOwn(options.select, "journeyEvents"), false);
           return [handoff];
         },
-        findFirst: async () => handoff,
+        findFirst: async ({ select }: { select: object }) => {
+          assert.equal(Object.hasOwn(select, "journeyEvents"), false);
+          return handoff;
+        },
       },
     }) as never,
   });
@@ -820,21 +824,22 @@ test("unverified and withdrawn handoff visitors never gain fabricated identities
     price: null, currency: "USD", sourcePage: "/hotel_details",
     destinationUrl: "https://affiliates.kayak.com/book?secret=1",
     metadata: { environment: "staging", operationalSessionId: "not-a-verified-session" },
-    createdAt: new Date("2026-11-17T19:40:00.000Z"), journeyEvents: [],
+    createdAt: new Date("2026-11-17T19:40:00.000Z"),
+    journeyEvents: [{ searchHistoryId: "rejected-raw-search" }],
   };
   const { handoffDto } = __adminOperationalReadCoreTest;
-  const unknown = handoffDto(row as never, "staging");
+  const unknown = handoffDto(row as never, "staging", null);
   assert.equal(unknown.identity.kind, "unattributed");
-  assert.equal(unknown.searchCorrelation.kind, "unavailable");
+  assert.deepEqual(unknown.searchCorrelation, { kind: "unavailable", searchHistoryId: null });
   assert.equal(unknown.sourcePage, "/hotel_details");
   const realGuest = handoffDto({
     ...row, metadata: { environment: "staging", operationalSessionId: operationalSession },
-  } as never, "staging");
+  } as never, "staging", null);
   assert.equal(realGuest.identity.kind, "guest");
   assert.equal(realGuest.searchCorrelation.kind, "unavailable", "identity alone cannot prove a search link");
   const withdrawn = handoffDto({
     ...row, visitorId: "former-visitor", visitor: { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date() },
-  } as never, "staging");
+  } as never, "staging", null);
   assert.equal(withdrawn.identity.kind, "unattributed");
   assert.equal(withdrawn.identity.visitorId, null);
   const registered = handoffDto({ ...row, userId: "registered-account", sourcePage: "/hotels/details/private-reference?token=secret#account" } as never,

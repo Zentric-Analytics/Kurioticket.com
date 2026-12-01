@@ -65,7 +65,6 @@ const handoffSelect = {
   id: true, userId: true, visitorId: true, type: true, provider: true, route: true, price: true, currency: true,
   sourcePage: true, destinationUrl: true, metadata: true, createdAt: true,
   visitor: { select: recordedVisitorSelect },
-  journeyEvents: { where: { type: "PROVIDER_HANDOFF_STARTED", searchHistoryId: { not: null } }, select: { searchHistoryId: true }, take: 1 },
 } satisfies Prisma.RedirectLogSelect;
 type HandoffRow = Prisma.RedirectLogGetPayload<{ select: typeof handoffSelect }>;
 
@@ -631,8 +630,7 @@ function searchActivityDetailDto(search: AdminSearchActivityRead & SearchDetailF
   };
 }
 
-function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSearchId: string | null = null, activityInCurrentEnvironment = false): AdminHandoffRead {
-  const searchHistoryId = row.journeyEvents[0]?.searchHistoryId ?? verifiedSearchId;
+function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSearchId: string | null, activityInCurrentEnvironment = false): AdminHandoffRead {
   const webPlatform = recordedOperationalWebPlatform(row.metadata);
   return {
     id: row.id,
@@ -647,7 +645,7 @@ function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSea
     sourcePage: providerHandoffSourcePage(row.type, row.sourcePage) ?? null,
     destinationDomain: safeDomain(row.destinationUrl),
     environment,
-    searchCorrelation: { kind: searchHistoryId ? "exact" : "unavailable", searchHistoryId },
+    searchCorrelation: { kind: verifiedSearchId ? "exact" : "unavailable", searchHistoryId: verifiedSearchId },
     createdAt: row.createdAt.toISOString(),
   };
 }

@@ -594,6 +594,10 @@ test("referral totals and paginated details agree for Essential, consented and c
 
   const handoffs = createAdminOperationalReadService({ authorize: async () => true, database: () => db, environment: () => "staging" });
   const filters = { environment: "staging", from: start.toISOString(), to: end.toISOString(), limit: "1" };
+  const links = new Map([
+    [exactGuest.id, guestSearch.id], [exactRegistered.id, registeredSearch.id],
+    [exactConsented.id, consentedSearch.id], [exactAfterSignIn.id, consentedSearch.id],
+  ]);
   async function ids(correlation: "exact" | "unavailable", additionalFilters: Record<string, string> = {}) {
     const params = new URLSearchParams({ ...filters, ...additionalFilters, correlation });
     const records: string[] = [];
@@ -602,9 +606,11 @@ test("referral totals and paginated details agree for Essential, consented and c
       assert.equal(page.status, "ok");
       if (page.status !== "ok") return records;
       for (const item of page.data.items) {
+        const expectedCorrelation = { kind: correlation, searchHistoryId: links.get(item.id) ?? null };
+        assert.deepEqual(item.searchCorrelation, expectedCorrelation);
         const detail = await handoffs.handoffs.detail(item.id, new URLSearchParams({ environment: filters.environment }));
         assert.equal(detail.status, "ok");
-        if (detail.status === "ok") assert.deepEqual(detail.data.searchCorrelation, item.searchCorrelation);
+        if (detail.status === "ok") assert.deepEqual(detail.data.searchCorrelation, expectedCorrelation);
         records.push(item.id);
       }
       if (!page.data.nextCursor) return records;
