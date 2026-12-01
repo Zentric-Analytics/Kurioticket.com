@@ -15,6 +15,7 @@ import { AdminFullActivityWorkspace, FULL_ACTIVITY_CATEGORIES } from "@/componen
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminUnifiedActivityList } from "@/components/admin/AdminUnifiedActivityList";
 import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivity";
+import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
 import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
 
@@ -69,7 +70,10 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   return <AdminFullActivityWorkspace backHref={back} title={data.title}
     identityType={operational ? "Essential operational activity" : data.source === "visitor" ? "Consented guest" : "Registered account"}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
-    identityDetails={kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}
+    identityDetails={<div className="mt-1.5 space-y-1">
+      <AdminIdentityReference kind={kind} id={id} />
+      {kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}
+    </div>}
     journeyAction={filters.tab === "access" ? {label:"View access history",href:accessHref}
       : filters.tab === "pages" ? (!operational && filters.interface !== "admin" ? {label:"View page history",href:pagesHref} : undefined)
       : !operational ? {label:"View journey history",href:journeysHref} : undefined}

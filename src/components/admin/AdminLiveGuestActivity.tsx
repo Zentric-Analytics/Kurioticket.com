@@ -12,6 +12,7 @@ import { AdminCustomerActivityWorkspace } from "./AdminCustomerActivityWorkspace
 import { AdminFullActivityWorkspace, FULL_ACTIVITY_CATEGORIES } from "./AdminFullActivityWorkspace";
 import { AdminUnifiedActivityList, type AccessPreview } from "./AdminUnifiedActivityList";
 import { AdminActivityAccessSummary } from "./AdminActivityAccessSummary";
+import { AdminIdentityReference } from "./AdminIdentityReference";
 import { adminUsersActivityReturn, safeAdminUsersReturnHref } from "@/lib/adminUsersNavigation";
 import { activityHref } from "@/lib/adminIdentityActivity";
 
@@ -46,7 +47,7 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
   if (recordedHref) redirect(recordedHref);
   const platforms = row?.platforms.map(platform => platformNames[platform]).join(" · ");
   const access: AccessPreview | null = row ? {
-    at: new Date(row.lastSeenAt), label: "Latest verified access",
+    at: new Date(row.lastSeenAt), label: "Latest live observation",
     detail: [platforms, row.liveAccess?.deviceLabel, row.liveAccess?.os, row.liveAccess?.browser].filter(Boolean).join(" · "),
   } : null;
 
@@ -62,7 +63,10 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
     const historyUnavailable = "Recorded history is unavailable for this temporary guest session.";
     return <AdminFullActivityWorkspace backHref={overviewHref} title="Guest session" coverage="live"
       identityType={row ? "Live session" : "Unavailable"} prefetch={false}
-      identityDetails={row && valid ? <p data-testid="live-guest-location" className="mt-1 text-[12px] text-[#475569]">Current location: {row.locationLabel ?? "Unavailable"}</p> : null}
+      identityDetails={row && valid ? <div className="mt-1 space-y-1">
+        <AdminIdentityReference kind="guest" id={null} />
+        <p data-testid="live-guest-location" className="text-[12px] text-[#475569]">Current location: {row.locationLabel ?? "Unavailable"}</p>
+      </div> : null}
       journeyAction={{label:"View journey history",unavailableReason:historyUnavailable}}
       filters={{timeZone,now:now.toISOString(),path:path + "/all",directory:directory ?? "",usersReturn:usersReturn ?? undefined,
         initial:{tab:active,q:"",product:"all",stage:"all",order:"newest",from:"",to:"",range:"all"},
@@ -82,8 +86,10 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
   return <AdminCustomerActivityWorkspace backHref={origin.href} backLabel={origin.label} title="Guest session" coverage="live"
     badge={row ? "Live session" : "Unavailable"} avatar="G" firstLabel="First observed"
     firstSeenAt={row?.liveAccess ? new Date(row.liveAccess.firstSeenAt) : null}
+    firstSeenUnavailableReason="No verified first-access observation is available for this live session."
     lastSeenAt={row ? new Date(row.lastSeenAt) : null} lastSeenAvailable={Boolean(row)}
     eventCount={null} summary={null} timeZone={timeZone} periodLabel="History unavailable"
+    identityDetails={row ? <div className="mt-1.5"><AdminIdentityReference kind="guest" id={null} /></div> : null}
     accessContext={row ? <AdminActivityAccessSummary access={access} timeZone={timeZone}
       location={<p data-testid="live-guest-location" className="text-[12px] text-[#64748B]">Current location: {row.locationLabel ?? "Unavailable"}</p>}/> : null}>
     {!row ? <p role="status" className="text-[13px] text-[#64748B]">{unavailable}</p> : null}

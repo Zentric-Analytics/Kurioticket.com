@@ -1,7 +1,5 @@
 "use client";
 
-import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
-
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -45,7 +43,6 @@ export function FlightDetailsClient({ id }: { id: string }) {
 }
 
 export function FlightDetailsExperience({ id, mode = "standalone", backHref, primaryAction, providerError = "", onFlightLoaded }: { id: string | null; mode?: "standalone" | "guided"; backHref?: string; primaryAction: FlightDetailsPrimaryAction; providerError?: string; onFlightLoaded?: (flight: PublicFlightResult | null, resultReceivedAt: number | null) => void }) {
-  const journeyEvents = useJourneyEvents();
   const { selectedOption } = useRegion();
   const { locale, t } = useLocale();
   const currencyRates = useCurrencyRates();
@@ -135,7 +132,6 @@ export function FlightDetailsExperience({ id, mode = "standalone", backHref, pri
   const activateFlight = () => {
     if (actionDisabled) return;
     if (primaryAction.kind === "provider") {
-      journeyEvents.offerSelected("flight", flight.id, flight.provider);
       primaryAction.onActivate();
     } else if (resultReceivedAt !== null) primaryAction.onActivate(flight, resultReceivedAt);
   };

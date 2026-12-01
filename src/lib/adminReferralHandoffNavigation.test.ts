@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handoffDetailHref, handoffReturnHref, referralHandoffHref, referralUnlinkedRecordsParams } from "./adminReferralHandoffNavigation";
+import { handoffDetailHref, handoffReturnHref, referralHandoffDetailHref, referralHandoffHref, referralHandoffRecordsState, referralHandoffReturnHref, referralReportingAsOf, referralUnlinkedRecordsParams } from "./adminReferralHandoffNavigation";
 
 const from = "2026-10-22T00:00:00.000Z";
 const to = "2026-11-03T12:00:00.000Z";
@@ -84,4 +84,46 @@ test("Providers inline filters and pagination retain the unlinked correlation re
   assert.equal(params.get("correlation"), "unavailable");
   assert.equal(params.get("from"), from);
   assert.equal(params.get("to"), to);
+});
+
+test("dedicated detail returns to the originating Attribution route with its original reporting and paging context", () => {
+  const state = {
+    provider: "KAYAK sandbox", product: "HOTEL" as const, cursor: "third_page_cursor",
+    previousCursors: [null, "second_page_cursor"], page: 3,
+  };
+  for (const embedded of [true, false]) {
+    const detail = new URL(referralHandoffDetailHref({
+      id: "handoff_123", environment: "staging", embedded, asOf: to,
+      period: embedded ? "today" : "rolling", days: 7, state,
+    }), "https://example.test");
+    assert.equal(detail.pathname, "/admin/redirects/handoff_123");
+    assert.equal(detail.searchParams.get("environment"), "staging");
+    const href = referralHandoffReturnHref(Object.fromEntries(detail.searchParams), new Date("2026-11-04T20:00:00.000Z"));
+    assert.ok(href);
+    const returned = new URL(href, "https://example.test");
+    const raw = Object.fromEntries(returned.searchParams);
+    assert.equal(returned.pathname, embedded ? "/admin/providers" : "/admin/referral-attribution");
+    assert.equal(returned.hash, "#unlinked-handoffs");
+    assert.equal(raw.view, embedded ? "attribution" : undefined);
+    assert.equal(raw.period, embedded ? "today" : undefined);
+    assert.equal(raw.days, embedded ? undefined : "7");
+    assert.equal(raw.asOf, to);
+    assert.equal(raw.environment, undefined);
+    assert.deepEqual(referralHandoffRecordsState(raw), state);
+  }
+});
+
+test("return navigation validates route, period, timestamp and list context", () => {
+  const now = new Date("2026-11-04T00:00:00.000Z");
+  const scope = { asOf: to, period: "today" };
+  assert.equal(referralHandoffReturnHref({ ...scope, origin: "//another.example" }, now), null);
+  const embedded = { ...scope, origin: "providers-attribution" };
+  assert.equal(referralHandoffReturnHref({ ...embedded, days: "7" }, now), null);
+  assert.equal(referralHandoffReturnHref({ ...embedded, asOf: "2026-11-05T00:00:00.000Z" }, now), null);
+  assert.equal(referralReportingAsOf({ asOf: ["2026-11-01T00:00:00.000Z", to] }, now), undefined);
+  assert.equal(referralReportingAsOf({ asOf: "2026-02-30T12:00:00.000Z" }, now), undefined);
+  assert.equal(referralHandoffReturnHref({
+    ...embedded, returnTo: "https://another.example", recordProvider: "Bad\nname",
+    recordCursor: "//malformed", recordTrail: "first,second", recordProduct: "OTHER", recordPage: "42",
+  }, now), "/admin/providers?asOf=2026-11-03T12%3A00%3A00.000Z&period=today&view=attribution#unlinked-handoffs");
 });

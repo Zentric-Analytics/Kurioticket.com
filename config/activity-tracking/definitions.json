@@ -218,7 +218,9 @@
       "/admin/confirmed-trips/monitoring#trip-confirmations": "A legacy anchor scrolls to a section rendered with the entire Trip Monitoring page.",
       "/admin/confirmed-trips/monitoring#confirmation-delivery-health": "A legacy anchor scrolls to inline delivery health. Deliberately opening the separate alert disclosure has its own key.",
       "/admin/homepage-fares/diagnostics#refresh-diagnostics": "Refresh execution renders inline with Fare Diagnostics and has no independent open or selection control.",
-      "/admin/preview-testers#team-member-editor": "The Manage disclosure renders the editor and details together. The opening records the team-member-details key."
+      "/admin/preview-testers#team-member-editor": "The Manage disclosure renders the editor and details together. The opening records the team-member-details key.",
+      "/admin/providers#unlinked-handoff-details": "Historical inline handoff disclosure. Current details use the Provider Handoff Details page.",
+      "/admin/referral-attribution#unlinked-handoff-details": "Historical inline handoff disclosure. Current details use the Provider Handoff Details page."
     },
     "workspace": [
       "notifications",
@@ -404,6 +406,20 @@
     "apps/mobile/src/features/search/ApprovedResultsScreen.tsx#2722b241bd52a87e": { "definition": "customer.search-decision" },
     "apps/mobile/src/features/search/NativeCarResultOfferPicker.tsx#5ceba42ab401504b": { "definition": "customer.search-decision" },
     "apps/mobile/src/features/search/NativeCarResultOfferPicker.tsx#c14d815f493bef0d": { "definition": "customer.search-decision" },
+    "apps/mobile/src/features/search/NativeCarResultOfferPicker.tsx#ed99ca755b7d37f7": { "definition": "customer.provider-handoff" },
+    "apps/mobile/src/features/search/NativeCarResultOfferPicker.tsx#fd224b578175cab7": { "definition": "customer.provider-handoff" },
+    "apps/mobile/src/features/search/HotelDetailsScreen.tsx#73de38e5dd5e9b1b": { "definition": "customer.search-decision" },
+    "src/app/admin/journeys/[id]/page.tsx#ef53a4232a74e12a": { "definition": "admin.navigation-proposed" },
+    "src/app/admin/users/[kind]/[id]/journeys/page.tsx#2e2cb03fa24a6340": { "definition": "admin.navigation-proposed" },
+    "src/app/admin/users/[kind]/[id]/journeys/page.tsx#06652e781358257b": { "definition": "admin.navigation-proposed" },
+    "src/app/admin/users/[kind]/[id]/journeys/page.tsx#cbd234d2a5a834ef": { "definition": "admin.navigation-proposed" },
+    "src/components/admin/AdminIdentityReference.tsx#fdfed9e812f69a25": { "definition": "admin.navigation-proposed" },
+    "src/components/admin/CopyIdentityId.tsx#5e99b03cf1374827": { "exclusion": "The clipboard copy stays local and collects no customer identifier or employee action." },
+    "src/components/admin/ReferralUnlinkedHandoffs.tsx#339e28ba7f77c11a": { "exclusion": "The provider filter updates the existing protected handoff query and excludes filter values from activity tracking." },
+    "src/components/admin/ReferralUnlinkedHandoffs.tsx#cdc3389f9b47f40a": { "exclusion": "The product filter updates the existing protected handoff query and excludes filter values from activity tracking." },
+    "src/components/admin/ReferralUnlinkedHandoffs.tsx#ca82b634e52a032a": { "definition": "admin.navigation-proposed" },
+    "src/components/admin/ReferralUnlinkedHandoffs.tsx#7b27ebb5686062d5": { "exclusion": "Previous page updates the existing protected list. Cursor and filters remain outside activity tracking." },
+    "src/components/admin/ReferralUnlinkedHandoffs.tsx#5e1b9df99c301e4f": { "exclusion": "Next page updates the existing protected list. Cursor and filters remain outside activity tracking." },
     "src/components/admin/AdminUnifiedActivityList.tsx#1cb6cb631e4f01ee": {
       "definition": "admin.navigation-proposed"
     },

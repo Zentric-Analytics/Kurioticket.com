@@ -131,7 +131,7 @@ export function activityOverviewRows(events: readonly ActivityRow[], limit = 10)
   };
 }
 
-const stages = new Set(["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED"]);
+const stages = new Set<string>(activityJourneyStages);
 const ranges = new Set(["today", "24h", "7d", "30d", "90d", "all", "custom"]);
 
 /** Only shared, supported date/product/stage filters move to Journey History.
@@ -176,6 +176,7 @@ export function completeJourneyDetailHref(
   environment: "staging" | "production",
   now: Date,
   returnHref: string,
+  searchHistoryId?: string | null,
 ) {
   const params = new URLSearchParams({
     from: JOURNEY_ALL_TIME_FROM,
@@ -184,7 +185,8 @@ export function completeJourneyDetailHref(
     identity: kind === "user" ? "registered" : "guest",
     ...(kind === "user" ? { userId: id } : { visitorId: id }),
   });
+  if (searchHistoryId) params.set("view", "search");
   const token = encodeActivityJourneyReturn(returnHref);
   if (token) params.set("activityReturn", token);
-  return "/admin/journeys/" + encodeURIComponent(journeyId) + "?" + params.toString();
+  return "/admin/journeys/" + encodeURIComponent(searchHistoryId || journeyId) + "?" + params.toString();
 }

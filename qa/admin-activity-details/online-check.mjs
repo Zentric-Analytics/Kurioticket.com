@@ -64,7 +64,7 @@ try {
     await expect(missing.getByTestId("online-user-location")).toHaveText("Unavailable");
     await expect(byPlatform("Android")).toHaveCount(1);
     const byType=(candidates,label)=>candidates.filter({has:page.locator('td[data-label="Type"]').filter({hasText:new RegExp("^\\s*"+label+"\\s*$")})});
-    const registeredHref=await byType(byPlatform("Mobile web"),"Customer").getByRole("link",{name:"View Activity"}).getAttribute("href");
+    const registeredHref=await byType(byPlatform("Mobile web"),"Customer").getByRole("link",{name:"User ID: qa-registered-0001"}).getAttribute("href");
     assert.equal(new URL(registeredHref,base).pathname,"/admin/users/user/qa-registered-0001/activity");
     const guestHref=await guest.getByRole("link",{name:"View Activity"}).getAttribute("href");
     const otherHref=await missing.getByRole("link",{name:"View Activity"}).getAttribute("href");
@@ -90,7 +90,7 @@ try {
     await expect(card.getByRole("heading",{name:"Activity availability",exact:true})).toBeVisible();
     await expect(card.getByRole("heading",{name:"Recent activity",exact:true})).toHaveCount(0);
     await expect(card.locator("[data-activity-id]")).toHaveCount(0);
-    await expect(card.getByRole("region",{name:"Latest device and access"}).getByText("Latest verified access",{exact:true})).toBeVisible();
+    await expect(card.getByRole("region",{name:"Latest device and access"}).getByText("Latest live observation",{exact:true})).toBeVisible();
     await expect(card.getByRole("link",{name:"Device & Access history",exact:true})).toHaveCount(0);
     const metrics=card.getByTestId("activity-metric-value");
     await expect(metrics).toHaveCount(0);
@@ -173,7 +173,8 @@ try {
       await directorySelected();
       await expect(card.getByText(source,{exact:true})).toBeVisible();
       await expect(card.locator("[data-activity-id]")).toHaveCount(operational?3:5);
-      await expect(card.getByTestId("activity-metric-value")).toHaveText(operational?["2","—","—","1","—","—"]:["5","2","5","1","6","0"]);
+      // The consented fixture has five tracked searches and one session with only unassociated selections.
+      await expect(card.getByTestId("activity-metric-value")).toHaveText(operational?["2","—","—","1","—","—"]:["5","2","5","1","5","0"]);
       const guestLayout=await layout();
       assert.equal(guestLayout.facts[0],operational?"First recorded activity":"Identity created");
       assert.deepEqual({...guestLayout,facts:["Joined","Last seen","Recorded actions in period"]},accountLayout,"shared recorded-guest overview at "+width);

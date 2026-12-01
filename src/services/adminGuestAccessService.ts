@@ -2,7 +2,7 @@ import "server-only";
 
 import { getOptionalPrisma } from "@/lib/prisma";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
-import { guestAccessHistorySql } from "@/lib/adminGuestAccessSql";
+import { guestAccessHistorySql, guestAccessIdentityExistsSql } from "@/lib/adminGuestAccessSql";
 import { DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "@/lib/adminDeviceHistory";
 import { recordedDevicePlatformLabels, type RecordedDevicePlatform } from "@/lib/adminDevicePlatform";
 import { recordedGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
@@ -22,10 +22,15 @@ export async function loadAdminGuestAccessHistory(id: string, query: DeviceHisto
   try {
     const db = getOptionalPrisma();
     if (!db) return { status: "unavailable" };
-    const stored = await db.$queryRaw<Stored[]>(guestAccessHistorySql(id, query, getPublicEnvironment(), now, timeZone));
+    const environment = getPublicEnvironment();
+    const stored = await db.$queryRaw<Stored[]>(guestAccessHistorySql(id, query, environment, now, timeZone));
     const total = Number(stored[0]?.total);
     if (!Number.isSafeInteger(total) || total < 0 || stored.length > DEVICE_HISTORY_PAGE_SIZE) throw new Error("Invalid guest access history");
     const firstSeenAt = stored[0].firstSeenAt, lastSeenAt = stored[0].lastSeenAt;
+    if (total === 0) {
+      const [identity] = await db.$queryRaw<Array<{ verified: boolean }>>(guestAccessIdentityExistsSql(id, environment, now));
+      if (!identity?.verified) return { status: "not_found" };
+    }
     if (total > 0 && (!(firstSeenAt instanceof Date) || !(lastSeenAt instanceof Date))) throw new Error("Invalid observation dates");
     const records: GuestAccessRecord[] = [];
     for (const row of stored) {

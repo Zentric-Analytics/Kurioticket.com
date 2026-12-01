@@ -4,8 +4,10 @@ import type { ProviderResult } from "@/lib/types";
 import { providerSearchWarnings } from "./providerSearchOutcome";
 import { searchKayakCars, type KayakRequestContext } from "./kayakMetasearchProvider";
 import { getCarSearchCohort, getProviderResult, rememberCarSearchCohort, rememberProviderResults } from "./providerResultCache";
+import type { PublicEnvironment } from "@/lib/stagingSafety";
 
 export type CarSearchResult={results:NormalizedCarResult[];status:CarInventoryStatus;warnings:string[];providerStatuses:ProviderResult<NormalizedCarResult>[];unsupported?:boolean};
+export type NativeCarHandoffSearch = { requestId: string; sessionId: string; environment: PublicEnvironment };
 type CarSearchDependencies = {
   searchKayak: typeof searchKayakCars;
   rememberResults: typeof rememberProviderResults<NormalizedCarResult>;
@@ -16,7 +18,11 @@ const carSearchDependencies: CarSearchDependencies = {
   rememberResults: rememberProviderResults,
   rememberCohort: rememberCarSearchCohort,
 };
-export async function searchCars(search:LocationBoundCarSearchParams,options:{signal?:AbortSignal;deadlineMs?:number;kayak?:KayakRequestContext;requestId?:string;providers?:readonly ProviderRegistration<"cars">[];dependencies?:CarSearchDependencies}={}):Promise<CarSearchResult>{
+export async function searchCars(search: LocationBoundCarSearchParams, options: {
+  signal?: AbortSignal; deadlineMs?: number; kayak?: KayakRequestContext; requestId?: string;
+  providers?: readonly ProviderRegistration<"cars">[]; dependencies?: CarSearchDependencies;
+  nativeHandoffSearch?: NativeCarHandoffSearch;
+} = {}): Promise<CarSearchResult> {
   if(!search.pickupLocation||!search.pickupDate||!search.dropoffDate)return{results:[],status:"invalid-search",warnings:[],providerStatuses:[]};
   const dependencies = options.dependencies ?? carSearchDependencies;
   const providerStatuses = await runRegisteredProviders(providersFor("cars", options.providers).map(registration =>
@@ -35,8 +41,11 @@ export async function searchCars(search:LocationBoundCarSearchParams,options:{si
     errorCategory: kayak.errorCategory,
     errorReason: kayak.errorReason,
   });
+  // The exact result cache is server-owned and short-lived. Preserve native
+  // search provenance there without adding anything to the public inventory.
+  const resultContext = options.nativeHandoffSearch ? { ...search, nativeHandoffSearch: options.nativeHandoffSearch } : search;
   const persisted = await Promise.allSettled([
-    dependencies.rememberResults("car", inventory, search),
+    dependencies.rememberResults("car", inventory, resultContext),
     dependencies.rememberCohort(inventory, search),
   ]);
   if(persisted.every(result=>result.status==="rejected") && inventory.length) return {results:[],status:"unavailable",warnings:["Car results are temporarily unavailable."],providerStatuses};

@@ -21,6 +21,8 @@ test("search outcomes and duration are displayed without changing underlying rec
 test("Search Activity labels identity independently of the recorded platform", () => {
   assert.deepEqual(searchActivityIdentityLabels, { registered: "Registered", guest: "Guest", bot: "Bot" });
   assert.equal(searchActivityPlatformLabel("WEB"), "Website");
+  assert.equal(searchActivityPlatformLabel("WEB", "desktop"), "Desktop web");
+  assert.equal(searchActivityPlatformLabel("WEB", "mobile"), "Mobile web");
   assert.equal(searchActivityPlatformLabel("IOS"), "iOS");
   assert.equal(searchActivityPlatformLabel("ANDROID"), "Android");
   assert.equal(searchActivityPlatformLabel("BOT"), "Bot");

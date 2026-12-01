@@ -16,6 +16,7 @@ import { platformLabel, sourceIcon, deviceValue } from "@/components/admin/Admin
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminDeviceHistoryFilters } from "@/components/admin/AdminDeviceHistoryFilters";
 import { recordedDeviceSessionStatus, recordedDeviceSignOutReason } from "@/lib/adminDeviceSessionStatus";
+import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 
 export const metadata = { title: "Admin Device & Access History" };
 type RawQuery = Record<string, string | string[] | undefined>;
@@ -96,8 +97,9 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-[19px] font-semibold">Device &amp; Access History</h1>
-          <p className="mt-1 break-words text-[13px] font-medium text-[#334155]">{result.owner.name || result.owner.email || id}</p>
-          <p className="mt-1 break-all text-[12px] text-[#64748B]">{result.owner.email && result.owner.email !== result.owner.name ? result.owner.email + " · " : ""}{id}</p>
+          <p className="mt-1 break-words text-[13px] font-medium text-[#334155]">{result.owner.name || result.owner.email || "Registered account"}</p>
+          {result.owner.name && result.owner.email ? <p className="mt-1 break-all text-[12px] text-[#64748B]">{result.owner.email}</p> : null}
+          <div className="mt-1"><AdminIdentityReference kind="user" id={id} href={directoryReturn ? activityReturn : null} /></div>
           <p className="mt-1 text-[12px] text-[#64748B]">Recorded sessions · {formatAdminTimeZoneLabel(timeZone, observedAt)} · Approximate locations · Online status updates automatically</p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F8FAFC] px-2.5 py-1.5 text-[12px] text-[#475569]">

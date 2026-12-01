@@ -9,6 +9,7 @@ import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
 import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { deviceHistoryHref, DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "@/lib/adminDeviceHistory";
+import { AdminIdentityReference, customerActivityHref } from "./AdminIdentityReference";
 
 const linkClass = "focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
 const format = (at: Date | null, timeZone: string) => at ? new Intl.DateTimeFormat("en-GB", {
@@ -37,7 +38,8 @@ export async function AdminGuestAccessHistory({ id, query, path, backHref, backL
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h1 className="text-[19px] font-semibold">Device &amp; Access History</h1>
-          <p className="mt-1 break-all text-[13px] text-[#475569]">Guest · {id}</p>
+          <div className="mt-1"><AdminIdentityReference kind="guest" id={id}
+            href={backLabel === "Back to Activity" ? null : customerActivityHref({ kind: "guest", id })} /></div>
           <p className="mt-1 text-[12px] text-[#64748B]">Recorded guest access observations, not signed-in sessions. Live status is not verified.</p>
         </div>
         <span data-testid="guest-access-total" className="text-[12px] tabular-nums text-[#64748B]">{result.total.toLocaleString()} observations</span>

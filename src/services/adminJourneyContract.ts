@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { adminReportingWindowExceedsLimit } from "@/lib/adminReportingRanges";
+import { activityJourneyStages } from "@/lib/adminIdentityActivity";
 import type { JourneySearchEditField } from "@/lib/search-journey";
 
 export const adminJourneyStages = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED"] as const;
@@ -24,7 +25,7 @@ export type AdminJourneyScope = {
   identity: "all" | "guest" | "registered";
   product?: AdminJourneyProduct;
   provider?: string;
-  stage?: AdminJourneyStage;
+  stage?: (typeof activityJourneyStages)[number];
   userId?: string;
   visitorId?: string;
 };
@@ -108,6 +109,40 @@ export type AdminJourneyEvent = {
 
 export type AdminJourneyList = { scope: AdminJourneyScope; items: AdminJourneyRow[]; nextCursor: string | null };
 export type AdminJourneyDetail = { scope: AdminJourneyScope; journey: AdminJourneyRow; events: AdminJourneyEvent[]; nextCursor: string | null };
+export type AdminTrackedSearchJourney = {
+  id: string;
+  identity: AdminJourneyIdentity;
+  originalIdentity: "guest" | "registered";
+  searchedAt: string;
+  firstEventAt: string;
+  lastEventAt: string;
+  product: AdminJourneyProduct;
+  route: string | null;
+  sessionJourneyIds: string[];
+  providers: string[];
+  providerCount: number;
+  eventCount: number;
+  stages: Partial<Record<AdminJourneyEventType, number>>;
+};
+export type AdminTrackedSearchJourneyList = {
+  scope: AdminJourneyScope;
+  items: AdminTrackedSearchJourney[];
+  nextCursor: string | null;
+  summary: {
+    searches: number;
+    events: number;
+    resultsViewed: number;
+    offersSelected: number;
+    providerHandoffs: number;
+    unassociatedEvents: number;
+  };
+};
+export type AdminTrackedSearchJourneyDetail = {
+  scope: AdminJourneyScope;
+  searchJourney: AdminTrackedSearchJourney;
+  events: AdminJourneyEvent[];
+  nextCursor: string | null;
+};
 export type AdminJourneySearchCounts = { total: number; success: number; partial: number; failed: number };
 export type AdminJourneySummary = {
   scope: AdminJourneyScope;
@@ -135,10 +170,10 @@ export type AdminJourneySummary = {
 };
 
 export type AdminJourneyQueryInput = URLSearchParams | Record<string, unknown>;
-export type AdminJourneyQueryKind = "list" | "detail" | "summary";
+export type AdminJourneyQueryKind = "list" | "detail" | "summary" | "search-list" | "search-detail";
 export type AdminJourneyCursor = {
   version: 1;
-  kind: "list" | "detail";
+  kind: Exclude<AdminJourneyQueryKind, "summary">;
   at: string;
   id: string;
   scope: AdminJourneyScope;
@@ -156,13 +191,13 @@ const scopeSchema = z.object({
   identity: z.enum(["all", "guest", "registered"]),
   product: z.enum(adminJourneyProducts).optional(),
   provider: z.string().min(1).max(100).refine(value => value === value.trim() && !/[\u0000-\u001f\u007f]/.test(value)).optional(),
-  stage: z.enum(adminJourneyStages).optional(),
+  stage: z.enum(activityJourneyStages).optional(),
   userId: idSchema.optional(),
   visitorId: idSchema.optional(),
 }).strict();
 const cursorSchema = z.object({
   version: z.literal(1),
-  kind: z.enum(["list", "detail"]),
+  kind: z.enum(["list", "detail", "search-list", "search-detail"]),
   at: timestampSchema,
   id: idSchema,
   scope: scopeSchema,
@@ -219,8 +254,10 @@ export function parseAdminJourneyQuery(
     })) };
   }
   const raw = parsed.data;
+  const searchView = kind === "search-list" || kind === "search-detail";
+  const detail = kind === "detail" || kind === "search-detail";
   if (kind === "summary" && (raw.cursor || raw.limit)) return invalid("query", "Summary requests do not accept pagination parameters.");
-  if (kind === "detail" && !isAdminJourneyId(journeyId)) return invalid("id", "Invalid journey identifier.");
+  if (detail && !isAdminJourneyId(journeyId)) return invalid("id", "Invalid journey identifier.");
   const cursor = raw.cursor ? decodeAdminJourneyCursor(raw.cursor) : null;
   if (raw.cursor && (!cursor || cursor.kind !== kind || cursor.journeyId !== journeyId)) {
     return invalid("cursor", "This cursor does not belong to this view.");
@@ -235,6 +272,14 @@ export function parseAdminJourneyQuery(
       .map(key => [key, raw[key] ?? cursor?.scope[key]])
       .filter(([, value]) => value !== undefined)),
   };
+  if (!searchView && scope.stage && !adminJourneyStages.some(stage => stage === scope.stage)) {
+    return invalid("stage", "Invalid or unsupported query parameter.");
+  }
+  if (searchView && scope.environment !== environment) return invalid("environment", "Search journeys belong to the current environment.");
+  if (searchView && !(scope.identity === "registered" && scope.userId && !scope.visitorId
+    || scope.identity === "guest" && scope.visitorId && !scope.userId)) {
+    return invalid("identity", "Search journeys require one selected account or guest.");
+  }
   const fromDate = new Date(from);
   const toDate = new Date(to);
   const start = fromDate.getTime();
@@ -253,5 +298,5 @@ export function parseAdminJourneyQuery(
     const at = new Date(cursor.at).getTime();
     if (at < start || at >= end) return invalid("cursor", "The cursor lies outside this time range.");
   }
-  return { status: "ok", data: { scope, limit: Number(raw.limit ?? (kind === "detail" ? 50 : 25)), cursor } };
+  return { status: "ok", data: { scope, limit: Number(raw.limit ?? (detail ? 50 : 25)), cursor } };
 }

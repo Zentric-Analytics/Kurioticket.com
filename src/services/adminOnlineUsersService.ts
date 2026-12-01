@@ -17,6 +17,9 @@ import {
 } from "@/lib/adminOnlineUsersSnapshot";
 
 const maxObservations = 20000;
+type StoredPresenceRow = RawPresenceRow & {
+  firstSeenAt?: Date | null; deviceLabel?: string | null; browser?: string | null; os?: string | null;
+};
 
 /** A single bounded observation read drives both live metrics and filtered rows.
  * The existing canonical online-presence health probe must succeed first.
@@ -34,7 +37,7 @@ export async function readAdminOnlineUsers(
   try {
     // Read country and its exact heartbeat in one SQL snapshot. A second
     // country query can race a renewal and erase a genuinely available value.
-    const observationSql = (includeCountry: boolean) => Prisma.sql`
+    const observationSql = (includeCountry: boolean, includeFirstAccess: boolean) => Prisma.sql`
       SELECT p."sourceId", p."platform", p."accountSessionId", p."lastSeenAt",
         CASE WHEN u."status" = 'ACTIVE' AND u."role" IN ('USER', 'SUPPORT', 'ADMIN')
           AND u."emailVerified" IS NOT NULL
@@ -69,6 +72,10 @@ export async function readAdminOnlineUsers(
         ${includeCountry ? Prisma.sql`, CASE WHEN p."accountSessionId" IS NULL
           AND p."guestLiveCountryObservedAt" = p."lastSeenAt"
           THEN p."guestLiveCountryCode" ELSE NULL END AS "liveCountryCode"` : Prisma.empty}
+        ${includeFirstAccess ? Prisma.sql`,
+          CASE WHEN p."accountSessionId" IS NULL AND p."guestObservedAt" = p."lastSeenAt"
+            AND p."guestFirstSeenAt" <= p."lastSeenAt" THEN p."guestFirstSeenAt" END AS "firstSeenAt",
+          p."guestDeviceLabel" AS "deviceLabel", p."guestBrowser" AS "browser", p."guestOs" AS "os"` : Prisma.empty}
       FROM "OnlinePresenceSession" p
       LEFT JOIN "AccountSession" s ON s."id" = p."accountSessionId"
       LEFT JOIN "User" u ON u."id" = s."userId"
@@ -80,17 +87,28 @@ export async function readAdminOnlineUsers(
       LIMIT ${maxObservations + 1}
     `;
     const secret = presenceSigningSecret();
-    let observations: RawPresenceRow[];
+    const includeFirstAccess = Boolean(secret && guestFirstAccessPreviewEnabled(environment));
+    const readObservations = async (includeCountry: boolean) => {
+      if (includeFirstAccess) {
+        try {
+          return await db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, true));
+        } catch {
+          // Optional first-access schema must not suppress canonical presence.
+        }
+      }
+      return db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, false));
+    };
+    let observations: StoredPresenceRow[];
     if (secret && guestLiveCountryEnabled(environment)) {
       try {
-        observations = await db.$queryRaw<RawPresenceRow[]>(observationSql(true));
+        observations = await readObservations(true);
       } catch {
         // A missing optional column or a temporary storage problem must not
         // suppress canonical verified presence. Do not reuse an older country.
         reportGuestCountryDiagnostic(environment, "roster_country_read_failed");
-        observations = await db.$queryRaw<RawPresenceRow[]>(observationSql(false));
+        observations = await readObservations(false);
       }
-    } else observations = await db.$queryRaw<RawPresenceRow[]>(observationSql(false));
+    } else observations = await readObservations(false);
     // Never show a partial snapshot as a complete online roster.
     if (observations.length > maxObservations) return { ...base, status: "unavailable" };
     // Optional projection; missing schema or storage does not suppress counts.
@@ -101,42 +119,13 @@ export async function readAdminOnlineUsers(
       const reference = adminLiveGuestReference(environment, observation.sourceId, secret);
       if (reference) observation.liveReference = reference;
       observation.liveCountryCode = reference ? safeGuestLiveCountry(observation.liveCountryCode) : null;
-    }
-    if (secret && guestFirstAccessPreviewEnabled(environment)) {
-      try {
-        const details = await db.$queryRaw<Array<{
-          sourceId:string; lastSeenAt:Date; firstSeenAt:Date;
-          deviceLabel:string|null; browser:string|null; os:string|null;
-        }>>(Prisma.sql`
-          SELECT "sourceId", "lastSeenAt", "guestFirstSeenAt" AS "firstSeenAt",
-            "guestDeviceLabel" AS "deviceLabel",
-            "guestBrowser" AS "browser", "guestOs" AS "os"
-          FROM "OnlinePresenceSession"
-          WHERE "environment" = ${environment} AND "accountSessionId" IS NULL
-            AND "lastSeenAt" > ${cutoff} AND "lastSeenAt" <= ${now}
-            AND "guestObservedAt" = "lastSeenAt" AND "guestFirstSeenAt" <= "lastSeenAt"
-          LIMIT ${maxObservations + 1}
-        `);
-        if (details.length <= maxObservations) {
-          const bySource = new Map(details.map(detail => [detail.sourceId, detail]));
-          for (const observation of observations) {
-            if (observation.accountSessionId !== null) continue;
-            const detail = bySource.get(observation.sourceId);
-            if (!detail || +detail.lastSeenAt !== +observation.lastSeenAt ||
-                !(detail.firstSeenAt instanceof Date) || !Number.isFinite(+detail.firstSeenAt)) continue;
-            const reference = observation.liveReference;
-            if (!reference) continue;
-            const safe = safeLiveGuestAccess({
-              reference, firstSeenAt:detail.firstSeenAt.toISOString(),
-              countryCode:observation.liveCountryCode ?? null, deviceLabel:detail.deviceLabel,
-              browser:detail.browser, os:detail.os,
-            }, observation.lastSeenAt);
-            if (safe) observation.liveAccess = safe;
-          }
-        }
-      } catch {
-        // Fail closed on optional details, not on canonical presence.
-      }
+      const firstSeenAt = observation.firstSeenAt;
+      if (!reference || !(firstSeenAt instanceof Date) || !Number.isFinite(+firstSeenAt)) continue;
+      const access = safeLiveGuestAccess({
+        reference, firstSeenAt: firstSeenAt.toISOString(), countryCode: observation.liveCountryCode,
+        deviceLabel: observation.deviceLabel ?? null, browser: observation.browser ?? null, os: observation.os ?? null,
+      }, observation.lastSeenAt);
+      if (access) observation.liveAccess = access;
     }
     return buildAdminOnlineUsersSnapshot(observations, now);
   } catch {

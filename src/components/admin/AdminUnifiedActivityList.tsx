@@ -5,6 +5,7 @@ import { hotelResultSummary } from "@/lib/hotels/hotelResultAccounting";
 import { adminActivitySearchHref } from "@/lib/adminUsersNavigation";
 import { completeJourneyDetailHref } from "@/lib/adminActivityOverview";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
+import { recordedDevicePlatformLabels } from "@/lib/adminDevicePlatform";
 
 export type AccessPreview = { at: Date; detail: string; href?: string; label?: string };
 type ListRow = { id: string; at: Date; label: string; detail: string; event?: ActivityRow; href?: string; access?: boolean };
@@ -12,6 +13,13 @@ const products: Record<string, string> = { FLIGHT: "Flight", HOTEL: "Hotel", CAR
 const platforms: Record<string, string> = { WEB: "Website", IOS: "iOS app", ANDROID: "Android app" };
 const outcomes: Record<string, string> = { SUCCESS: "Success", PARTIAL: "Partial provider coverage", FAILED: "Failed" };
 const identities = { administrator: "Administrator", registered: "Registered account", guest: "Guest" };
+
+function displayPlatform(event: ActivityRow | undefined) {
+  if (event?.pageView) return event.pageView.platform;
+  if (event?.reportedActionPlatform) return event.reportedActionPlatform.replace(/ \(reported\)$/, "");
+  if (event?.webPlatform && event.platform === "WEB") return recordedDevicePlatformLabels[event.webPlatform];
+  return event?.platform ? platforms[event.platform] : null;
+}
 
 function searchOutcome(row: ActivityRow) {
   if (row.searchOutcome) return row.searchOutcome;
@@ -96,7 +104,7 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
   const results = event ? resultSummary(event) : null;
   const searchHref = event?.searchHistoryId ? adminActivitySearchHref(event.searchHistoryId, environment, returnHref ?? "") : null;
   const journeyHref = identity && event?.journeyId && returnHref
-    ? completeJourneyDetailHref(event.journeyId, identity.kind, identity.id, environment, now, returnHref) : null;
+    ? completeJourneyDetailHref(event.journeyId, identity.kind, identity.id, environment, now, returnHref, event.searchHistoryId) : null;
   const accessLink = row.access ? row.href ?? accessHref : null;
   const stamp = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone, timeZoneName: "short" });
   const fieldClass = "min-w-0 space-y-1";
@@ -115,7 +123,7 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
         {page.previousPath ? <div className={fieldClass}><dt className={termClass}>{page.transport === "native" ? "Previous observed screen" : "Previous observed page"}</dt><dd className="break-all">{page.previousPath}</dd></div> : null}
       </> : <>
         {description ? <div className={fieldClass + " sm:col-span-2"}><dt className={termClass}>Recorded details</dt><dd className="break-words leading-6 text-[#334155]">{description}</dd></div> : null}
-        {event?.reportedActionPlatform || event?.platform ? <div className={fieldClass}><dt className={termClass}>{event.reportedActionPlatform || event.platformSource === "action" || event.stage === "SEARCH_COMPLETED" ? "Platform" : "Search platform"}</dt><dd>{event.reportedActionPlatform ?? (event.platform ? platforms[event.platform] : null)}</dd></div> : null}
+        {event?.reportedActionPlatform || event?.platform ? <div className={fieldClass}><dt className={termClass}>{event.reportedActionPlatform || event.platformSource === "action" || event.stage === "SEARCH_COMPLETED" ? "Platform" : "Search platform"}</dt><dd>{displayPlatform(event)}</dd></div> : null}
       </>}
       {results ? <div className={fieldClass}><dt className={termClass}>Recorded results</dt><dd>{results}{event?.product === "CAR" ? <span className="mt-1 block text-[12px] text-[#64748B]">Rental offer count unavailable</span> : null}</dd></div> : null}
       {event?.observedResult ? <div className={fieldClass + " sm:col-span-2"}><dt className={termClass}>Quote shown to customer</dt><dd className="break-words">
@@ -164,7 +172,7 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
           const { Icon, color } = appearance(row);
           const event = row.event;
           const description = summary(row);
-          const platform = event?.pageView?.platform ?? event?.reportedActionPlatform ?? (event?.platform ? platforms[event.platform] : null);
+          const platform = displayPlatform(event);
           const platformIsSearch = !event?.pageView && !event?.reportedActionPlatform && event?.platformSource === "search" && event.stage !== "SEARCH_COMPLETED";
           return <li key={row.id} data-activity-id={row.id} data-users-refresh-anchor={row.id} className="min-w-0">
             {/* Native disclosure keeps keyboard behavior and open state on the

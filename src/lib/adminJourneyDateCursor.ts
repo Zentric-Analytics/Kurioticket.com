@@ -38,7 +38,8 @@ export function resetStaleJourneyDateCursor(raw: JourneyDateParams, now: Date, t
   }
   if (typeof raw.cursor !== "string") return raw;
   const cursor = decodeAdminJourneyCursor(raw.cursor);
-  if (!cursor || cursor.kind !== (journeyId ? "detail" : "list") || cursor.journeyId !== journeyId) return raw;
+  const kinds = journeyId ? ["detail", "search-detail"] : ["list", "search-list"];
+  if (!cursor || !kinds.includes(cursor.kind) || cursor.journeyId !== journeyId) return raw;
   const fromChanged = (range === "today" || isActivityCalendarValue(raw.from)) && window.from !== cursor.scope.from;
   const samePartialDay = matchesJourneyCalendarCutoff(raw, window, cursor.scope.to, now, timeZone);
   const toChanged = range === "custom" && isActivityCalendarValue(raw.to)

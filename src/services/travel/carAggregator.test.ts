@@ -57,6 +57,25 @@ test("a failed provider call does not fabricate replacement rental availability"
   assert.equal(result.providerStatuses[0].errorReason, "provider_network_error");
 });
 
+test("native handoff provenance is kept in exact cache context and out of public cars and criteria cohorts", async () => {
+  const car = kayakResult();
+  const nativeHandoffSearch = {
+    requestId: "5c67d973-3f7a-4c1a-9f2b-d47d40ef8572",
+    sessionId: "bc48be24-f349-43de-9616-d4de5af86993",
+    environment: "staging" as const,
+  };
+  const response = await searchCars(search, { nativeHandoffSearch, dependencies: {
+    searchKayak: async () => ({ provider: "KAYAK sandbox", status: "success", results: [car], latencyMs: 4 }),
+    rememberResults: async (_vertical, rows, context) => {
+      assert.deepEqual(rows, [car]);
+      assert.deepEqual(context, { ...search, nativeHandoffSearch });
+    },
+    rememberCohort: async (_rows, context) => { assert.deepEqual(context, search); },
+  }});
+  assert.deepEqual(response.results, [car]);
+  assert.doesNotMatch(JSON.stringify(response), /nativeHandoffSearch|bc48be24/);
+});
+
 for (const status of ["success", "skipped"] as const) {
   test(status + " with zero provider cars never fabricates offers", async () => {
     const result = await searchCars(search, { dependencies: {

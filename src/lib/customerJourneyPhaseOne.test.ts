@@ -19,7 +19,7 @@ test("existing optional customer actions use the same consented, environment-sco
   assert.match(visitor, /if \(isHandoff \? !event\.redirectLogId : !event\.searchHistoryId\) return null/);
 });
 
-test("existing funnel metrics stay unchanged while exact per-search actions are visible", () => {
+test("the activity overview uses verified search journeys alongside its existing funnel metrics", () => {
   const reader = read("src/services/adminIdentityActivityService.ts");
   const overview = read("src/components/admin/AdminActivityOverview.tsx");
   const groups = read("src/lib/adminActivityOverview.ts");
@@ -28,8 +28,7 @@ test("existing funnel metrics stay unchanged while exact per-search actions are 
     assert.ok(filters.includes(type), type);
     assert.ok(groups.includes(type), type);
   }
-  assert.match(reader, /const funnelEvents/);
-  assert.match(reader, /events: \{ some: funnelEvents \}/);
+  assert.match(reader, /countTrackedSearchJourneys\(tx/);
   const activityPage = read("src/app/admin/users/[kind]/[id]/activity/page.tsx");
   const workspace = read("src/components/admin/AdminCustomerActivityWorkspace.tsx");
   assert.match(activityPage, /<AdminCustomerActivityWorkspace/);
