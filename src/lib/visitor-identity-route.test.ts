@@ -3,7 +3,7 @@ import { test as runTest } from "node:test";
 import { createIdentityHandlers } from "./visitor-identity-route";
 import { createVisitorToken, visitorCookieName } from "./visitor-identity";
 import { visitorDenialCookieName } from "./visitor-consent-constants";
-import { VisitorGrantWithdrawnError } from "../services/visitorIdentityCore";
+import { VisitorGrantWithdrawnError } from "@/services/visitorIdentityCore";
 import { analyticsConsentPolicyVersion, createVisitorConsentSynchronizer, type AnalyticsConsentChoice } from "./analyticsConsentClient";
 
 const browserToken = createVisitorToken();
