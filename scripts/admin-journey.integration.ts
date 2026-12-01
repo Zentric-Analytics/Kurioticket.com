@@ -540,10 +540,13 @@ test("referral totals and paginated details agree for Essential, consented and c
   const consentedJourney = await journey(consented.id, start);
   const guestSession = randomUUID();
   const registeredSession = randomUUID();
+  const consentedSession = randomUUID();
   const guestSearch = await search(null, start, { type: "CAR", query: { environment: "staging", operationalSessionId: guestSession } });
   const registeredSearch = await search(null, start, { userId: accountOwner.id, query: { environment: "staging", operationalSessionId: registeredSession } });
-  const consentedSearch = await search(consented.id, start);
-  const secondConsentedSearch = await search(consented.id, start);
+  const consentedSearch = await search(consented.id, start, {
+    query: { environment: "staging", operationalSessionId: consentedSession, applicationSource: "IOS" },
+  });
+  const secondConsentedSearch = await search(consented.id, start, { query: { environment: "staging", applicationSource: "ANDROID" } });
   const exactGuest = await redirect(null, start, {
     type: "CAR", provider: "Example cars", metadata: { environment: "staging", operationalSessionId: guestSession, operationalRequestId: guestSearch.requestId },
   });
@@ -558,6 +561,10 @@ test("referral totals and paginated details agree for Essential, consented and c
     userId: accountOwner.id, userType: "user", metadata: { environment: "staging", requestId: consentedSearch.requestId },
   });
   await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { searchHistoryId: consentedSearch.id, redirectLogId: exactAfterSignIn.id });
+  const exactOperationalOnly = await redirect(consented.id, at, {
+    metadata: { environment: "staging", operationalSessionId: consentedSession, operationalRequestId: consentedSearch.requestId },
+  });
+  await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { redirectLogId: exactOperationalOnly.id });
 
   const wrongAccount = await redirect(null, at, {
     userId: otherOwner.id, userType: "user",
@@ -575,7 +582,9 @@ test("referral totals and paginated details agree for Essential, consented and c
     metadata: { environment: "staging", operationalSessionId: registeredSession, operationalRequestId: registeredSearch.requestId, requestId: guestSearch.requestId },
   });
   const conflictingEvent = await redirect(consented.id, at, { metadata: { environment: "staging", requestId: consentedSearch.requestId } });
-  await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { searchHistoryId: secondConsentedSearch.id, redirectLogId: conflictingEvent.id });
+  const rejectedEvent = await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", {
+    searchHistoryId: secondConsentedSearch.id, redirectLogId: conflictingEvent.id,
+  });
   const foreignEvent = await redirect(consented.id, at, { metadata: { environment: "staging" } });
   await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { searchHistoryId: guestSearch.id, redirectLogId: foreignEvent.id });
 
@@ -589,14 +598,15 @@ test("referral totals and paginated details agree for Essential, consented and c
   const summary = await referral.getSummary(1, "staging", "today", "America/Los_Angeles");
   assert.equal(summary.dataAvailable, true);
   assert.deepEqual(summary.window, { start: start.toISOString(), end: end.toISOString(), days: 1 });
-  assert.deepEqual(summary.handoffs, { total: 10, linkedToSearch: 4, notLinkedToSearch: 6 });
-  assert.deepEqual(summary.providers.map(provider => [provider.product, provider.handoffs]), [["hotel", 8], ["car", 2]]);
+  assert.deepEqual(summary.handoffs, { total: 11, linkedToSearch: 5, notLinkedToSearch: 6 });
+  assert.deepEqual(summary.providers.map(provider => [provider.product, provider.handoffs]), [["hotel", 9], ["car", 2]]);
 
   const handoffs = createAdminOperationalReadService({ authorize: async () => true, database: () => db, environment: () => "staging" });
   const filters = { environment: "staging", from: start.toISOString(), to: end.toISOString(), limit: "1" };
   const links = new Map([
     [exactGuest.id, guestSearch.id], [exactRegistered.id, registeredSearch.id],
     [exactConsented.id, consentedSearch.id], [exactAfterSignIn.id, consentedSearch.id],
+    [exactOperationalOnly.id, consentedSearch.id],
   ]);
   async function ids(correlation: "exact" | "unavailable", additionalFilters: Record<string, string> = {}) {
     const params = new URLSearchParams({ ...filters, ...additionalFilters, correlation });
@@ -619,7 +629,7 @@ test("referral totals and paginated details agree for Essential, consented and c
     throw new Error("The pagination cursor failed to advance");
   }
 
-  assert.deepEqual(new Set(await ids("exact")), new Set([exactGuest.id, exactRegistered.id, exactConsented.id, exactAfterSignIn.id]));
+  assert.deepEqual(new Set(await ids("exact")), new Set(links.keys()));
   assert.deepEqual(new Set(await ids("unavailable")), new Set([wrongAccount.id, wrongSession.id, wrongLegacySession.id, conflictingRequests.id, conflictingEvent.id, foreignEvent.id]));
   assert.deepEqual(await ids("unavailable", { product: "CAR", provider: "example cars" }), [wrongSession.id]);
   assert.deepEqual((await db.$queryRaw<{ total: bigint; linkedToSearch: bigint }[]>(handoffAttributionGroupsSql({
@@ -627,12 +637,39 @@ test("referral totals and paginated details agree for Essential, consented and c
   }))).map(({ total, linkedToSearch }) => ({ total, linkedToSearch })), [{ total: BigInt(2), linkedToSearch: BigInt(1) }]);
   assert.deepEqual((await referral.getSummary(1, "production", "today", "America/Los_Angeles")).handoffs,
     { total: 1, linkedToSearch: 0, notLinkedToSearch: 1 });
-  const searchHandoffs = [exactConsented.id, exactAfterSignIn.id].sort();
+  const searchHandoffs = [exactConsented.id, exactAfterSignIn.id, exactOperationalOnly.id].sort();
   const searchPage = await db.$queryRaw<{ id: string }[]>(handoffEvidenceForSearchSql(consentedSearch, "staging", { at: at.toISOString(), id: null, includeAt: true }, 1));
-  assert.deepEqual(searchPage.map(row => row.id), searchHandoffs);
+  assert.deepEqual(searchPage.map(row => row.id), searchHandoffs.slice(0, 2));
   const nextSearchPage = await db.$queryRaw<{ id: string }[]>(handoffEvidenceForSearchSql(consentedSearch, "staging", { at: at.toISOString(), id: searchHandoffs[0] }, 1));
   assert.deepEqual(nextSearchPage.map(row => row.id), searchHandoffs.slice(1));
   assert.equal(consentedSearch.userId, null);
+
+  const { loadAdminIdentityActivity } = identityActivityReader();
+  const activity = await loadAdminIdentityActivity("user", accountOwner.id, {
+    tab: "handoffs", stage: "PROVIDER_HANDOFF_STARTED", product: "all", from: filters.from, to: filters.to,
+    q: "", interface: "customer",
+  });
+  assert.equal(activity.status, "ok");
+  if (activity.status !== "ok") return;
+  const retained = activity.data.events.filter(row => row.redirectLogId === conflictingEvent.id);
+  assert.equal(retained.length, 1);
+  assert.equal(retained[0].id, "j-" + rejectedEvent.id);
+  assert.equal(retained[0].label, "Provider handoff started");
+  assert.equal(retained[0].provider, conflictingEvent.provider);
+  assert.deepEqual(retained[0].at, at);
+  assert.equal(retained[0].searchHistoryId, null);
+  assert.equal(retained[0].platform, null);
+  assert.equal(retained[0].searchOutcome, undefined);
+  assert.equal(retained[0].originalSearchIdentity, undefined);
+  assert.equal(retained[0].resultCount, null);
+  assert.equal(activity.data.events.find(row => row.redirectLogId === exactAfterSignIn.id)?.searchHistoryId, consentedSearch.id);
+  const fromOperationalEvidence = activity.data.events.find(row => row.redirectLogId === exactOperationalOnly.id);
+  assert.equal(fromOperationalEvidence?.searchHistoryId, consentedSearch.id);
+  assert.equal(fromOperationalEvidence?.platform, null);
+  assert.equal(fromOperationalEvidence?.resultCount, null);
+  assert.equal(fromOperationalEvidence?.originalSearchIdentity, undefined);
+  assert.equal(activity.data.summary.providerHandoffs, 8);
+  assert.equal(activity.data.summary.providerHandoffs, activity.data.events.length);
 });
 
 test("Provider Handoffs PostgreSQL reads classify operational guests and link only the original verified search", async () => {

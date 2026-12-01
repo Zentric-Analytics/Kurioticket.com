@@ -220,12 +220,11 @@ export function handoffEvidenceForSearchSql(
 }
 
 /** IDs originate from the already authorized, filtered activity read in the
- * same repeatable-read transaction. Exclude historical canonical journey
- * evidence here: optional events have their own current-consent checks.
- * A direct operational match does not grant access to a visitor journey. */
-export function handoffEvidenceForActivitySql(ids: string[], environment: PublicEnvironment): Prisma.Sql {
+ * same repeatable-read transaction. Only include canonical evidence for
+ * optional events that have already passed current-consent and owner checks. */
+export function handoffEvidenceForActivitySql(ids: string[], environment: PublicEnvironment, includeCanonical = false): Prisma.Sql {
   return Prisma.sql`SELECT r."id", correlation."searchHistoryId"
-    FROM "RedirectLog" r ${verifiedHandoffSearchJoin(false)}
+    FROM "RedirectLog" r ${verifiedHandoffSearchJoin(includeCanonical)}
     WHERE r."metadata"->>'environment' = ${environment}
       AND r."id" IN (${Prisma.join(ids)})`;
 }

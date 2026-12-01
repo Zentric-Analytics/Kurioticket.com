@@ -479,7 +479,7 @@ export async function loadAdminIdentityActivity(
     // when a source record and its JourneyEvent are inserted concurrently.
     // The timeline, all totals and every visitor-ID batch observe one snapshot.
     const [journey, searches, handoffs, analytics, customerPages, audits, adminNavigation, canonicalCounts, legacySearchTotal, legacyHandoffTotal, journeysTracked, pagesVisited,
-      operationalHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts] =
+      operationalHandoffLinks, journeyHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts] =
       await db.$transaction(async tx => {
         const counts = new Map<string, number>();
         const searchProducts = { flights: 0, hotels: 0, cars: 0, other: 0, packages: 0 };
@@ -722,16 +722,22 @@ export async function loadAdminIdentityActivity(
             row => analyticsActivityRow(row, environment) !== null);
         // Resolve only rows already authorized by the identity/environment
         // scope. Bound the SQL parameter count without losing complete history.
-        const operationalHandoffLinks = new Map<string, string>();
-        const handoffIds = pageHandoffs.map(row => row.id);
-        for (let offset = 0; offset < handoffIds.length; offset += 500) {
-          const links = await tx.$queryRaw<Array<{ id: string; searchHistoryId: string | null }>>(
-            handoffEvidenceForActivitySql(handoffIds.slice(offset, offset + 500), environment),
-          );
-          for (const link of links) if (link.searchHistoryId) operationalHandoffLinks.set(link.id, link.searchHistoryId);
+        async function readHandoffLinks(ids: string[], includeCanonical: boolean) {
+          const verified = new Map<string, string>();
+          for (let offset = 0; offset < ids.length; offset += 500) {
+            const links = await tx.$queryRaw<Array<{ id: string; searchHistoryId: string | null }>>(
+              handoffEvidenceForActivitySql(ids.slice(offset, offset + 500), environment, includeCanonical),
+            );
+            for (const link of links) if (link.searchHistoryId) verified.set(link.id, link.searchHistoryId);
+          }
+          return verified;
         }
+        const operationalHandoffLinks = await readHandoffLinks(pageHandoffs.map(row => row.id), false);
+        const journeyHandoffIds = pageJourney.flatMap(event => event.type === "PROVIDER_HANDOFF_STARTED"
+          && event.redirectLogId && toAdminJourneyActivity(event, kind, id) ? [event.redirectLogId] : []);
+        const journeyHandoffLinks = await readHandoffLinks(journeyHandoffIds, true);
         return [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageCustomers.rows, pageAudits, pageAdminNavigation, counts, searchTotals.total, handoffTotal, distinctTrackedSearchCount, pageCustomers.total,
-          operationalHandoffLinks, accountTotal, securityAuditTotal, behavioralTotal, searchProducts] as const;
+          operationalHandoffLinks, journeyHandoffLinks, accountTotal, securityAuditTotal, behavioralTotal, searchProducts] as const;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: transactionTimeout });
     snapshotMilliseconds = Date.now() - snapshotAt;
 
@@ -754,17 +760,24 @@ export async function loadAdminIdentityActivity(
       // All eligible canonical stages are visible to the authorized activity
       // reader; the existing five top-level metrics still count only their
       // original funnel categories. Never turn an account audit into a journey.
-      const row = toAdminJourneyActivity(event, kind, id);
+      let row = toAdminJourneyActivity(event, kind, id);
+      if (!row) return [];
+      const isHandoff = event.type === "PROVIDER_HANDOFF_STARTED";
+      const verifiedHandoffLink = isHandoff && event.redirectLogId ? journeyHandoffLinks.get(event.redirectLogId) ?? null : null;
+      const rejectedHandoffLink = isHandoff && event.searchHistoryId && verifiedHandoffLink !== event.searchHistoryId;
+      const search = rejectedHandoffLink ? null : event.searchHistory;
+      if (rejectedHandoffLink) row = toAdminJourneyActivity({ ...event, searchHistoryId: null, searchHistory: null }, kind, id);
       const actionPlatform = safeSearchPlatform(event.metadata);
       const reportedActionPlatform = safeReportedActionPlatform(event.metadata);
       return row ? [{
         ...row,
-        platform: actionPlatform ?? safeSearchPlatform(event.searchHistory?.query),
-        webPlatform: recordedOperationalWebPlatform(actionPlatform ? event.metadata : event.searchHistory?.query),
-        platformSource: actionPlatform ? "action" as const : "search" as const,
+        ...(isHandoff && !event.searchHistoryId ? { searchHistoryId: verifiedHandoffLink } : {}),
+        platform: actionPlatform ?? safeSearchPlatform(search?.query),
+        webPlatform: recordedOperationalWebPlatform(actionPlatform ? event.metadata : search?.query),
+        ...(actionPlatform || search ? { platformSource: actionPlatform ? "action" as const : "search" as const } : {}),
         ...(reportedActionPlatform ? { reportedActionPlatform } : {}),
-        resultCount: event.searchHistory?.resultCount ?? null,
-        hotelPropertyCount: recordedHotelPropertyCount(event.searchHistory?.type, event.searchHistory?.query, event.searchHistory?.resultCount),
+        resultCount: search?.resultCount ?? null,
+        hotelPropertyCount: recordedHotelPropertyCount(search?.type, search?.query, search?.resultCount),
       }] : [];
     });
     const legacy: ActivityRow[] = [
