@@ -8,11 +8,13 @@ import { componentBundle, withComponentBrowser } from "../../test-support/compon
 import { referralHandoffRecordsState } from "../../lib/adminReferralHandoffNavigation";
 import { ReferralUnlinkedHandoffs } from "./ReferralUnlinkedHandoffs";
 
-test("Referral Attribution renders unlinked handoff records immediately without a reveal control", () => {
+test("Dedicated Unlinked Handoffs renders protected records immediately", () => {
   const html = renderToStaticMarkup(createElement(ReferralUnlinkedHandoffs, {
     window: { start: "2026-11-01T00:00:00.000Z", end: "2026-11-17T00:00:00.000Z", days: 16 },
     period: "rolling",
-    embedded: true,
+    dataAvailable: true,
+    totalCount: 20,
+    linkedCount: 8,
     initial: referralHandoffRecordsState({}),
     environment: "staging",
     unlinkedCount: 12,
@@ -32,14 +34,15 @@ test("Referral Attribution renders unlinked handoff records immediately without 
 
 const source = readFileSync("src/components/admin/ReferralUnlinkedHandoffs.tsx", "utf8");
 
-test("Provider and Product filters reuse the polished accessible monitor select without new navigation", () => {
-  assert.match(source, /<SearchMonitorSelect label="Provider" name="provider" appearance="fare"/);
-  assert.match(source, /<SearchMonitorSelect label="Product" name="product" appearance="fare"/);
-  assert.match(source, /applyFilters\(\{ provider: value, product \}\)/);
-  assert.match(source, /applyFilters\(\{ provider, product: value/);
-  assert.match(source, /setState\(\{ \.\.\.filters, cursor: null, previousCursors: \[\], page: 1 \}\)/);
+test("Date, Provider and Product filters use a GET form without stale cursor state", () => {
+  assert.match(source, /<form action="\/admin\/redirects" method="get"/);
+  assert.match(source, /name="view" value="unlinked"/);
+  assert.match(source, /<SearchMonitorSelect label="Date range" name="days" appearance="fare"/);
+  assert.match(source, /<SearchMonitorSelect label="Provider" name="recordProvider" appearance="fare"/);
+  assert.match(source, /<SearchMonitorSelect label="Product" name="recordProduct" appearance="fare"/);
+  assert.match(source, /Apply filters/);
+  assert.doesNotMatch(source, /name="recordCursor"|autoSubmit|router\.push|router\.replace|\/admin\/searches/);
   assert.match(source, /referralUnlinkedRecordsParams/);
-  assert.doesNotMatch(source, /router\.push|router\.replace|\/admin\/redirects|\/admin\/searches/);
 });
 
 test("unlinked handoff product select includes Cars", () => {
@@ -75,7 +78,7 @@ test("Open on a mounted filtered second page links to the authorized dedicated d
       }]}})};
     };
     createRoot(document.getElementById("root")).render(createElement(ReferralUnlinkedHandoffs,{
-      embedded:true,period:"today",environment:"staging",unlinkedCount:2,providers:["KAYAK sandbox"],
+      dataAvailable:true,totalCount:3,linkedCount:1,period:"today",environment:"staging",unlinkedCount:2,providers:["KAYAK sandbox"],
       window:{start:"2026-11-30T08:00:00.000Z",end:"2026-11-30T22:00:00.000Z",days:1},
       initial:{provider:"KAYAK sandbox",product:"HOTEL",cursor:null,previousCursors:[],page:1}
     }));
@@ -87,7 +90,7 @@ test("Open on a mounted filtered second page links to the authorized dedicated d
     await open.waitFor();
     const detail = new URL((await open.getAttribute("href"))!, "http://fixture.local");
     assert.equal(detail.pathname, "/admin/redirects/qa-handoff-next");
-    assert.equal(detail.searchParams.get("origin"), "providers-attribution");
+    assert.equal(detail.searchParams.get("origin"), "unlinked-handoffs");
     assert.equal(detail.searchParams.get("asOf"), "2026-11-30T22:00:00.000Z");
     assert.equal(detail.searchParams.get("recordProvider"), "KAYAK sandbox");
     assert.equal(detail.searchParams.get("recordProduct"), "HOTEL");
@@ -101,10 +104,23 @@ test("Open on a mounted filtered second page links to the authorized dedicated d
 test("Unlinked handoffs begin an automatic protected read and retain scope, errors and pagination", () => {
   assert.doesNotMatch(source, /if \(!expanded\) return|\[expanded, window\.start/);
   assert.match(source, /useEffect\(\(\) => \{/);
-  assert.match(source, /\[window\.start, window\.end, environment, provider, product, cursor, reload\]/);
+  assert.match(source, /\[window\.start, window\.end, environment, provider, product, cursor, reload, dataAvailable\]/);
   assert.match(source, /setLoadState\("loading"\)/);
   assert.match(source, /referralUnlinkedRecordsParams/);
   assert.match(source, /limit: PAGE_SIZE/);
   assert.match(source, /aria-label="Unlinked handoff pagination"/);
   assert.match(source, /role="alert"/);
+});
+
+
+test("Unavailable summaries show no invented zero totals and do not read records", () => {
+  const html = renderToStaticMarkup(createElement(ReferralUnlinkedHandoffs, {
+    window: { start: "2026-11-01T00:00:00.000Z", end: "2026-11-17T00:00:00.000Z", days: 16 },
+    period: "rolling", initial: referralHandoffRecordsState({}), environment: "staging",
+    dataAvailable: false, totalCount: 0, linkedCount: 0, unlinkedCount: 0, providers: [],
+  }));
+  assert.match(html, /Attribution data is unavailable/);
+  assert.doesNotMatch(html, /Loading provider handoffs|>0<|0 recorded/);
+  assert.match(html, /Apply filters/);
+  assert.match(source, /if \(!dataAvailable\) return;/);
 });

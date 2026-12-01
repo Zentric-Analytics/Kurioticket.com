@@ -7,7 +7,7 @@ import { RefreshCw } from "lucide-react";
 import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
 import { SearchMonitorSelect } from "@/components/admin/SearchMonitorSelect";
 
-import { formatViewerTimestamp } from "@/lib/adminLocalTime";
+import { formatAdminTimeZoneLabel, formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { referralHandoffDetailHref, referralUnlinkedRecordsParams, type ReferralHandoffRecordsState } from "@/lib/adminReferralHandoffNavigation";
 import type {
   AdminHandoffRead,
@@ -22,8 +22,10 @@ type LoadState = "loading" | "ready" | "error";
 type Props = {
   window: { start: string; end: string; days: number };
   period: "today" | "rolling";
-  embedded: boolean;
   initial: ReferralHandoffRecordsState;
+  dataAvailable: boolean;
+  totalCount: number;
+  linkedCount: number;
   environment: "staging" | "production";
   unlinkedCount: number;
   providers: string[];
@@ -34,7 +36,7 @@ const PAGE_SIZE = 25;
 const actionClass = "inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-[#D8E1EC] bg-white px-3.5 text-[13px] font-medium text-[#004BB8] transition-colors hover:border-[#B8C9DF] hover:bg-[#F5F8FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8] disabled:cursor-not-allowed disabled:opacity-50";
 const cellClass = "min-w-0 px-2 py-3 [overflow-wrap:anywhere] max-md:px-0 max-md:py-1 max-md:before:mr-2 max-md:before:font-medium max-md:before:text-[#475569] max-md:before:content-[attr(data-label)]";
 
-export function ReferralUnlinkedHandoffs({ window, period, embedded, initial, environment, unlinkedCount, providers, timeZone = "UTC" }: Props) {
+export function ReferralUnlinkedHandoffs({ window, period, initial, environment, dataAvailable, totalCount, linkedCount, unlinkedCount, providers, timeZone = "UTC" }: Props) {
   const [state, setState] = useState(initial);
   const { provider, product, cursor, previousCursors, page } = state;
   const [reload, setReload] = useState(0);
@@ -52,6 +54,7 @@ export function ReferralUnlinkedHandoffs({ window, period, embedded, initial, en
   }
 
   useEffect(() => {
+    if (!dataAvailable) return;
     const controller = new AbortController();
     let active = true;
     // Keep the current rows visible on an explicit refresh; filters and page
@@ -93,11 +96,7 @@ export function ReferralUnlinkedHandoffs({ window, period, embedded, initial, en
       active = false;
       controller.abort();
     };
-  }, [window.start, window.end, environment, provider, product, cursor, reload]);
-
-  const applyFilters = (filters: Pick<ReferralHandoffRecordsState, "provider" | "product">) => {
-    setState({ ...filters, cursor: null, previousCursors: [], page: 1 });
-  };
+  }, [window.start, window.end, environment, provider, product, cursor, reload, dataAvailable]);
 
   const list = result?.status === "ok" ? result.data : null;
   const providerOptions = [
@@ -111,50 +110,62 @@ export function ReferralUnlinkedHandoffs({ window, period, embedded, initial, en
       : "The handoff records are unavailable. No empty or zero result is assumed.";
 
   return (
-    <section aria-labelledby="unlinked-handoffs" className="mt-5 min-w-0 border-t border-[#D8E1EC] pt-4">
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-        <h2 id="unlinked-handoffs" className="text-[15px] font-semibold">Unlinked handoffs</h2>
-        <span className="text-[12px] tabular-nums text-[#64748B]">
-          {unlinkedCount.toLocaleString()} recorded in this reporting window across all providers and products
-        </span>
-      </div>
-      <div role="region" aria-label="Unlinked provider handoff records" aria-busy={loadState === "loading"}
-        className="mt-3 min-w-0 border-t border-[#E7ECF5] pt-3">
-          <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h3 className="text-[14px] font-semibold text-[#020617]">Handoff records</h3>
-              <p className="mt-1 text-[12px] leading-5 text-[#64748B]">
-                Provider referrals without a verified search link in the selected reporting window.
-              </p>
-            </div>
+    <section aria-labelledby="unlinked-handoffs" className="w-full min-w-0 bg-white text-[#0F172A]">
+      <header className="border-b border-[#D8E1EC] pb-4 pt-1">
+        <h1 id="unlinked-handoffs" className="text-[20px] font-semibold leading-7 tracking-[-0.02em] text-[#020617]">Unlinked Handoffs</h1>
+        <p className="mt-1 text-[12px] leading-5 text-[#64748B]">
+          Provider referrals without a verified search link in the selected reporting window.
+        </p>
+      </header>
+      <form action="/admin/redirects" method="get" role="search" aria-label="Filter unlinked handoff records"
+        className="flex min-w-0 flex-wrap items-end gap-3 border-b border-[#D8E1EC] py-4">
+        <input type="hidden" name="view" value="unlinked" />
+        <div className="min-w-0 flex-[1_1_160px]">
+          <SearchMonitorSelect label="Date range" name="days" appearance="fare"
+            value={period === "today" ? "today" : String(window.days)}
+            timeZoneLabel={formatAdminTimeZoneLabel(timeZone)}
+            options={[
+              { value: "today", label: "Today" },
+              { value: "7", label: "Last 7 days" },
+              { value: "30", label: "Last 30 days" },
+              ...(period === "rolling" && ![7, 30].includes(window.days) ? [{ value: String(window.days), label: window.days === 1 ? "Last 24 hrs (legacy)" : "Last " + window.days + " days (legacy)" }] : []),
+            ]} />
+        </div>
+        <div className="min-w-0 flex-[1_1_160px]">
+          <SearchMonitorSelect label="Provider" name="recordProvider" appearance="fare" value={provider} options={providerOptions} truncateLabel />
+        </div>
+        <div className="min-w-0 flex-[1_1_140px]">
+          <SearchMonitorSelect label="Product" name="recordProduct" appearance="fare" value={product} options={[
+            { value: "", label: "All products" },
+            { value: "FLIGHT", label: "Flights" },
+            { value: "HOTEL", label: "Hotels" },
+            { value: "CAR", label: "Cars" },
+          ]} />
+        </div>
+        <button type="submit" className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-[#004BB8] px-5 text-[13px] font-semibold text-white hover:bg-[#003F9D] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">Apply filters</button>
+      </form>
+      <dl aria-label="Reporting window totals across all providers and products" className="grid grid-cols-3 gap-2 border-b border-[#D8E1EC] py-5">
+        {([["Total handoffs", totalCount], ["Linked to search", linkedCount], ["Unlinked handoffs", unlinkedCount]] as const).map(([label, count]) => (
+          <div key={label} className="min-w-0 px-2 first:pl-0 last:pr-0 md:border-r md:border-[#E7ECF5] last:border-r-0">
+            <dt className="text-[12px] text-[#64748B]">{label}</dt>
+            <dd className="mt-1 text-[20px] font-semibold tabular-nums">{dataAvailable ? count.toLocaleString() : "—"}</dd>
           </div>
-          <div role="group" aria-label="Filter unlinked handoff records"
-            className="mt-4 flex min-w-0 flex-wrap items-end gap-3 border-y border-[#E7ECF5] py-3">
-            <div className="min-w-0 flex-[1_1_170px] sm:w-[210px] sm:flex-none">
-              <span className="mb-1 block text-[12px] font-medium text-[#475569]">Provider</span>
-              <SearchMonitorSelect label="Provider" name="provider" appearance="fare"
-                value={provider} options={providerOptions} truncateLabel
-                onValueChange={value => applyFilters({ provider: value, product })} />
-            </div>
-            <div className="min-w-0 flex-[1_1_150px] sm:w-[170px] sm:flex-none">
-              <span className="mb-1 block text-[12px] font-medium text-[#475569]">Product</span>
-              <SearchMonitorSelect label="Product" name="product" appearance="fare"
-                value={product} options={[
-                  { value: "", label: "All products" },
-                  { value: "FLIGHT", label: "Flights" },
-                  { value: "HOTEL", label: "Hotels" },
-                  { value: "CAR", label: "Cars" },
-                ]}
-                onValueChange={value => applyFilters({ provider, product: value as ReferralHandoffRecordsState["product"] })} />
-            </div>
-            <button type="button" className={actionClass + " w-full sm:w-auto"}
+        ))}
+      </dl>
+      {!dataAvailable ? <p role="alert" className="py-6 text-[13px] text-[#9A3412]">Attribution data is unavailable for this reporting window. No zero result is assumed.</p> :
+      <div role="region" aria-label="Unlinked provider handoff records" aria-busy={loadState === "loading"}
+        className="mt-3 min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <span className="text-[12px] tabular-nums text-[#64748B]">
+              {unlinkedCount.toLocaleString()} recorded in this reporting window across all providers and products
+            </span>
+            <button type="button" className={actionClass}
               disabled={loadState === "loading"}
               onClick={() => {
                 setLoadState("loading");
                 setReload(value => value + 1);
               }}>
-              <RefreshCw size={15} aria-hidden="true"
-                className={loadState === "loading" ? "animate-spin" : ""} />
+              <RefreshCw size={15} aria-hidden="true" className={loadState === "loading" ? "animate-spin" : ""} />
               {loadState === "loading" ? "Refreshing…" : "Refresh records"}
             </button>
           </div>
@@ -179,18 +190,19 @@ export function ReferralUnlinkedHandoffs({ window, period, embedded, initial, en
                 <table className="w-full table-fixed text-[12px] leading-5 max-md:block">
                   <caption className="sr-only">Unlinked provider handoffs</caption>
                   <colgroup className="max-md:hidden">
+                    <col className="w-[13%]" />
+                    <col className="w-[7%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[10%]" />
                     <col className="w-[14%]" />
                     <col className="w-[8%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[13%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[11%]" />
-                    <col className="w-[11%]" />
-                    <col className="w-[16%]" />
                     <col className="w-[7%]" />
                   </colgroup>
                   <thead className="border-y border-[#D8E1EC] text-left text-[#475569] max-md:sr-only">
-                    <tr>{["Created", "Product", "Provider", "Route / property", "Price", "Source page", "Destination", "Identity", "Action"].map(heading => (
+                    <tr>{["Created", "Product", "Provider", "Route / property", "Price", "Source page", "Destination", "Identity", "Search link", "Action"].map(heading => (
                       <th key={heading} scope="col" className="px-2 py-2.5 font-medium [overflow-wrap:anywhere]">{heading}</th>
                     ))}</tr>
                   </thead>
@@ -207,9 +219,10 @@ export function ReferralUnlinkedHandoffs({ window, period, embedded, initial, en
                         <td className="min-w-0 px-2 py-3 max-md:px-0 max-md:py-1">
                           <AdminRecordedIdentity identity={handoff.identity} />
                         </td>
+                        <td data-label="Search link" className={cellClass + " text-[#64748B]"}>Unavailable</td>
                         <td className="px-1 py-3 max-md:col-span-full max-md:px-0 max-md:py-1">
                           <Link href={referralHandoffDetailHref({
-                            id: handoff.id, environment: handoff.environment, embedded,
+                            id: handoff.id, environment: handoff.environment,
                             asOf: window.end, period, days: window.days, state,
                           })} prefetch={false}
                             aria-label={`Open ${handoff.provider} ${handoff.product.toLowerCase()} handoff`}
@@ -236,7 +249,7 @@ export function ReferralUnlinkedHandoffs({ window, period, embedded, initial, en
               </nav>
             </>
           ) : null}
-      </div>
+      </div>}
     </section>
   );
 }
