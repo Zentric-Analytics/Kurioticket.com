@@ -14,6 +14,7 @@ import { getSearchLegs } from "@/lib/flights/flightSearchJourney";
 import { buildFlightItineraryKey } from "@/services/travel/flightOfferInventory";
 import { createHash } from "node:crypto";
 import { runCacheWrite } from "@/lib/search/cacheWriteGate";
+import { currentSearchDiagnostics, withCacheDiagnosticStage } from "@/lib/search/diagnosticContext";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 
 type CacheRecord<T> = {
@@ -125,7 +126,7 @@ export function createPrismaFlightCacheBackend(
       const db = getDatabase();
       // Bound statement size without exposing partial inventory: every batch
       // commits in one transaction, or every batch rolls back on failure.
-      return runCacheWrite(() => db.$transaction(async tx => {
+      return withCacheDiagnosticStage("individual-rows", true, () => runCacheWrite(() => db.$transaction(async tx => {
         await tx.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
         const ids: string[] = [];
         for (let offset = 0; offset < records.length; offset += 50) {
@@ -135,7 +136,7 @@ export function createPrismaFlightCacheBackend(
           ids.push(...rows.map(({ publicResultId }) => publicResultId));
         }
         return ids;
-      }, { maxWait: 1000, timeout: 10000 }));
+      }, { maxWait: 1000, timeout: 10000 })));
     },
     async find(publicResultId, now) {
       const row = await getDatabase().flightResultCache.findFirst({
@@ -235,10 +236,14 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
   const cleanup = async (now: number) => {
     if (now - lastCleanupAt < CLEANUP_INTERVAL_MS) return;
     lastCleanupAt = now;
+    const trace = currentSearchDiagnostics();
+    trace?.("cache-start", { stage: "cleanup", required: false });
     try {
       const deleted = await backend.cleanupExpired(now, CLEANUP_LIMIT);
+      trace?.("cache-complete", { stage: "cleanup", required: false, category: "success" });
       if (deleted) console.info("[flight-result-cache]", { event: "cleanup", deleted });
     } catch {
+      trace?.("cache-complete", { stage: "cleanup", required: false, category: "failed" });
       console.error("[flight-result-cache]", { event: "cleanup_error" });
     }
   };

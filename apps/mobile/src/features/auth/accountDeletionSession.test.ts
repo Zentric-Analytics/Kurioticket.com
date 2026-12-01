@@ -1,4 +1,4 @@
-import { createSearchDiagnostics } from "../../../../../src/shared/search/diagnostics";
+import { createSearchDiagnostics, measureSearchPreparation } from "../../../../../src/shared/search/diagnostics";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../../api/travelTransportFailure";
 import assert from "node:assert/strict";
@@ -74,7 +74,7 @@ function native(
     "expo-crypto": {},
     "./exploreCatalogueContract": {},
     "../features/search/flightSearchDiagnostics": {},
-    "../../../../src/shared/search/diagnostics": { createSearchDiagnostics },
+    "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
     "../features/privacy/visitorIdentity": {
       visitorIdentity: { headers: async () => ({}), trackingContext: () => null },
     },

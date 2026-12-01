@@ -6,6 +6,7 @@ import ts from "typescript";
 import { createHash, randomUUID } from "node:crypto";
 import { encodeCohort, decodeCohort, isCohortManifest } from "@/lib/search/cohortEncoding";
 import { publishCohort } from "@/lib/search/publishCohort";
+import { withCacheDiagnosticStage } from "@/lib/search/diagnosticContext";
 import { publishHotelCohortAliases } from "./publishHotelCohortAliases";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import type { NormalizedHotelResult, HotelSearchParams } from "@/lib/types";
@@ -25,6 +26,7 @@ function fixture() {
     "@/lib/search/cohortEncoding": { encodeCohort, decodeCohort, isCohortManifest },
     "@/lib/search/publishCohort": { publishCohort }, "./publishHotelCohortAliases": { publishHotelCohortAliases },
     "@/lib/search/cacheWriteGate": { runCacheWrite: (task: () => Promise<unknown>) => task() },
+    "@/lib/search/diagnosticContext": { withCacheDiagnosticStage },
     "@/generated/prisma/client": { Prisma: { sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }), join: (values: unknown[]) => values } },
     "@/lib/prisma": { getPrisma: () => ({
       providerResultCache: { findUnique: async ({ where }: { where: { cacheKey: string } }) => rows.get(where.cacheKey) ?? null },

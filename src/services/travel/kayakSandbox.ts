@@ -8,6 +8,7 @@ import { kayakImageUrl, kayakImages, kayakFlightLegs, kayakFlightAttributes, kay
 import { KAYAK_SANDBOX_ORIGIN, sandboxBookingUrl } from "./kayakSandboxPublic";
 import { kayakRejectionDiagnostics } from "./kayakRejectionDiagnostics";
 import { carRequestDiagnostics } from "./carRequestDiagnostics";
+import { providerDiagnosticProvenance } from "./providerDiagnosticProvenance";
 import { kayakAgentKind, kayakCorrelation, type KayakPhaseDiagnostic, type KayakRequestPhase } from "./kayakRequestDiagnostics";
 import type { FlightFareTerm, FlightOptionalService, FlightProviderCondition, FlightAirlineBaggagePolicy, FlightProviderDetails } from "@/lib/types";
 export { KAYAK_SANDBOX_ORIGIN, sandboxBookingUrl } from "./kayakSandboxPublic";
@@ -453,7 +454,7 @@ export class KayakSandboxClient {
       this.hotelPagesRequested.add(page);
     }
     const report = (outcome: KayakPhaseDiagnostic["outcome"], attempt: number, httpStatus?: number) => {
-      try { this.reportPhase({ ...kayakCorrelation(this.diagnosticContext.requestId), provider: "kayak_sandbox",
+      try { this.reportPhase({ ...providerDiagnosticProvenance(), ...kayakCorrelation(this.diagnosticContext.requestId), provider: "kayak_sandbox",
         product, phase, outcome, attempt, agentKind: kayakAgentKind(this.userAgent),
         incomingAgentKind: kayakAgentKind(this.diagnosticContext.incomingUserAgent ?? this.userAgent),
         ...(httpStatus !== undefined ? { httpStatus } : {}) }); } catch { /* Sink failure cannot affect execution. */ }

@@ -26,7 +26,7 @@ export async function encodeCohort(results: unknown[], generation: string) {
   }
   const manifest: CohortManifest = { format: "gzip-chunks-v1", generation, chunks: chunks.length,
     rawBytes: raw.length, sha256: createHash("sha256").update(raw).digest("hex") };
-  currentSearchDiagnostics()?.("cache-encode", { count: results.length, bytes: raw.length, durationMs: performance.now() - startedAt });
+  currentSearchDiagnostics()?.("cache-encode", { stage: "cohort", required: true, count: results.length, bytes: raw.length, durationMs: performance.now() - startedAt });
   return { manifest, chunks };
 }
 

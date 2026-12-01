@@ -4,6 +4,7 @@ import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import { encodeCohort, decodeCohort, isCohortManifest } from "@/lib/search/cohortEncoding";
 import { getPrisma } from "@/lib/prisma";
 import { runCacheWrite } from "@/lib/search/cacheWriteGate";
+import { withCacheDiagnosticStage } from "@/lib/search/diagnosticContext";
 import { publishCohort } from "@/lib/search/publishCohort";
 import { publishHotelCohortAliases } from "./publishHotelCohortAliases";
 import { Prisma } from "@/generated/prisma/client";
@@ -25,10 +26,10 @@ const cacheKey = (vertical: ProviderDetailsVertical, resultId: string) =>
   `${vertical}:${resultId}`;
 
 function boundedCacheWrite<T>(task: (db: Prisma.TransactionClient) => Promise<T>, deadline?: number) {
-  return runCacheWrite(() => getPrisma().$transaction(async db => {
+  return withCacheDiagnosticStage("cohort", true, () => runCacheWrite(() => getPrisma().$transaction(async db => {
     await db.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
     return task(db);
-  }, { maxWait: 1000, timeout: 5000 }), deadline);
+  }, { maxWait: 1000, timeout: 5000 }), deadline));
 }
 
 // Compress and bound each database value; a small manifest publishes only a
@@ -200,7 +201,7 @@ export async function rememberProviderResults<T extends { id: string }>(
         ${JSON.stringify(result)}::jsonb, ${JSON.stringify(searchContext ?? null)}::jsonb,
         ${expiresAt}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       )`);
-      await runCacheWrite(() => getPrisma().$transaction(async db => {
+      await withCacheDiagnosticStage("individual-rows", options.requireComplete, () => runCacheWrite(() => getPrisma().$transaction(async db => {
         await db.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
         const persisted = await db.$executeRaw(Prisma.sql`
           INSERT INTO "ProviderResultCache" ("cacheKey", "vertical", "resultId", "normalizedResult", "searchContext", "expiresAt", "createdAt", "updatedAt")
@@ -211,7 +212,7 @@ export async function rememberProviderResults<T extends { id: string }>(
             "expiresAt" = EXCLUDED."expiresAt", "updatedAt" = CURRENT_TIMESTAMP
         `);
         if (options.requireComplete && persisted !== rows.length) throw new Error("Provider inventory publication incomplete");
-      }, { maxWait: 1000, timeout: 5000 }), deadline);
+      }, { maxWait: 1000, timeout: 5000 }), deadline));
     }
   } catch {
     console.error("[provider-result-cache]", { event: "write_error", vertical });
