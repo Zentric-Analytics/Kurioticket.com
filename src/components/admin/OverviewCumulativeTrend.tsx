@@ -9,6 +9,25 @@ function axisLabel(value: number) {
   return value >= 1_000_000 ? compactFormat.format(value) : numberFormat.format(value);
 }
 
+function trendAxis(max: number) {
+  const roughStep = Math.max(1, max / 4);
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const step = ([1, 2, 5, 10].find(value => value * magnitude >= roughStep) ?? 10) * magnitude;
+  const divisions = Math.max(1, Math.ceil(max / step));
+  const ceiling = divisions * step;
+  const ticks = Array.from({ length: divisions + 1 }, (_, index) => index * step);
+  return { ceiling, ticks };
+}
+
+/** Reserve the same numeric gutter in every plot, using the widest actual
+ * formatted tick across the three breakdowns, not a fixed large blank space. */
+export function overviewTrendAxisWidth(groups: readonly (readonly Pick<TrendSegment, "value">[])[]) {
+  return Math.max(2, ...groups.flatMap(group => {
+    const max = Math.max(0, ...group.map(item => item.value).filter(value => Number.isSafeInteger(value) && value >= 0));
+    return trendAxis(max).ticks.map(tick => axisLabel(tick).length);
+  }));
+}
+
 // Monotone cubic interpolation between exact cumulative observations.
 function smoothPath(xs: readonly number[], ys: readonly number[]) {
   return "M " + xs[0] + " " + ys[0] + xs.slice(1).map((x, i) => {
@@ -17,12 +36,14 @@ function smoothPath(xs: readonly number[], ys: readonly number[]) {
   }).join("");
 }
 
-export function OverviewCumulativeTrend({ total, segments, trends, series, label }: {
+export function OverviewCumulativeTrend({ total, segments, trends, series, label, heading = label, axisWidth = overviewTrendAxisWidth([segments]) }: {
   total: number;
   segments: readonly TrendSegment[];
   trends: OverviewSearchTrends | null;
   series: TrendCounts | null;
   label: string;
+  heading?: string;
+  axisWidth?: number;
 }) {
   const lines = trends && reconcileOverviewTrend(total, segments, series, trends.times);
   if (!lines || !trends) {
@@ -32,12 +53,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const start = Date.parse(times[0]), end = Date.parse(times[times.length - 1]);
   const xs = times.map(time => (Date.parse(time) - start) / (end - start) * plotWidth);
   const max = Math.max(...lines.map(item => item.value));
-  const roughStep = Math.max(1, max / 4);
-  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
-  const step = ([1, 2, 5, 10].find(value => value * magnitude >= roughStep) ?? 10) * magnitude;
-  const divisions = Math.max(1, Math.ceil(max / step));
-  const ceiling = divisions * step;
-  const ticks = Array.from({ length: divisions + 1 }, (_, index) => index * step);
+  const { ceiling, ticks } = trendAxis(max);
   const y = (value: number) => plotHeight * (1 - value / ceiling);
   const id = "overview-trend-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const hour = trends.window.granularity === "hour";
@@ -57,17 +73,21 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   }
   axisIndices.push(times.length - 1);
   const markerIndices = new Set(times.length <= 26 ? times.map((_, i) => i) : axisIndices);
-  const plotLines = lines.map((item, i) => {
+  // Cumulative series ending at zero contain no recorded activity. Keep
+  // those categories in reconciliation, legend, hover and accessible data,
+  // but do not overlay colored zero paths or markers on the neutral axis.
+  const plotLines = lines.flatMap((item, i) => {
+    if (item.value === 0) return [];
     const ys = item.values.map(y);
-    return { ...item, index: i, ys, path: smoothPath(xs, ys) };
+    return [{ ...item, index: i, ys, path: smoothPath(xs, ys) }];
   });
   const paintOrder = [...plotLines].sort((a, b) => b.value - a.value || a.index - b.index);
   return (
     <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
-      <figcaption className="mb-2 text-xs font-medium text-slate-600">{label}</figcaption>
+      <figcaption className="mb-2 text-xs font-medium text-slate-600">{heading}</figcaption>
       <div role="img" aria-label={description} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
-        <div aria-hidden="true" className="relative h-20 text-right text-[10px] leading-3 tabular-nums text-slate-500"
-          style={{ width: Math.max(...ticks.map(tick => axisLabel(tick).length)) + "ch" }}>
+        <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative h-20 text-right text-[10px] leading-3 tabular-nums text-slate-500"
+          style={{ width: axisWidth + "ch" }}>
           {ticks.map(tick => <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: y(tick) }}>{axisLabel(tick)}</span>)}
         </div>
         <div aria-hidden="true" className="relative h-20 min-w-0">
@@ -81,16 +101,16 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               ))}
             </defs>
             {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
-            {paintOrder.filter(item => item.value > 0).map(item => <path key={item.category} d={item.path + " L 1000 80 L 0 80 Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
+            {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 80 L 0 80 Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
-                d={item.path} fill="none" stroke={item.color} strokeWidth={item.value === 0 ? 1.5 : 2}
-                strokeDasharray={item.value === 0 || item.index % 2 === 1 ? "5 4" : undefined}
+                d={item.path} fill="none" stroke={item.color} strokeWidth={2}
+                strokeDasharray={item.index % 2 === 1 ? "5 4" : undefined}
                 strokeDashoffset={item.index * 3} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             ))}
           </svg>
           {plotLines.flatMap(item => item.ys.map((value, i) => markerIndices.has(i) ? (
-            <span key={item.category + "-" + i} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white"
+            <span key={item.category + "-" + i} data-trend-marker={item.category} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white"
               style={{ left: xs[i] / 10 + "%", top: value, borderColor: item.color }} />
           ) : null))}
           {times.map((time, i) => {
