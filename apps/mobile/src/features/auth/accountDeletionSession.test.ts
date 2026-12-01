@@ -1,4 +1,5 @@
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../../src/shared/search/diagnostics";
+import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../../api/travelTransportFailure";
 import assert from "node:assert/strict";
@@ -75,6 +76,7 @@ function native(
     "./exploreCatalogueContract": {},
     "../features/search/flightSearchDiagnostics": {},
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
+    "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "../features/privacy/visitorIdentity": {
       visitorIdentity: { headers: async () => ({}), trackingContext: () => null },
     },

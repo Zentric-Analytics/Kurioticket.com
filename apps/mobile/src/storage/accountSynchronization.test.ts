@@ -1,4 +1,5 @@
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../src/shared/search/diagnostics";
+import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../api/travelTransportFailure";
 import assert from "node:assert/strict";
@@ -40,6 +41,7 @@ test("saved transport refuses wrong-owner work and discards a response after sig
     "react-native": { Platform: { OS: "ios" } }, "expo-constants": { default: { expoConfig: { version: "0.3.0" } } }, "expo-crypto": { randomUUID: () => "request" },
     "./exploreCatalogueContract": {}, "../features/search/flightSearchDiagnostics": {},
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
+    "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "../features/privacy/visitorIdentity": { visitorIdentity: { headers: async () => ({}), trackingContext: () => null } },
     "../features/privacy/journeyResponseContext": {}, "../features/auth/authApi": {}, "../../../../src/lib/providerHandoffClient": {},
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },

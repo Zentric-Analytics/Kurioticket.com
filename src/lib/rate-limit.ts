@@ -64,6 +64,8 @@ type RateLimitPolicy = { key: string; exact?: boolean; maxBuckets: number };
 // Capacity belongs to a server-defined policy, never to an arbitrary caller
 // prefix. Reserve global controls separately from public, high-cardinality keys.
 export const RATE_LIMIT_POLICIES: readonly RateLimitPolicy[] = [
+  { key: "native-software-bootstrap", exact: true, maxBuckets: 1 },
+  { key: "native-software-search", exact: true, maxBuckets: 1 },
   { key: "production-sandbox-kayak", exact: true, maxBuckets: 1 },
   { key: "presence-admission-total", exact: true, maxBuckets: 1 },
   { key: "car-handoff:global", exact: true, maxBuckets: 1 },

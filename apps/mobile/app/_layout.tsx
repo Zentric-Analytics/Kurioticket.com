@@ -11,12 +11,14 @@ import {
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as Updates from "expo-updates";
+import Constants from "expo-constants";
+import { configurePreviewSoftwareReader } from "../src/diagnostics/softwareReport";
 import { AppThemeProvider, useAppTheme } from "../src/theme/AppTheme";
 import { useEffect } from "react";
 import { buildStartupLog } from "../src/diagnostics/buildDiagnostics";
 import { getRuntimeDiagnostics } from "../src/diagnostics/runtimeDiagnostics";
 import { recordNativeUpdateFailures } from "../src/diagnostics/nativeUpdateDiagnostics";
-import { AppState, View } from "react-native";
+import { AppState, Platform, View } from "react-native";
 import { FeatureAvailabilityProvider } from "../src/features/availability/FeatureAvailability";
 import { MobileLocalizationProvider } from "../src/localization/MobileLocalizationProvider";
 import { createForegroundUpdateHandler, ensureLatestUpdate } from "../src/updates/ensureLatestUpdate";
@@ -27,6 +29,14 @@ import { NativeFirstVisitPrivacyPrompt } from "../src/features/privacy/Analytics
 import { MobileRecoveryBoundary } from "../src/features/auth/MobileRecoveryBoundary";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// Registration is pure. Read existing constants only for an approved request.
+configurePreviewSoftwareReader(() => {
+  const platform = Platform.OS;
+  const embedded = Updates.isEmbeddedLaunch;
+  return { platform, runtime: Updates.runtimeVersion, updateId: Updates.updateId, channel: Updates.channel,
+    isEmbeddedLaunch: embedded,
+    ...(platform === "ios" ? { nativeBuild: Constants.platform?.ios?.buildNumber, buildSource: "ios-bundle" } : {}) };
+});
 
 export default function RootLayout() {
   const pathname = usePathname();
