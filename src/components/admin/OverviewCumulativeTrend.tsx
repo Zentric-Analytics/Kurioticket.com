@@ -36,7 +36,13 @@ function smoothPath(xs: readonly number[], ys: readonly number[]) {
   }).join("");
 }
 
-export function OverviewCumulativeTrend({ total, segments, trends, series, label, heading = label, axisWidth = overviewTrendAxisWidth([segments]) }: {
+type TrendBreakdown = {
+  total: number;
+  segments: readonly TrendSegment[];
+  series: TrendCounts | null;
+};
+
+export function OverviewCumulativeTrend({ total, segments, trends, series, label, heading = label, comparison, axisWidth = overviewTrendAxisWidth([segments, comparison?.segments ?? []]) }: {
   total: number;
   segments: readonly TrendSegment[];
   trends: OverviewSearchTrends | null;
@@ -44,8 +50,17 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   label: string;
   heading?: string;
   axisWidth?: number;
+  comparison?: TrendBreakdown;
 }) {
-  const lines = trends && reconcileOverviewTrend(total, segments, series, trends.times);
+  const primary = trends && reconcileOverviewTrend(total, segments, series, trends.times);
+  const secondary = trends && comparison && reconcileOverviewTrend(comparison.total, comparison.segments, comparison.series, trends.times);
+  // Both search partitions describe the same records, not additive totals.
+  // Require agreement at every real bucket boundary, not just the endpoint.
+  const consistent = !comparison || (primary && secondary && total === comparison.total
+    && new Set([...primary, ...secondary].map(item => item.category)).size === primary.length + secondary.length
+    && trends?.times.every((_, i) =>
+      primary.reduce((sum, item) => sum + item.values[i], 0) === secondary.reduce((sum, item) => sum + item.values[i], 0)));
+  const lines = primary && consistent ? [...primary, ...(secondary || [])] : null;
   if (!lines || !trends) {
     return <p role="status" className="text-xs text-slate-600">Trend unavailable.</p>;
   }
@@ -54,7 +69,8 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const xs = times.map(time => (Date.parse(time) - start) / (end - start) * plotWidth);
   const max = Math.max(...lines.map(item => item.value));
   const { ceiling, ticks } = trendAxis(max);
-  const y = (value: number) => plotHeight * (1 - value / ceiling);
+  const height = comparison ? 208 : plotHeight;
+  const y = (value: number) => height * (1 - value / ceiling);
   const id = "overview-trend-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const hour = trends.window.granularity === "hour";
   const timeZone = trends.window.timeZone;
@@ -65,7 +81,10 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
     timeZone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "shortOffset",
   });
   const formatShort = (time: string) => shortTime.format(new Date(time)).replace(/:00(?=\s)/, "");
-  const description = label + ": " + lines.map(item => item.label + " " + numberFormat.format(item.value)).join(", ") + "; total " + numberFormat.format(total);
+  const describe = (items: readonly TrendSegment[]) => items.map(item => item.label + " " + numberFormat.format(item.value)).join(", ");
+  const description = comparison
+    ? label + ": By Platform: " + describe(segments) + "; By Performance: " + describe(comparison.segments) + "; total searches " + numberFormat.format(total)
+    : label + ": " + describe(lines) + "; total " + numberFormat.format(total);
   const axisIndices = [0];
   for (const fraction of [0.25, 0.5, 0.75]) {
     const nearest = xs.reduce((best, x, i) => Math.abs(x - fraction * plotWidth) < Math.abs(xs[best] - fraction * plotWidth) ? i : best, 0);
@@ -86,12 +105,12 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
     <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
       <figcaption className="mb-2 text-xs font-medium text-slate-600">{heading}</figcaption>
       <div role="img" aria-label={description} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
-        <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative h-20 text-right text-[10px] leading-3 tabular-nums text-slate-500"
-          style={{ width: axisWidth + "ch" }}>
+        <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative text-right text-[10px] leading-3 tabular-nums text-slate-500"
+          style={{ width: axisWidth + "ch", height }}>
           {ticks.map(tick => <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: y(tick) }}>{axisLabel(tick)}</span>)}
         </div>
-        <div aria-hidden="true" className="relative h-20 min-w-0">
-          <svg viewBox="0 0 1000 80" preserveAspectRatio="none" className="h-full w-full overflow-visible">
+        <div aria-hidden="true" className="relative min-w-0" style={{ height }}>
+          <svg viewBox={"0 0 1000 " + height} preserveAspectRatio="none" className="h-full w-full overflow-visible">
             <defs>
               {plotLines.map(item => (
                 <linearGradient key={item.category} id={id + "-" + item.index} x1="0" x2="0" y1="0" y2="1">
@@ -101,11 +120,11 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               ))}
             </defs>
             {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
-            {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 80 L 0 80 Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
+            {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 " + height + " L 0 " + height + " Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
-                strokeDasharray={item.index % 2 === 1 ? "5 4" : undefined}
+                strokeDasharray={!comparison && item.index % 2 === 1 ? "5 4" : undefined}
                 strokeDashoffset={item.index * 3} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             ))}
           </svg>

@@ -27,7 +27,7 @@ test("cumulative chart uses short heading, color-matched active lines and comple
   }));
   assert.equal((html.match(/data-trend-category=/g) ?? []).length, 3);
   assert.match(html, /<figcaption[^>]*>Platform trend<\/figcaption>/);
-  assert.match(html, /data-testid="overview-trend-axis-gutter"[^>]*style="width:4ch"/);
+  assert.match(html, /data-testid="overview-trend-axis-gutter"[^>]*style="width:4ch;height:80px"/);
   assert.equal((html.match(/data-trend-marker="WEB"/g) ?? []).length, trends.times.length);
   assert.equal((html.match(/data-trend-marker="IOS"/g) ?? []).length, trends.times.length);
   assert.equal((html.match(/data-trend-marker="ANDROID"/g) ?? []).length, trends.times.length);
@@ -80,4 +80,32 @@ test("a valid all-zero trend retains its time axis and exact accessible zero cou
   for (const name of ["Website", "iOS", "Android", "Bots"]) assert.ok(html.includes(name + ": 0"));
   assert.match(html, /<td>0<\/td><td>0<\/td><td>0<\/td><td>0<\/td><\/tr><\/tbody><\/table>/);
   assert.doesNotMatch(html, /data-trend-category=|data-trend-marker=|<path\b|Trend unavailable|NaN|Infinity/);
+});
+
+test("one shared graph reconciles both search partitions without doubling the total", () => {
+  const outcomes: TrendSegment[] = [
+    { category: "SUCCESS", label: "Successful", value: 19, color: "#0891B2" },
+    { category: "FAILED", label: "Failed", value: 0, color: "#DC2626" },
+    { category: "PARTIAL", label: "Partial", value: 0, color: "#EAB308" },
+  ];
+  const props = { total: 19, segments, trends, series: trends.platforms,
+    comparison: { total: 19, segments: outcomes, series: trends.performance },
+    label: "Accumulated search activity", heading: "Search activity trend" };
+  const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, props));
+  assert.equal((html.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 1);
+  assert.match(html, /viewBox="0 0 1000 208"/);
+  assert.match(html, /aria-label="Accumulated search activity: By Platform: Website 13, iOS 3, Android 3, Bots 0; By Performance: Successful 19, Failed 0, Partial 0; total searches 19"/);
+  assert.match(html, /data-trend-category="SUCCESS" data-trend-final="19"[^>]*stroke="#0891B2"/);
+  assert.doesNotMatch(html, /stroke-dasharray="5 4"|data-trend-category="(?:BOT|FAILED|PARTIAL)"/);
+  assert.match(html, /title="[^"]*Bots: 0[^"]*Successful: 19[^"]*Failed: 0[^"]*Partial: 0/);
+  assert.match(html, /<td>13<\/td><td>3<\/td><td>3<\/td><td>0<\/td><td>19<\/td><td>0<\/td><td>0<\/td>/);
+  for (const invalid of [
+    { ...props.comparison, total: 20 },
+    { ...props.comparison, series: null },
+    { ...props.comparison, series: { ...trends.performance, SUCCESS: [0, 0, 19] } },
+  ]) {
+    const missing = renderToStaticMarkup(createElement(OverviewCumulativeTrend, { ...props, comparison: invalid }));
+    assert.match(missing, /Trend unavailable/);
+    assert.doesNotMatch(missing, /<svg|data-trend-category=/);
+  }
 });

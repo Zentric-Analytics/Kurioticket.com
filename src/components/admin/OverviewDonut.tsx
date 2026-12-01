@@ -70,8 +70,8 @@ export function OverviewDonut({ total, totalLabel, chartLink, segments, suppleme
           {ring}
         </Link>
       ) : ring}
-      <div className={below ? "min-w-0 max-w-full" : "min-w-0 flex-[1_1_8rem]"}>
-        <dl className={below ? "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5" : "space-y-0.5"}>
+      <div className={below ? "min-w-0 max-w-full" : "min-w-0 max-w-full w-fit"}>
+        <dl className={below ? "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5" : "w-fit max-w-full space-y-0.5"}>
           {segments.map(segment => <MetricRow key={segment.label} {...segment} inline={below} />)}
         </dl>
         {supplementary.length > 0 && (

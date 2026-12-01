@@ -101,24 +101,26 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />By Performance</);
     assert.match(overview, />Provider Handoffs</);
     assert.match(overview, /grid min-w-0 grid-cols-1 gap-y-2/);
-    assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,13fr\)\]"/g) ?? []).length, 3);
-    const gutters = Array.from(overview.matchAll(/data-testid="overview-trend-axis-gutter"[^>]*style="width:(\d+)ch"/g), ([, width]) => width);
-    assert.deepEqual(gutters, ["2", "2", "2"]);
-    for (const heading of ["Platform trend", "Performance trend", "Handoff trend"]) {
+    assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,13fr\)\]"/g) ?? []).length, 2);
+    const gutters = Array.from(overview.matchAll(/data-testid="overview-trend-axis-gutter"[^>]*style="width:(\d+)ch;height:\d+px"/g), ([, width]) => width);
+    assert.deepEqual(gutters, ["2", "2"]);
+    for (const heading of ["Search activity trend", "Handoff trend"]) {
       assert.match(overview, new RegExp("<figcaption[^>]*>" + heading + "</figcaption>"));
     }
     assert.doesNotMatch(overview, /<figcaption[^>]*>Accumulated/);
-    assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 3);
+    assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 2);
     assert.equal((overview.match(/data-trend-category=/g) ?? []).length, 11);
     assert.doesNotMatch(overview, /data-trend-label=|viewBox="0 0 12 80"/);
     const accessibleTables = Array.from(overview.matchAll(/<div class="sr-only" data-testid="overview-trend-accessible-data">(<table>[\s\S]*?<\/table>)<\/div>/g));
-    assert.equal(accessibleTables.length, 3);
+    assert.equal(accessibleTables.length, 2);
     for (const [, table] of accessibleTables) assert.match(table, /<caption>[^<]+ — accumulated counts at bucket boundaries<\/caption>/);
     assert.doesNotMatch(overview.replace(/<div class="sr-only" data-testid="overview-trend-accessible-data">[\s\S]*?<\/div>/g, ""), /accumulated counts at bucket boundaries/);
     for (const category of ["WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", "SUCCESS", "FAILED", "PARTIAL", "FLIGHT", "HOTEL", "CAR"]) {
       assert.ok(overview.includes('data-trend-category="' + category + '"'), category);
     }
-    assert.match(overview, /aria-label="Accumulated search outcomes: Successful 31, Failed 9, Partial 15; total 55"/);
+    assert.match(overview, /aria-label="Accumulated search activity: By Platform: [^"]+; By Performance: Successful 31, Failed 9, Partial 15; total searches 55"/);
+    assert.match(overview, /viewBox="0 0 1000 208"/);
+    assert.match(overview, /data-trend-category="SUCCESS"[^>]*stroke="#0891B2"/);
     assert.match(overview, /aria-label="Accumulated handoffs by product: Flights 4, Hotels 3, Cars 2; total 9"/);
     assert.doesNotMatch(overview, /Trend unavailable/);
     assert.equal((overview.match(/class="flex min-w-0 flex-col items-start gap-1"/g) ?? []).length, 3);
@@ -135,7 +137,12 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.equal((overview.match(/View details/g) || []).length, 2);
     assert.match(overview, /aria-label="View Provider Handoffs details"/);
     assert.ok(overview.indexOf(">Provider Handoffs</h3>") < overview.indexOf('aria-label="View Provider Handoffs details"'));
-    assert.ok(overview.indexOf('aria-label="View Provider Handoffs details"') < overview.indexOf('aria-label="View provider handoffs: 9 recorded"'));
+    assert.ok(overview.indexOf('aria-label="View provider handoffs: 9 recorded"') < overview.indexOf('aria-label="View Provider Handoffs details"'));
+    assert.ok(overview.indexOf('aria-label="View search records by performance: 55 total"') < overview.indexOf('aria-label="View Search Activity details"'));
+    assert.ok(overview.indexOf('aria-label="View Search Activity details"') < overview.indexOf("<hr "));
+    assert.equal((overview.match(/<div class="mt-1 flex justify-end">/g) ?? []).length, 2);
+    assert.equal((overview.match(/lucide-chevron-right/g) ?? []).length, 2);
+    assert.doesNotMatch(overview, /lucide-arrow-up-right/);
     assert.match(overview, /View details/);
     assert.doesNotMatch(overview, /View Search Activity →/);
     assert.doesNotMatch(overview, /Separate from website presence/);
@@ -165,7 +172,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
         assert.equal(url.searchParams.get("from"), "2026-11-15T00:00:00.000Z");
         assert.equal(url.searchParams.get("to"), "2026-11-16T00:00:00.000Z");
     }
-    assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", null]);
+    assert.deepEqual(links.map(url => url.searchParams.get("applicationSource")), [null, "WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", null, null]);
     assert.ok(links.every(url => !url.searchParams.has("tab")));
     assert.equal((overview.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).length, 10);
     assert.doesNotMatch(overview, /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<a\b/);
@@ -178,10 +185,12 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     const missingPlatform = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance, handoffs }));
     assert.match(missingPlatform, /Platform activity monitoring is unavailable/);
     assert.match(missingPlatform, /data-donut-segment="Successful"/);
+    assert.match(missingPlatform, /Combined trend unavailable/);
     assert.doesNotMatch(missingPlatform, /data-donut-segment="Website"|data-trend-category="WEB"/);
     const missingPerformance = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance: null, handoffs }));
     assert.match(missingPerformance, /Search performance is unavailable/);
     assert.match(missingPerformance, /data-donut-segment="Website"/);
+    assert.match(missingPerformance, /Combined trend unavailable/);
     assert.doesNotMatch(missingPerformance, /data-donut-segment="Successful"|data-trend-category="SUCCESS"/);
     const missingHandoffs = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs: null }));
     assert.match(missingHandoffs, /Provider handoffs are unavailable/);
@@ -197,7 +206,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(zeroHandoffs, /<figcaption[^>]*>Handoff trend<\/figcaption>/);
     const mismatched = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs, trends: { ...trends, environment: data.environment === "staging" ? "production" : "staging" } }));
     assert.doesNotMatch(mismatched, /data-testid="overview-cumulative-trend"/);
-    assert.equal((mismatched.match(/Trend unavailable\./g) ?? []).length, 3);
+    assert.equal((mismatched.match(/Trend unavailable\./g) ?? []).length, 2);
 });
 
 test("Platform Health filter dropdowns use polished accessible Admin selectors with native SSR fallback", () => {
