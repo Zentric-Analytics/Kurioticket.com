@@ -21,3 +21,11 @@ The diagnostic pool preserves Promise and callback APIs, caller-owned client rel
 Cancelling a flight, hotel, car or progressive-hotel search stops that request's wait for session or visitor-header preparation. Shared storage work is not aborted or rewritten. A late storage completion/rejection cannot resume the cancelled request, emit another terminal event or start a fetch. Abort listeners are removed after settlement. Existing ordinary storage-failure fallbacks and non-search request behavior remain unchanged.
 
 Preparation completion marked failed followed by a cancelled/superseded/UI-deadline terminal event represents the cancelled wait; it does not establish a storage fault. This correction does not make storage faster or unify transport/UI deadlines, and cannot explain a supplier HTTP403. No timeout, provider identity, authorization or consent behavior changes.
+
+## Private Preview software observations
+
+The existing staging configuration and search requests can carry a fixed, bounded software-report header allowlist. The native reader is lazy and uses raw Expo Updates constants; iOS build metadata comes from the native bundle. Unknown fields are omitted. OTA-owned app configuration is not evidence of an installed binary build. No extra request, public diagnostics screen, credential, customer identifier or supplier header is introduced.
+
+Server logging requires the exact staging service, provider mode and canonical staging URLs. Reports are client-reported observations, not attestation, ownership, active-screen proof or authorization inputs. Bootstrap observations receive their own server observation UUID; search observations use the existing selected request UUID. Reports never enter provider context, persisted history or response DTOs.
+
+Separate bounded bootstrap (60/minute) and search (180/minute) budgets drop optional observations without rejecting requests. Missing reports can mean old software, unavailable metadata or a dropped observation and do not prove an update was absent. Match runtime and update UUID against release records before claiming adoption; actual UI and supplier acceptance remain separate.

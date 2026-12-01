@@ -6,6 +6,7 @@ import { URL as NodeURL } from "node:url";
 import test from "node:test";
 import ts from "typescript";
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../src/shared/search/diagnostics";
+import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
@@ -26,6 +27,7 @@ function fixture() {
   coordinator.rememberSearch(searchId, coordinator.captureContext());
   const dependencies: Record<string, unknown> = {
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
+    "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },
     "../config/apiUrl": { getApiBaseUrl: () => ({ ok: true, baseUrl: "https://staging.kurioticket.com" }) },
     "../storage/sessionStorage": { readSession: async () => ({ token: "test-session" }), subscribeSession: (listener: typeof sessionListener) => { sessionListener = listener; } },

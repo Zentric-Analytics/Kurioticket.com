@@ -14,6 +14,7 @@ import type { FlightDetailsResponse } from "../../../../src/lib/flights/flightDe
 import { parseMobileExploreCatalogue, type MobileExploreCatalogue } from "./exploreCatalogueContract";
 import { logFlightSearchCheckpoint } from "../features/search/flightSearchDiagnostics";
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../src/shared/search/diagnostics";
+import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { visitorIdentity } from "../features/privacy/visitorIdentity";
 import type { JourneyEvent, JourneyEventResponse } from "../features/privacy/journeyEventCoordinator";
 import { rememberJourneyResponseContext } from "../features/privacy/journeyResponseContext";
@@ -285,6 +286,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         "X-Mobile-Platform": Platform.OS,
         ...(operationalPaths.has(path) && (Platform.OS === "android" || Platform.OS === "ios") ? { "X-Kt-Search-Protocol": "v2" } : {}),
         ...(Constants.expoConfig?.version ? { "X-Mobile-App-Version": Constants.expoConfig.version } : {}),
+        ...previewSoftwareHeaders(path, base.baseUrl),
         ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
         ...(!accountOwned || confirmedAccountActivity ? visitorHeaders : {}),
         ...(confirmedAccountActivity ? { [customerAccountActivityHeader]: confirmedAccountActivity } : {}),

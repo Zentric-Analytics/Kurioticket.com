@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from "../config/apiUrl";
 import { recordStartupDiagnostic, type StartupBoundary } from "../diagnostics/startupDiagnostics";
+import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 
 const SAFE_ERROR_MESSAGE =
   "Kurioticket services could not be reached. Check the API URL and try again.";
@@ -40,7 +41,7 @@ async function requestJson<T>(path: string, parser: (value: unknown) => ApiResul
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetcher(`${baseUrl.baseUrl}${path}`, { method: "GET", signal: controller.signal, headers: { Accept: "application/json" } });
+    const response = await fetcher(`${baseUrl.baseUrl}${path}`, { method: "GET", signal: controller.signal, headers: { Accept: "application/json", ...previewSoftwareHeaders(path, baseUrl.baseUrl) } });
     if (!response.ok) { report("http", response.status); return { ok: false, error: { code: "http", message: SAFE_ERROR_MESSAGE } }; }
     let json: unknown;
     try { json = await response.json(); } catch {

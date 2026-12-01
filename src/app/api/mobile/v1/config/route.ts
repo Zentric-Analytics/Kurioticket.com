@@ -1,5 +1,6 @@
 import { mobileApiSuccess } from "@/lib/mobile-api/response";
 import { getPublicEnvironment, getStagingReleaseReadiness, isStagingEnvironment } from "@/lib/stagingSafety";
+import { observeNativeSoftware } from "@/lib/search/nativeSoftwareObservation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +26,7 @@ export function getMobileApiV1Config() {
   } as const;
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
+  observeNativeSoftware(request, { kind: "bootstrap-config" });
   return mobileApiSuccess(getMobileApiV1Config());
 }

@@ -68,7 +68,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
     fareOnly: nearby,
     onProviderStart: () => { providerStartedAt = performance.now(); },
     kayak: { trackId: operationalSession?.reference.id, clientIp: kayakClientIp, userAgent, signal: request.signal },
-  }));
+  }), undefined, request);
   trace("aggregation", { count: aggregate.results.length });
   logNativeFlightProviderDiagnostics({
     requestId,

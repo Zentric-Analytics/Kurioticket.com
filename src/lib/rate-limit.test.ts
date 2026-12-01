@@ -139,3 +139,12 @@ test("default policies include consent and journey handlers that inject the limi
   }
   assert.equal(limiter.check("journey-event:192.0.2.1", 60, 60_000).allowed, true);
 });
+
+test("public bootstrap diagnostic volume cannot consume the separate search observation budget", () => {
+  const limiter = createPolicyRateLimiter(undefined, () => 0);
+  for (let index = 0; index < 60; index++) assert.equal(limiter.check("native-software-bootstrap", 60, 60_000).allowed, true);
+  assert.equal(limiter.check("native-software-bootstrap", 60, 60_000).allowed, false);
+  assert.equal(limiter.check("native-software-search", 180, 60_000).allowed, true);
+  assert.equal(limiter.check("native-software-bootstrap:untrusted", 60, 60_000).allowed, false);
+  assert.equal(limiter.retainedBucketCount(), 2);
+});

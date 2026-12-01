@@ -109,7 +109,7 @@ export async function POST(request: Request) {
   if (botDenial) return botDenial;
   const aggregate = await withSearchDiagnosticContext("hotel", requestId, async () => providerMode
     ? await searchHotelsByProvider(providerSearch, providerMode, { kayak: kayakContext, requestId, signal: request.signal, defer: after })
-    : await searchHotels(providerSearch, { kayak: kayakContext, defer: after, requestId, ...(bot ? { signal: request.signal } : {}) }));
+    : await searchHotels(providerSearch, { kayak: kayakContext, defer: after, requestId, ...(bot ? { signal: request.signal } : {}) }), undefined, request);
   if (aggregate.unavailableMessage) {
     bot?.outcome("FAILED");
     after(async () => {

@@ -8,7 +8,7 @@ new key; doing so could reopen an exhausted quota.
 Each ordinary policy reserves up to4,096 keys. Existing hexadecimal presence
 groups reserve65,536 heartbeat keys and4,097 admission keys. Internal/global
 controls have separate exact-key reservations. Total reserved capacity is
-135,176 entries, allocated on demand; retained keys are at most1,024 UTF-16 code
+135,178 entries, allocated on demand; retained keys are at most1,024 UTF-16 code
 units. These limits are memory safety budgets, not measured customer capacity
 or a throughput guarantee.
 
@@ -28,6 +28,11 @@ The quotas are per process. They reset on restart and are independent across
 instances. Crawler quotas continue using their existing durable verification
 and reservation path. This change neither claims distributed enforcement nor
 changes supplier identities, provider credentials or inventory semantics.
+
+Private staging software observations reserve two exact diagnostic counters:
+60 bootstrap observations and 180 search observations per minute per process.
+Bootstrap volume cannot consume the search observation budget. Exhaustion drops
+optional observations; it never rejects a request or changes authorization.
 
 Regression coverage includes exact expiry, mixed windows, high cardinality,
 oversized keys, no live eviction, concurrent calls, explicit restart scope,
