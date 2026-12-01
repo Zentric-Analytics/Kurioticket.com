@@ -63,7 +63,7 @@ export class PreviewOrchestrator {
   }
 
   async cycle() {
-    const decision = await this.deriveDecision();
+    const decision = await this.deriveDecision({ allowProgressionRepair: true });
     console.log(JSON.stringify({ event: "PREVIEW_DECISION", ...decision.trace }));
     if (decision.noChange) return { state: "NO_CHANGE", sourceSha: decision.sourceSha };
     const { sourceSha, previous, deliveredNative, pendingNative, pendingOta, iosNativeBackfill, iosDistributionPending } = decision;
@@ -201,25 +201,29 @@ export class PreviewOrchestrator {
     } finally { await checkout.cleanup(); }
   }
 
-  async deriveDecision() {
+  async deriveDecision({ allowProgressionRepair = false } = {}) {
     const currentDevSha = await retry(() => this.github.latestDevSha(), { attempts: 4, sleep: this.sleep });
     let previous = await this.ledger.lastSuccessful();
     const pendingOta = typeof this.ledger.pendingPlatformOta === "function" ? await this.ledger.pendingPlatformOta() : [];
+    let progressionRepairRequired = null;
     if (previous?.source_sha !== currentDevSha
       && typeof this.ledger.completedCurrentDevProgressionCandidate === "function"
-      && typeof this.ledger.reconcileCompletedCurrentDevProgression === "function") {
+      && (allowProgressionRepair !== true || typeof this.ledger.reconcileCompletedCurrentDevProgression === "function")) {
       const candidate = await this.ledger.completedCurrentDevProgressionCandidate(currentDevSha);
       if (candidate) {
         if (!candidate.previous_sha || !previous?.source_sha) throw new Error("Completed current dev progression repair lacks immutable ancestry anchors.");
         if (candidate.previous_sha === currentDevSha) throw new Error("Completed current dev progression repair has a self-referential stored baseline.");
         await this.github.compare(candidate.previous_sha, currentDevSha);
         await this.github.compare(previous.source_sha, currentDevSha);
-        const reconciled = await this.ledger.reconcileCompletedCurrentDevProgression({
-          sourceSha: currentDevSha,
-          storedPreviousSha: candidate.previous_sha,
-          latestProgressionSha: previous.source_sha,
-        });
-        if (reconciled) previous = reconciled;
+        const anchors = { sourceSha: currentDevSha, storedPreviousSha: candidate.previous_sha, latestProgressionSha: previous.source_sha };
+        if (allowProgressionRepair === true) {
+          const reconciled = await this.ledger.reconcileCompletedCurrentDevProgression(anchors);
+          if (reconciled) previous = reconciled;
+        } else {
+          // A diagnostic reports the missing progression fact; only the active
+          // cycle may apply the existing ancestry/CAS-bound repair.
+          progressionRepairRequired = anchors;
+        }
       }
     }
     const deliveredNative = await this.deliveredNativeBaselines();
@@ -251,12 +255,13 @@ export class PreviewOrchestrator {
     const iosNativeBackfill = Boolean(this.config.iosNativeBackfillSha);
     const iosDistributionPending = !iosNativeBackfill && (pendingDistribution?.source_sha === sourceSha || (typeof this.ledger.requiresIosDistribution === "function" && await this.ledger.requiresIosDistribution(sourceSha)));
     const noChange = previous?.source_sha === sourceSha && !iosNativeBackfill && !pendingNative.length && !pendingOta.length && !iosDistributionPending;
-    const selectedOperation = noChange ? "NO_CHANGE" : iosDistributionPending ? "IOS_DISTRIBUTION_RECONCILIATION" : pendingNative.length ? "CURRENT_NATIVE_RECONCILIATION" : pendingOta.length && previous?.source_sha === sourceSha ? "CURRENT_OTA_RECONCILIATION" : "CURRENT_RELEASE_EVALUATION";
-    const claimEligibility = !noChange && typeof this.ledger.claimEligibility === "function" ? await this.ledger.claimEligibility(sourceSha, selectedOperation) : null;
+    const selectedOperation = progressionRepairRequired ? "PROGRESSION_REPAIR_REQUIRED" : noChange ? "NO_CHANGE" : iosDistributionPending ? "IOS_DISTRIBUTION_RECONCILIATION" : pendingNative.length ? "CURRENT_NATIVE_RECONCILIATION" : pendingOta.length && previous?.source_sha === sourceSha ? "CURRENT_OTA_RECONCILIATION" : "CURRENT_RELEASE_EVALUATION";
+    const claimEligibility = !progressionRepairRequired && !noChange && typeof this.ledger.claimEligibility === "function" ? await this.ledger.claimEligibility(sourceSha, selectedOperation) : null;
     return {
       sourceSha, previous, deliveredNative, pendingNative, pendingOta, iosNativeBackfill, iosDistributionPending, noChange,
       trace: {
         currentDevSha,
+        ...(progressionRepairRequired ? { progressionRepairRequired } : {}),
         ordinaryProgressionSha: previous?.source_sha ?? null,
         iosDeliveredSha: deliveredNative.ios?.sourceSha ?? null,
         iosBuildId: deliveredNative.ios?.buildId ?? null,

@@ -25,8 +25,10 @@ export function mergeOtaActionEvidence(existing = {}, incoming = {}) {
 }
 
 export class PreviewLedger {
-  constructor(connectionString, { pool } = {}) {
-    this.pool = pool ?? new pg.Pool({ connectionString, max: 5, ssl: connectionString.includes("localhost") ? false : { rejectUnauthorized: false } });
+  constructor(connectionString, { pool, maxConnections = 5, connectionTimeoutMs } = {}) {
+    this.pool = pool ?? new pg.Pool({ connectionString, max: maxConnections,
+      ...(connectionTimeoutMs === undefined ? {} : { connectionTimeoutMillis: connectionTimeoutMs }),
+      ssl: connectionString.includes("localhost") ? false : { rejectUnauthorized: false } });
   }
 
   async migrate(sql) { await this.pool.query(sql); }
