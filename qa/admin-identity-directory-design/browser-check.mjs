@@ -32,12 +32,14 @@ const tabs = () => page.getByRole("navigation", { name: "User types" });
 const search = () => page.getByRole("searchbox", { name: "Search users" });
 const pagination = () => page.getByRole("navigation", { name: "Users directory pagination" });
 const combo = name => page.getByRole("combobox", { name });
+const activityIdLink = row => row.getByRole("link", { name: /^(User|Guest) ID: / });
 const choose = async (label, value) => {
   await combo(label).click();
   await expect(page.getByRole("listbox",{name:label})).toBeVisible();
   await page.getByRole("listbox",{name:label}).getByRole("option",{name:value,exact:true}).click();
 };
 const checkActivityReturn = async (link, origin) => {
+  await expect(link).toBeVisible();
   const activity = new URL(await link.getAttribute("href"), base);
   const expected = new URL(origin, base);
   const selected = expected.pathname === "/admin/users/online" ? "today"
@@ -132,7 +134,7 @@ try {
     await expect(search()).toHaveAttribute("placeholder", "Search by name, email, user ID, or guest ID");
     await expect(combo("Sort by")).toHaveCount(0);
     await expect(combo("Date range")).toContainText("Today");
-    await checkActivityReturn(page.locator("tbody tr").first().getByRole("link",{name:/View Activity/}),page.url());
+    await checkActivityReturn(activityIdLink(page.locator("tbody tr").first()), page.url());
     await expect(combo("Date range")).toHaveAccessibleDescription("WAT (UTC+1)");
     await expect(combo("Account role")).toContainText("All roles");
     await expect(combo("Status")).toContainText("All statuses");
@@ -199,17 +201,17 @@ try {
   await capture({path:output+"/online-users-desktop-1280.png",fullPage:true});
   await expect(page.getByText("Guest session")).toHaveCount(1);
   await expect(page.getByTestId("online-user-row").filter({hasText:"Guest session"})
-    .getByRole("link",{name:"View Activity"})).toHaveCount(0);
-  await expect(page.getByTestId("online-user-row").filter({hasText:"Alana Example"})
-    .getByRole("link",{name:"View Activity"})).toHaveCount(1);
+    .getByRole("link")).toHaveCount(0);
+  const onlineAccount = page.getByTestId("online-user-row").filter({hasText:"Alana Example"});
+  await expect(onlineAccount.getByRole("link", {name:"User ID: qa-admin-001", exact:true})).toBeVisible();
+  await expect(onlineAccount.getByRole("button", {name:"Copy user ID: qa-admin-001", exact:true})).toBeVisible();
   await page.getByRole("combobox",{name:"Platform"}).click();
   await page.getByRole("listbox",{name:"Platform"}).getByRole("option",{name:"iOS"}).click();
   await expect(page.getByTestId("online-user-row")).toHaveCount(3);
   await page.getByRole("button",{name:"Apply filters",exact:true}).click();
   await expect(page.getByTestId("online-user-row")).toHaveCount(1);
   await expect(page.getByTestId("online-user-row").first()).toContainText("Alana Example");
-  await checkActivityReturn(page.getByTestId("online-user-row").first()
-    .getByRole("link", { name: "View Activity" }), page.url());
+  await checkActivityReturn(activityIdLink(page.getByTestId("online-user-row").first()), page.url());
   await page.setViewportSize({width:320,height:800});
   await page.goto(base + "/admin/users/online");
   await expect(page.getByRole("heading",{name:"Online Users",exact:true})).toBeVisible();
@@ -225,7 +227,10 @@ try {
   // account type alone; the mock SQL returns mixed identities in one order.
   await expect(page.locator("tbody tr").nth(0)).toContainText("Alana Example");
   await expect(page.locator("tbody tr").nth(1)).toContainText("Zara Example");
-  await expect(page.locator("tbody tr").nth(2)).toContainText("Guest visitor");
+  const guest = page.locator("tbody tr").nth(2);
+  await expect(guest).toContainText("Consented guest");
+  await expect(guest.getByRole("link", {name:/^Guest ID: /})).toBeVisible();
+  await expect(guest.getByRole("button", {name:/^Copy guest ID: /})).toBeVisible();
   const observedTimes = await page.locator('td[data-label="Last Seen"] time').evaluateAll(
     nodes => nodes.map(node => Date.parse(node.getAttribute("dateTime"))),
   );
@@ -239,8 +244,7 @@ try {
   await expect(page.locator('td[data-label="Last Seen"] time').first()).toHaveAttribute("dateTime", /2026-/);
   const firstPageIds = await page.locator("tbody tr").evaluateAll(nodes =>
     nodes.map(node => node.getAttribute("data-users-refresh-anchor")));
-  const firstReturn = await checkActivityReturn(page.locator("tbody tr").first()
-    .getByRole("link", { name: "View Activity" }), url);
+  const firstReturn = await checkActivityReturn(activityIdLink(page.locator("tbody tr").first()), url);
   assert.equal(firstReturn.searchParams.get("date"), "today", "Directory date remains in return context");
   await pagination().getByRole("link", { name: "Next", exact: true }).click();
   await expect(page).toHaveURL(/page=2/);
@@ -259,8 +263,7 @@ try {
   const allTimes = [...observedTimes, ...secondTimes];
   assert.ok(allTimes.every((at, index) => index === 0 || allTimes[index - 1] >= at),
     "Mixed identity ordering remains stable across the page boundary");
-  await checkActivityReturn(page.locator("tbody tr").first()
-    .getByRole("link", { name: "View Activity" }), page.url());
+  await checkActivityReturn(activityIdLink(page.locator("tbody tr").first()), page.url());
   await pagination().getByRole("link", { name: "Previous", exact: true }).click();
   await expect(page).not.toHaveURL(/page=2/);
   await expect(page.locator("tbody tr")).toHaveCount(20);
@@ -319,7 +322,7 @@ try {
   await expect(page).toHaveURL(/date=custom/);
   await expect(page).toHaveURL(/from=2026-10-01/);
   await expect(page).toHaveURL(/to=2026-10-23/);
-  await checkActivityReturn(page.locator("tbody tr").first().getByRole("link",{name:/View Activity/}),page.url());
+  await checkActivityReturn(activityIdLink(page.locator("tbody tr").first()), page.url());
   await choose("Date range","All time");
   await choose("Account role","Support");
   await choose("Status","Active");
@@ -342,7 +345,7 @@ try {
     await choose("Date range",label);
     await page.getByRole("button",{name:"Apply filters",exact:true}).click();
     await expect(page).toHaveURL(new RegExp("date="+date));
-    await checkActivityReturn(page.locator("tbody tr").first().getByRole("link",{name:/View Activity/}),page.url());
+    await checkActivityReturn(activityIdLink(page.locator("tbody tr").first()), page.url());
     await expect(page.locator('[data-testid="user-population-metric"]').nth(3)).toContainText("Recorded sessions · All time");
     await expect(page.locator('[data-testid="user-population-metric"]').nth(6)).toContainText(
       date === "all" ? "New recorded sessions · All time" : `New recorded sessions · ${label}`);

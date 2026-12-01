@@ -10,6 +10,7 @@ const timeline = readFileSync(new URL("../components/admin/ActivityTimeline.tsx"
 const unified = readFileSync(new URL("../components/admin/AdminUnifiedActivityList.tsx", import.meta.url), "utf8");
 const allActivity = readFileSync(new URL("../app/admin/users/[kind]/[id]/activity/all/page.tsx", import.meta.url), "utf8");
 const reader = readFileSync(new URL("../services/adminIdentityActivityService.ts", import.meta.url), "utf8");
+const journeyReader = readFileSync(new URL("../services/adminJourneyCore.ts", import.meta.url), "utf8");
 const filters = readFileSync(new URL("./adminIdentityActivity.ts", import.meta.url), "utf8");
 const dateQuery = readFileSync(new URL("./adminActivityDateQuery.ts", import.meta.url), "utf8");
 const shell = readFileSync(new URL("../components/admin/AdminHorizontalShell.tsx", import.meta.url), "utf8");
@@ -42,8 +43,9 @@ test("Activity summary counts filter-wide records instead of paginated timeline 
   assert.match(reader, /tx\.journeyEvent\.groupBy\(/);
   assert.match(reader, /tx\.searchHistory\.count\(\{ where: searchWhere \}\)/);
   assert.match(reader, /tx\.redirectLog\.count\(\{ where: handoffWhere \}\)/);
-  assert.match(reader, /tx\.searchJourney\.count\(/);
-  assert.match(reader, /events: \{ some: funnelEvents \}/);
+  assert.match(reader, /countTrackedSearchJourneys\(tx, \{/);
+  assert.match(reader, /\}, stages, filters\.q\)/);
+  assert.match(journeyReader, /SELECT count\(DISTINCT "searchHistoryId"\) AS "total" FROM eligible_events/);
   assert.match(reader, /AND: \[validEvents, \{ type: \{ in: \[/);
   assert.match(reader, /Prisma\.TransactionIsolationLevel\.RepeatableRead/);
   assert.match(reader, /canonicalForVisitor\(visitorId\)/);

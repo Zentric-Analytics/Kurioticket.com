@@ -19,8 +19,8 @@ test("a single verified handoff aggregate supplies totals, providers and safe so
       assert.match(query.sql, /r\."createdAt" < \?/);
       assert.ok(query.values.includes("production"));
       return [
-        { provider: "Duffel", type: "FLIGHT", sourcePage: "/flights/results?private=1", total: 3n, linkedToSearch: 2n },
-        { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "/hotels/details#rate", total: 2n, linkedToSearch: 1n },
+        { provider: "Duffel", type: "FLIGHT", sourcePage: "/flights/results?private=1", total: BigInt(3), linkedToSearch: BigInt(2) },
+        { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "/hotels/details#rate", total: BigInt(2), linkedToSearch: BigInt(1) },
       ];
     },
   }), () => fixedNow);
@@ -48,8 +48,8 @@ test("a single verified handoff aggregate supplies totals, providers and safe so
 test("car and hotel handoffs from the same provider stay separate in referral attribution", async () => {
   const service = createReferralAttributionService(() => ({
     $queryRaw: async () => [
-      { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "/hotels/details", total: 1n, linkedToSearch: 1n },
-      { provider: "KAYAK sandbox", type: "CAR", sourcePage: "/cars/details", total: 2n, linkedToSearch: 2n },
+      { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "/hotels/details", total: BigInt(1), linkedToSearch: BigInt(1) },
+      { provider: "KAYAK sandbox", type: "CAR", sourcePage: "/cars/details", total: BigInt(2), linkedToSearch: BigInt(2) },
     ],
   }), () => fixedNow);
   const summary = await service.getSummary(7, "staging");
@@ -64,7 +64,7 @@ test("unavailable or contradictory counts are distinguishable from an empty wind
   const offline = createReferralAttributionService(() => null, () => fixedNow);
   const empty = createReferralAttributionService(() => ({ $queryRaw: async () => [] }), () => fixedNow);
   const invalid = createReferralAttributionService(() => ({
-    $queryRaw: async () => [{ provider: "Kayak", type: "HOTEL", sourcePage: "unknown", total: 2n, linkedToSearch: 3n }],
+    $queryRaw: async () => [{ provider: "Kayak", type: "HOTEL", sourcePage: "unknown", total: BigInt(2), linkedToSearch: BigInt(3) }],
   }), () => fixedNow);
 
   for (const source of [offline, invalid]) {
@@ -106,8 +106,8 @@ test("attribution reporting window accepts only an explicit bounded day count", 
 test("sentinel and normalized unknown handoff sources share a non-navigable bucket", async () => {
   const service = createReferralAttributionService(() => ({
     $queryRaw: async () => [
-      { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "unknown", total: 1n, linkedToSearch: 1n },
-      { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "/unknown", total: 1n, linkedToSearch: 1n },
+      { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "unknown", total: BigInt(1), linkedToSearch: BigInt(1) },
+      { provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "/unknown", total: BigInt(1), linkedToSearch: BigInt(1) },
     ],
   }), () => fixedNow);
   const summary = await service.getSummary(30, "staging");

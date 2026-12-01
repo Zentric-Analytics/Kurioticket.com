@@ -618,7 +618,7 @@ test("referral totals and paginated details agree for Essential, consented and c
   assert.deepEqual(await ids("unavailable", { product: "CAR", provider: "example cars" }), [wrongSession.id]);
   assert.deepEqual((await db.$queryRaw<{ total: bigint; linkedToSearch: bigint }[]>(handoffAttributionGroupsSql({
     ...filters, environment: "staging", product: "CAR", provider: "example cars",
-  }))).map(({ total, linkedToSearch }) => ({ total, linkedToSearch })), [{ total: 2n, linkedToSearch: 1n }]);
+  }))).map(({ total, linkedToSearch }) => ({ total, linkedToSearch })), [{ total: BigInt(2), linkedToSearch: BigInt(1) }]);
   assert.deepEqual((await referral.getSummary(1, "production", "today", "America/Los_Angeles")).handoffs,
     { total: 1, linkedToSearch: 0, notLinkedToSearch: 1 });
   const searchHandoffs = [exactConsented.id, exactAfterSignIn.id].sort();

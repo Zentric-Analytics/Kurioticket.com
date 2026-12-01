@@ -141,12 +141,6 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
   const foreign = { ...searchRows[0], ...owner, id: "qa-foreign", userId: "other-account", visitorId: "other-visitor", visitor: { ...visitor, id: "other-visitor", currentUserId: "other-account" }, journeyEvents: [] };
   const production = { ...searchRows[0], id: "qa-production", query: { ...metadata, environment: "production" }, journeyEvents: [] };
   const allSearchRows = [...searchRows, ...(count ? [foreign, production] : [])];
-  const journeysById = new Map<string, Row>();
-  for (const event of journeyRows) {
-    const journey = event.journey;
-    if (!journeysById.has(journey.id)) journeysById.set(journey.id, { ...journey, events: [] });
-    journeysById.get(journey.id)!.events.push(event);
-  }
   const calls: Array<{ source: string; take: number; skip?: number; replacementValidation: boolean;
     auditReplacement: boolean; where: Row; inSnapshot: boolean }> = [];
   let historyReads = 0;
@@ -216,10 +210,6 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     },
     journeyEvent: delegate("journey", journeyRows), searchHistory: delegate("search", allSearchRows),
     redirectLog: delegate("handoff", handoffRows), analyticsEvent: delegate("analytics", analyticsRows),
-    searchJourney: { async count(args: Row) {
-      historyReads++;
-      return [...journeysById.values()].filter(journey => matches(journey, args.where)).length;
-    } },
     async $queryRaw(query?: Row) {
       historyReads++;
       if (query?.customerPageOwner) {
@@ -271,6 +261,31 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
     "@/lib/adminIdentityDirectory": { escapePrismaContainsQuery: (value: string) => value },
     "@/lib/adminCustomerPageHistorySql": { customerPageOwnerHistorySql: (customerPageOwner: Row, visibility: Row, page: Row | null) => ({ customerPageOwner, visibility, page }) },
+    "./adminJourneyCore": { async countTrackedSearchJourneys(tx: Row, scope: Row, stages: string[], query: string) {
+      assert.equal(tx, db);
+      assert.equal(inSnapshot, true);
+      assert.equal(scope.environment, "staging");
+      assert.equal(kind === "user" ? scope.userId : scope.visitorId, id);
+      const ids = new Set(journeyRows.filter(event => {
+        const search = event.searchHistory;
+        const visitor = event.journey.visitor;
+        const eligible = kind === "user"
+          ? visitor.currentUserId === scope.userId && visitor.currentUser.status === "ACTIVE"
+            && visitor.currentUser.emailVerified !== null && visitor.identityLinks.length > 0
+            && visitor.identityLinks.every((link: Row) => link.userId === scope.userId)
+          : event.journey.visitorId === scope.visitorId && visitor.currentUserId === null && visitor.identityLinks.length === 0;
+        return eligible && visitor.consentStatus === "GRANTED" && visitor.trackingDisabledAt === null
+          && search?.id === event.searchHistoryId && search.countAsSearch && search.visitorId === event.journey.visitorId
+          && (search.userId === null || search.userId === scope.userId)
+          && (!event.product || event.product === search.type)
+          && event.metadata.environment === scope.environment && search.query.environment === scope.environment
+          && event.createdAt >= new Date(scope.from) && event.createdAt < new Date(scope.to)
+          && stages.includes(event.type) && (!scope.product || search.type === scope.product)
+          && (!query || [search.origin, search.destination, event.provider, event.type.replaceAll("_", " ")]
+            .some(value => typeof value === "string" && value.toLowerCase().includes(query.toLowerCase())));
+      }).map(event => event.searchHistoryId));
+      return ids.size;
+    } },
   };
   const service = loadProduction("src/services/adminIdentityActivityService.ts", productionOverrides);
   return {
@@ -349,7 +364,7 @@ for (const kind of ["guest", "user", "operational"] as const) {
     assert.equal(result.data.summary.searches, 1105);
     assert.equal(result.data.summary.providerHandoffs, 53);
     assert.equal(result.data.summary.offersSelected, 0);
-    assert.equal(result.data.summary.journeysTracked, kind === "operational" ? 0 : 1);
+    assert.equal(result.data.summary.journeysTracked, kind === "operational" ? 0 : 603);
     assert.ok(result.data.events.every((event: Row, i: number, rows: Row[]) => !i || +rows[i - 1].at >= +event.at));
     assert.ok(!result.data.events.some((event: Row) => /foreign|production/.test(event.id)));
     assert.ok(scenario.calls.filter(call => call.source === "search").length >= 2);
@@ -371,17 +386,17 @@ test("operational Cars identity activity includes CAR redirects when filtered", 
   assert.equal(hotelOnly.data.summary.providerHandoffs, 0);
 });
 
-test("offer selections and distinct journeys follow the exact authorized, filtered activity window", async () => {
+test("offer selections and tracked searches follow the exact authorized, filtered activity window", async () => {
   for (const kind of ["guest", "user"] as const) {
     const scenario = setup(kind, 40, ["FLIGHT", "HOTEL"], true);
     const result = await scenario.load();
     assert.equal(result.status, "ok");
     assert.equal(result.data.summary.offersSelected, 2);
-    assert.equal(result.data.summary.journeysTracked, 2);
+    assert.equal(result.data.summary.journeysTracked, 40);
     assert.equal(result.data.summary.searches, 40);
     const searchOnly = await scenario.load({ ...allFilters, tab: "searches" });
     assert.equal(searchOnly.data.summary.offersSelected, 0);
-    assert.equal(searchOnly.data.summary.journeysTracked, 1);
+    assert.equal(searchOnly.data.summary.journeysTracked, 40);
     const selectedOnly = await scenario.load({ ...allFilters, tab: "selections" });
     assert.equal(selectedOnly.data.summary.offersSelected, 2);
     assert.equal(selectedOnly.data.summary.journeysTracked, 2);
@@ -400,11 +415,13 @@ test("complete reads preserve stage, product, text and inclusive UTC date filter
   assert.equal(result.status, "ok");
   assert.equal(result.data.events.length, 553);
   assert.equal(result.data.summary.searches, 553);
+  assert.equal(result.data.summary.journeysTracked, 302);
   assert.equal(result.data.summary.providerHandoffs, 0);
   const empty = await setup("guest").load({ ...allFilters, from: "2026-10-27", to: "2026-10-27" });
   assert.equal(empty.status, "ok");
   assert.equal(empty.data.events.length, 0);
   assert.equal(empty.data.summary.searches, 0);
+  assert.equal(empty.data.summary.journeysTracked, 0);
 });
 
 test("complete mode ignores obsolete cursors but paged callers retain their existing validation", async () => {
@@ -508,7 +525,7 @@ test("registered account with 150 eligible links checks only 6 event-bearing vis
   assert.equal(result.data.events.length, scenario.expected + 2);
   assert.equal(result.data.summary.searches, 113);
   assert.equal(result.data.summary.offersSelected, 2);
-  assert.equal(result.data.summary.journeysTracked, 2);
+  assert.equal(result.data.summary.journeysTracked, 113);
   assert.equal(scenario.candidateQueries.length, 1);
   assert.equal(scenario.transactionOptions.length, 1);
   assert.equal(scenario.transactionOptions[0].isolationLevel, "RepeatableRead");
