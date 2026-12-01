@@ -133,7 +133,7 @@ export function verifiedNativeGuestSessionEvidence(input: Pick<SearchHistoryInpu
   const expiryMs = input.query.operationalSessionExpiresAtMs;
   const ipAddress = recordedSearchNetwork(input.query).ipAddress;
   if (typeof sessionId !== "string"
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(sessionId)
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
     || typeof expiryMs !== "number" || !Number.isSafeInteger(expiryMs)
     || !ipAddress) return null;
   return { source: input.applicationSource, sessionId, expiryMs, ipAddress };
