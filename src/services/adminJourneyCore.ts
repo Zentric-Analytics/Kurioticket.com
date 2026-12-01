@@ -256,7 +256,7 @@ function timelineEvents(scope: AdminJourneyScope, tracked = false) {
         AND s."journeyId" = a."metadata"->>'linkedJourneyId'
         AND s."searchHistoryId" = a."metadata"->>'linkedSearchHistoryId'
       ${tracked ? Prisma.sql`JOIN (VALUES ${Prisma.join(linkableTrackedJourneyPages)}) AS page("key", "product", "transport")
-        ON page."key" = a."metadata"->>'pageKey" AND page."transport" = a."metadata"->>'transport'
+        ON page."key" = a."metadata"->>'pageKey' AND page."transport" = a."metadata"->>'transport'
           AND page."product" = s."product"` : Prisma.empty}
       WHERE a."type" = 'PAGE_VIEW' AND a."name" = 'page_viewed'
         ${tracked ? Prisma.sql`AND ((a."userId" IS NULL AND s."searchUserId" IS NULL) OR a."userId" = s."userId")`
