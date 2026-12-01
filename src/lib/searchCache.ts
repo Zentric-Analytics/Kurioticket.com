@@ -119,7 +119,11 @@ function fromPrismaRow(row: PrismaFlightCacheRow): SharedFlightCacheRecord {
 
 export function createPrismaFlightCacheBackend(
   getDatabase: typeof getPrisma = getPrisma,
+  batchSize: 50 | 100 | 200 = 50,
 ): SharedFlightCacheBackend {
+  // Internal experiment seam only: no environment/request control. Production
+  // call sites retain 50 until isolated correctness/performance evidence exists.
+  if (![50, 100, 200].includes(batchSize)) throw new RangeError("Unsupported flight cache batch size");
   return {
     async write(records) {
       if (!records.length) return [];
@@ -129,9 +133,9 @@ export function createPrismaFlightCacheBackend(
       return withCacheDiagnosticStage("individual-rows", true, () => runCacheWrite(() => db.$transaction(async tx => {
         await tx.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
         const ids: string[] = [];
-        for (let offset = 0; offset < records.length; offset += 50) {
+        for (let offset = 0; offset < records.length; offset += batchSize) {
           const rows = await tx.$queryRaw<Array<{ publicResultId: string }>>(
-            buildFlightCacheUpsertQuery(records.slice(offset, offset + 50)),
+            buildFlightCacheUpsertQuery(records.slice(offset, offset + batchSize)),
           );
           ids.push(...rows.map(({ publicResultId }) => publicResultId));
         }
