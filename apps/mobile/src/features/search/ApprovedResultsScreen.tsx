@@ -3,7 +3,7 @@ import { createSearchPresentationDiagnostics } from "../../../../../src/shared/s
 import { randomUUID } from "expo-crypto";
 import { hasDisplayOnlyInventory } from "../../../../../src/shared/presentation/sandboxInventory";
 import { useSandboxResultState } from "./useSandboxResults";
-import { presentSearchResults, searchUnavailableMessage } from "./searchFailurePresentation";
+import { presentSearchResults, searchUnavailableMessage, hotelDestinationReselectionMessage, hotelSearchRequiresDestinationReselection } from "./searchFailurePresentation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode, type SetStateAction } from "react";
 import {
   ActivityIndicator,
@@ -277,6 +277,7 @@ function ResultsScreen({ product }: { product: Product }) {
   const [flightFailure, setFlightFailure] = useState<FlightFailureKind>("unavailable");
   const status:Status=transportStatus === "ready" ? displayPending ? "loading" : displayUnavailable ? "error" : transportStatus : transportStatus;
   const [message, setMessage] = useState("");
+  const [hotelDestinationReselectionRequired, setHotelDestinationReselectionRequired] = useState(false);
   const [retry, setRetry] = useState(0);
   const searchSequence = useRef(0);
   const activeSearch = useRef<AbortController | null>(null);
@@ -433,7 +434,7 @@ function ResultsScreen({ product }: { product: Product }) {
       });
     }
     requestInFlight.current = true;
-    if (product === "hotel") setHotelProgressivePending(false);
+    if (product === "hotel") { setHotelProgressivePending(false); setHotelDestinationReselectionRequired(false); }
     setStatus("loading");
     setMessage("");
     if (visualTest) {
@@ -551,7 +552,12 @@ function ResultsScreen({ product }: { product: Product }) {
             cursor = page.nextCursor ?? null;
           } catch (error) {
             continuationFailed=true;
-            if (isCurrent()) setMessage("Some hotels are still unavailable. You can browse the results already loaded.");
+            if (isCurrent()) {
+              const reselect = error instanceof TravelApiError && hotelSearchRequiresDestinationReselection(error);
+              setHotelDestinationReselectionRequired(reselect);
+              setMessage(reselect ? "You can browse the hotels already loaded. Choose the destination again in Edit search to refresh the remaining results."
+                : "Some hotels are still unavailable. You can browse the results already loaded.");
+            }
             break;
           }
         }
@@ -576,8 +582,10 @@ function ResultsScreen({ product }: { product: Product }) {
       if (!isLatest() || (product === "flight" && currentFlightSearchKey.current !== requestedSearchKey)) return;
       if (!deadlineExpired && (controller.signal.aborted || (e instanceof TravelApiError && e.code === "cancelled"))) return;
       if (product === "flight") setFlightFailure(resolveFlightFailureKind(e instanceof TravelApiError ? e.code : undefined, deadlineExpired));
+      const reselectHotelDestination = product === "hotel" && e instanceof TravelApiError && hotelSearchRequiresDestinationReselection(e);
+      if (product === "hotel") setHotelDestinationReselectionRequired(reselectHotelDestination);
       const failureMessage =
-        product === "flight" && (deadlineExpired ||
+        reselectHotelDestination ? hotelDestinationReselectionMessage : product === "flight" && (deadlineExpired ||
         (e instanceof TravelApiError && e.code === "timeout") ||
         (e instanceof Error && e.message === "flight_loading_deadline"))
           ? "Flight search took too long. Please try again."
@@ -1185,7 +1193,7 @@ function ResultsScreen({ product }: { product: Product }) {
         <Empty
           title="Search could not be completed"
           body={message || "Check your connection and try again."}
-          retry={() => setRetry((x) => x + 1)}
+          retry={hotelDestinationReselectionRequired ? undefined : () => setRetry((x) => x + 1)}
           edit={edit}
           flightResults={flightResults}
         />

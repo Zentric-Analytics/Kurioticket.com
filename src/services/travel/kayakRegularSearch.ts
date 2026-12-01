@@ -22,7 +22,7 @@ type Resolution =
       supported: false;
       reason: string;
       choices?: SandboxPlace[];
-      reasonCode?: "pickup_time_past" | "unsupported_search";
+      reasonCode?: "pickup_time_past" | "unsupported_search" | "LOCATION_RESOLUTION_FAILED" | "UNSUPPORTED_LOCATION";
     };
 type ResolveRegularKayakSearchOptions = { now?: Date };
 const airportCode = (value = "") => /^[A-Z]{3}$/.test(value) ? value : value.match(/\(([A-Z]{3})\)$/)?.[1] || value;
@@ -170,13 +170,14 @@ export async function resolveRegularKayakSearch(
   }
   const hotelTarget = parseTarget(criteria.destinationLocation);
   if (criteria.destinationLocation?.trim() && !hotelTarget?.success) {
-    return { supported: false, reason: "The selected hotel destination could not be verified. Choose a destination from the suggestions again." };
+    return { supported: false, reasonCode: "LOCATION_RESOLUTION_FAILED", reason: "The selected hotel destination could not be verified. Choose a destination from the suggestions again." };
   }
-  const boundDestination = hotelTarget?.success ? (() => { const value = resolveProviderSelection(hotelTarget.data, "hotels", "kayak"); return value.ok ? value.value : undefined; })() : undefined;
-  if (hotelTarget?.success && !boundDestination) {
-    return { supported: false, reason: "KAYAK has no verified hotel-search match for the selected destination. Choose a supported suggestion or another provider." };
+  if (hotelTarget?.success) {
+    const resolution = resolveProviderSelection(hotelTarget.data, "hotels", "kayak");
+    if (!resolution.ok) return { supported: false, reasonCode: resolution.reason,
+      reason: "KAYAK has no verified hotel-search match for the selected destination. Choose a supported suggestion or another provider." };
+    return adaptKayakHotelSearch({ ...input, destinationId: resolution.value });
   }
-  if (boundDestination) return adaptKayakHotelSearch({ ...input, destinationId: boundDestination });
   if (/^kplace:\d+$/.test(criteria.destinationId || "")) return adaptKayakHotelSearch(input);
   const term = (criteria.destination || "").trim();
   if (term.length < 2 || term.length > 80) return { supported: false, reason: "Choose a hotel destination to search KAYAK." };

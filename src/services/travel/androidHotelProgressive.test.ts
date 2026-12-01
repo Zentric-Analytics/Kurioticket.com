@@ -3,8 +3,63 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {runInNewContext} from "node:vm";
 import ts from "typescript";
+import { searchHotelBatch } from "./hotelAggregator";
+import { hotelSearchSchema } from "@/lib/validation";
+import { issueLocationSelection } from "@/lib/locations/selectionAuthority";
 
 const read = (path: string) => readFileSync(path, "utf8");
+
+test("actual progressive route and batch service preserve expired-selection recovery without supplier calls", async () => {
+  const keys = ["NEXT_PUBLIC_APP_URL", "KAYAK_SANDBOX_ENABLED", "KAYAK_SANDBOX_API_KEY"] as const;
+  const saved = keys.map(key => process.env[key]);
+  const originalFetch = globalThis.fetch;
+  let supplierCalls = 0;
+  try {
+    process.env.NEXT_PUBLIC_APP_URL = "https://staging.kurioticket.com";
+    process.env.KAYAK_SANDBOX_ENABLED = "true";
+    process.env.KAYAK_SANDBOX_API_KEY = "synthetic-test-key";
+    globalThis.fetch = async () => { supplierCalls++; throw new Error("No supplier traffic permitted in this fixture"); };
+    const location = { id: "city:us-boston", kind: "city", primaryLabel: "Boston", supportingLabel: "United States",
+      submittedValue: "Boston, United States", verification: "verified", providerBindings: [{ provider: "kayak", value: "kplace:58075", verification: "verified", provenance: "provider-discovery" }],
+      staticCoverage: { flights: "none", hotels: "none", cars: "none", packages: "none" }, source: { catalog: "kurioticket", datasetVersion: "synthetic" } } as const;
+    const search = { destination: location.submittedValue, checkIn: "2099-12-25", checkOut: "2099-12-29", guests: 2, adults: 2, children: 0, rooms: 1,
+      destinationLocation: { ...location, providerBindings: [], selectionToken: issueLocationSelection(location, "hotels", Date.now() - 16 * 60_000) } };
+    const compiled = ts.transpileModule(read("src/app/api/mobile/v1/hotels/progressive/route.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const exported: { POST?: (request: Request) => Promise<Response> } = {};
+    const dependencies: Record<string, unknown> = {
+      "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
+      "@/services/travel/hotelAggregator": { hotelSearchRequiresCanonicalResponse: () => false, searchHotelBatch },
+      "next/server": { NextResponse: { json: Response.json }, after: () => {} },
+      "@/lib/feature-controls/service": { isFeatureEnabled: async () => true },
+      "@/services/travel/kayakSandbox": { isKayakSandboxEnabled: () => true },
+      "@/lib/rate-limit": { getClientIp: () => "fixture", checkRateLimit: () => ({ allowed: true }) },
+      "@/lib/kayak-client-ip": { getKayakClientIp: () => "192.0.2.7" },
+      "@/lib/validation": { hotelSearchSchema },
+      "@/lib/operationalSearchSession": { prepareOperationalSearchSession: () => null, attachOperationalSearchSession: (response: Response) => response },
+      "@/lib/searchNetworkObservation": { searchNetworkObservation: () => ({}) },
+      "@/lib/search/diagnosticContext": { withSearchDiagnosticContext: (_product: string, _id: string, task: () => Promise<unknown>) => task() },
+      "node:crypto": await import("node:crypto"),
+    };
+    runInNewContext(compiled, { exports: exported, Request, Response, Headers, URL, Buffer, Date, process: { env: {} }, require: (name: string) => {
+      if (name in dependencies) return dependencies[name];
+      return new Proxy({}, { get: () => () => { throw Error("Unexpected fixture execution: " + name); } });
+    } });
+    const response = await exported.POST!(new Request("https://fixture.invalid/api/mobile/v1/hotels/progressive", {
+      method: "POST", headers: { "x-mobile-platform": "android" }, body: JSON.stringify({ search }),
+    }));
+    assert.equal(response.status, 422);
+    const payload = await response.json();
+    assert.equal(payload.code, "LOCATION_RESOLUTION_FAILED");
+    assert.match(payload.error, /Choose the destination again/);
+    assert.equal(payload.warningCategory, "unsupported_search");
+    assert.deepEqual(payload.results, []);
+    assert.doesNotMatch(JSON.stringify(payload), /selectionToken|providerBindings|kplace|synthetic-test-key/);
+    assert.equal(supplierCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    keys.forEach((key, index) => { if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index]; });
+  }
+});
 
 test("Android progressive Hotel starts with one verified provider page and continues in bounded batches", () => {
   const server = read("src/services/travel/kayakSandbox.ts");
