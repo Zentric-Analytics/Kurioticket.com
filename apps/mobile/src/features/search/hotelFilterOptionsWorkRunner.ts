@@ -1,0 +1,89 @@
+import type { HotelFilterOptions, HotelFilterOptionsWork } from "./hotelFilters";
+
+export type HotelWorkScheduler = (callback: () => void) => () => void;
+export type HotelWorkMetrics = { slices: number; units: number; maximumSliceMs: number | null; computationMs: number | null };
+
+/** A timer turn yields to the host; promises/setImmediate are deliberately not used. */
+export const scheduleHotelWork: HotelWorkScheduler = callback => {
+  const timer = setTimeout(callback, 0);
+  return () => clearTimeout(timer);
+};
+
+/** Owns one asynchronous callback and releases work on completion, failure or cancellation. */
+export function runHotelFilterOptionsWork(input: {
+  work: HotelFilterOptionsWork;
+  isCurrent: () => boolean;
+  onComplete: (value: HotelFilterOptions, metrics: HotelWorkMetrics) => void;
+  onError: () => void;
+  schedule?: HotelWorkScheduler;
+  now?: () => number;
+}) {
+  const schedule = input.schedule ?? scheduleHotelWork;
+  const clock = input.now ?? (() => performance.now());
+  let work: HotelFilterOptionsWork | null = input.work;
+  let cancelScheduled: (() => void) | null = null;
+  let cancelled = false;
+  const metrics: HotelWorkMetrics = { slices: 0, units: 0, maximumSliceMs: null, computationMs: null };
+  let clockReliable = true;
+  let previousReading: number | null = null;
+  const now = () => {
+    try {
+      const value = clock();
+      if (Number.isFinite(value)) {
+        if (previousReading !== null && value < previousReading) clockReliable = false;
+        previousReading = value; return value;
+      }
+    }
+    catch { /* Work caps still guarantee finite turns. */ }
+    clockReliable = false; return null;
+  };
+  function cancel() {
+    cancelled = true;
+    const scheduled = cancelScheduled; cancelScheduled = null;
+    const owned = work; work = null;
+    // Cleanup remains complete if a host cancellation adapter fails. Delayed
+    // callbacks still see cancelled=true and cannot touch the released work.
+    try { scheduled?.(); } catch { /* Local scheduler cleanup is best-effort. */ }
+    try { owned?.dispose(); } catch { /* Never throw from lifecycle cleanup. */ }
+  }
+  function current() { try { return !cancelled && input.isCurrent(); } catch { return false; } }
+  function enqueue() { cancelScheduled = schedule(tick); }
+  function tick() {
+    cancelScheduled = null;
+    try {
+      if (!current() || !work) { cancel(); return; }
+      const started = now();
+      let last = started;
+      metrics.slices++;
+      let value: HotelFilterOptions | undefined;
+      // Work-unit cap guarantees a finite turn even if a clock is unavailable,
+      // frozen or moves backwards. One string operation is not a real-time bound.
+      for (let unit = 0; unit < 2048; unit++) {
+        if (!current()) { cancel(); return; }
+        const next = work.step(1); metrics.units++;
+        if (next.done) { value = next.value; break; }
+        last = now();
+        if (started !== null && last !== null && last < started) clockReliable = false;
+        if (started !== null && last !== null && last >= started && last - started >= 8) break;
+      }
+      const ended = now();
+      if (started !== null && ended !== null && ended < started) clockReliable = false;
+      if (clockReliable && started !== null && ended !== null && ended >= started) {
+        const elapsed = ended - started;
+        metrics.maximumSliceMs = Math.max(metrics.maximumSliceMs ?? 0, elapsed); metrics.computationMs = (metrics.computationMs ?? 0) + elapsed;
+      } else { metrics.maximumSliceMs = null; metrics.computationMs = null; }
+      if (!current()) { cancel(); return; }
+      if (value) {
+        cancel();
+        input.onComplete(value, { ...metrics });
+      } else enqueue();
+    } catch {
+      const report = current();
+      cancel();
+      if (report) input.onError();
+    }
+  }
+  try { if (current()) enqueue(); else cancel(); }
+  catch { const report = current(); cancel(); if (report) input.onError(); }
+  return cancel;
+}

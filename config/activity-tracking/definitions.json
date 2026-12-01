@@ -540,6 +540,12 @@
     },
     "src/components/results/HotelResultsClient.tsx#3b3fecf346168778": {
       "definition": "customer.search-decision"
+    },
+    "apps/mobile/src/features/search/HotelFilterOptionsStatus.tsx#872aa0dc5c7d55a1": {
+      "exclusion": "Retries local facet computation only. It does not submit a supplier search, navigate, change applied filters, or emit a separate behavioral event."
+    },
+    "apps/mobile/src/features/search/HotelResultsQuickFilterSheet.tsx#41dbc33853088097": {
+      "exclusion": "Delegates the applied-group reset to the existing hotel results clear handler. This child emits no independent navigation, supplier request, or additional behavioral event."
     }
   },
   "routeExclusions": {

@@ -20,7 +20,7 @@ test("Hotel rail keeps Filter Price Stars Facilities Room & bed while Sort lives
   ];
   assert.ok(labels.every((index) => index >= 0) && labels.every((index, i) => i === 0 || labels[i - 1] < index));
   assert.doesNotMatch(rail, /label=\{hotelSort === defaultHotelSort \? "Sort"/);
-  assert.match(rail, /hotelOptions\.price \?/);
+  assert.match(rail, /hotelOptions\.price \|\| hotelOptionsState\.status !== "ready" \?/);
   assert.match(rail, /openHotelQuickFilter\("price"\)/);
   assert.match(rail, /label=\{hotelStarsShortcutLabel\} selected=\{hotelFilters\.starRatings\.length > 0\}/);
   assert.match(rail, /label=\{hotelFacilitiesShortcutLabel\} selected=\{hotelFilters\.facilities\.length > 0\}/);

@@ -12,7 +12,7 @@ test("native Hotel sort owns local state and resets only for a new Hotel search"
 
 test("filtered Hotel results use selected sort without provider refresh", () => {
   const derivation = source.slice(source.indexOf("const filteredHotelResults"), source.indexOf("const flightHighlights"));
-  assert.match(derivation, /filterHotels\(results as HotelResult\[\], hotelFilters, hotelOptions\)/);
+  assert.match(derivation, /filterHotels\(results as HotelResult\[\], hotelFilters, hotelFilterEvaluation\)/);
   assert.match(derivation, /sortHotelsForResults\(filteredHotelResults, hotelSort, currencyState\?\.rates\)/);
   assert.doesNotMatch(derivation, /travelApi|load\(/);
 });
@@ -32,7 +32,9 @@ test("changed Sort Apply updates ordering state and resets scroll position witho
   const sheet = source.slice(source.indexOf("<HotelResultsQuickFilterSheet"), source.indexOf("/> : null", source.indexOf("<HotelResultsQuickFilterSheet")));
   assert.match(sheet, /sort=\{hotelSort\}/);
   assert.match(sheet, /onSortChange=\{\(next\) => \{ if\(next===hotelSort\)return;journeyEvents\.workflowDecision\("SEARCH_SORT_CHANGED", resultsRequestId, "\/hotel-results", \{ sortMode: normalizeJourneySortMode\(next\), sortChoice: normalizeJourneySortChoice\(next\) \}\);setHotelSort\(next\);startHotelResultsTransition\(\); \}\}/);
-  assert.doesNotMatch(sheet, /setHotelPage|setHotelFilters|travelApi|retry|setResults/);
+  const sortAction = sheet.slice(sheet.indexOf("onSortChange="), sheet.indexOf("onChange="));
+  assert.doesNotMatch(sortAction, /setHotelPage|setHotelFilters|travelApi|retry|setResults/);
+  assert.match(sheet, /onRetryOptions=\{hotelOptionsState\.retry\}/);
   const transition = source.slice(source.indexOf("const startHotelResultsTransition"), source.indexOf("const transitionHotelFilters"));
   assert.doesNotMatch(transition, /setHotelPage/);
   assert.match(transition, /scrollToHotelResultsBeginning\(animated\)/);
