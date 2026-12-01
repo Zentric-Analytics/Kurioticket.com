@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { verifiedNativeGuestSessionEvidence } from "./searchJourneyService";
 
-const session = "840cdbc1-f09a-4187-bb8b-0b69acaff4fc";
+const session = "00000000-0000-4000-8000-000000000123";
 const base = {
   userId: null,
   visitorId: null,
@@ -10,14 +10,14 @@ const base = {
   query: {
     operationalSessionId: session,
     operationalSessionExpiresAtMs: 1796120715041,
-    searchNetwork: { ipAddress: "50.201.185.11", countryCode: "US" },
+    searchNetwork: { ipAddress: "203.0.113.8", countryCode: "US" },
   },
 };
 
 test("only server-attributed staging native guests with saved session and ingress evidence qualify", () => {
   assert.deepEqual(verifiedNativeGuestSessionEvidence(base, "staging"), {
     source: "ANDROID", sessionId: session,
-    expiryMs: 1796120715041, ipAddress: "50.201.185.11",
+    expiryMs: 1796120715041, ipAddress: "203.0.113.8",
   });
   assert.deepEqual(verifiedNativeGuestSessionEvidence({ ...base, applicationSource: "IOS" }, "staging")?.source, "IOS");
   assert.equal(verifiedNativeGuestSessionEvidence(base, "production"), null);
