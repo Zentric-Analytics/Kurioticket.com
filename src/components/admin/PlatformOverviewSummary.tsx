@@ -56,7 +56,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
       <h2 id="platform-overview-title" className="mb-0.5 text-[15px] font-semibold tracking-tight text-slate-950">Search Activity</h2>
 
       <div className="grid min-w-0 grid-cols-1 gap-y-2">
-        <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)]">
+        <div className="grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,8fr)_minmax(0,17fr)]">
           <div className="min-w-0 space-y-2">
             <div className="min-w-0">
               <h3 className="text-xs font-semibold text-slate-700">By Platform</h3>
@@ -109,7 +109,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
         <hr className="border-0 border-t border-slate-200" />
         <div className="min-w-0">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
-          <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-[minmax(0,7fr)_minmax(0,13fr)]">
+          <div className="grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,8fr)_minmax(0,17fr)]">
             <div className="min-w-0">
               {handoffs ? (
                 <OverviewDonut total={handoffs.total} totalLabel="Recorded" legendPosition="below"

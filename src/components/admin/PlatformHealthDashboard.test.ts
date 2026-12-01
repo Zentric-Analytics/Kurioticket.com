@@ -101,7 +101,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />By Performance</);
     assert.match(overview, />Provider Handoffs</);
     assert.match(overview, /grid min-w-0 grid-cols-1 gap-y-2/);
-    assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,13fr\)\]"/g) ?? []).length, 2);
+    assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]"/g) ?? []).length, 2);
     const gutters = Array.from(overview.matchAll(/data-testid="overview-trend-axis-gutter"[^>]*style="width:(\d+)ch;height:\d+px"/g), ([, width]) => width);
     assert.deepEqual(gutters, ["2", "2"]);
     for (const heading of ["Search activity trend", "Handoff trend"]) {
@@ -110,6 +110,10 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(overview, /<figcaption[^>]*>Accumulated/);
     assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 2);
     assert.equal((overview.match(/data-trend-category=/g) ?? []).length, 11);
+    assert.equal((overview.match(/data-trend-marker=/g) ?? []).length, 11);
+    for (const density of ["compact", "small", "medium", "wide"]) {
+      assert.equal((overview.match(new RegExp('data-trend-axis-density="' + density + '"', "g")) ?? []).length, 2);
+    }
     assert.doesNotMatch(overview, /data-trend-label=|viewBox="0 0 12 80"/);
     const accessibleTables = Array.from(overview.matchAll(/<div class="sr-only" data-testid="overview-trend-accessible-data">(<table>[\s\S]*?<\/table>)<\/div>/g));
     assert.equal(accessibleTables.length, 2);
