@@ -11,15 +11,11 @@ const fixedNow = new Date("2026-10-22T12:00:00.000Z");
 test("attribution summary reports handoffs by provider and safe source path without claiming bookings", async () => {
   let groupByArgs: unknown;
   let linkedCountArgs: unknown;
-  let countCalls = 0;
   let isolationLevel: unknown;
   const transaction = {
+    $queryRaw: async (query: unknown) => { linkedCountArgs = query; return [{ linkedToSearch: 3n }]; },
     redirectLog: {
-      count: async (args: unknown) => {
-        countCalls++;
-        if (countCalls === 2) { linkedCountArgs = args; return 3; }
-        return 5;
-      },
+      count: async () => 5,
       groupBy: async (args: unknown) => {
         groupByArgs = args;
         return [
@@ -55,9 +51,12 @@ test("attribution summary reports handoffs by provider and safe source path with
   assert.deepEqual((groupByArgs as { where: { metadata: unknown } }).where.metadata, {
     path: ["environment"], equals: "production",
   });
-  assert.deepEqual((linkedCountArgs as { where: { journeyEvents: unknown } }).where.journeyEvents, {
-    some: { type: "PROVIDER_HANDOFF_STARTED", searchHistoryId: { not: null } },
-  });
+  const evidence = linkedCountArgs as { sql: string; values: unknown[] };
+  assert.match(evidence.sql, /operationalRequestId/);
+  assert.match(evidence.sql, /operationalHotelSnapshotId/);
+  assert.match(evidence.sql, /PROVIDER_HANDOFF_STARTED/);
+  assert.match(evidence.sql, /correlation\."searchHistoryId" IS NOT NULL/);
+  assert.ok(evidence.values.includes("production"));
   assert.equal(JSON.stringify(summary).includes("private=1"), false);
   assert.equal(isolationLevel, "RepeatableRead");
 });
@@ -65,6 +64,7 @@ test("attribution summary reports handoffs by provider and safe source path with
 test("car and hotel handoffs from the same provider stay separate in referral attribution", async () => {
   const service = createReferralAttributionService(() => ({
     $transaction: async fn => fn({
+      $queryRaw: async () => [{ linkedToSearch: 3n }],
       redirectLog: {
         count: async () => 3,
         groupBy: async () => [
@@ -93,12 +93,14 @@ test("attribution defaults to unavailable rather than inventing zero-conversion 
 
 test("regional referral Today uses local midnight in the database scope", async () => {
   const now = new Date("2026-11-24T23:30:00.000Z");
-  const bounds: Array<{ gte: Date; lte: Date }> = [];
+  const bounds: Array<{ gte: Date; lt: Date }> = [];
+  let queryValues: unknown[] = [];
   const service = createReferralAttributionService(() => ({
     $transaction: async fn => fn({
+      $queryRaw: async query => { queryValues = query.values; return [{ linkedToSearch: 0n }]; },
       redirectLog: {
         count: async args => {
-          bounds.push((args as { where: { createdAt: { gte: Date; lte: Date } } }).where.createdAt);
+          bounds.push((args as { where: { createdAt: { gte: Date; lt: Date } } }).where.createdAt);
           return 0;
         },
         groupBy: async () => [],
@@ -108,8 +110,10 @@ test("regional referral Today uses local midnight in the database scope", async 
   const summary = await service.getSummary(1, "production", "today", "Africa/Lagos");
   assert.equal(summary.dataAvailable, true);
   assert.equal(summary.window.start, "2026-11-24T23:00:00.000Z");
-  assert.deepEqual(bounds.map(bound => [bound.gte.toISOString(), bound.lte.toISOString()]),
-    Array.from({ length: 2 }, () => ["2026-11-24T23:00:00.000Z", now.toISOString()]));
+  assert.deepEqual(bounds.map(bound => [bound.gte.toISOString(), bound.lt.toISOString()]),
+    [["2026-11-24T23:00:00.000Z", now.toISOString()]]);
+  assert.deepEqual(queryValues.filter(value => value instanceof Date).map(value => (value as Date).toISOString()),
+    ["2026-11-24T23:00:00.000Z", now.toISOString()]);
 });
 
 test("attribution reporting window accepts only an explicit bounded day count", () => {
@@ -127,26 +131,25 @@ test("linked handoffs are counted as distinct redirects even when multiple journ
   let linkedCountQuery: unknown;
   const service = createReferralAttributionService(() => ({
     $transaction: async fn => fn({
+      $queryRaw: async query => { linkedCountQuery = query; return [{ linkedToSearch: 1n }]; },
       redirectLog: {
-        count: async (args: unknown) => {
-          const where = (args as { where: { journeyEvents?: unknown } }).where;
-          if (where.journeyEvents) { linkedCountQuery = where; return 1; }
-          return 2;
-        },
+        count: async () => 2,
         groupBy: async () => [{ provider: "KAYAK sandbox", type: "HOTEL", sourcePage: "/hotel_details", _count: { _all: 2 } }],
       },
     }),
   }), () => fixedNow);
   const summary = await service.getSummary(30, "staging");
   assert.deepEqual(summary.handoffs, { total: 2, linkedToSearch: 1, notLinkedToSearch: 1 });
-  assert.deepEqual((linkedCountQuery as { journeyEvents: unknown }).journeyEvents, {
-    some: { type: "PROVIDER_HANDOFF_STARTED", searchHistoryId: { not: null } },
-  });
+  const sql = (linkedCountQuery as { sql: string }).sql;
+  assert.match(sql, /SELECT count\(\*\)/);
+  assert.match(sql, /LEFT JOIN LATERAL/);
+  assert.match(sql, /correlation\."searchHistoryId" IS NOT NULL/);
 });
 
 test("sentinel and normalized unknown handoff sources share a non-navigable bucket", async () => {
   const service = createReferralAttributionService(() => ({
     $transaction: async fn => fn({
+      $queryRaw: async () => [{ linkedToSearch: 2n }],
       redirectLog: {
         count: async () => 2,
         groupBy: async () => [
@@ -158,4 +161,14 @@ test("sentinel and normalized unknown handoff sources share a non-navigable buck
   }), () => fixedNow);
   const summary = await service.getSummary(30, "staging");
   assert.deepEqual(summary.sourcePages, [{ sourcePage: "unknown", handoffs: 2 }]);
+});
+
+test("a missing verified correlation aggregate makes the report unavailable, not falsely unlinked", async () => {
+  const service = createReferralAttributionService(() => ({
+    $transaction: async fn => fn({
+      $queryRaw: async () => [],
+      redirectLog: { count: async () => 2, groupBy: async () => [] },
+    }),
+  }), () => fixedNow);
+  assert.equal((await service.getSummary(1, "staging")).dataAvailable, false);
 });

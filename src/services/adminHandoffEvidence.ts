@@ -78,6 +78,16 @@ function verifiedSearchJoin(includeCanonical = true): Prisma.Sql {
   ) correlation ON TRUE`;
 }
 
+/** The report uses the same exact evidence as the handoff list and detail.
+ * Count redirects, not optional events, in the identical half-open window. */
+export function handoffEvidenceLinkedCountSql(environment: PublicEnvironment, from: Date, to: Date): Prisma.Sql {
+  return Prisma.sql`SELECT count(*) AS "linkedToSearch"
+    FROM "RedirectLog" r ${verifiedSearchJoin()}
+    WHERE r."metadata"->>'environment' = ${environment}
+      AND r."createdAt" >= ${from} AND r."createdAt" < ${to}
+      AND correlation."searchHistoryId" IS NOT NULL`;
+}
+
 /** Consistent scope, identity and correlation filters BEFORE keyset paging. */
 export function handoffEvidenceListSql(scope: AdminHandoffScope, cursor: { at: string; id: string } | null, limit: number): Prisma.Sql {
   const clauses: Prisma.Sql[] = [Prisma.sql`r."metadata"->>'environment' = ${scope.environment}`];
