@@ -18,6 +18,44 @@ function queuedScheduler() {
   };
 }
 
+test("queue delay is measured separately from computation with the actual slice clock", () => {
+  const scheduler = queuedScheduler(); const events: import("./hotelFilterOptionsWorkRunner").HotelWorkObservation[] = [];
+  let time = 10;
+  const value = buildHotelFilterOptions([], "Paris");
+  runHotelFilterOptionsWork({ work: { step() { time += 3; return { done: true, value }; }, dispose() {} },
+    isCurrent: () => true, schedule: scheduler.schedule, now: () => time, observe: event => events.push(event),
+    onComplete() {}, onError() { assert.fail("unexpected failure"); } });
+  time = 60; scheduler.tick();
+  const terminal = events.at(-1)!;
+  assert.equal(terminal.schedulerWaitMs, 50); assert.equal(terminal.maximumSchedulerWaitMs, 50);
+  assert.equal(terminal.computationMs, 3); assert.equal(terminal.timingValid, true);
+});
+
+test("invalid queue clock makes timing unavailable while work still completes", () => {
+  const scheduler = queuedScheduler(); const events: import("./hotelFilterOptionsWorkRunner").HotelWorkObservation[] = [];
+  let time = 10;
+  runHotelFilterOptionsWork({ work: createHotelFilterOptionsWork([], "Paris"), isCurrent: () => true,
+    schedule: scheduler.schedule, now: () => time, observe: event => events.push(event),
+    onComplete() {}, onError() { assert.fail("unexpected failure"); } });
+  time = 5; scheduler.drain();
+  const terminal = events.at(-1)!;
+  assert.equal(terminal.outcome, "complete"); assert.equal(terminal.timingValid, false);
+  assert.equal(terminal.schedulerWaitMs, null); assert.equal(terminal.maximumSchedulerWaitMs, null);
+  assert.equal(terminal.computationMs, null);
+});
+
+test("failed next-queue clock invalidates previous durations even when cancelled before another tick", () => {
+  const scheduler = queuedScheduler(); const events: import("./hotelFilterOptionsWorkRunner").HotelWorkObservation[] = [];
+  const readings = [0, 0, 10, 10, NaN];
+  const cancel = runHotelFilterOptionsWork({ work: { step() { return { done: false }; }, dispose() {} },
+    isCurrent: () => true, schedule: scheduler.schedule, now: () => readings.shift() ?? NaN,
+    observe: event => events.push(event), onComplete() { assert.fail("unexpected completion"); }, onError() { assert.fail("unexpected failure"); } });
+  scheduler.tick(); cancel();
+  const terminal = events.at(-1)!;
+  assert.equal(terminal.slices, 1); assert.equal(terminal.timingValid, false);
+  for (const duration of [terminal.computationMs, terminal.maximumSliceMs, terminal.schedulerWaitMs, terminal.maximumSchedulerWaitMs]) assert.equal(duration, null);
+});
+
 test("observer records pending cancellation once and tolerates late callbacks", () => {
   const scheduler = queuedScheduler(); const events: import("./hotelFilterOptionsWorkRunner").HotelWorkObservation[] = [];
   let disposed = 0;

@@ -6,6 +6,7 @@ export type HotelWorkObservation = Readonly<{
   outcome: "complete" | "cancelled" | "failed" | null;
   slices: number; units: number; callbackPending: boolean;
   maximumSliceMs: number | null; computationMs: number | null;
+  schedulerWaitMs: number | null; maximumSchedulerWaitMs: number | null; timingValid: boolean | null;
 }>;
 export type HotelWorkMetrics = { slices: number; units: number; maximumSliceMs: number | null; computationMs: number | null };
 
@@ -44,11 +45,20 @@ export function runHotelFilterOptionsWork(input: {
     catch { /* Work caps still guarantee finite turns. */ }
     clockReliable = false; return null;
   };
+  let queuedAt: number | null = null;
+  let schedulerWaitMs: number | null = null;
+  let maximumSchedulerWaitMs: number | null = null;
   let terminal = false;
   function observe(phase: HotelWorkObservation["phase"], outcome: HotelWorkObservation["outcome"] = null) {
-    // Fixed milestones bound each job to at most seven observations plus its
+    // Fixed milestones bound each job to seven observations including its
     // terminal. No inventory, owner references or identifiers leave this runner.
-    try { input.observe?.(Object.freeze({ phase, outcome, ...metrics, callbackPending: cancelScheduled !== null })); }
+    try { input.observe?.(Object.freeze({ phase, outcome, ...metrics,
+      maximumSliceMs: clockReliable ? metrics.maximumSliceMs : null,
+      computationMs: clockReliable ? metrics.computationMs : null,
+      schedulerWaitMs: clockReliable ? schedulerWaitMs : null,
+      maximumSchedulerWaitMs: clockReliable ? maximumSchedulerWaitMs : null,
+      timingValid: !clockReliable ? false : previousReading === null ? null : true,
+      callbackPending: cancelScheduled !== null })); }
     catch { /* Diagnostics never control work or error handling. */ }
   }
   function finish(outcome: NonNullable<HotelWorkObservation["outcome"]>) {
@@ -68,12 +78,24 @@ export function runHotelFilterOptionsWork(input: {
     try { owned?.dispose(); } catch { /* Never throw from lifecycle cleanup. */ }
   }
   function current() { try { return !cancelled && input.isCurrent(); } catch { return false; } }
-  function enqueue() { cancelScheduled = schedule(tick); if (metrics.slices === 0) observe("scheduled"); }
+  function enqueue() {
+    // No extra clock read when diagnostics are absent. The queue interval ends
+    // at the existing slice-start reading, before calculation begins.
+    queuedAt = input.observe ? now() : null;
+    cancelScheduled = schedule(tick);
+    if (metrics.slices === 0) observe("scheduled");
+  }
   function tick() {
     cancelScheduled = null;
     try {
       if (!current() || !work) { cancel(); return; }
       const started = now();
+      if (input.observe && clockReliable && queuedAt !== null && started !== null) {
+        const waited = started - queuedAt;
+        schedulerWaitMs = (schedulerWaitMs ?? 0) + waited;
+        maximumSchedulerWaitMs = Math.max(maximumSchedulerWaitMs ?? 0, waited);
+      }
+      queuedAt = null;
       let last = started;
       metrics.slices++;
       if (metrics.slices === 1) observe("executed");

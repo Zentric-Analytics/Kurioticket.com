@@ -21,7 +21,7 @@ async function mounted(run: (fixture: Awaited<ReturnType<typeof mount>>) => Prom
   const fixture = await mount(intl);
   try { await run(fixture); } finally { await fixture.dispose(); }
 }
-async function mount(intl = Intl) {
+async function mount(intl = Intl, observe?: NonNullable<Parameters<typeof Hook>[1]>["observe"]) {
   const dom = new JSDOM("<main></main>");
   const previous = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })) {
@@ -36,7 +36,7 @@ async function mount(intl = Intl) {
   const callbacks = new Map<number, () => void>(), late: (() => void)[] = []; let nextId = 0;
   const schedule: runner.HotelWorkScheduler = callback => { const id = ++nextId; callbacks.set(id, callback); return () => { if (callbacks.delete(id)) late.push(callback); }; };
   let inputs: Parameters<typeof Hook>[0] = { hotels: hotelWorkFixture(8), destination: "Paris", rates: { USD: 1, EUR: 0.8 }, attempt: "same-key:1", cooperative: true, foreground: true };
-  let services: NonNullable<Parameters<typeof Hook>[1]> = { schedule, now: () => 0 };
+  let services: NonNullable<Parameters<typeof Hook>[1]> = { schedule, now: () => 0, observe };
   let latest: ReturnType<typeof Hook>;
   const renders: { status: string; count?: number; maximum?: number }[] = [];
   const root = createRoot(dom.window.document.querySelector("main")!);
@@ -109,3 +109,40 @@ test("unavailable locale capture becomes a local facet error while synchronous c
   assert.equal(fixture.value().status, "error"); assert.equal(fixture.callbacks.size, 0);
   await fixture.render({ cooperative: false }); assert.equal(fixture.value().status, "ready"); assert.equal(fixture.value().options?.starCounts[0], 8);
 }, { Collator: undefined } as unknown as typeof Intl));
+
+test("committed transitions classify cancellation without observer-driven restarts", async () => {
+  const events: import("./useHotelFilterOptions").HotelOptionsWorkObservation[] = [];
+  const fixture = await mount(Intl, event => events.push(event));
+  try {
+    const starts = events.filter(event => event.phase === "started").length;
+    await fixture.services({ observe: event => events.push(event) });
+    assert.equal(events.filter(event => event.phase === "started").length, starts);
+    await fixture.render({ hotels: hotelWorkFixture(9) });
+    assert.equal(events.filter(event => event.phase === "terminal").at(-1)?.cancellationReason, "inputs-superseded");
+    await fixture.render({ foreground: false });
+    assert.equal(events.filter(event => event.phase === "terminal").at(-1)?.cancellationReason, "background");
+    await fixture.render({ foreground: true });
+    await fixture.render({ cooperative: false });
+    assert.equal(events.filter(event => event.phase === "terminal").at(-1)?.cancellationReason, "disabled");
+    await fixture.render({ cooperative: true });
+  } finally { await fixture.dispose(); }
+  assert.equal(events.filter(event => event.phase === "terminal").at(-1)?.cancellationReason, "unmount");
+  for (const start of events.filter(event => event.phase === "started")) {
+    assert.equal(events.filter(event => event.phase === "terminal" && event.jobOrdinal === start.jobOrdinal).length, 1);
+  }
+  assert.ok(events.every(event => Object.isFrozen(event)));
+});
+
+test("completed work remains complete when observers throw or unmount cleanup runs", async () => {
+  const events: import("./useHotelFilterOptions").HotelOptionsWorkObservation[] = [];
+  const fixture = await mount(Intl, event => { events.push(event); throw new Error("observer failure"); });
+  try {
+    await fixture.drain(); assert.equal(fixture.value().status, "ready");
+    assert.ok(events.find(event => event.outcome === "complete"));
+    await fixture.services({ observe() { throw new Error("replacement observer"); } });
+    assert.equal(fixture.callbacks.size, 0);
+  } finally { await fixture.dispose(); }
+  const complete = events.find(event => event.outcome === "complete")!;
+  assert.equal(complete.cancellationReason, null);
+  assert.equal(events.filter(event => event.phase === "terminal" && event.jobOrdinal === complete.jobOrdinal).length, 1);
+});
