@@ -65,7 +65,7 @@
   "overrides": {
     "@expo/metro-config": {
       "postcss": "8.5.33",
-      "glob@^13.0.0": "14.0.4"
+      "glob@^13.0.0": "14.0.6"
     },
     "@react-navigation/core": {
       "query-string": "9.5.1"
@@ -77,21 +77,21 @@
       "uuid": "11.1.1"
     },
     "@expo/config": {
-      "glob@^13.0.0": "14.0.4"
+      "glob@^13.0.0": "14.0.6"
     },
     "@expo/config-plugins": {
-      "glob@^13.0.0": "14.0.4"
+      "glob@^13.0.0": "14.0.6"
     },
     "@expo/fingerprint": {
-      "glob@^13.0.0": "14.0.4",
+      "glob@^13.0.0": "14.0.6",
       "minimatch@>=9 <11": "11.0.5"
     },
     "@expo/cli": {
-      "glob@^13.0.0": "14.0.4",
+      "glob@^13.0.0": "14.0.6",
       "minimatch@>=9 <11": "11.0.5"
     },
     "expo-updates": {
-      "glob@^13.0.0": "14.0.4"
+      "glob@^13.0.0": "14.0.6"
     },
     "metro@0.83.3": "0.83.8",
     "metro-babel-transformer@0.83.3": "0.83.8",
@@ -112,6 +112,9 @@
     "query-string": {
       "decode-uri-component": "0.5.1"
     },
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "@expo/spawn-async": {
+      "cross-spawn": "7.1.2"
+    }
   }
 }
