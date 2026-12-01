@@ -267,7 +267,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
                 <div className="min-w-0">
                   <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Support</h3>
                   <OverviewDonut total={supportSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Active tickets"
-                    segments={supportSegments} chartLink={{ href: "/admin/support", label: "View support workload" }} />
+                    segments={supportSegments} chartLink={{ href: "/admin/support", label: "View support workload" }} sideLegendWidth="medium" />
                 </div>
                 <div className="min-w-0">
                   <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Account Deletion</h3>
