@@ -31,11 +31,30 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: node --test scripts/local-diagnosis-target.test.mjs
+      - run: node --test scripts/cache-recovery-target.test.mjs
       - name: Isolated PostgreSQL cache integration
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/kurioticket_cache_test
           JITI_TSCONFIG_PATHS: ./tsconfig.json
         run: node --test --import jiti/register scripts/provider-cache.integration.ts
+      - name: Capture synthetic cache recovery expectation
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/kurioticket_cache_test
+          JITI_TSCONFIG_PATHS: ./tsconfig.json
+        run: node --import jiti/register scripts/cache-recovery.integration.ts capture "$RUNNER_TEMP/cache-recovery-expectation.json"
+      - name: Restore synthetic cache into a separate empty test database
+        env:
+          POSTGRES_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          test "$(docker inspect --format '{{.Config.Image}}' "$POSTGRES_TEST_CONTAINER")" = "postgres:18-alpine"
+          docker exec "$POSTGRES_TEST_CONTAINER" pg_dump --host=/var/run/postgresql --username=postgres --format=custom --no-owner --no-privileges kurioticket_cache_test > "$RUNNER_TEMP/cache-recovery.dump"
+          docker exec "$POSTGRES_TEST_CONTAINER" createdb --host=/var/run/postgresql --username=postgres kurioticket_cache_restore_test
+          docker exec -i "$POSTGRES_TEST_CONTAINER" pg_restore --host=/var/run/postgresql --username=postgres --dbname=kurioticket_cache_restore_test --exit-on-error --no-owner --no-privileges < "$RUNNER_TEMP/cache-recovery.dump"
+      - name: Verify exact restored inventory in a fresh application process
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/kurioticket_cache_restore_test
+          JITI_TSCONFIG_PATHS: ./tsconfig.json
+        run: node --import jiti/register scripts/cache-recovery.integration.ts verify "$RUNNER_TEMP/cache-recovery-expectation.json"
       - name: Consented search journey PostgreSQL integration
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/kurioticket_journey_test
