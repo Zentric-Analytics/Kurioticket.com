@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {
   Activity,
-  ArrowUpRight,
+  ChevronRight,
   Bot,
   Database,
   Headphones,
@@ -44,7 +44,6 @@ function Section({
   action,
   fill = false,
   compact = false,
-  iconOnly = false,
 }: {
   title: string;
   href: string;
@@ -53,25 +52,24 @@ function Section({
   action?: React.ReactNode;
   fill?: boolean;
   compact?: boolean;
-  iconOnly?: boolean;
 }) {
   return (
     <section aria-label={title} className={(compact
-      ? "min-w-0 rounded-xl border border-slate-200 bg-white p-1.5 sm:p-2"
-      : "min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4") + (fill ? " h-full" : "")}>
+      ? "flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-1.5 sm:p-2"
+      : "flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3 sm:p-4") + (fill ? " h-full" : "")}>
       <div className={compact ? "mb-0.5 flex flex-wrap items-center justify-between gap-2" : "mb-2 flex flex-wrap items-center justify-between gap-2"}>
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold tracking-tight text-slate-950">{title}</h2>
           {description ? <p className="mt-0.5 text-xs leading-[18px] text-slate-600">{description}</p> : null}
         </div>
-        <div className="flex shrink-0 items-center gap-3">
-          {action}
-          <Link href={href} className={"focus-ring inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline" + (iconOnly ? " min-h-6 min-w-6 justify-center" : "")} aria-label={"View " + title + " details"}>
-            {iconOnly ? null : "View details "}<ArrowUpRight size={14} aria-hidden="true" />
-          </Link>
-        </div>
+        {action ? <div className="flex shrink-0 items-center gap-3">{action}</div> : null}
       </div>
       {children}
+      <div className="mt-auto flex justify-end pt-1">
+        <Link href={href} className="focus-ring inline-flex items-center gap-1 text-xs font-semibold text-[#004BB8] hover:text-[#003A8F] hover:underline" aria-label={"View " + title + " details"}>
+          View details <ChevronRight size={14} aria-hidden="true" />
+        </Link>
+      </div>
     </section>
   );
 }
@@ -88,20 +86,20 @@ function SnapshotLink({ label, value, href, icon: Icon, hint, info }: {
     <Link href={href} className="focus-ring group flex h-full min-w-0 flex-col rounded-lg border border-slate-200 px-3 py-2 transition hover:border-indigo-300 hover:bg-indigo-50/30">
       <div className="flex items-center justify-between gap-2">
         <Icon size={17} className="text-indigo-700" aria-hidden="true" />
-        <ArrowUpRight size={14} className="text-slate-400 group-hover:text-indigo-700" aria-hidden="true" />
       </div>
       <p className="mt-1 min-w-0 break-words text-[12px] font-medium leading-4 text-slate-600">{label}</p>
       <p className="mt-0.5 min-w-0 break-words text-[22px] font-semibold leading-[26px] tabular-nums tracking-tight text-slate-950">
         {typeof value === "number" ? count(value) : value}
       </p>
       {hint ? <p className="mt-1 min-w-0 break-words text-[11px] leading-4 text-slate-600">{hint}</p> : null}
+      <span className="mt-auto flex items-center justify-end gap-1 pt-1 text-xs font-semibold text-[#004BB8] group-hover:underline">View details <ChevronRight size={14} aria-hidden="true" /></span>
     </Link>
   );
 
   return info ? (
     <div className="relative min-w-0">
       {link}
-      <div className="absolute right-8 top-1">{info}</div>
+      <div className="absolute right-2 top-1">{info}</div>
     </div>
   ) : link;
 }
@@ -119,7 +117,7 @@ function AttentionLink({ label, value, href, icon: Icon, tone }: {
       <Icon size={18} className={colored && tone === "bad" ? "text-rose-700" : colored ? "text-amber-700" : "text-slate-500"} aria-hidden="true" />
       <span className="min-w-0 flex-1 text-[13px] font-medium leading-5 text-slate-800">{label}</span>
       <strong className={"text-lg font-semibold tabular-nums " + (colored && tone === "bad" ? "text-rose-800" : colored ? "text-amber-800" : "text-slate-900")}>{typeof value === "number" ? count(value) : value}</strong>
-      <ArrowUpRight size={14} className="shrink-0 text-slate-400 group-hover:text-indigo-700" aria-hidden="true" />
+      <ChevronRight size={14} className="shrink-0 text-[#004BB8]" aria-hidden="true" />
     </Link>
   );
 }

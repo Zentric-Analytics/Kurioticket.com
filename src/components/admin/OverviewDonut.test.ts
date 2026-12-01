@@ -111,7 +111,9 @@ test("below legend is opt-in, left aligned, inline and responsive without changi
   const props = { total: 5, totalLabel: "Total", segments };
   const side = renderToStaticMarkup(createElement(OverviewDonut, props));
   assert.match(side, /class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"/);
-  assert.match(side, /class="space-y-0.5"/);
+  assert.match(side, /class="w-fit max-w-full space-y-0.5"/);
+  assert.match(side, /class="min-w-0 max-w-full w-fit"/);
+  assert.doesNotMatch(side, /flex-\[1_1_8rem\]/);
   assert.doesNotMatch(side, /aria-hidden="true" class="mr-1"/);
   const below = renderToStaticMarkup(createElement(OverviewDonut, { ...props, legendPosition: "below" }));
   assert.match(below, /class="flex min-w-0 flex-col items-start gap-1"/);
@@ -122,4 +124,15 @@ test("below legend is opt-in, left aligned, inline and responsive without changi
   assert.match(below, /data-donut-segment="Website"[^>]*stroke-dasharray="80 20"/);
   assert.equal((below.match(/>0</g) ?? []).length, 2);
   assert.doesNotMatch(below, /Breakdown unavailable|overflow-hidden|whitespace-nowrap/);
+});
+
+test("vertical side metrics keep intrinsic width and one compact aligned value column without equals signs", () => {
+  const html = renderToStaticMarkup(createElement(OverviewDonut, {
+    total: 3, totalLabel: "Active tickets",
+    segments: [{ label: "Open", value: 1, color: "#2563EB" }, { label: "Waiting on team", value: 1, color: "#EAB308" }, { label: "Waiting on user", value: 1, color: "#8B5CF6" }],
+  }));
+  assert.match(html, /class="min-w-0 max-w-full w-fit"/);
+  assert.match(html, /class="w-fit max-w-full space-y-0.5"/);
+  assert.equal((html.match(/justify-between gap-2/g) ?? []).length, 3);
+  assert.doesNotMatch(html, /aria-hidden="true" class="mr-1"|flex-\[1_1_8rem\]/);
 });
