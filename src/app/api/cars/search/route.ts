@@ -19,6 +19,7 @@ import { searchCars } from "@/services/travel/carAggregator";
 import { classifyCars } from "@/lib/travel/searchContract";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
 import { getKayakClientIp } from "@/lib/kayak-client-ip";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { searchLocationSchema } from "@/lib/locations/searchTargetSchema";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -55,6 +56,13 @@ export async function POST(request: Request) {
   const crawler = bot?.crawler ?? null;
   const requestId = bot?.requestId ?? resolveSearchRequestId(request.headers.get("x-search-request-id"));
   if (!(await isFeatureEnabled("CAR_SEARCH_ENABLED"))) return Response.json({ error: "Car search is temporarily unavailable.", code: "FEATURE_DISABLED", results: [], status: "unavailable", requestId }, { status: 503, headers: noStore });
+  // Match ordinary flight/hotel load-control policy. Forwarded addresses are
+  // untrusted hints, not customer authentication or a service-wide quota.
+  // Recognized crawlers retain their separate database-backed reservation.
+  const rate = bot ? null : checkRateLimit(`car-search:${getClientIp(request)}`, 35, 60_000);
+  if (rate && !rate.allowed) return Response.json({ error: "Too many searches. Please pause for a moment.", requestId }, {
+    status: 429, headers: { ...noStore, "Retry-After": String(Math.max(1, Math.min(60, Math.ceil((rate.resetAt - Date.now()) / 1000)))) },
+  });
   let body: unknown;
   try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON request body.", requestId }, { status: 400, headers: noStore }); }
   const search = canonicalSearch(body);
