@@ -294,7 +294,7 @@ export async function rememberProviderResults<T extends { id: string }>(
 }
 
 /** Durable exact-snapshot lookup shared by Details, location and redirect readers. */
-async function readHotelSnapshotResultWithContext<T>(resultId: string, now: number): Promise<{ result: T; searchContext: unknown } | null> {
+async function readHotelSnapshotResultWithContext<T>(resultId: string, now: number, includeCohort = false): Promise<{ result: T; searchContext: unknown; hotelCohort?: NormalizedHotelResult[] } | null> {
   const snapshot = /^kayak-sandbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):.+$/i.exec(resultId)?.[1];
   if (!snapshot) return null;
   const row = await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", HOTEL_SNAPSHOT_LOOKUP_PREFIX + snapshot) } });
@@ -307,7 +307,18 @@ async function readHotelSnapshotResultWithContext<T>(resultId: string, now: numb
   const cohort = await readSearchCohort("hotel", lookup.cohortId as string, now);
   const result = cohort.find(candidate => candidate && typeof candidate === "object" && "id" in candidate && candidate.id === resultId);
   if (!result || productionSandboxInventory(result)) return null;
-  return { result: structuredClone(result) as T, searchContext: structuredClone(hotelBusinessSearchContext(search)) };
+  return { result: structuredClone(result) as T, searchContext: structuredClone(hotelBusinessSearchContext(search)),
+    ...(includeCohort ? { hotelCohort: (cohort as NormalizedHotelResult[]).filter(row => !productionSandboxInventory(row)) } : {}) };
+}
+
+/** Request-local reuse of one complete durable generation; never a process cache.
+ * Selected offer and sibling rates share the same manifest/expiry validation. */
+export async function getHotelDetailsSnapshotContext(resultId: string, now = Date.now()) {
+  try { return await readHotelSnapshotResultWithContext<NormalizedHotelResult>(resultId, now, true); }
+  catch {
+    console.error("[provider-result-cache]", { event: "details_snapshot_read_error", vertical: "hotel" });
+    return null;
+  }
 }
 
 export async function getProviderResult<T>(

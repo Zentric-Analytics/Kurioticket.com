@@ -2,7 +2,7 @@ import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
 import { NextResponse } from "next/server";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import { getHotelDetailsCacheContext, toPublicHotel } from "@/lib/searchCache";
-import { getHotelSearchCohort, getProviderResultWithContext } from "@/services/travel/providerResultCache";
+import { getHotelDetailsSnapshotContext, getHotelSearchCohort, getProviderResultWithContext } from "@/services/travel/providerResultCache";
 import type { HotelSearchParams, NormalizedHotelResult } from "@/lib/types";
 import type { PublicHotelProviderDetails } from "@/lib/hotels/hotelProviderDetails";
 import { kayakHotelLocationDetails } from "@/lib/hotels/kayakHotelLocation";
@@ -96,14 +96,15 @@ export async function GET(request: Request) {
   // and occupancy. Details links intentionally carry only a subset of those fields;
   // rebuilding a cohort key from the link can hide other genuine rates.
   const memoryContext = getHotelDetailsCacheContext(id);
+  const snapshotContext = !memoryContext ? await getHotelDetailsSnapshotContext(id) : null;
   const providerContext = !memoryContext
-    ? await getProviderResultWithContext<NormalizedHotelResult>("hotel", id)
+    ? snapshotContext ?? await getProviderResultWithContext<NormalizedHotelResult>("hotel", id)
     : null;
   const originalSearch = memoryContext?.searchContext
     ?? hotelSearchContext(providerContext?.searchContext);
   const persistedSearch = originalSearch ?? (search.destination ? search : null);
   const persistedCohort = !memoryContext && persistedSearch
-    ? await getHotelSearchCohort(persistedSearch, undefined, id)
+    ? snapshotContext?.hotelCohort ?? await getHotelSearchCohort(persistedSearch, undefined, id)
     : [];
   const candidate = memoryContext?.hotel ?? providerContext?.result
     ?? persistedCohort.find(hotel => hotel.id === id) ?? null;
