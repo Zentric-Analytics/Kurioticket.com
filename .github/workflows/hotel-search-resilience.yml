@@ -32,6 +32,11 @@ jobs:
       - run: npx prisma generate
       - run: node --test scripts/local-diagnosis-target.test.mjs
       - run: node --test scripts/cache-recovery-target.test.mjs
+      - run: node --test scripts/full-schema-recovery.test.mjs
+      - name: Verify full migrated schema and history recovery on isolated PostgreSQL
+        env:
+          POSTGRES_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: node scripts/full-schema-recovery.mjs
       - name: Isolated PostgreSQL cache integration
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/kurioticket_cache_test
