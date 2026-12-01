@@ -55,3 +55,48 @@ test("separates HTTP, parsing, schema and network bootstrap failures without err
     assert.doesNotMatch(recorded.join(" "), /private|secret-bearing/);
   } finally { console.info = previous; }
 });
+
+for (const [name, request, payload] of [
+  ["health", getMobileHealth, { data: { available: true, apiVersion: "v1" } }],
+  ["config", getMobileConfig, { data: { apiVersion: "v1", minimumSupportedAppVersion: null, latestAppVersion: null, maintenanceMode: false,
+    features: { flights: true, hotels: false, cars: false, pushNotifications: false, socialAuthentication: false } } }],
+] as const) {
+  test(`${name} rejects response headers arriving after abort without reading their body`, async context => {
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://staging.kurioticket.com";
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    let release!: (value: Response) => void;
+    let bodyReads = 0;
+    const pending = request((() => new Promise<Response>(resolve => { release = resolve; })) as typeof fetch);
+    context.mock.timers.tick(8000);
+    const response = new Response();
+    response.json = async () => { bodyReads++; return payload; };
+    release(response);
+    const result = await pending;
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.error.code, "timeout");
+    assert.equal(bodyReads, 0);
+  });
+
+  test(`${name} rejects valid JSON arriving after abort instead of reporting late success`, async context => {
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://staging.kurioticket.com";
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    let release!: (value: unknown) => void;
+    const body = new Promise(resolve => { release = resolve; });
+    const recorded: string[] = [];
+    const previous = console.info;
+    console.info = (...args) => recorded.push(args.join(" "));
+    try {
+      const response = new Response();
+      response.json = () => body;
+      const pending = request(async () => response);
+      await Promise.resolve();
+      context.mock.timers.tick(8000);
+      release(payload);
+      const result = await pending;
+      assert.equal(result.ok, false);
+      if (!result.ok) assert.equal(result.error.code, "timeout");
+      assert.equal(recorded.filter(line => line.includes('"outcome":"timeout"')).length, 1);
+      assert.equal(recorded.some(line => line.includes('"outcome":"success"')), false);
+    } finally { console.info = previous; }
+  });
+}
