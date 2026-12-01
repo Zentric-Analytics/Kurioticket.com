@@ -139,6 +139,31 @@ export function verifiedNativeGuestSessionEvidence(input: Pick<SearchHistoryInpu
   return { source: input.applicationSource, sessionId, expiryMs, ipAddress };
 }
 
+/**
+ * An Android progressive hotel search can initially be written as UNKNOWN and
+ * later continue under the same request ID with verified signed continuity.
+ * Keep original owner/network/search evidence; upgrade the *source only*.
+ */
+export function promoteSameProgressiveNativeSource(
+  original: Record<string, unknown>, input: SearchHistoryInput, environment: string = getPublicEnvironment(),
+) {
+  const evidence = verifiedNativeGuestSessionEvidence(input, environment);
+  if (!evidence || original.environment !== "staging" || original.applicationSource !== "UNKNOWN"
+    || original.operationalSessionId !== evidence.sessionId
+    || original.operationalSessionExpiresAtMs !== evidence.expiryMs
+    || recordedSearchNetwork(original).ipAddress !== evidence.ipAddress
+    || original.historicalSearchReconciliation !== undefined) return original;
+  return { ...original, applicationSource: evidence.source,
+    historicalSearchReconciliation: {
+      version: "native-progressive-signed-continuity-v1",
+      originalApplicationSource: "UNKNOWN",
+      sourceEvidence: "SAME_REQUEST_LATER_SERVER_ATTRIBUTED_SIGNED_NATIVE_SESSION",
+      attributionConfidence: "CORRELATED_NOT_DEVICE_ATTESTED",
+      countingRule: "SAME_SEARCH_REQUEST_ID_NO_ADDITIONAL_ROWS",
+    },
+  };
+}
+
 async function reconcileEarlierNativeGuestSource(db: SearchJourneyDatabase, history: { id: string; requestId: string | null },
   input: SearchHistoryInput) {
   const evidence = verifiedNativeGuestSessionEvidence(input);
@@ -384,11 +409,13 @@ export function createSearchJourneyService(
           // A completed failure also cannot be reopened by an earlier page.
           if (input.progressive && existing.status !== "SUCCESS"
             && !(existing.status === "FAILED" && input.completed === false)) {
+            const sourceAwareOriginal = input.type === "HOTEL"
+              ? promoteSameProgressiveNativeSource(original, input) : original;
             return tx.searchHistory.update({
               where: { id: existing.id },
               data: {
                 resultCount: Math.max(existing.resultCount, input.resultCount),
-                ...(input.type === "HOTEL" ? { query: advanceHotelResultAccounting(original, existing.resultCount, input.query, input.resultCount) as Prisma.InputJsonValue } : {}),
+                ...(input.type === "HOTEL" ? { query: advanceHotelResultAccounting(sourceAwareOriginal, existing.resultCount, input.query, input.resultCount) as Prisma.InputJsonValue } : {}),
                 latencyMs: Math.max(existing.latencyMs ?? 0, input.latencyMs),
                 status: input.completed === false ? "PARTIAL" : input.status,
               },
