@@ -1,5 +1,5 @@
-import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { SearchDiagnosticPrismaPg } from "./search/diagnosticPrismaAdapter";
 
 const globalForPrisma = globalThis as unknown as {
   kurioticketPrisma?: PrismaClient;
@@ -34,7 +34,7 @@ export function getPrisma() {
   }
 
   if (!globalForPrisma.kurioticketPrisma) {
-    const adapter = new PrismaPg({ connectionString });
+    const adapter = new SearchDiagnosticPrismaPg({ connectionString });
     globalForPrisma.kurioticketPrisma = new PrismaClient({
       adapter,
       log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
