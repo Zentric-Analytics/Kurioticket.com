@@ -1,4 +1,5 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
+import AdminReferralAttributionPage from "@/app/admin/referral-attribution/page";
 import Link from "next/link";
 
 import { AdminButton, AdminDataTable, AdminEmptyState, AdminFilterBar, AdminInput, AdminSelect, AdminStatusBadge } from "@/components/admin/AdminPageShell";
@@ -23,6 +24,10 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded?: boolean; searchParams: SearchParams }) {
   const supplied = await searchParams;
+  // Reuse the protected attribution reader without a second behavioral page marker.
+  if (!embedded && supplied.view === "unlinked") {
+    return <AdminReferralAttributionPage embedded unlinked searchParams={Promise.resolve(supplied)} />;
+  }
   const now = new Date();
   const timeZone = await getAdminViewerTimeZone();
   const dateWindow = resolveHandoffDateRange(supplied, now, timeZone);
@@ -245,7 +250,7 @@ function one(value: string | string[] | undefined) { return typeof value === "st
 function toParams(raw: Record<string, string | string[] | undefined>) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(raw)) {
-    if (key === "pageTrail" || key === "range") continue;
+    if (key === "pageTrail" || key === "range" || key === "view") continue;
     if (Array.isArray(value)) value.forEach((item) => params.append(key, item));
     else if (value) params.set(key, value);
   }

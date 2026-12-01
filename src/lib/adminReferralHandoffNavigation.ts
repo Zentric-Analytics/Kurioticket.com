@@ -22,9 +22,8 @@ export function referralHandoffHref(input: {
 }
 
 
-/** Build a read-only, in-place Providers query. No navigation destination is
- * returned: the existing protected handoff API serves the records inside
- * Referral Attribution. The correlation and reporting window cannot drift. */
+/** Build the read-only unlinked query. The protected handoff API continues
+ * to enforce correlation and the server-defined reporting window. */
 export function referralUnlinkedRecordsParams(input: {
   start: string;
   end: string;
@@ -135,7 +134,6 @@ function referralContextParams(
 export function referralHandoffDetailHref(input: {
   id: string;
   environment: "staging" | "production";
-  embedded: boolean;
   asOf: string;
   period: ReferralPeriod;
   days: number;
@@ -143,20 +141,22 @@ export function referralHandoffDetailHref(input: {
 }) {
   const params = referralContextParams(input.asOf, input.period, input.days, input.state);
   params.set("environment", input.environment);
-  params.set("origin", input.embedded ? "providers-attribution" : "referral-attribution");
+  params.set("origin", "unlinked-handoffs");
   return "/admin/redirects/" + encodeURIComponent(input.id) + "?" + params.toString();
 }
 
-/** Only the two authorized Referral Attribution surfaces can receive this return context. */
+export function referralUnlinkedHandoffsHref(input: { asOf: string; period: ReferralPeriod; days: number; state: ReferralHandoffRecordsState }) {
+  const params = referralContextParams(input.asOf, input.period, input.days, input.state);
+  params.set("view", "unlinked");
+  return "/admin/redirects?" + params.toString();
+}
+
+/** Accept historical return origins, but always return to the relocated list. */
 export function referralHandoffReturnHref(raw: Raw, now = new Date()): string | null {
-  const embedded = raw.origin === "providers-attribution";
-  if (!embedded && raw.origin !== "referral-attribution") return null;
+  if (raw.origin !== "unlinked-handoffs" && raw.origin !== "providers-attribution" && raw.origin !== "referral-attribution") return null;
   const asOf = referralReportingAsOf(raw, now);
   const days = typeof raw.days === "string" && /^[1-9]\d?$/.test(raw.days) ? Number(raw.days) : 0;
   const period = raw.period === "today" && raw.days === undefined ? "today" : days >= 1 && days <= 90 && raw.period === undefined ? "rolling" : null;
   if (!asOf || !period) return null;
-  const params = referralContextParams(asOf.toISOString(), period, days, referralHandoffRecordsState(raw));
-  if (embedded) params.set("view", "attribution");
-  const path = embedded ? "/admin/providers" : "/admin/referral-attribution";
-  return path + "?" + params.toString() + "#unlinked-handoffs";
+  return referralUnlinkedHandoffsHref({ asOf: asOf.toISOString(), period, days, state: referralHandoffRecordsState(raw) });
 }

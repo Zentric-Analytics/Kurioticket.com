@@ -27,7 +27,7 @@ const workspaces = [
   ["Platforms", "/admin/platform-health"],
   ["Settings", "/admin/settings"],
 ];
-const searchSections = ["Search Records", "Provider Handoffs", "Referral Attribution"];
+const searchSections = ["Search Records", "Provider Handoffs", "Unlinked Handoffs", "Referral Attribution"];
 const providerSections = ["Provider Management", "Provider Health", "Hotels", "Cars"];
 const contentSections = ["Content Overview", "Homepage Destinations", "Homepage Fares", "Flight Routes", "Hotel Destinations", "FAQs"];
 const headerNavigation = page.getByRole("navigation", { name: "Admin navigation", exact: true });
@@ -211,6 +211,7 @@ try {
   const searchSidebar = await checkSidebar("Search Activity", searchSections, "Search Records");
   for (const [label, path] of [
     ["Provider Handoffs", "/admin/redirects"],
+    ["Unlinked Handoffs", "/admin/redirects?view=unlinked"],
     ["Referral Attribution", "/admin/providers?view=attribution"],
   ]) {
     await searchSidebar.getByRole("link", { name: label, exact: true }).click();
@@ -243,6 +244,8 @@ try {
     ["/admin/providers?view=attribution&days=30", "Referral Attribution"],
     ["/admin/referral-attribution?days=7", "Referral Attribution"],
     ["/admin/redirects/example123?environment=staging", "Provider Handoffs"],
+    ["/admin/redirects?view=unlinked", "Unlinked Handoffs"],
+    ["/admin/redirects/example123?origin=unlinked-handoffs", "Unlinked Handoffs"],
   ]) {
     const response = await page.goto(root + path, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200, path);
@@ -253,6 +256,19 @@ try {
     await checkHeader("Search Activity");
     await checkSidebar("Search Activity", searchSections, selected);
   }
+  await expect(page.getByRole("heading", { name: "Admin navigation QA — redirects/[id]", exact: true })).toHaveAttribute("data-qa-hydrated", "true");
+  const handoffDisclosure = searchSidebar.getByRole("button", { name: "Collapse Provider Handoffs", exact: true });
+  const nestedHandoff = searchSidebar.getByRole("link", { name: "Unlinked Handoffs", exact: true });
+  await expect(handoffDisclosure).toHaveAttribute("aria-expanded", "true");
+  await handoffDisclosure.click();
+  const collapsedDisclosure = searchSidebar.getByRole("button", { name: "Expand Provider Handoffs", exact: true });
+  await expect(collapsedDisclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(searchSidebar.locator("#admin-handoff-subsections")).toBeHidden();
+  await expect(nestedHandoff).toHaveCount(0);
+  await collapsedDisclosure.click();
+  await expect(handoffDisclosure).toHaveAttribute("aria-expanded", "true");
+  await expect(nestedHandoff).toBeVisible();
+  await expect(nestedHandoff).toHaveAttribute("aria-current", "page");
   await screenshot("search-activity-handoffs-navbar-1280");
   checks.push("Search Activity retains subsection order and highlights handoff details and both attribution URLs across reloads");
 

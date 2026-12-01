@@ -361,3 +361,21 @@ test("individual histories retain the originating Users workspace section", () =
     }
   }
 });
+
+
+test("Unlinked Handoffs is a nested ADMIN-only destination within Search Activity", () => {
+  const target = "/admin/redirects?view=unlinked";
+  const sections = getAdminWorkspaceSections("/admin/redirects", "ADMIN", new URLSearchParams("view=unlinked"))!;
+  assert.deepEqual(sections.links.map(link => link.label), ["Search Records", "Provider Handoffs", "Referral Attribution"]);
+  assert.deepEqual(sections.links.find(link => link.href === "/admin/redirects")?.children?.map(child => child.href), [target]);
+  assert.equal(getAdminNavForRole("ADMIN").find(link => link.href === target)?.parentHref, "/admin/redirects");
+  assert.equal(getAdminWorkspaceSections("/admin/redirects", "SUPPORT", new URLSearchParams("view=unlinked")), null);
+  for (const [path, query] of [["/admin/redirects", "view=unlinked"], ["/admin/redirects/example123", "origin=unlinked-handoffs"], ["/admin/redirects/example123", "origin=providers-attribution"]]) {
+    const params = new URLSearchParams(query);
+    assert.equal(isAdminWorkspaceSectionActive(path, target, params), true);
+    assert.equal(isAdminWorkspaceSectionActive(path, "/admin/redirects", params), false);
+    assert.equal(getActiveAdminHeaderEntry(getAdminHeaderGroups("ADMIN"), path, params)?.item.href, "/admin/searches/activity");
+  }
+  assert.equal(isAdminWorkspaceSectionActive("/admin/redirects", target, new URLSearchParams("view=unlinked&view=other")), false);
+  assert.equal(isAdminWorkspaceSectionActive("/admin/redirects", "/admin/redirects", new URLSearchParams("correlation=unavailable")), true);
+});

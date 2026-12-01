@@ -47,6 +47,10 @@ function WorkspaceSidebar({ pathname, role }: { pathname: string; role: AdminRol
   const searchParams = useSearchParams();
   const sections = getAdminWorkspaceSections(pathname, role, searchParams);
   const title = sections?.label ?? "Workspace";
+  const [collapsedAt, setCollapsedAt] = useState<string | null>(null);
+  const unlinkedActive = isAdminWorkspaceSectionActive(pathname, "/admin/redirects?view=unlinked", searchParams);
+  const disclosureKey = pathname + (unlinkedActive ? "#unlinked" : "");
+  const expanded = collapsedAt !== disclosureKey;
 
   return (
     <aside aria-label={title + " navigation"} className="admin-sticky-sidebar min-w-0 border-b border-[#D8E1EC] pb-4 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-4">
@@ -57,13 +61,35 @@ function WorkspaceSidebar({ pathname, role }: { pathname: string; role: AdminRol
             {sections?.links.map(link => {
               const Icon = link.icon;
               const active = isAdminWorkspaceSectionActive(pathname, link.href, searchParams);
+              const hasChildren = Boolean(link.children?.length);
+              const selected = active || link.children?.some(child => isAdminWorkspaceSectionActive(pathname, child.href, searchParams));
               return (
-                <Link key={link.href} href={link.href} aria-current={active ? "page" : undefined}
-                  className={"flex min-h-10 min-w-0 items-center gap-2.5 rounded-r-md border-l-2 px-3 py-2 text-[13px] font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/30 " +
-                    (active ? "border-[#004BB8] bg-[#F2F7FF] text-[#004BB8]" : "border-transparent text-[#475569] hover:bg-[#F8FAFC] hover:text-[#020617]")}>
-                  <Icon size={15} aria-hidden="true" className="shrink-0" />
-                  <span className="min-w-0">{link.label}</span>
-                </Link>
+                <div key={link.href} className="min-w-0">
+                  <div className={"flex min-w-0 items-stretch rounded-r-md " + (selected ? "bg-[#F2F7FF]" : "")}>
+                    <Link href={link.href} aria-current={active ? "page" : undefined}
+                      className={"flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-r-md border-l-2 px-3 py-2 text-[13px] font-medium leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/30 " +
+                        (selected ? "border-[#004BB8] bg-[#F2F7FF] text-[#004BB8]" : "border-transparent text-[#475569] hover:bg-[#F8FAFC] hover:text-[#020617]")}>
+                      <Icon size={15} aria-hidden="true" className="shrink-0" />
+                      <span className="min-w-0">{link.label}</span>
+                    </Link>
+                    {hasChildren ? <button type="button" aria-label={(expanded ? "Collapse " : "Expand ") + link.label}
+                      aria-expanded={expanded} aria-controls="admin-handoff-subsections"
+                      className="shrink-0 px-2 text-[#004BB8] focus-visible:outline-2 focus-visible:outline-[#004BB8]"
+                      onClick={() => setCollapsedAt(expanded ? disclosureKey : null)}>
+                      <ChevronDown size={14} aria-hidden="true" className={expanded ? "" : "-rotate-90"} />
+                    </button> : null}
+                  </div>
+                  {hasChildren ? <div id="admin-handoff-subsections" hidden={!expanded} className="relative ml-5 border-l border-[#94A3B8] pl-2 pt-1">
+                    {expanded && link.children?.map(child => {
+                      const current = isAdminWorkspaceSectionActive(pathname, child.href, searchParams);
+                      return <Link key={child.href} href={child.href} aria-current={current ? "page" : undefined}
+                        className={"relative block min-w-0 rounded-md px-2 py-2 text-[13px] font-medium leading-5 before:absolute before:-left-2 before:top-1/2 before:w-2 before:border-t before:border-[#94A3B8] focus-visible:outline-2 focus-visible:outline-[#004BB8] " +
+                          (current ? "bg-[#E4EEFC] text-[#004BB8]" : "text-[#475569] hover:bg-[#F8FAFC] hover:text-[#020617]")}>
+                        {child.label}
+                      </Link>;
+                    })}
+                  </div> : null}
+                </div>
               );
             })}
           </div>

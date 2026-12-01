@@ -147,6 +147,7 @@ const explicitSectionSources = {
 };
 const querySectionAnchors = {
   "/admin/providers": 'template === "/admin/providers"',
+  "/admin/redirects": 'template === "/admin/redirects"',
   "/admin/users": 'template === "/admin/users"',
   "/admin/users/devices": 'template === "/admin/users/devices"',
   "/admin/users/pages": 'template === "/admin/users/pages"',
