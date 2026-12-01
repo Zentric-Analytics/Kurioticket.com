@@ -4,8 +4,62 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { PreviewLedger } from "./ledger.mjs";
 import { PREVIEW_IDENTITY } from "./config.mjs";
+import { readOnlyDecisionTrace, withReadOnlyLedgerSnapshot } from "./read-only-decision-trace.mjs";
 
 const connectionString = process.env.PREVIEW_RELEASE_TEST_DATABASE_URL;
+
+test("PostgreSQL read-only trace rejects permanent writes, writable CTEs and sequence advancement", { skip: !connectionString }, async () => {
+  const ledger = new PreviewLedger(connectionString, { maxConnections: 1, connectionTimeoutMs: 3_000 });
+  const source = "e".repeat(40);
+  try {
+    await resetLedger(ledger);
+    await ledger.pool.query("INSERT INTO preview_release(source_sha,mode,state) VALUES($1,'active','DETECTED')", [source]);
+    const before = (await ledger.pool.query("SELECT last_value, is_called FROM preview_release_progression_order_seq")).rows;
+    for (const sql of [
+      "UPDATE preview_release SET state='COMPLETE'",
+      "WITH changed AS (UPDATE preview_release SET state='COMPLETE' RETURNING source_sha) SELECT * FROM changed",
+      "SELECT nextval('preview_release_progression_order_seq')",
+    ]) {
+      await assert.rejects(withReadOnlyLedgerSnapshot(ledger.pool, reader => reader.query(sql)), error => error.code === "25006");
+      assert.equal((await ledger.releaseBySha(source)).state, "DETECTED");
+      assert.deepEqual((await ledger.pool.query("SELECT last_value, is_called FROM preview_release_progression_order_seq")).rows, before);
+    }
+  } finally { await ledger.close(); }
+});
+
+test("PostgreSQL diagnostic reports pending progression repair without applying it and releases before remote ancestry", { skip: !connectionString }, async () => {
+  const ledger = new PreviewLedger(connectionString, { maxConnections: 1, connectionTimeoutMs: 3_000 });
+  const previous = "b".repeat(40), current = "d".repeat(40), storedPrevious = "a".repeat(40);
+  try {
+    await resetLedger(ledger);
+    await ledger.pool.query("INSERT INTO preview_release(source_sha,mode,state,progression_order,completed_at) VALUES($1,'active','COMPLETE',1,now())", [previous]);
+    await ledger.pool.query("INSERT INTO preview_release(source_sha,previous_sha,mode,state,completed_at,evidence) VALUES($1,$2,'active','COMPLETE',now(),$3)", [current, storedPrevious, JSON.stringify({ privateEvidence: "must-not-appear", fingerprints: { ios: "1".repeat(40), android: "2".repeat(40), unknown: "must-not-appear" } })]);
+    const comparisons = [];
+    const github = {
+      latestDevSha: async () => current,
+      async compare(base, head) {
+        // With a single-connection pool this cannot succeed while the snapshot
+        // transaction is still held. Remote retries never retain that snapshot.
+        const state = await ledger.pool.query("SHOW transaction_read_only");
+        assert.equal(state.rows[0].transaction_read_only, "off");
+        comparisons.push({ base, head });
+        return [];
+      },
+    };
+    const before = await ledger.pool.query("SELECT source_sha, progression_order, updated_at FROM preview_release ORDER BY source_sha");
+    for (const mode of ["active", "dry-run"]) {
+      const trace = await readOnlyDecisionTrace({ ledger, github, mode });
+      assert.equal(trace.mutationPerformed, false);
+      assert.equal(trace.selectedOperation, "PROGRESSION_REPAIR_REQUIRED");
+      assert.equal(trace.ordinaryProgressionSha, previous);
+      assert.equal(trace.claimEligibility, null);
+      assert.deepEqual(trace.currentFingerprints, { ios: "1".repeat(40), android: "2".repeat(40) });
+      assert.doesNotMatch(JSON.stringify(trace), /must-not-appear/);
+      assert.deepEqual((await ledger.pool.query("SELECT source_sha, progression_order, updated_at FROM preview_release ORDER BY source_sha")).rows, before.rows);
+    }
+    assert.equal(comparisons.length, 4);
+  } finally { await ledger.close(); }
+});
 
 test("PostgreSQL preserves Android OTA gaps across later aggregate completions", { skip: !connectionString }, async () => {
   const ledger = new PreviewLedger(connectionString);
