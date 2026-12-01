@@ -23,6 +23,7 @@ function load<T>(path: string, dependencies: Record<string, unknown>): T {
 }
 function fixture() {
   const rows = new Map<string, Cached>(); let failLookup = false;
+  const reads: string[] = [];
   let publicationBarrier: (() => Promise<void>) | undefined;
   const dependencies = {
     "@/lib/productionSandboxPolicy": { productionSandboxInventory: () => false },
@@ -34,7 +35,7 @@ function fixture() {
     "@/lib/search/diagnosticContext": { withCacheDiagnosticStage, currentSearchDiagnostics },
     "@/generated/prisma/client": { Prisma: { sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }), join: (values: unknown[]) => values } },
     "@/lib/prisma": { getPrisma: () => ({
-      providerResultCache: { findUnique: async ({ where }: { where: { cacheKey: string } }) => rows.get(where.cacheKey) ?? null },
+      providerResultCache: { findUnique: async ({ where }: { where: { cacheKey: string } }) => { reads.push(where.cacheKey); return rows.get(where.cacheKey) ?? null; } },
       $transaction: async (task: (db: { $executeRaw: (query: unknown) => Promise<number> }) => Promise<unknown>) => {
         const writes = new Map<string, Cached>();
         const result = await task({ $executeRaw: async query => {
@@ -76,7 +77,7 @@ function fixture() {
       },
     }) },
   };
-  return { rows, restart: (gate?: ReturnType<typeof createCacheWriteGate>) => load<Cache>("src/services/travel/providerResultCache.ts", {
+  return { rows, reads, restart: (gate?: ReturnType<typeof createCacheWriteGate>) => load<Cache>("src/services/travel/providerResultCache.ts", {
     ...dependencies, "@/lib/search/cacheWriteGate": { runCacheWrite: gate ?? dependencies["@/lib/search/cacheWriteGate"].runCacheWrite },
   }), fail: () => { failLookup = true; }, pauseNextPublication: () => {
     let arrived!: () => void; let release!: () => void;
@@ -175,7 +176,8 @@ test("only unmarked legacy criteria cohorts may replace a missing snapshot alias
 });
 
 test("fresh workers resolve details, location and redirect before any optional individual write", async () => {
-  const f = fixture(); assert.equal(await f.restart().rememberHotelSearchCohort([hotel], search), true);
+  const sibling = { ...hotel, id: hotel.id.replace(":one", ":sibling"), totalPrice: 175 } as NormalizedHotelResult;
+  const f = fixture(); assert.equal(await f.restart().rememberHotelSearchCohort([hotel, sibling], search), true);
   assert.equal(f.rows.has("hotel:" + hotel.id), false, "no individual result was persisted");
   const cache = f.restart(); // New module/process-local memory, durable rows only.
   assert.deepEqual(await cache.getProviderResult("hotel", hotel.id), hotel);
@@ -184,8 +186,13 @@ test("fresh workers resolve details, location and redirect before any optional i
   const details = load<{ GET: (request: Request) => Promise<Response> }>("src/app/api/hotels/details/route.ts", { ...base, "next/server": { NextResponse: { json: Response.json } }, "@/lib/hotels/hotelOccupancy": { hotelOccupancy } });
   // Match native's existing subset: no destinationId or adults/children split.
   const query = new URLSearchParams({ id: hotel.id, destination: search.destination, checkIn: search.checkIn, checkOut: search.checkOut, guests: "2", rooms: "1" });
+  f.reads.length = 0;
   const detailResponse = await details.GET(new Request("https://example.test/api/hotels/details?" + query));
-  assert.equal(detailResponse.status, 200); const detail = await detailResponse.json(); assert.equal(detail.hotel.id, hotel.id); assert.equal(detail.propertyOffers.length, 1);
+  assert.equal(detailResponse.status, 200); const detail = await detailResponse.json(); assert.equal(detail.hotel.id, hotel.id);
+  assert.deepEqual(detail.propertyOffers.map((row: { hotel: { id: string } }) => row.hotel.id), [hotel.id, sibling.id]);
+  const chunkReads = f.reads.filter(key => key.includes(":chunk:"));
+  assert.ok(chunkReads.length > 0, "the fresh reader must load persisted chunks rather than process memory");
+  assert.equal(new Set(chunkReads).size, chunkReads.length, "details must decode each immutable snapshot chunk only once per request");
   const location = load<{ resolveHotelLocation: (id: string) => Promise<{ hotelName: string } | null> }>("src/services/travel/hotelLocationResolver.ts", { ...base, "./hotelInventorySource": base["@/services/travel/hotelInventorySource"] });
   assert.equal((await location.resolveHotelLocation(hotel.id))?.hotelName, hotel.name);
   const redirect = load<{ POST: (request: Request) => Promise<Response> }>("src/app/api/redirect/route.ts", { ...base,
