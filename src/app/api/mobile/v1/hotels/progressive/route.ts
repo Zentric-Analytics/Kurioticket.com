@@ -129,7 +129,16 @@ export async function POST(request: Request) {
             metadata: { ...application, progressive: true, trackId } }),
         ]);
       });
-      return attachOperationalSearchSession(NextResponse.json({ error: "These hotel search options aren't supported. Please change your search.", warningCategory: "unsupported_search", status: "unavailable", results: [] }, { status: 422 }), operationalSession);
+      const locationCode = "reasonCode" in outcome &&
+        (outcome.reasonCode === "LOCATION_RESOLUTION_FAILED" || outcome.reasonCode === "UNSUPPORTED_LOCATION")
+        ? outcome.reasonCode : undefined;
+      return attachOperationalSearchSession(NextResponse.json({
+        error: locationCode === "LOCATION_RESOLUTION_FAILED"
+          ? "Choose the destination again from the suggestions, then search. Your dates and guests can stay the same."
+          : "These hotel search options aren't supported. Please change your search.",
+        ...(locationCode ? { code: locationCode } : {}),
+        warningCategory: "unsupported_search", status: "unavailable", results: [],
+      }, { status: 422 }), operationalSession);
     }
     const {batch,results,cumulative}=outcome;
     // Only the first page may establish this binding. A continuation must

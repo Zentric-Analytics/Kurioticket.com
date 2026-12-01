@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "../config/apiUrl";
+import { nativeHotelPerformance } from "../diagnostics/nativeHotelPerformance";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure, type TravelFailureCode } from "./travelTransportFailure";
 import { applySessionRevocation, readSession, readStoredSession, subscribeSession, type StoredSession } from "../storage/sessionStorage";
 import { Platform } from "react-native";
@@ -229,7 +230,7 @@ export function captureNativeAccountActivity(): NativeAccountActivityIntent | un
   catch { return; }
 }
 
-async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; body?: () => unknown; expectedUserId?: string; session?: StoredSession } = {}) {
+async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; body?: () => unknown; expectedUserId?: string; session?: StoredSession } = {}) {
   const requestStartedAt = Date.now();
   const product = path === "/api/flights/search" ? "flight" : path === "/api/cars/search" ? "car" : "hotel";
   const diagnosticId = operationalSearchPaths.has(path) ? options.requestId : undefined;
@@ -253,7 +254,12 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       return fallback;
     }
   };
-  const session = options.session ?? await prepare<StoredSession | null>("session", () => readSession(), null);
+  const session = options.session ?? await prepare<StoredSession | null>("session", () => {
+    const hotelRequest = path === "/api/hotels/search" || path === "/api/mobile/v1/hotels/progressive" || path.startsWith("/api/hotels/details?");
+    if (!hotelRequest) return readSession();
+    const observation = nativeHotelPerformance(options.diagnosticRequestId ?? options.requestId, "request", options.signal);
+    return observation.prepare(() => readSession()).finally(() => observation.dispose());
+  }, null);
   const ordinarySession = session?.recovery ? null : session;
   const actor = ordinarySession?.user?.id ?? null;
   if (observedSessionToken === undefined) observedSessionToken = ordinarySession?.token ?? null;
@@ -289,6 +295,8 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const timerStartedAt = performance.now();
   trace("timer-start", { deadlineMs });
   const timeout = setTimeout(() => { trace("timer-expired", { deadlineMs, category: "timeout" }); abortTravelRequest(controller, "timeout"); }, deadlineMs);
+  const detailsObservation = path.startsWith("/api/hotels/details?")
+    ? nativeHotelPerformance(options.diagnosticRequestId, "request", options.signal) : null;
   try {
     const cachedOperationalCredential = operationalPaths.has(path) && epoch === accountEpoch && actor === operationalSearchActor
       ? operationalSearchCredential : null;
@@ -300,6 +308,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
     if (cachedOperationalCredential && !sentOperationalCredential && cachedOperationalCredential === operationalSearchCredential) {
       setOperationalSearchCredential(null);
     }
+    detailsObservation?.mark("fetch-start", "hotel-details");
     const response = await fetch(`${base.baseUrl}${path}`, {
       ...init,
       ...(options.body ? { body: JSON.stringify(options.body()) } : {}),
@@ -321,6 +330,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...init.headers,
       },
     });
+    detailsObservation?.mark("response-received", "hotel-details");
     trace("response-received", { status: response.status, bytes: Number(response.headers.get("content-length")) || undefined });
     let responseOperationalCredential = sentOperationalCredential;
     if (operationalPaths.has(path) && epoch === accountEpoch && actor === operationalSearchActor) {
@@ -392,7 +402,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
     const failure = describeTransportFailure(error, controller.signal, options.signal, "fetch");
     trace("terminal", { category: failure.code });
     throw new TravelApiError(failure.message, 0, failure.code);
-  } finally { clearTimeout(timeout); options.signal?.removeEventListener("abort", onAbort); trace("timer-stop", { durationMs: performance.now() - timerStartedAt }); }
+  } finally { detailsObservation?.dispose(); clearTimeout(timeout); options.signal?.removeEventListener("abort", onAbort); trace("timer-stop", { durationMs: performance.now() - timerStartedAt }); }
 }
 
 type RedirectOptions = { signal?: AbortSignal; sourcePage?: string; handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string };
@@ -471,7 +481,7 @@ export const travelApi = {
   searchHotels: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<HotelSearchResponse>("/api/hotels/search", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
   searchHotelsProgressive: (body: Record<string, unknown>, cursor: string | null, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<HotelSearchResponse>("/api/mobile/v1/hotels/progressive", { method: "POST", body: JSON.stringify(cursor ? { cursor } : { search: body }) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
   hotelRedirect: (id: string, options: RedirectOptions = {}) => providerRedirect(id, "hotel", options),
-  hotelDetails: (input: MobileHotelDetailsRequest, options: { signal?: AbortSignal } = {}) => {
+  hotelDetails: (input: MobileHotelDetailsRequest, options: { signal?: AbortSignal; diagnosticRequestId?: string } = {}) => {
     const params = new URLSearchParams({ id: input.id, destination: input.destination, checkIn: input.checkIn, checkOut: input.checkOut, guests: String(input.guests), rooms: String(input.rooms), relatedLimit: "12" });
     return request<MobileHotelDetailsResponse>(`/api/hotels/details?${params.toString()}`, {}, options);
   },

@@ -138,7 +138,8 @@ export async function searchKayakHotelBatch(criteria: HotelSearchParams, context
   const trackId = context.trackId || crypto.randomUUID();
   const resolved = await resolveRegularKayakSearch("hotels", kayakProviderCriteria(criteria as unknown as Record<string,unknown>),
     (term, vertical = "hotels") => client.places(vertical, term, trackId, context.signal));
-  if (!resolved.supported || resolved.search.vertical !== "hotels") return { supported: false as const };
+  if (!resolved.supported) return { supported: false as const, reasonCode: resolved.reasonCode };
+  if (resolved.search.vertical !== "hotels") return { supported: false as const };
   const batch = await client.searchHotelBatch(resolved.search, trackId, checkpoint, context.signal);
   const nights = Math.max(1, Math.round((Date.parse(criteria.checkOut)-Date.parse(criteria.checkIn))/86_400_000));
   const normalizationStarted = performance.now();

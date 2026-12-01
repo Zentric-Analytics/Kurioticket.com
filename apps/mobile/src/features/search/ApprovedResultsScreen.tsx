@@ -1,9 +1,10 @@
 import { abortTravelRequest } from "../../api/travelTransportFailure";
 import { createSearchPresentationDiagnostics } from "../../../../../src/shared/search/presentationDiagnostics";
+import { nativeHotelPerformance } from "../../diagnostics/nativeHotelPerformance";
 import { randomUUID } from "expo-crypto";
 import { hasDisplayOnlyInventory } from "../../../../../src/shared/presentation/sandboxInventory";
 import { useSandboxResultState } from "./useSandboxResults";
-import { presentSearchResults, searchUnavailableMessage } from "./searchFailurePresentation";
+import { presentSearchResults, searchUnavailableMessage, hotelDestinationReselectionMessage, hotelSearchRequiresDestinationReselection } from "./searchFailurePresentation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode, type SetStateAction } from "react";
 import {
   ActivityIndicator,
@@ -273,10 +274,13 @@ function ResultsScreen({ product }: { product: Product }) {
   const {results,pending:displayPending,unavailable:displayUnavailable} = useSandboxResultState(rawSandboxResults);
   const [resultsRequestId, setResultsRequestId] = useState<string>();
   const presentationDiagnostics = useMemo(() => createSearchPresentationDiagnostics(product, Platform.OS), [product]);
+  const hotelPerformance = useRef<ReturnType<typeof nativeHotelPerformance> | null>(null);
+  useEffect(() => () => hotelPerformance.current?.dispose(), []);
   const [transportStatus, setStatus] = useState<Status>("loading");
   const [flightFailure, setFlightFailure] = useState<FlightFailureKind>("unavailable");
   const status:Status=transportStatus === "ready" ? displayPending ? "loading" : displayUnavailable ? "error" : transportStatus : transportStatus;
   const [message, setMessage] = useState("");
+  const [hotelDestinationReselectionRequired, setHotelDestinationReselectionRequired] = useState(false);
   const [retry, setRetry] = useState(0);
   const searchSequence = useRef(0);
   const activeSearch = useRef<AbortController | null>(null);
@@ -398,6 +402,8 @@ function ResultsScreen({ product }: { product: Product }) {
     activeSearch.current = controller;
     const sequence = ++searchSequence.current;
     const requestId = randomUUID();
+    hotelPerformance.current?.dispose();
+    hotelPerformance.current = null;
     presentationDiagnostics.begin(requestId);
     const clientStartedAt = performance.now();
     if (product === "flight") setFlightFailure("unavailable");
@@ -433,7 +439,7 @@ function ResultsScreen({ product }: { product: Product }) {
       });
     }
     requestInFlight.current = true;
-    if (product === "hotel") setHotelProgressivePending(false);
+    if (product === "hotel") { setHotelProgressivePending(false); setHotelDestinationReselectionRequired(false); }
     setStatus("loading");
     setMessage("");
     if (visualTest) {
@@ -509,6 +515,7 @@ function ResultsScreen({ product }: { product: Product }) {
       // trackId. The local diagnostic request ID is not a history identifier.
       journeyEvents.rememberSearch(response.requestId, journeyResponseContext(response));
       setResultsRequestId(response.requestId);
+      if (product === "hotel") hotelPerformance.current = nativeHotelPerformance(response.requestId, "results");
       if (product === "flight") {
         flightResultsOwnerKey.current = searchKey;
         setFlightResultsOwner(searchKey);
@@ -551,7 +558,12 @@ function ResultsScreen({ product }: { product: Product }) {
             cursor = page.nextCursor ?? null;
           } catch (error) {
             continuationFailed=true;
-            if (isCurrent()) setMessage("Some hotels are still unavailable. You can browse the results already loaded.");
+            if (isCurrent()) {
+              const reselect = error instanceof TravelApiError && hotelSearchRequiresDestinationReselection(error);
+              setHotelDestinationReselectionRequired(reselect);
+              setMessage(reselect ? "You can browse the hotels already loaded. Choose the destination again in Edit search to refresh the remaining results."
+                : "Some hotels are still unavailable. You can browse the results already loaded.");
+            }
             break;
           }
         }
@@ -576,8 +588,10 @@ function ResultsScreen({ product }: { product: Product }) {
       if (!isLatest() || (product === "flight" && currentFlightSearchKey.current !== requestedSearchKey)) return;
       if (!deadlineExpired && (controller.signal.aborted || (e instanceof TravelApiError && e.code === "cancelled"))) return;
       if (product === "flight") setFlightFailure(resolveFlightFailureKind(e instanceof TravelApiError ? e.code : undefined, deadlineExpired));
+      const reselectHotelDestination = product === "hotel" && e instanceof TravelApiError && hotelSearchRequiresDestinationReselection(e);
+      if (product === "hotel") setHotelDestinationReselectionRequired(reselectHotelDestination);
       const failureMessage =
-        product === "flight" && (deadlineExpired ||
+        reselectHotelDestination ? hotelDestinationReselectionMessage : product === "flight" && (deadlineExpired ||
         (e instanceof TravelApiError && e.code === "timeout") ||
         (e instanceof Error && e.message === "flight_loading_deadline"))
           ? "Flight search took too long. Please try again."
@@ -737,14 +751,16 @@ function ResultsScreen({ product }: { product: Product }) {
   const flightPriceContext = useMemo(() => product === "flight" && currencyState
     ? resolveFlightPriceComparisonContext(ownedFlightResults, currencyState.resolution.resolvedCurrency, normalizeFlightPrice)
     : null, [currencyState, normalizeFlightPrice, ownedFlightResults, product]);
-  const hotelOptions = useMemo(() => buildHotelFilterOptions(
+  const evaluateHotel = useCallback(<T,>(stage: "hotel-options" | "hotel-filter" | "hotel-sort" | "hotel-prices", count: number, task: () => T): T =>
+    hotelPerformance.current ? hotelPerformance.current.evaluate(stage, count, task) : task(), []);
+  const hotelOptions = useMemo(() => evaluateHotel("hotel-options", results.length, () => buildHotelFilterOptions(
     product === "hotel" ? results as HotelResult[] : [],
     String(plan.plan?.payload.destination || ""),
     currencyState?.rates ?? {},
-  ), [currencyState?.rates, plan.plan?.payload.destination, product, results]);
+  )), [currencyState?.rates, plan.plan?.payload.destination, product, results, evaluateHotel]);
   const filteredHotelResults = useMemo(() => product === "hotel"
-    ? filterHotels(results as HotelResult[], hotelFilters, hotelOptions)
-    : [], [hotelFilters, hotelOptions, product, results]);
+    ? evaluateHotel("hotel-filter", results.length, () => filterHotels(results as HotelResult[], hotelFilters, hotelOptions))
+    : [], [hotelFilters, hotelOptions, product, results, evaluateHotel]);
   const sorted = useMemo(() => {
     if (product === "flight") {
       return filterAndSortFlights(
@@ -755,8 +771,8 @@ function ResultsScreen({ product }: { product: Product }) {
         normalizeFlightPrice,
       );
     }
-    return sortHotelsForResults(filteredHotelResults, hotelSort, currencyState?.rates);
-  }, [filteredHotelResults, ownedFlightResults, filters, hotelSort, sort, product, flightPriceContext, normalizeFlightPrice, currencyState?.rates]);
+    return evaluateHotel("hotel-sort", filteredHotelResults.length, () => sortHotelsForResults(filteredHotelResults, hotelSort, currencyState?.rates));
+  }, [filteredHotelResults, ownedFlightResults, filters, hotelSort, sort, product, flightPriceContext, normalizeFlightPrice, currencyState?.rates, evaluateHotel]);
   useFocusEffect(useCallback(() => {
     const recordDisplayedResults = () => {
       if (!visualTest && (status === "ready" || status === "empty") && AppState.currentState === "active") {
@@ -996,8 +1012,8 @@ function ResultsScreen({ product }: { product: Product }) {
   }, [currencyState, product, results]);
   const hotelDisplayPrices = useMemo(() => {
     if (product !== "hotel" || !currencyState) return new Map<string, HotelDisplayPriceSnapshot>();
-    return hotelVisiblePrices(sorted as HotelResult[], hotelScrolling.limit, currencyState.resolution.resolvedCurrency, currencyState.rates);
-  }, [currencyState, product, sorted, hotelScrolling.limit]);
+    return evaluateHotel("hotel-prices", Math.min(sorted.length, hotelScrolling.limit), () => hotelVisiblePrices(sorted as HotelResult[], hotelScrolling.limit, currencyState.resolution.resolvedCurrency, currencyState.rates));
+  }, [currencyState, product, sorted, hotelScrolling.limit, evaluateHotel]);
   const verifiedFareContextKey = useMemo(() => {
     if (product !== "flight" || !plan.plan || !currencyState) return undefined;
     return verifiedDateFareContextKey(plan.plan.payload, currencyState.resolution.resolvedCurrency);
@@ -1185,7 +1201,7 @@ function ResultsScreen({ product }: { product: Product }) {
         <Empty
           title="Search could not be completed"
           body={message || "Check your connection and try again."}
-          retry={() => setRetry((x) => x + 1)}
+          retry={hotelDestinationReselectionRequired ? undefined : () => setRetry((x) => x + 1)}
           edit={edit}
           flightResults={flightResults}
         />
@@ -1923,6 +1939,9 @@ const HotelCard = memo(function HotelCard({
   const mealPlan=result.catalogueProfile?.mealPlan?.trim();
   const policy=[result.catalogueProfile?.cancellationPolicy,result.catalogueProfile?.paymentPolicy].filter((value):value is string=>Boolean(value?.trim()));
   const openHotel = () => {
+    const observation = nativeHotelPerformance(requestId, "details");
+    observation.mark("handler-entry", "hotel-details");
+    observation.dispose();
     if (result.searchPolicy.action.kind !== "provider") journeyEvents.workflowDecision("RESULT_DETAILS_OPENED", requestId, "/hotel-results", {
       offerId: result.id,
       ...(typeof result.pricePerNight === "number" && result.pricePerNight > 0
