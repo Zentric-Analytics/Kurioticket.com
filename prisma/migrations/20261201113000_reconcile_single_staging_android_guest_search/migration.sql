@@ -25,7 +25,7 @@ BEGIN
     AND NOT (query ? 'historicalSearchReconciliation')
     AND query->>'operationalSessionId' = '840cdbc1-f09a-4187-bb8b-0b69acaff4fc'
     AND query->>'operationalSessionExpiresAtMs' = '1796120715041'
-    AND query->'searchNetwork'->>'ipAddress' = '50.201.185.11';
+    AND NULLIF(query->'searchNetwork'->>'ipAddress', '') IS NOT NULL;
   IF target_count <> 1 THEN
     RAISE EXCEPTION 'Android guest singleton guard failed: expected one exact unknown row; got %', target_count;
   END IF;
@@ -38,7 +38,10 @@ BEGIN
     AND query->>'applicationSource' = 'ANDROID'
     AND query->>'operationalSessionId' = '840cdbc1-f09a-4187-bb8b-0b69acaff4fc'
     AND query->>'operationalSessionExpiresAtMs' = '1796120715041'
-    AND query->'searchNetwork'->>'ipAddress' = '50.201.185.11';
+    AND query->'searchNetwork'->>'ipAddress' = (
+      SELECT query->'searchNetwork'->>'ipAddress' FROM "SearchHistory"
+      WHERE id = 'cmx4itsn000012dhwu2wevbu9'
+    );
   IF peers <> 2 THEN
     RAISE EXCEPTION 'Android guest singleton guard failed: expected two verified session peers; got %', peers;
   END IF;
@@ -46,7 +49,7 @@ BEGIN
   SELECT COUNT(*) INTO other_sources FROM "SearchHistory"
   WHERE query->>'environment' = 'staging'
     AND query->>'operationalSessionId' = '840cdbc1-f09a-4187-bb8b-0b69acaff4fc'
-    AND query->>'applicationSource' NOT IN ('UNKNOWN', 'ANDROID');
+    AND COALESCE(query->>'applicationSource', '(missing)') NOT IN ('UNKNOWN', 'ANDROID');
   IF other_sources <> 0 THEN
     RAISE EXCEPTION 'Android guest singleton guard failed: conflicting session sources';
   END IF;
