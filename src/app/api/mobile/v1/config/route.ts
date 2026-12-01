@@ -1,6 +1,7 @@
 import { mobileApiSuccess } from "@/lib/mobile-api/response";
 import { getPublicEnvironment, getStagingReleaseReadiness, isStagingEnvironment } from "@/lib/stagingSafety";
 import { observeNativeSoftware } from "@/lib/search/nativeSoftwareObservation";
+import { mobileClientExecutionPolicy } from "@/lib/mobile-api/clientExecutionPolicy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ export function getMobileApiV1Config() {
     minimumSupportedAppVersion: null,
     latestAppVersion: null,
     maintenanceMode: false,
+    clientExecution: mobileClientExecutionPolicy(),
     ...(releaseReadiness ? { releaseReadiness } : {}),
     features: {
       flights: true,

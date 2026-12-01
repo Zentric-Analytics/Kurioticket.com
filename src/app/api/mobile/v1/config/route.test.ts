@@ -20,6 +20,7 @@ const expectedConfig = {
     minimumSupportedAppVersion: null,
     latestAppVersion: null,
     maintenanceMode: false,
+    clientExecution: { version: 1, androidHotelOptionsCooperative: false },
     features: {
       flights: true,
       hotels: false,

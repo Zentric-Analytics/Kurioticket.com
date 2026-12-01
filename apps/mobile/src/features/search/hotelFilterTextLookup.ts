@@ -3,15 +3,15 @@ export type HotelFilterTextLookup = {
   includesTerms: (text: string, terms: readonly string[]) => boolean;
 };
 
-/** One synchronous options calculation only; never retain data between searches/renders. */
-export function createHotelFilterTextLookup(): HotelFilterTextLookup {
+/** One options calculation only; never retain data between searches/renders. */
+export function createHotelFilterTextLookup(locale?: string): HotelFilterTextLookup {
   const lowered = new Map<string, string>();
   let admittedCodeUnits = 0;
   const lower = (value: string) => {
     const cached = lowered.get(value);
     if (cached !== undefined) return cached;
     // Preserve the existing default-locale operation, including Unicode expansion.
-    const result = value.toLocaleLowerCase();
+    const result = locale === undefined ? value.toLocaleLowerCase() : value.toLocaleLowerCase(locale);
     const cost = value.length + result.length;
     // Entry and character-admission bounds, not an assertion about engine heap bytes.
     // Saturation never evicts entries or changes matching; compute uncached instead.
