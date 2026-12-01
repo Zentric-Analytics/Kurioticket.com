@@ -18,7 +18,7 @@ const query = {
   dropoffDate: "2099-05-02", dropoffTime: "10:00", driverAge: "30",
 };
 
-function fixture(t: TestContext, options: { status?: "available" | "unavailable"; consent?: boolean; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location" } = {}) {
+function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "available" | "unavailable"; consent?: boolean; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location" } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const histories: Array<Record<string, unknown>> = [];
   const analytics: Array<Record<string, unknown>> = [];
@@ -33,6 +33,8 @@ function fixture(t: TestContext, options: { status?: "available" | "unavailable"
   t.after(() => assert.deepEqual(contractErrors, []));
   let identityCalls = 0;
   let searchCalls = 0;
+  let rateCalls = 0;
+  let reserveCalls = 0;
   let prepareCalls = 0;
   let attachCalls = 0;
   let providerLogCalls = 0;
@@ -59,7 +61,16 @@ function fixture(t: TestContext, options: { status?: "available" | "unavailable"
     "@/lib/application-source": { applicationMetadata },
     "@/lib/botSecurity": { withBotSearch: async (_: Request, run: (value?: unknown) => unknown) =>
       run(options.verifiedCrawler ? { crawler: { name: options.verifiedCrawler, evidence: "VERIFIED_DNS" },
-        requestId, reserve: async () => null, outcome: () => undefined } : undefined) },
+        requestId, reserve: async () => { reserveCalls++; return null; }, outcome: () => undefined } : undefined) },
+    "@/lib/rate-limit": {
+      getClientIp: (value: Request) => { check(value === request, "load control uses the actual request"); return "untrusted-test-hint"; },
+      checkRateLimit: (key: string, limit: number, windowMs: number) => {
+        rateCalls++;
+        check(key === "car-search:untrusted-test-hint" && limit === 35 && windowMs === 60_000,
+          "ordinary car policy matches flight/hotel policy in its own registered partition");
+        return { allowed: options.rateAllowed !== false, resetAt: Date.now() + 15_000 };
+      },
+    },
     "@/lib/searchCrawlerGate": {
       searchCrawlerMetadata: (crawler: { name: string; evidence: string } | null) => crawler ? ({
         identifiedCrawler: crawler.name, crawlerEvidence: crawler.evidence,
@@ -133,6 +144,7 @@ function fixture(t: TestContext, options: { status?: "available" | "unavailable"
   });
   return {
     histories, analytics, providerLogs, deferred, session, calls: () => identityCalls,
+    admissionCalls: () => ({ rateCalls, reserveCalls, searchCalls, prepareCalls, identityCalls }),
     post: () => exported.POST!(request),
     flush: async () => {
       assert.equal(deferred.length, 2, "history/analytics and provider diagnostics remain separate post-response tasks");
@@ -144,6 +156,24 @@ function fixture(t: TestContext, options: { status?: "available" | "unavailable"
     },
   };
 }
+
+test("ordinary car admission denial returns retry guidance before preparation or provider dispatch", async (t) => {
+  const f = fixture(t, { rateAllowed: false });
+  const response = await f.post();
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.ok(Number(response.headers.get("Retry-After")) >= 1 && Number(response.headers.get("Retry-After")) <= 15);
+  assert.deepEqual(await response.json(), { error: "Too many searches. Please pause for a moment.", requestId });
+  assert.deepEqual(f.admissionCalls(), { rateCalls: 1, reserveCalls: 0, searchCalls: 0, prepareCalls: 0, identityCalls: 0 });
+  assert.deepEqual([f.deferred.length, f.histories.length, f.analytics.length, f.providerLogs.length], [0, 0, 0, 0]);
+});
+
+test("recognized car crawler preserves its separate reservation despite ordinary policy exhaustion", async (t) => {
+  const f = fixture(t, { rateAllowed: false, verifiedCrawler: "BINGBOT" });
+  assert.equal((await f.post()).status, 200);
+  assert.deepEqual(f.admissionCalls(), { rateCalls: 0, reserveCalls: 1, searchCalls: 1, prepareCalls: 0, identityCalls: 0 });
+  await f.flush();
+});
 
 test("car search records a consented history after returning provider results", async (t) => {
   const f = fixture(t);
