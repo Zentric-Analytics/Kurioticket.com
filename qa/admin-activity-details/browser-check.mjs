@@ -520,10 +520,12 @@ try {
   // Exact total, compact recent events, and full history on a separate route.
   await page.goto(url);
   const totals=page.getByRole("region",{name:"Activity summary"});
-  await expect(totals.locator('[data-testid="activity-metric-value"]')).toHaveText(["5","2","5","1","6","0"]);
+  // The synthetic standalone selections have no verified Search History ID.
+  const expectedTotals = ["5","2","5","1","5","0"];
+  await expect(totals.locator('[data-testid="activity-metric-value"]')).toHaveText(expectedTotals);
   await expect(activityRows).toHaveCount(5);
   await page.goto(url+"&cursor=older-qa-page");
-  await expect(totals.locator('[data-testid="activity-metric-value"]')).toHaveText(["5","2","5","1","6","0"]);
+  await expect(totals.locator('[data-testid="activity-metric-value"]')).toHaveText(expectedTotals);
   await page.goto(url+"&tab=searches&stage=SEARCH_COMPLETED&product=FLIGHT&q=LOS");
   await expect(page).toHaveURL(u=>u.pathname.endsWith("/activity/all"));
   await expect(activityRows).toHaveCount(1);

@@ -173,7 +173,8 @@ try {
       await directorySelected();
       await expect(card.getByText(source,{exact:true})).toBeVisible();
       await expect(card.locator("[data-activity-id]")).toHaveCount(operational?3:5);
-      await expect(card.getByTestId("activity-metric-value")).toHaveText(operational?["2","—","—","1","—","—"]:["5","2","5","1","6","0"]);
+      // The consented fixture has five tracked searches and one session with only unassociated selections.
+      await expect(card.getByTestId("activity-metric-value")).toHaveText(operational?["2","—","—","1","—","—"]:["5","2","5","1","5","0"]);
       const guestLayout=await layout();
       assert.equal(guestLayout.facts[0],operational?"First recorded activity":"Identity created");
       assert.deepEqual({...guestLayout,facts:["Joined","Last seen","Recorded actions in period"]},accountLayout,"shared recorded-guest overview at "+width);
