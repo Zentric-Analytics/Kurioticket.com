@@ -25,6 +25,27 @@ export class TravelApiError extends Error {
   constructor(message: string, public status = 0, public code: TravelFailureCode = "network", public details?: Record<string, unknown>) { super(message); }
 }
 
+/** Stop awaiting cancelled search preparation; shared storage work keeps its ownership. */
+function awaitSearchPreparation<T>(task: () => Promise<T>, signal: AbortSignal | undefined, cancelled: () => TravelApiError): Promise<T> {
+  if (!signal) return task();
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (complete: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      complete();
+    };
+    const onAbort = () => finish(() => reject(cancelled()));
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) { onAbort(); return; }
+    try {
+      Promise.resolve(task()).then(value => finish(() => resolve(value)), error => finish(() => reject(error)));
+    } catch (error) { finish(() => reject(error)); }
+  });
+}
+
 export type FlightResult = ContractResult<PublicFlightResult>;
 export type NearbyFlightFare = Pick<PublicFlightResult, "price" | "currency">;
 type FlightSearchResponse = TravelSearchResponse<PublicFlightResult> & { resultsCacheValidUntil?: number };
@@ -200,7 +221,21 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const base = getApiBaseUrl(Platform.OS, __DEV__);
   if (!base.ok) { trace("terminal", { category: "configuration" }); throw new TravelApiError(base.message, 0, "configuration"); }
   const startingEpoch = accountEpoch;
-  const session = options.session ?? await measureSearchPreparation(trace, "session", () => readSession()).catch(() => null);
+  const preparationSignal = operationalSearchPaths.has(path) ? options.signal : undefined;
+  let preparationCancellation: TravelApiError | undefined;
+  const cancelledPreparation = () => {
+    const reason = travelAbortReason(preparationSignal);
+    const code = reason === "ui-deadline" || reason === "superseded" ? reason : "cancelled";
+    return preparationCancellation ??= new TravelApiError(code === "ui-deadline" ? "Flight search took too long. Please try again." : "Request cancelled.", 0, code);
+  };
+  const prepare = async <V,>(stage: "session" | "visitor-headers", task: () => Promise<V>, fallback: V): Promise<V> => {
+    try { return await measureSearchPreparation(trace, stage, () => awaitSearchPreparation(task, preparationSignal, cancelledPreparation)); }
+    catch (error) {
+      if (preparationCancellation && error === preparationCancellation) { trace("terminal", { category: preparationCancellation.code }); throw error; }
+      return fallback;
+    }
+  };
+  const session = options.session ?? await prepare<StoredSession | null>("session", () => readSession(), null);
   const ordinarySession = session?.recovery ? null : session;
   const actor = ordinarySession?.user?.id ?? null;
   if (observedSessionToken === undefined) observedSessionToken = ordinarySession?.token ?? null;
@@ -218,7 +253,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const accountActivity = options.accountActivity;
   const prepareAccountActivity = Boolean(accountActivity && accountOwned && actor && startingEpoch === epoch
     && ordinarySession?.token === observedSessionToken && visitorIdentity.trackingContext() === accountActivity.context);
-  const visitorHeaders = await measureSearchPreparation(trace, "visitor-headers", () => visitorIdentity.headers(path, ordinarySession, prepareAccountActivity)).catch(() => ({}));
+  const visitorHeaders = await prepare("visitor-headers", () => visitorIdentity.headers(path, ordinarySession, prepareAccountActivity), {});
   const requestVisitorContext = "x-kt-visitor" in visitorHeaders ? visitorIdentity.trackingContext() : null;
   const confirmedAccountActivity = accountActivity && prepareAccountActivity && epoch === accountEpoch && requestVisitorContext === accountActivity.context
     ? accountActivity.eventId : undefined;
