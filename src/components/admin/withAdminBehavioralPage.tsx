@@ -13,6 +13,13 @@ function confirmedSection(template: string, params: Values, query: Values) {
   if (template === "/admin/providers") {
     section = query.view === "attribution" ? "referral-attribution" : "health";
     explicitSection = section === "referral-attribution";
+  } else if (template === "/admin/redirects") {
+    // Only the exact rendered view is an approved section. Never record filters,
+    // cursor values, record identifiers or the query string itself.
+    if (query.view === "unlinked") {
+      section = "unlinked-handoffs";
+      explicitSection = true;
+    }
   } else if (template === "/admin/users") {
     const tab = query.tab ?? query.identity;
     section = tab === "REGISTERED" ? "registered" : tab === "GUEST" ? "guests" : "all";

@@ -286,6 +286,9 @@
         "provider-directory-details",
         "unlinked-handoff-details"
       ],
+      "/admin/redirects": [
+        "unlinked-handoffs"
+      ],
       "/admin/referral-attribution": [
         "unlinked-handoff-details"
       ],
