@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { verifiedNativeGuestSessionEvidence } from "./searchJourneyService";
+import { promoteSameProgressiveNativeSource, verifiedNativeGuestSessionEvidence } from "./searchJourneyService";
 
 const session = "00000000-0000-4000-8000-000000000123";
 const base = {
@@ -32,4 +32,19 @@ test("an unverified, web, bot, incomplete or malformed source can never initiate
   assert.equal(verifiedNativeGuestSessionEvidence({ ...base, query: { ...base.query, operationalSessionId: "not-a-session" } }, "staging"), null);
   assert.equal(verifiedNativeGuestSessionEvidence({ ...base, query: { ...base.query, operationalSessionExpiresAtMs: null } }, "staging"), null);
   assert.equal(verifiedNativeGuestSessionEvidence({ ...base, query: { ...base.query, searchNetwork: { ipAddress: null } } }, "staging"), null);
+});
+
+test("one progressive search may upgrade its own unknown source after signed native continuity", () => {
+  const original = { environment: "staging", applicationSource: "UNKNOWN",
+    operationalSessionId: session, operationalSessionExpiresAtMs: 1796120715041,
+    searchNetwork: { ipAddress: "203.0.113.8", countryCode: "US" }, destination: "Lisbon" };
+  const input = { ...base, requestId: "00000000-0000-4000-8000-000000000111",
+    type: "HOTEL" as const, status: "SUCCESS" as const, query: { ...base.query }, resultCount: 12, latencyMs: 17 };
+  const promoted = promoteSameProgressiveNativeSource(original, input, "staging");
+  assert.equal(promoted.applicationSource, "ANDROID");
+  assert.equal(promoted.destination, "Lisbon");
+  assert.equal(promoted.historicalSearchReconciliation && typeof promoted.historicalSearchReconciliation, "object");
+  assert.equal(promoteSameProgressiveNativeSource(original, { ...input, query: { ...input.query, searchNetwork: { ipAddress: "203.0.113.9" } } }, "staging"), original);
+  assert.equal(promoteSameProgressiveNativeSource(original, input, "production"), original);
+  assert.equal(promoteSameProgressiveNativeSource({ ...original, applicationSource: "BOT" }, input, "staging").applicationSource, "BOT");
 });
