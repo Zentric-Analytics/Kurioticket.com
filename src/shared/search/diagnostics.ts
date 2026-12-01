@@ -6,6 +6,7 @@ export const searchDiagnosticPhases = [
   "viewport-reported", "final-inventory", "supplier-start", "supplier-complete",
   "normalization", "deduplication", "aggregation", "cache-queued", "cache-start", "cache-encode", "cache-complete", "projection", "serialization",
   "preparation-start", "preparation-complete",
+  "pool-acquire-start", "pool-acquire-complete",
 ] as const;
 export type SearchDiagnosticPhase = typeof searchDiagnosticPhases[number];
 export const searchDiagnosticStages = ["session", "visitor-headers", "cohort", "snapshot-lookup", "individual-rows", "cleanup"] as const;
@@ -15,6 +16,7 @@ export type SearchDiagnosticMetrics = {
   durationMs?: number; deadlineMs?: number; status?: number;
   category?: string; completed?: boolean; provider?: string; relatedRequestId?: string;
   stage?: SearchDiagnosticStage; required?: boolean;
+  waitingConnections?: number; totalConnections?: number; idleConnections?: number;
 };
 const categories = new Set(["success", "empty", "partial", "skipped", "timeout", "ui-deadline", "cancelled", "superseded", "screen-cleanup", "network", "http", "invalid-response", "invalid-json", "invalid-schema", "configuration", "validation", "rate-limit", "unavailable", "server", "failed"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -34,7 +36,7 @@ export function createSearchDiagnostics(
       if (started !== undefined && ended !== undefined && ended >= started) event.elapsedMs = ended - started;
       if (options.span && ["transport", "presentation", "route", "service", "supplier", "serialization", "normalization", "aggregation"].includes(options.span)) event.span = options.span;
       if (options.platform === "android" || options.platform === "ios" || options.platform === "web") event.platform = options.platform;
-      for (const key of ["count", "acceptedCount", "rejectedCount", "bytes", "durationMs", "deadlineMs", "status"] as const) {
+      for (const key of ["count", "acceptedCount", "rejectedCount", "bytes", "durationMs", "deadlineMs", "status", "waitingConnections", "totalConnections", "idleConnections"] as const) {
         const n = metrics[key];
         if (typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER) event[key] = n;
       }

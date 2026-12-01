@@ -9,3 +9,9 @@ Provider diagnostic logs include a random process epoch and process ID. A valid 
 Car fingerprints are comparable only within the same comparison scope. Factory instances have independent random salts and scopes. A matching fingerprint across different scopes proves nothing; process restarts require fresh comparison evidence.
 
 These events do not establish physical-device software identity, supplier entitlement, credential equality, confirmed bookings or full end-to-end performance. Pool acquisition, rendering, interaction and actual-device acceptance need separate measurements. Existing privacy filters and diagnostic access controls remain required.
+
+## Pool acquisition follow-up
+
+Pool acquisition events measure the interval until pg hands a client to its caller. That interval can include queueing, DNS/TLS and new connection establishment; it is not isolated SQL execution time or proof of a queue bottleneck. Only waiting/total/idle connection counts and timing are recorded. SQL, connection strings, server addresses, errors and credentials are excluded. Existing request/cache-stage context is captured before acquisition so completion retains that correlation.
+
+The diagnostic pool preserves Promise and callback APIs, caller-owned client release, original errors, and unchanged pool configuration. The adapter factory creates a fresh pool on each Prisma connection lifecycle and disposes each owned pool. A single disposable external pool cannot be reused as the factory baseline: the installed adapter clears it on dispose and would otherwise reconnect using an ordinary pool. No connection cap, timeout, TLS option or database parameter is tuned by this instrumentation.
