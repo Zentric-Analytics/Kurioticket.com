@@ -37,6 +37,26 @@ export const PREVIEW_WORKER_BUILD_PATHS = Object.freeze([
   "render.yaml",
 ]);
 
+/** Diagnostic capability needs no delivery or commit-status credentials. */
+export function requirePreviewDiagnosticEnvironment(env = process.env) {
+  const missing = ["DATABASE_URL", "GITHUB_READ_TOKEN"].filter(key => !env[key]?.trim());
+  if (missing.length) throw new Error(`Missing Preview diagnostic environment: ${missing.join(", ")}`);
+  const repository = env.PREVIEW_REPOSITORY || PREVIEW_IDENTITY.repository;
+  const branch = env.PREVIEW_BRANCH || PREVIEW_IDENTITY.branch;
+  if (repository !== PREVIEW_IDENTITY.repository || branch !== PREVIEW_IDENTITY.branch
+    || (env.RENDER_STAGING_SERVICE_ID && env.RENDER_STAGING_SERVICE_ID !== PREVIEW_IDENTITY.renderStagingServiceId)) {
+    throw new Error("Preview diagnostic source or service identity mismatch.");
+  }
+  return Object.freeze({
+    databaseUrl: env.DATABASE_URL,
+    githubReadToken: env.GITHUB_READ_TOKEN,
+    repository,
+    branch,
+    mode: env.PREVIEW_RELEASE_MODE === "active" ? "active" : "dry-run",
+    iosNativeBackfillSha: env.PREVIEW_IOS_NATIVE_BACKFILL_SHA ? assertExactSha(env.PREVIEW_IOS_NATIVE_BACKFILL_SHA, "iOS native backfill SHA") : null,
+  });
+}
+
 export function requirePreviewEnvironment(env = process.env) {
   const required = [
     "DATABASE_URL",
