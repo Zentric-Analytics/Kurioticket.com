@@ -284,6 +284,15 @@ test("journey detail opens all eligible recorded stages for one identity; filter
   assertSameActivityReturn(decodeActivityJourneyReturn(url.searchParams.get("activityReturn")));
 });
 
+test("Activity links a verified search to its detail independently of the session journey", () => {
+  const href = completeJourneyDetailHref("session-01", "user", "qa-account-0001", "staging", now, activityPath, "search-01");
+  const url = new URL(href, "https://admin.invalid");
+  assert.equal(url.pathname, "/admin/journeys/search-01");
+  assert.equal(url.searchParams.get("view"), "search");
+  assert.equal(url.searchParams.get("userId"), "qa-account-0001");
+  assert.equal(url.searchParams.get("environment"), "staging");
+});
+
 test("inclusive Activity dates retain local calendar semantics in Journey History", () => {
   const href=journeyHistoryHrefFromActivity("user","qa-account-0001",{
     ...filters,from:"2026-10-22",to:"2026-10-22",

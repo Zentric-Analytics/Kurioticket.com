@@ -64,7 +64,7 @@ try {
     await expect(missing.getByTestId("online-user-location")).toHaveText("Unavailable");
     await expect(byPlatform("Android")).toHaveCount(1);
     const byType=(candidates,label)=>candidates.filter({has:page.locator('td[data-label="Type"]').filter({hasText:new RegExp("^\\s*"+label+"\\s*$")})});
-    const registeredHref=await byType(byPlatform("Mobile web"),"Customer").getByRole("link",{name:"View Activity"}).getAttribute("href");
+    const registeredHref=await byType(byPlatform("Mobile web"),"Customer").getByRole("link",{name:"User ID: qa-registered-0001"}).getAttribute("href");
     assert.equal(new URL(registeredHref,base).pathname,"/admin/users/user/qa-registered-0001/activity");
     const guestHref=await guest.getByRole("link",{name:"View Activity"}).getAttribute("href");
     const otherHref=await missing.getByRole("link",{name:"View Activity"}).getAttribute("href");
@@ -90,7 +90,7 @@ try {
     await expect(card.getByRole("heading",{name:"Activity availability",exact:true})).toBeVisible();
     await expect(card.getByRole("heading",{name:"Recent activity",exact:true})).toHaveCount(0);
     await expect(card.locator("[data-activity-id]")).toHaveCount(0);
-    await expect(card.getByRole("region",{name:"Latest device and access"}).getByText("Latest verified access",{exact:true})).toBeVisible();
+    await expect(card.getByRole("region",{name:"Latest device and access"}).getByText("Latest live observation",{exact:true})).toBeVisible();
     await expect(card.getByRole("link",{name:"Device & Access history",exact:true})).toHaveCount(0);
     const metrics=card.getByTestId("activity-metric-value");
     await expect(metrics).toHaveCount(0);

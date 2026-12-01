@@ -1,4 +1,5 @@
 import { applicationLabel } from "./platformHealthPresentation";
+import { recordedDevicePlatformLabels } from "./adminDevicePlatform";
 import type { AdminSearchActivityRead, AdminSearchDetail, AdminSearchRead, AdminSearchDiagnostic, AdminSearchProviderDiagnostic } from "@/services/adminOperationalReadContract";
 
 type SearchLocation = Pick<AdminSearchRead, "product" | "origin" | "destination">;
@@ -75,8 +76,9 @@ export const searchActivityIdentityLabels = {
   bot: "Bot",
 } satisfies Record<AdminSearchActivityRead["identity"]["kind"], string>;
 
-export function searchActivityPlatformLabel(source: AdminSearchActivityRead["applicationSource"]) {
+export function searchActivityPlatformLabel(source: AdminSearchActivityRead["applicationSource"], webPlatform?: AdminSearchActivityRead["webPlatform"]) {
   if (!source || source === "UNKNOWN") return "Source not recorded";
+  if (source === "WEB" && webPlatform) return recordedDevicePlatformLabels[webPlatform];
   return source === "BOT" ? "Bot" : applicationLabel(source);
 }
 

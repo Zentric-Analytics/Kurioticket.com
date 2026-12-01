@@ -571,7 +571,6 @@ try {
   await capture({caret:"initial",path:output+"/after-all-selections-visible-1280.png",fullPage:true});
   const back=await page.getByRole("navigation",{name:"Breadcrumb"}).getByRole("link",{name:"Users directory",exact:true}).getAttribute("href");
   assert.ok(back.includes("sort=name_asc")&&back.includes("identity=GUEST")&&back.includes("page=2"));
-  await page.locator('summary').filter({hasText:/^Guest reference$/}).click();
   await page.getByRole("button",{name:/Copy guest ID:/}).click();
   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),"qa-guest-activity-0001");
   console.log("PASS compact totals, unified history paging, legacy links and identity controls");
@@ -579,7 +578,7 @@ try {
   // Use the real Directory table-generated link, then visit each dated view.
   // Historical fixture rows deliberately stay outside the Today window.
   await page.goto(base+"/admin/users");
-  await page.getByRole("link",{name:/^View Activity for QA registered customer/}).click();
+  await page.getByRole("link",{name:"User ID: qa-registered-0001"}).click();
   const todayPath="/admin/users/user/qa-registered-0001";
   const todayOrigin="/admin/users?date=today";
   await expect(page).toHaveURL(u=>u.pathname===todayPath+"/activity"&&u.searchParams.get("range")==="today"&&u.searchParams.get("usersReturn")===todayOrigin);

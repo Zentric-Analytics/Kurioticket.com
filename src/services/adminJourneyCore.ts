@@ -2,10 +2,13 @@ import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { isJourneySourcePath, journeySourcePath, safeJourneySearchEditFields } from "@/lib/search-journey";
 import { toAdminPageView } from "@/lib/adminPageView";
+import { pageViewCanLink, pageViewCatalog } from "@/lib/pageViewCatalog";
 import { safeObservedResult } from "@/lib/adminObservedResult";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
+import { journeyActivityLabels, sharedJourneyActionLabels } from "@/lib/adminIdentityJourney";
 import { safeAdminJourneySearchDetails } from "./adminJourneySearchDetails";
+import { verifiedHandoffSearchJoin } from "./adminHandoffEvidence";
 import {
   adminJourneyProducts,
   adminJourneyStages,
@@ -25,6 +28,9 @@ import {
   type AdminJourneyScope,
   type AdminJourneySearchCounts,
   type AdminJourneySummary,
+  type AdminTrackedSearchJourney,
+  type AdminTrackedSearchJourneyDetail,
+  type AdminTrackedSearchJourneyList,
 } from "./adminJourneyContract";
 
 export type AdminJourneyDatabase = Pick<PrismaClient, "$transaction">;
@@ -56,6 +62,17 @@ type EventRecord = {
   redirectLogId: string | null; redirectProduct: AdminJourneyProduct | null;
   redirectProvider: string | null; route: string | null; destinationUrl: string | null;
 };
+type TrackedSearchRecord = {
+  id: string; visitorId: string; userId: string | null; searchUserId: string | null;
+  searchedAt: Date; firstEventAt: Date; lastEventAt: Date;
+  product: AdminJourneyProduct; origin: string | null; destination: string | null;
+  sessionJourneyIds: string[]; providers: string[]; providerCount: Count; eventCount: Count;
+  stages: Partial<Record<AdminJourneyEventType, number>>;
+};
+type TrackedSearchSummaryRecord = {
+  searches: Count; events: Count; resultsViewed: Count; offersSelected: Count;
+  providerHandoffs: Count; unassociatedEvents: Count;
+};
 type SummaryRecord = {
   identities: Count; guests: Count; registered: Count; registeredAccounts: Count; journeys: Count; rawEvents: Count;
   searchCompletedIdentities: Count; searchCompletedJourneys: Count; searchCompletedEvents: Count;
@@ -82,13 +99,16 @@ type OperationalHandoffRecord = {
   cars: Count;
 };
 
-/** Shared SQL scope keeps every view on the same consent, ownership, date and environment rules. */
-function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
+/** Shared SQL scope keeps every view on the same consent and visitor ownership rules. */
+function eligibleEvents(scope: AdminJourneyScope, selection: { journeyId?: string; tracked?: true; searchId?: string } = {}) {
+  const { journeyId, tracked, searchId } = selection;
   const identity = scope.identity === "guest" ? Prisma.sql`AND v."currentUserId" IS NULL`
     : scope.identity === "registered" ? Prisma.sql`AND v."currentUserId" IS NOT NULL` : Prisma.empty;
   return Prisma.sql`
     WITH eligible_events AS (
-      SELECT e."id", e."journeyId", e."type"::text AS "type", e."product"::text AS "product", e."provider", e."createdAt",
+      SELECT e."id", e."journeyId", e."type"::text AS "type",
+        ${tracked ? Prisma.sql`COALESCE(e."product"::text, s."type"::text, r."type"::text)` : Prisma.sql`e."product"::text`} AS "product",
+        ${tracked ? Prisma.sql`COALESCE(r."provider", e."provider")` : Prisma.sql`e."provider"`} AS "provider", e."createdAt",
         e."metadata"->>'sourcePage' AS "sourcePage", e."metadata"->>'action' AS "action", e."metadata"->>'resultId' AS "resultReference",
         e."metadata"->'observedResult' AS "observedResult",
         e."metadata"->>'filterGroup' AS "filterGroup", e."metadata"->'filterSelections' AS "filterSelections", e."metadata"->>'sortMode' AS "sortMode", e."metadata"->>'sortChoice' AS "sortChoice",
@@ -98,12 +118,19 @@ function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
         s."id" AS "searchHistoryId", s."requestId", s."type"::text AS "searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."query" AS "searchQuery", s."status"::text AS "searchStatus", s."resultCount", s."latencyMs",
         r."id" AS "redirectLogId", r."type"::text AS "redirectProduct", r."provider" AS "redirectProvider", r."route", r."destinationUrl"
+        ${tracked ? Prisma.sql`, s."createdAt" AS "searchedAt", s."userId" AS "searchUserId"` : Prisma.empty}
       FROM "JourneyEvent" e
       JOIN "SearchJourney" j ON j."id" = e."journeyId"
       JOIN "Visitor" v ON v."id" = j."visitorId"
       LEFT JOIN "User" u ON u."id" = v."currentUserId"
-      LEFT JOIN "SearchHistory" s ON s."id" = e."searchHistoryId"
       LEFT JOIN "RedirectLog" r ON r."id" = e."redirectLogId"
+      ${tracked ? verifiedHandoffSearchJoin() : Prisma.empty}
+      LEFT JOIN "SearchHistory" s ON s."id" = ${tracked
+        ? Prisma.sql`COALESCE(e."searchHistoryId", correlation."searchHistoryId")
+          AND (e."searchHistoryId" IS NOT NULL OR (
+            s."visitorId" = v."id" AND (s."userId" IS NULL OR s."userId" = v."currentUserId")
+            AND s."query"->>'environment' = ${scope.environment} AND s."countAsSearch" = TRUE
+          ))` : Prisma.sql`e."searchHistoryId"`}
       WHERE v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id"
@@ -116,18 +143,26 @@ function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
         AND e."createdAt" >= ${new Date(scope.from)} AND e."createdAt" < ${new Date(scope.to)}
         AND e."metadata"->>'environment' = ${scope.environment}
         ${journeyId ? Prisma.sql`AND e."journeyId" = ${journeyId}` : Prisma.empty}
-        AND (e."searchHistoryId" IS NULL OR (
+        ${searchId ? Prisma.sql`AND s."id" = ${searchId}` : Prisma.empty}
+        AND ((e."searchHistoryId" IS NULL AND s."id" IS NULL) OR (
           s."id" IS NOT NULL AND s."visitorId" = v."id"
           AND (s."userId" IS NULL OR s."userId" = v."currentUserId")
           AND s."query"->>'environment' = ${scope.environment}
           AND (e."product" IS NULL OR e."product" = s."type")
+          ${tracked ? Prisma.sql`AND s."countAsSearch" = TRUE` : Prisma.empty}
         ))
         AND (e."redirectLogId" IS NULL OR (
           r."id" IS NOT NULL AND r."visitorId" = v."id"
           AND (r."userId" IS NULL OR r."userId" = v."currentUserId")
           AND (e."product" IS NULL OR e."product"::text = r."type"::text)
-          AND (r."metadata"->>'environment' IS NULL OR r."metadata"->>'environment' = ${scope.environment})
-          AND (e."searchHistoryId" IS NULL OR (s."requestId" IS NOT NULL AND r."metadata"->>'requestId' = s."requestId"))
+          ${tracked ? Prisma.sql`
+            AND r."metadata"->>'environment' = ${scope.environment}
+            AND (e."provider" IS NULL OR e."provider" = r."provider")
+            AND (s."id" IS NULL OR correlation."searchHistoryId" = s."id")
+          ` : Prisma.sql`
+            AND (r."metadata"->>'environment' IS NULL OR r."metadata"->>'environment' = ${scope.environment})
+            AND (e."searchHistoryId" IS NULL OR (s."requestId" IS NOT NULL AND r."metadata"->>'requestId' = s."requestId"))
+          `}
         ))
         AND (
           (e."type" IN ('SEARCH_COMPLETED', 'RESULTS_VIEWED', 'FLIGHT_DETAILS_VIEWED', 'OFFER_SELECTED', 'PROVIDER_DEAL_SELECTED', 'RESULT_SAVED', 'RESULT_UNSAVED', 'RESULT_SHARED', 'PRICE_ALERT_CREATED', 'SEARCH_EDIT_APPLIED', 'SEARCH_FILTER_APPLIED', 'SEARCH_SORT_CHANGED', 'RESULT_DETAILS_OPENED', 'RATE_DETAILS_OPENED') AND s."id" IS NOT NULL AND e."redirectLogId" IS NULL)
@@ -136,7 +171,11 @@ function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
         ${identity}
         ${scope.userId ? Prisma.sql`AND v."currentUserId" = ${scope.userId}` : Prisma.empty}
         ${scope.visitorId ? Prisma.sql`AND v."id" = ${scope.visitorId}` : Prisma.empty}
-    ), matching_journeys AS (
+    )`;
+}
+
+function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
+  return Prisma.sql`${eligibleEvents(scope, { journeyId })}, matching_journeys AS (
       SELECT "journeyId" FROM eligible_events GROUP BY "journeyId"
       HAVING TRUE
         ${scope.product ? Prisma.sql`AND bool_or("product" = ${scope.product})` : Prisma.empty}
@@ -177,16 +216,32 @@ function listSql(query: AdminJourneyQuery, journeyId?: string) {
 }
 
 function detailSql(query: AdminJourneyQuery, journeyId: string) {
+  return Prisma.sql`${scopedEvents(query.scope, journeyId)} ${timelineEvents(query.scope)}
+    SELECT * FROM detail_events WHERE "journeyId" = ${journeyId}
+      ${query.cursor ? Prisma.sql`AND ("createdAt", "id") > (${new Date(query.cursor.at)}, ${query.cursor.id})` : Prisma.empty}
+    ORDER BY "createdAt" ASC, "id" ASC LIMIT ${query.limit + 1}`;
+}
+
+const linkableTrackedJourneyPages = Object.entries(pageViewCatalog).flatMap(([key, page]) =>
+  "product" in page && pageViewCanLink(key)
+    ? (["web", "native"] as const).filter(transport => page[transport].length).map(transport =>
+      Prisma.sql`(${key}, ${page.product}, ${transport})`)
+    : [],
+);
+
+function timelineEvents(scope: AdminJourneyScope, tracked = false) {
   // Navigation observations remain single AnalyticsEvent records. Include
   // only those with an exact canonical search link in this authorized
-  // journey; never inflate the existing funnel rollups or guess a match.
-  return Prisma.sql`${scopedEvents(query.scope, journeyId)},
+  // session. A later session can also contribute events for the same search.
+  const source = tracked ? Prisma.sql`tracked_events` : Prisma.sql`scoped_events`;
+  const anchors = tracked ? Prisma.sql`eligible_events` : source;
+  return Prisma.sql`,
     exact_searches AS (
       SELECT DISTINCT ON ("journeyId", "searchHistoryId") *
-      FROM scoped_events WHERE "type" = 'SEARCH_COMPLETED'
+      FROM ${anchors} WHERE "type" = 'SEARCH_COMPLETED'
       ORDER BY "journeyId", "searchHistoryId", "createdAt", "id"
     ), detail_events AS (
-      SELECT *, NULL::jsonb AS "pageViewMetadata", NULL::text AS "pageViewUserId" FROM scoped_events
+      SELECT *, NULL::jsonb AS "pageViewMetadata", NULL::text AS "pageViewUserId" FROM ${source}
       UNION ALL
       SELECT 'pv-' || a."id", s."journeyId", 'PAGE_VIEW', s."product", NULL, a."createdAt",
         NULL, NULL, NULL, NULL::jsonb, NULL, NULL::jsonb, NULL, NULL, NULL::jsonb AS "editFields",
@@ -194,24 +249,125 @@ function detailSql(query: AdminJourneyQuery, journeyId: string) {
         s."visitorId", s."userId", s."startedAt",
         s."searchHistoryId", s."requestId", s."searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."searchQuery", s."searchStatus", s."resultCount", s."latencyMs",
-        NULL, NULL, NULL, NULL, NULL, a."metadata", a."userId"
+        NULL, NULL, NULL, NULL, NULL ${tracked ? Prisma.sql`, s."searchedAt", s."searchUserId"` : Prisma.empty},
+        a."metadata", a."userId"
       FROM "AnalyticsEvent" a
       JOIN exact_searches s ON s."visitorId" = a."visitorId"
         AND s."journeyId" = a."metadata"->>'linkedJourneyId'
         AND s."searchHistoryId" = a."metadata"->>'linkedSearchHistoryId'
+      ${tracked ? Prisma.sql`JOIN (VALUES ${Prisma.join(linkableTrackedJourneyPages)}) AS page("key", "product", "transport")
+        ON page."key" = a."metadata"->>'pageKey" AND page."transport" = a."metadata"->>'transport'
+          AND page."product" = s."product"` : Prisma.empty}
       WHERE a."type" = 'PAGE_VIEW' AND a."name" = 'page_viewed'
-        AND (a."userId" IS NULL OR a."userId" = s."userId")
-        AND a."metadata"->>'environment' = ${query.scope.environment}
-        AND a."createdAt" >= ${new Date(query.scope.from)} AND a."createdAt" < ${new Date(query.scope.to)}
-        AND a."metadata"->>'transport' IN ('web', 'native')
-        AND ((s."product" = 'FLIGHT' AND a."metadata"->>'pageKey' IN ('flight_results', 'flight_details'))
-          OR (s."product" = 'HOTEL' AND a."metadata"->>'pageKey' IN ('hotel_results', 'hotel_details'))
-          OR (s."product" = 'CAR' AND a."metadata"->>'pageKey' IN ('car_results', 'car_details'))
-          OR (s."product" = 'PACKAGE' AND a."metadata"->>'pageKey' = 'package_results'))
-    ) SELECT * FROM detail_events
-    WHERE "journeyId" = ${journeyId}
-      ${query.cursor ? Prisma.sql`AND ("createdAt", "id") > (${new Date(query.cursor.at)}, ${query.cursor.id})` : Prisma.empty}
+        ${tracked ? Prisma.sql`AND ((a."userId" IS NULL AND s."searchUserId" IS NULL) OR a."userId" = s."userId")`
+          : Prisma.sql`AND (a."userId" IS NULL OR a."userId" = s."userId")`}
+        AND a."metadata"->>'environment' = ${scope.environment}
+        AND a."createdAt" >= ${new Date(scope.from)} AND a."createdAt" < ${new Date(scope.to)}
+        ${tracked ? Prisma.empty : Prisma.sql`
+          AND a."metadata"->>'transport' IN ('web', 'native')
+          AND ((s."product" = 'FLIGHT' AND a."metadata"->>'pageKey' IN ('flight_results', 'flight_details'))
+            OR (s."product" = 'HOTEL' AND a."metadata"->>'pageKey' IN ('hotel_results', 'hotel_details'))
+            OR (s."product" = 'CAR' AND a."metadata"->>'pageKey' IN ('car_results', 'car_details'))
+            OR (s."product" = 'PACKAGE' AND a."metadata"->>'pageKey' = 'package_results'))
+        `}
+    )`;
+}
+
+/** The administrative search journey is the verified SearchHistory ID, even
+ * when its events span multiple stored visitor sessions. Handoffs without
+ * a verified search association remain outside every search rollup. */
+function trackedSearchEvents(scope: AdminJourneyScope, searchId?: string) {
+  return Prisma.sql`${eligibleEvents(scope, { tracked: true, searchId })},
+    tracked_search_completions AS (
+      SELECT DISTINCT ON ("searchHistoryId") *
+      FROM eligible_events WHERE "type" = 'SEARCH_COMPLETED'
+      ORDER BY "searchHistoryId", "createdAt", "id"
+    ), tracked_events AS (
+      SELECT * FROM eligible_events WHERE "searchHistoryId" IS NOT NULL AND "type" <> 'SEARCH_COMPLETED'
+      UNION ALL SELECT * FROM tracked_search_completions
+    ), matching_searches AS (
+      SELECT "searchHistoryId" FROM tracked_events GROUP BY "searchHistoryId"
+      HAVING TRUE
+        ${scope.product ? Prisma.sql`AND bool_or("product" = ${scope.product})` : Prisma.empty}
+        ${scope.provider ? Prisma.sql`AND bool_or("provider" = ${scope.provider})` : Prisma.empty}
+        ${scope.stage ? Prisma.sql`AND bool_or("type" = ${scope.stage})` : Prisma.empty}
+    ) ${timelineEvents(scope, true)}, matching_events AS (
+      SELECT e.* FROM detail_events e
+      JOIN matching_searches m ON m."searchHistoryId" = e."searchHistoryId"
+    )`;
+}
+
+function trackedSearchListSql(query: AdminJourneyQuery, searchId?: string) {
+  return Prisma.sql`${trackedSearchEvents(query.scope, searchId)}, page AS (
+    SELECT "searchHistoryId" AS "id", "visitorId", "userId", "searchUserId", "searchedAt",
+      "searchProduct" AS "product", "origin", "destination",
+      min("createdAt") AS "firstEventAt", max("createdAt") AS "lastEventAt",
+      array_agg(DISTINCT "journeyId" ORDER BY "journeyId") AS "sessionJourneyIds",
+      count(DISTINCT "provider") AS "providerCount", count(*) AS "eventCount"
+    FROM matching_events
+    GROUP BY "searchHistoryId", "visitorId", "userId", "searchUserId", "searchedAt", "searchProduct", "origin", "destination"
+    ${query.cursor && !searchId ? Prisma.sql`HAVING (max("createdAt"), "searchHistoryId") < (${new Date(query.cursor.at)}, ${query.cursor.id})` : Prisma.empty}
+    ORDER BY "lastEventAt" DESC, "id" DESC LIMIT ${searchId ? 1 : query.limit + 1}
+  ) SELECT p.*, ARRAY(
+    SELECT DISTINCT e."provider" FROM matching_events e WHERE e."searchHistoryId" = p."id" AND e."provider" IS NOT NULL
+    ORDER BY e."provider" LIMIT 10
+  ) AS "providers", (
+    SELECT jsonb_object_agg(stages."type", stages."count") FROM (
+      SELECT e."type", count(*) FROM matching_events e WHERE e."searchHistoryId" = p."id" GROUP BY e."type"
+    ) stages
+  ) AS "stages"
+  FROM page p ORDER BY p."lastEventAt" DESC, p."id" DESC`;
+}
+
+function trackedSearchSummarySql(scope: AdminJourneyScope) {
+  return Prisma.sql`${trackedSearchEvents(scope)}
+    SELECT count(DISTINCT "searchHistoryId") AS "searches", count(*) AS "events",
+      count(*) FILTER (WHERE "type" = 'RESULTS_VIEWED') AS "resultsViewed",
+      count(*) FILTER (WHERE "type" = 'OFFER_SELECTED') AS "offersSelected",
+      count(*) FILTER (WHERE "type" = 'PROVIDER_HANDOFF_STARTED') AS "providerHandoffs",
+      (SELECT count(*) FROM eligible_events WHERE "searchHistoryId" IS NULL
+        ${scope.product ? Prisma.sql`AND "product" = ${scope.product}` : Prisma.empty}
+        ${scope.provider ? Prisma.sql`AND "provider" = ${scope.provider}` : Prisma.empty}
+        ${scope.stage ? Prisma.sql`AND "type" = ${scope.stage}` : Prisma.empty}
+      ) AS "unassociatedEvents"
+    FROM matching_events`;
+}
+
+function trackedSearchDetailSql(query: AdminJourneyQuery, searchId: string) {
+  return Prisma.sql`${trackedSearchEvents(query.scope, searchId)} SELECT * FROM matching_events
+    ${query.cursor ? Prisma.sql`WHERE ("createdAt", "id") > (${new Date(query.cursor.at)}, ${query.cursor.id})` : Prisma.empty}
     ORDER BY "createdAt" ASC, "id" ASC LIMIT ${query.limit + 1}`;
+}
+
+/** Reuse the tracked cohort in Activity's repeatable-read summary. The
+ * Activity tab/stage/text filters limit which evidence makes a search match. */
+export async function countTrackedSearchJourneys(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  scope: AdminJourneyScope,
+  stages: ReadonlyArray<keyof typeof journeyActivityLabels>,
+  queryText: string,
+) {
+  if (!stages.length) return 0;
+  const q = queryText.toLowerCase();
+  const stageMatches = stages.filter(stage =>
+    stage.replaceAll("_", " ").toLowerCase().includes(q) || journeyActivityLabels[stage].toLowerCase().includes(q));
+  const shareMatches = Object.entries(sharedJourneyActionLabels)
+    .filter(([, label]) => label.toLowerCase().includes(q)).map(([action]) => action);
+  const [row] = await tx.$queryRaw<Array<{ total: Count }>>(Prisma.sql`
+    ${eligibleEvents(scope, { tracked: true })}
+    SELECT count(DISTINCT "searchHistoryId") AS "total" FROM eligible_events
+    WHERE "searchHistoryId" IS NOT NULL AND "type" IN (${Prisma.join(stages)})
+      ${scope.product ? Prisma.sql`AND "product" = ${scope.product}` : Prisma.empty}
+      ${q ? Prisma.sql`AND (
+        strpos(lower(COALESCE("provider", '')), ${q}) > 0
+        OR strpos(lower(COALESCE("origin", '')), ${q}) > 0
+        OR strpos(lower(COALESCE("destination", '')), ${q}) > 0
+        OR strpos(lower(COALESCE("route", '')), ${q}) > 0
+        ${stageMatches.length ? Prisma.sql`OR "type" IN (${Prisma.join(stageMatches)})` : Prisma.empty}
+        ${shareMatches.length ? Prisma.sql`OR ("type" = 'RESULT_SHARED' AND "action" IN (${Prisma.join(shareMatches)}))` : Prisma.empty}
+      )` : Prisma.empty}`);
+  if (!row) throw new Error("Missing tracked search aggregate.");
+  return count(row.total);
 }
 
 function summarySql(scope: AdminJourneyScope) {
@@ -332,6 +488,23 @@ function journeyDto(row: JourneyRecord): AdminJourneyRow {
       PROVIDER_DEAL_SELECTED: count(row.providerDealSelected), PROVIDER_HANDOFF_STARTED: count(row.handoffStarted) },
   };
 }
+function trackedSearchDto(row: TrackedSearchRecord): AdminTrackedSearchJourney {
+  return {
+    id: row.id,
+    identity: { kind: row.userId ? "registered" : "guest", visitorId: row.visitorId, userId: row.userId },
+    originalIdentity: row.searchUserId ? "registered" : "guest",
+    searchedAt: row.searchedAt.toISOString(),
+    firstEventAt: row.firstEventAt.toISOString(),
+    lastEventAt: row.lastEventAt.toISOString(),
+    product: row.product,
+    route: [text(row.origin), text(row.destination)].filter(Boolean).join(" → ") || null,
+    sessionJourneyIds: row.sessionJourneyIds,
+    providers: row.providers.map(provider => text(provider, 100)).filter((provider): provider is string => Boolean(provider)),
+    providerCount: count(row.providerCount),
+    eventCount: count(row.eventCount),
+    stages: row.stages,
+  };
+}
 function eventDto(row: EventRecord): AdminJourneyEvent {
   const page = row.type === "PAGE_VIEW" ? toAdminPageView({ id: row.id, createdAt: row.createdAt, metadata: row.pageViewMetadata, userId: row.pageViewUserId }, (row.pageViewMetadata as { environment?: string } | null)?.environment === "staging" ? "staging" : "production") : null;
   return {
@@ -446,6 +619,41 @@ export function createAdminJourneyService(dependencies: Dependencies) {
   }
 
   return {
+    listSearchJourneys(input: AdminJourneyQueryInput, calendarTimeZone?: string): Promise<AdminJourneyResult<AdminTrackedSearchJourneyList>> {
+      return read<AdminTrackedSearchJourneyList>("search-list", input, async (tx, query) => {
+        const records = await tx.$queryRaw<TrackedSearchRecord[]>(trackedSearchListSql(query));
+        const [summary] = await tx.$queryRaw<TrackedSearchSummaryRecord[]>(trackedSearchSummarySql(query.scope));
+        if (!summary) throw new Error("Missing tracked search aggregates.");
+        const page = records.slice(0, query.limit);
+        const last = page.at(-1);
+        return { status: "ok", data: {
+          scope: query.scope,
+          items: page.map(trackedSearchDto),
+          nextCursor: records.length > query.limit && last
+            ? encodeAdminJourneyCursor({ version: 1, kind: "search-list", at: last.lastEventAt.toISOString(), id: last.id, scope: query.scope }) : null,
+          summary: {
+            searches: count(summary.searches), events: count(summary.events), resultsViewed: count(summary.resultsViewed),
+            offersSelected: count(summary.offersSelected), providerHandoffs: count(summary.providerHandoffs),
+            unassociatedEvents: count(summary.unassociatedEvents),
+          },
+        } };
+      }, undefined, calendarTimeZone);
+    },
+    searchJourneyDetail(id: string, input: AdminJourneyQueryInput, calendarTimeZone?: string): Promise<AdminJourneyResult<AdminTrackedSearchJourneyDetail>> {
+      return read<AdminTrackedSearchJourneyDetail>("search-detail", input, async (tx, query) => {
+        const [search] = await tx.$queryRaw<TrackedSearchRecord[]>(trackedSearchListSql(query, id));
+        if (!search) return { status: "not_found" };
+        const records = await tx.$queryRaw<EventRecord[]>(trackedSearchDetailSql(query, id));
+        const page = records.slice(0, query.limit);
+        const last = page.at(-1);
+        return { status: "ok", data: {
+          scope: query.scope, searchJourney: trackedSearchDto(search), events: page.map(eventDto),
+          nextCursor: records.length > query.limit && last ? encodeAdminJourneyCursor({
+            version: 1, kind: "search-detail", journeyId: id, at: last.createdAt.toISOString(), id: last.id, scope: query.scope,
+          }) : null,
+        } };
+      }, id, calendarTimeZone);
+    },
     list(input: AdminJourneyQueryInput = {}, calendarTimeZone?: string): Promise<AdminJourneyResult<AdminJourneyList>> {
       return read<AdminJourneyList>("list", input, async (tx, query) => {
         const records = await tx.$queryRaw<JourneyRecord[]>(listSql(query));

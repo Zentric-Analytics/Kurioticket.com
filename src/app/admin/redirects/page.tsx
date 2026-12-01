@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { AdminButton, AdminDataTable, AdminEmptyState, AdminFilterBar, AdminInput, AdminSelect, AdminStatusBadge } from "@/components/admin/AdminPageShell";
 import { ProviderHandoffFilters } from "@/components/admin/ProviderHandoffFilters";
+import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
 import { activityCalendarRangeIssue } from "@/lib/adminActivityDateQuery";
 import { resetStaleHandoffDateCursor, resolveHandoffDateRange, withHandoffDateScope } from "@/lib/adminHandoffDateRange";
 import { buildHandoffProviderOptions } from "@/lib/adminHandoffProviderOptions";
@@ -91,7 +92,7 @@ async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded
                     handoff.price ? handoff.currency + " " + handoff.price : "—",
                     handoff.sourcePage || "—",
                     handoff.destinationDomain || "—",
-                    <div key="identity"><p className="font-semibold">{handoff.identity.kind}</p><p className="max-w-40 truncate text-xs text-slate-500">{handoff.identity.userId || handoff.identity.visitorId || "—"}</p></div>,
+                    <AdminRecordedIdentity key="identity" identity={handoff.identity} />,
                     <AdminStatusBadge key="correlation" tone={handoff.searchCorrelation.kind === "exact" ? "good" : "neutral"}>{handoff.searchCorrelation.kind === "exact" ? "Exact" : "Unavailable"}</AdminStatusBadge>,
                     <Link key="action" href={"/admin/redirects/" + handoff.id + "?environment=" + handoff.environment} className="font-black text-indigo-700 hover:text-indigo-900">Open</Link>,
                   ],
@@ -191,10 +192,7 @@ async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded
                       <td data-label="Source" className="min-w-0 px-1 py-3 text-[#475569]"><span data-handoff-compact title={handoff.sourcePage || undefined}>{handoff.sourcePage || "—"}</span></td>
                       <td data-label="Destination" className="min-w-0 px-1 py-3 text-[#475569]"><span data-handoff-compact title={handoff.destinationDomain || undefined}>{handoff.destinationDomain || "—"}</span></td>
                       <td data-label="Identity" className="min-w-0 px-1.5 py-3">
-                        <span className="block font-medium">{handoff.identity.kind}</span>
-                        <span data-handoff-compact className="text-[11px] text-[#64748B]" title={handoff.identity.userId || handoff.identity.visitorId || undefined}>
-                          {handoff.identity.userId || handoff.identity.visitorId || "—"}
-                        </span>
+                        <AdminRecordedIdentity identity={handoff.identity} />
                       </td>
                       <td data-label="Search link" className="px-1.5 py-3">
                         <span className={handoff.searchCorrelation.kind === "exact"

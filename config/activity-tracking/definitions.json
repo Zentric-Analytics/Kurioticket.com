@@ -218,7 +218,9 @@
       "/admin/confirmed-trips/monitoring#trip-confirmations": "A legacy anchor scrolls to a section rendered with the entire Trip Monitoring page.",
       "/admin/confirmed-trips/monitoring#confirmation-delivery-health": "A legacy anchor scrolls to inline delivery health. Deliberately opening the separate alert disclosure has its own key.",
       "/admin/homepage-fares/diagnostics#refresh-diagnostics": "Refresh execution renders inline with Fare Diagnostics and has no independent open or selection control.",
-      "/admin/preview-testers#team-member-editor": "The Manage disclosure renders the editor and details together. The opening records the team-member-details key."
+      "/admin/preview-testers#team-member-editor": "The Manage disclosure renders the editor and details together. The opening records the team-member-details key.",
+      "/admin/providers#unlinked-handoff-details": "Historical inline handoff disclosure. Current details use the Provider Handoff Details page.",
+      "/admin/referral-attribution#unlinked-handoff-details": "Historical inline handoff disclosure. Current details use the Provider Handoff Details page."
     },
     "workspace": [
       "notifications",

@@ -9,15 +9,17 @@ import ts from "typescript";
 import { Client } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
-import { createAdminJourneyService } from "../src/services/adminJourneyCore";
+import { countTrackedSearchJourneys, createAdminJourneyService } from "../src/services/adminJourneyCore";
 import { createAdminBehavioralPolicy } from "../src/services/adminBehavioralPolicy";
 import { historyDirectorySql } from "../src/lib/adminHistoryDirectorySql";
 import { createAdminJourneyHttpHandlers } from "../src/services/adminJourneyHttp";
 import { createAdminOperationalReadService } from "../src/services/adminOperationalReadCore";
-import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
+import { handoffAttributionGroupsSql, handoffEvidenceForActivitySql, handoffEvidenceForSearchSql } from "../src/services/adminHandoffEvidence";
+import { createReferralAttributionService } from "../src/services/referralAttributionService";
 import type { AdminJourneyResult } from "../src/services/adminJourneyContract";
 import { declaredSearchCrawler, searchCrawlerMetadata } from "../src/lib/searchCrawlerGate";
 import type { ActivityFilters } from "../src/lib/adminIdentityActivity";
+import { activityJourneyStages } from "../src/lib/adminIdentityActivity";
 
 // Require a new, explicitly named localhost database. Never reuse or clear an existing database.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -127,6 +129,8 @@ test("real admin readers deny access before storage and distinguish empty from i
   assert.deepEqual(await denied.list(), { status: "forbidden" });
   assert.deepEqual(await denied.detail("invalid"), { status: "forbidden" });
   assert.deepEqual(await denied.summary(), { status: "forbidden" });
+  assert.deepEqual(await denied.listSearchJourneys({}), { status: "forbidden" });
+  assert.deepEqual(await denied.searchJourneyDetail("invalid", {}), { status: "forbidden" });
   assert.equal(databaseReads, 0);
   assert.deepEqual(ok(await service.list(window(1))).items, []);
   assert.deepEqual(await service.detail("missing-journey", window(1)), { status: "not_found" });
@@ -287,6 +291,108 @@ test("PostgreSQL journey detail projects approved edit fields and exact native P
   assert.equal(pageRows[0].editFields, undefined);
 });
 
+test("tracked search history counts repeated and mixed searches independently from their session", async () => {
+  const owner = await account();
+  const other = await account();
+  const v = await visitor(owner.id);
+  const day = 11;
+  const at = (minute: number) => time(day, minute);
+  const { j, s: guestHotel } = await searchEvent(v.id, at(60), { origin: null, destination: "Dubai" });
+  const registeredHotel = await search(v.id, at(66), { userId: owner.id, destination: "Dubai" });
+  const car = await search(v.id, at(72), { userId: owner.id, type: "CAR", origin: "PAE" });
+  await event(j.id, at(66), "SEARCH_COMPLETED", { searchHistoryId: registeredHotel.id });
+  await event(j.id, at(72), "SEARCH_COMPLETED", { searchHistoryId: car.id, product: "CAR" });
+  await event(j.id, at(70), "SEARCH_COMPLETED", { searchHistoryId: registeredHotel.id });
+  for (const [s, minute] of [[guestHotel, 61], [registeredHotel, 67], [car, 73]] as const) {
+    await event(j.id, at(minute), "RESULTS_VIEWED", { searchHistoryId: s.id, product: s.type });
+    await db.analyticsEvent.create({ data: {
+      type: "PAGE_VIEW", name: "page_viewed", visitorId: v.id, userId: s.userId, createdAt: at(minute),
+      metadata: { environment: "staging", transport: "web", platform: "Desktop web",
+        pageKey: s.type === "CAR" ? "car_results" : "hotel_results", linkedJourneyId: j.id, linkedSearchHistoryId: s.id },
+    } });
+  }
+  const guestSearchPage = await db.analyticsEvent.create({ data: {
+    type: "PAGE_VIEW", name: "page_viewed", visitorId: v.id, userId: owner.id, createdAt: at(62),
+    metadata: { environment: "staging", transport: "native", platform: "iOS app", pageKey: "hotel_rates",
+      linkedJourneyId: j.id, linkedSearchHistoryId: guestHotel.id },
+  } });
+  const wrongActorPage = await db.analyticsEvent.create({ data: {
+    type: "PAGE_VIEW", name: "page_viewed", visitorId: v.id, userId: null, createdAt: at(69),
+    metadata: { environment: "staging", transport: "web", pageKey: "hotel_details",
+      linkedJourneyId: j.id, linkedSearchHistoryId: registeredHotel.id },
+  } });
+  await event(j.id, at(62), "RESULT_DETAILS_OPENED", { searchHistoryId: guestHotel.id });
+  const later = await journey(v.id, at(98));
+  await event(later.id, at(98), "SEARCH_FILTER_APPLIED", { searchHistoryId: car.id, product: "CAR" });
+  for (const [s, minute, visitorId] of [[registeredHotel, 69, v.id], [car, 99, v.id],
+    [await search(null, at(82), { userId: owner.id }), 84, null],
+    [await search(null, at(86), { userId: owner.id, type: "CAR" }), 88, null]] as const) {
+    const handoff = await redirect(visitorId, at(minute), {
+      userId: owner.id, type: s.type as "HOTEL" | "CAR", metadata: { environment: "staging", requestId: s.requestId },
+    });
+    if (visitorId) await event(j.id, at(minute), "PROVIDER_HANDOFF_STARTED", {
+      searchHistoryId: s.id === car.id ? null : s.id,
+      redirectLogId: handoff.id, product: s.type, provider: handoff.provider,
+    });
+  }
+  const unrelated = await redirect(v.id, at(63), { userId: owner.id, metadata: { environment: "staging" } });
+  await event(j.id, at(63), "PROVIDER_HANDOFF_STARTED", { redirectLogId: unrelated.id });
+  await event(j.id, at(64), "OFFER_SELECTED", { searchHistoryId: guestHotel.id, metadata: { environment: "production" } });
+  const foreign = await search(v.id, at(65), { userId: other.id, destination: "Dubai" });
+  await event(j.id, at(65), "OFFER_SELECTED", { searchHistoryId: foreign.id });
+
+  const scope = { ...window(day), identity: "registered", userId: owner.id, limit: "1" };
+  const first = ok(await service.listSearchJourneys(scope));
+  assert.equal(first.summary.searches, 3);
+  assert.equal(first.summary.offersSelected, 0);
+  assert.equal(first.summary.resultsViewed, 3);
+  assert.equal(first.summary.providerHandoffs, 2);
+  assert.equal(first.summary.unassociatedEvents, 1);
+  assert.deepEqual(first.items.map(item => item.id), [car.id]);
+  assert.deepEqual(first.items[0].sessionJourneyIds, [j.id, later.id].sort());
+  assert.ok(first.nextCursor);
+  const next = ok(await service.listSearchJourneys({ ...scope, cursor: first.nextCursor }));
+  assert.equal(next.items[0].id, registeredHotel.id);
+  assert.ok(next.nextCursor);
+  const tail = ok(await service.listSearchJourneys({ ...scope, cursor: next.nextCursor }));
+  assert.equal(tail.items[0].id, guestHotel.id);
+  assert.equal(tail.items[0].route, "Dubai");
+  assert.equal(tail.items[0].originalIdentity, "guest");
+  assert.equal(tail.items[0].identity.userId, owner.id);
+  assert.deepEqual(tail.summary, first.summary);
+  assert.equal(tail.nextCursor, null);
+  assert.equal(first.summary.events, first.items[0].eventCount + next.items[0].eventCount + tail.items[0].eventCount);
+  const guestHotelDetail = ok(await service.searchJourneyDetail(guestHotel.id, { ...scope, limit: "10" }));
+  assert.ok(guestHotelDetail.events.some(row => row.id === "pv-" + guestSearchPage.id));
+  const registeredDetail = ok(await service.searchJourneyDetail(registeredHotel.id, { ...scope, limit: "10" }));
+  assert.ok(!registeredDetail.events.some(row => row.id === "pv-" + wrongActorPage.id));
+  assert.equal((await service.listSearchJourneys({ ...scope, userId: other.id, cursor: first.nextCursor })).status, "invalid");
+  assert.equal((await service.listSearchJourneys({ ...scope, environment: "production" })).status, "invalid");
+  assert.equal((await service.detail(car.id, scope)).status, "not_found");
+  assert.equal((await service.searchJourneyDetail(car.id, { ...scope, userId: other.id })).status, "not_found");
+  const selected = { ...scope, product: "CAR", stage: "SEARCH_FILTER_APPLIED", limit: "10" };
+  const filter = ok(await service.listSearchJourneys(selected));
+  assert.deepEqual(filter.items.map(row => row.id), [car.id]);
+  const detail = ok(await service.searchJourneyDetail(car.id, selected));
+  assert.equal(detail.searchJourney.eventCount, filter.summary.events);
+  assert.deepEqual(detail.events.map(row => row.type), [
+    "SEARCH_COMPLETED", "RESULTS_VIEWED", "PAGE_VIEW", "SEARCH_FILTER_APPLIED", "PROVIDER_HANDOFF_STARTED",
+  ]);
+  assert.ok(detail.events.every(row => row.search?.id === car.id && row.createdAt >= scope.from && row.createdAt < scope.to));
+  const detailFirst = ok(await service.searchJourneyDetail(car.id, scope));
+  assert.ok(detailFirst.nextCursor);
+  const detailNext = ok(await service.searchJourneyDetail(car.id, { ...scope, cursor: detailFirst.nextCursor }));
+  assert.equal(detailNext.events[0].type, "RESULTS_VIEWED");
+  assert.equal((await service.searchJourneyDetail(guestHotel.id, { ...scope, cursor: detailFirst.nextCursor })).status, "invalid");
+  // The Activity summary uses this same aggregate inside its snapshot.
+  assert.equal(await countTrackedSearchJourneys(db, first.scope, activityJourneyStages, ""), first.summary.searches);
+  assert.equal(await countTrackedSearchJourneys(db, first.scope, activityJourneyStages, "Dubai"), 2);
+  assert.equal(await countTrackedSearchJourneys(db, first.scope, ["SEARCH_FILTER_APPLIED"], ""), 1);
+  await db.visitor.update({ where: { id: v.id }, data: { trackingDisabledAt: at(100) } });
+  assert.equal(ok(await service.listSearchJourneys(scope)).summary.searches, 0);
+  assert.equal((await service.searchJourneyDetail(car.id, scope)).status, "not_found");
+});
+
 test("product/provider/stage filters select a journey cohort without deleting its other observed stages", async () => {
   const v = await visitor();
   const j = await journey(v.id, time(7));
@@ -424,6 +530,105 @@ test("handoff reads reject explicit environment conflicts and inconsistent exact
 });
 
 
+test("referral totals and paginated details agree for Essential, consented and conflicting handoff evidence", async () => {
+  const start = new Date("2026-11-03T08:00:00.000Z");
+  const end = new Date("2026-11-03T18:00:00.000Z");
+  const at = new Date(+start + 60_000);
+  const accountOwner = await account();
+  const otherOwner = await account();
+  const consented = await visitor(accountOwner.id);
+  const consentedJourney = await journey(consented.id, start);
+  const guestSession = randomUUID();
+  const registeredSession = randomUUID();
+  const guestSearch = await search(null, start, { type: "CAR", query: { environment: "staging", operationalSessionId: guestSession } });
+  const registeredSearch = await search(null, start, { userId: accountOwner.id, query: { environment: "staging", operationalSessionId: registeredSession } });
+  const consentedSearch = await search(consented.id, start);
+  const secondConsentedSearch = await search(consented.id, start);
+  const exactGuest = await redirect(null, start, {
+    type: "CAR", provider: "Example cars", metadata: { environment: "staging", operationalSessionId: guestSession, operationalRequestId: guestSearch.requestId },
+  });
+  const exactRegistered = await redirect(null, at, {
+    userId: accountOwner.id, userType: "user",
+    metadata: { environment: "staging", operationalSessionId: registeredSession, operationalRequestId: registeredSearch.requestId },
+  });
+  const exactConsented = await redirect(consented.id, at, { metadata: { environment: "staging", requestId: consentedSearch.requestId } });
+  await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { searchHistoryId: consentedSearch.id, redirectLogId: exactConsented.id });
+  await event(consentedJourney.id, at, "RESULTS_VIEWED", { searchHistoryId: consentedSearch.id });
+  const exactAfterSignIn = await redirect(consented.id, at, {
+    userId: accountOwner.id, userType: "user", metadata: { environment: "staging", requestId: consentedSearch.requestId },
+  });
+  await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { searchHistoryId: consentedSearch.id, redirectLogId: exactAfterSignIn.id });
+
+  const wrongAccount = await redirect(null, at, {
+    userId: otherOwner.id, userType: "user",
+    metadata: { environment: "staging", operationalSessionId: registeredSession, operationalRequestId: registeredSearch.requestId },
+  });
+  const wrongSession = await redirect(null, at, {
+    type: "CAR", provider: "Example cars", metadata: { environment: "staging", operationalSessionId: randomUUID(), operationalRequestId: guestSearch.requestId },
+  });
+  const wrongLegacySession = await redirect(null, at, {
+    userId: accountOwner.id, userType: "user",
+    metadata: { environment: "staging", operationalSessionId: randomUUID(), requestId: registeredSearch.requestId },
+  });
+  const conflictingRequests = await redirect(null, at, {
+    userId: accountOwner.id, userType: "user",
+    metadata: { environment: "staging", operationalSessionId: registeredSession, operationalRequestId: registeredSearch.requestId, requestId: guestSearch.requestId },
+  });
+  const conflictingEvent = await redirect(consented.id, at, { metadata: { environment: "staging", requestId: consentedSearch.requestId } });
+  await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { searchHistoryId: secondConsentedSearch.id, redirectLogId: conflictingEvent.id });
+  const foreignEvent = await redirect(consented.id, at, { metadata: { environment: "staging" } });
+  await event(consentedJourney.id, at, "PROVIDER_HANDOFF_STARTED", { searchHistoryId: guestSearch.id, redirectLogId: foreignEvent.id });
+
+  await redirect(null, end, { metadata: { environment: "staging" } });
+  await redirect(null, new Date(+start - 1), { metadata: { environment: "staging" } });
+  await redirect(null, at, {
+    type: "CAR", provider: "Example cars", metadata: { environment: "production", operationalSessionId: guestSession, operationalRequestId: guestSearch.requestId },
+  });
+
+  const referral = createReferralAttributionService(() => db, () => end);
+  const summary = await referral.getSummary(1, "staging", "today", "America/Los_Angeles");
+  assert.equal(summary.dataAvailable, true);
+  assert.deepEqual(summary.window, { start: start.toISOString(), end: end.toISOString(), days: 1 });
+  assert.deepEqual(summary.handoffs, { total: 10, linkedToSearch: 4, notLinkedToSearch: 6 });
+  assert.deepEqual(summary.providers.map(provider => [provider.product, provider.handoffs]), [["hotel", 8], ["car", 2]]);
+
+  const handoffs = createAdminOperationalReadService({ authorize: async () => true, database: () => db, environment: () => "staging" });
+  const filters = { environment: "staging", from: start.toISOString(), to: end.toISOString(), limit: "1" };
+  async function ids(correlation: "exact" | "unavailable", additionalFilters: Record<string, string> = {}) {
+    const params = new URLSearchParams({ ...filters, ...additionalFilters, correlation });
+    const records: string[] = [];
+    do {
+      const page = await handoffs.handoffs.list(params);
+      assert.equal(page.status, "ok");
+      if (page.status !== "ok") return records;
+      for (const item of page.data.items) {
+        const detail = await handoffs.handoffs.detail(item.id, new URLSearchParams({ environment: filters.environment }));
+        assert.equal(detail.status, "ok");
+        if (detail.status === "ok") assert.deepEqual(detail.data.searchCorrelation, item.searchCorrelation);
+        records.push(item.id);
+      }
+      if (!page.data.nextCursor) return records;
+      params.set("cursor", page.data.nextCursor);
+    } while (records.length < summary.handoffs.total);
+    throw new Error("The pagination cursor failed to advance");
+  }
+
+  assert.deepEqual(new Set(await ids("exact")), new Set([exactGuest.id, exactRegistered.id, exactConsented.id, exactAfterSignIn.id]));
+  assert.deepEqual(new Set(await ids("unavailable")), new Set([wrongAccount.id, wrongSession.id, wrongLegacySession.id, conflictingRequests.id, conflictingEvent.id, foreignEvent.id]));
+  assert.deepEqual(await ids("unavailable", { product: "CAR", provider: "example cars" }), [wrongSession.id]);
+  assert.deepEqual((await db.$queryRaw<{ total: bigint; linkedToSearch: bigint }[]>(handoffAttributionGroupsSql({
+    ...filters, environment: "staging", product: "CAR", provider: "example cars",
+  }))).map(({ total, linkedToSearch }) => ({ total, linkedToSearch })), [{ total: 2n, linkedToSearch: 1n }]);
+  assert.deepEqual((await referral.getSummary(1, "production", "today", "America/Los_Angeles")).handoffs,
+    { total: 1, linkedToSearch: 0, notLinkedToSearch: 1 });
+  const searchHandoffs = [exactConsented.id, exactAfterSignIn.id].sort();
+  const searchPage = await db.$queryRaw<{ id: string }[]>(handoffEvidenceForSearchSql(consentedSearch, "staging", { at: at.toISOString(), id: null, includeAt: true }, 1));
+  assert.deepEqual(searchPage.map(row => row.id), searchHandoffs);
+  const nextSearchPage = await db.$queryRaw<{ id: string }[]>(handoffEvidenceForSearchSql(consentedSearch, "staging", { at: at.toISOString(), id: searchHandoffs[0] }, 1));
+  assert.deepEqual(nextSearchPage.map(row => row.id), searchHandoffs.slice(1));
+  assert.equal(consentedSearch.userId, null);
+});
+
 test("Provider Handoffs PostgreSQL reads classify operational guests and link only the original verified search", async () => {
   const handoffs = createAdminOperationalReadService({
     authorize: async () => true, database: () => db, environment: () => "staging",
@@ -460,7 +665,10 @@ test("Provider Handoffs PostgreSQL reads classify operational guests and link on
   assert.equal(exact.status, "ok");
   if (exact.status !== "ok") return;
   assert.deepEqual(exact.data.items.map(item => item.id), [linked.id]);
-  assert.deepEqual(exact.data.items[0].identity, { kind: "guest", userId: null, visitorId: null });
+  assert.deepEqual(exact.data.items[0].identity, {
+    kind: "guest", userId: null, visitorId: null, guestId: sessionId,
+    activity: { kind: "guest", id: sessionId },
+  });
   assert.deepEqual(exact.data.items[0].searchCorrelation, { kind: "exact", searchHistoryId: original.id });
   assert.equal(await db.journeyEvent.count({ where: { redirectLogId: linked.id } }), 0,
     "exact operational correlation never needs an optional visitor journey");

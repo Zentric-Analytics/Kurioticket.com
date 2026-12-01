@@ -73,11 +73,16 @@ export type AdminOperationalIdentity = {
   kind: "registered" | "guest" | "unattributed";
   userId: string | null;
   visitorId: string | null;
+  /** Server-issued operational guest ID when no account or visitor was recorded. */
+  guestId?: string;
+  /** Current, authorized Activity owner. May differ from the original recorded guest. */
+  activity?: { kind: "user" | "guest"; id: string };
 };
 
 export type AdminSearchRead = {
   applicationSource?: ApplicationSource;
   appVersion?: string;
+  webPlatform?: "desktop" | "mobile";
   id: string;
   requestId: string | null;
   /** Internal search-continuity reference, not an analytics visitor identity. */
@@ -167,6 +172,8 @@ export type AdminSearchActivityDetail = AdminSearchActivityRead & Omit<AdminSear
 export type AdminHandoffRead = {
   id: string;
   identity: AdminOperationalIdentity;
+  applicationSource?: ApplicationSource;
+  webPlatform?: "desktop" | "mobile";
   product: "FLIGHT" | "HOTEL" | "CAR";
   provider: string;
   route: string | null;

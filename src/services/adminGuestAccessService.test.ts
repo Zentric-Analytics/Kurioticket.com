@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
-import { guestAccessHistorySql } from "@/lib/adminGuestAccessSql";
+import { guestAccessHistorySql, guestAccessIdentityExistsSql } from "@/lib/adminGuestAccessSql";
 import { recordedDevicePlatformLabels } from "@/lib/adminDevicePlatform";
 import { recordedGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
 import { validActivityIdentity } from "@/lib/adminIdentityActivity";
@@ -11,7 +11,7 @@ import type { loadAdminGuestAccessHistory } from "./adminGuestAccessService";
 
 const owner = "12345678-1234-4123-8123-123456789abc";
 const at = new Date("2026-11-26T12:00:00Z");
-function reader(observations: Array<Record<string, unknown>>) {
+function reader(observations: Array<Record<string, unknown>>, verified = false) {
   const source = readFileSync("src/services/adminGuestAccessService.ts", "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const rows = observations.map((row, index) => ({ guestId: owner, guestSource: "operational", recordId: "search:" + index,
@@ -19,9 +19,11 @@ function reader(observations: Array<Record<string, unknown>>) {
     recordedCountryCode: "NG", at, total: BigInt(observations.length), firstSeenAt: at, lastSeenAt: at, ...row }));
   const dependencies: Record<string, unknown> = {
     "server-only": {},
-    "@/lib/prisma": { getOptionalPrisma: () => ({ $queryRaw: async () => rows }) },
+    "@/lib/prisma": { getOptionalPrisma: () => ({ $queryRaw: async ({ sql }: { sql: string }) => sql.includes('AS "verified"')
+      ? [{ verified }]
+      : rows.length ? rows : [{ recordId: null, total: BigInt(0), firstSeenAt: null, lastSeenAt: null }] }) },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
-    "@/lib/adminGuestAccessSql": { guestAccessHistorySql },
+    "@/lib/adminGuestAccessSql": { guestAccessHistorySql, guestAccessIdentityExistsSql },
     "@/lib/adminDeviceHistory": { DEVICE_HISTORY_PAGE_SIZE: 20 },
     "@/lib/adminDevicePlatform": { recordedDevicePlatformLabels },
     "@/lib/guestAccessObservation": { recordedGuestAccessLocation, safeGuestDeviceDescription },
@@ -60,4 +62,11 @@ test("history exposes observed operational devices and sanitizes every field bef
 test("device enrichment cannot expose another identity's observation", async () => {
   const result = await reader([{ guestId: "87654321-4321-4321-8321-cba987654321", deviceLabel: "Windows computer" }])();
   assert.equal(result.status, "unavailable");
+});
+
+test("empty access filters retain a verified guest identity and reject an unknown ID", async () => {
+  const known = await reader([], true)();
+  assert.equal(known.status, "ok");
+  if (known.status === "ok") assert.equal(known.total, 0);
+  assert.equal((await reader([])()).status, "not_found");
 });

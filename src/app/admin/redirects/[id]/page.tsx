@@ -4,9 +4,11 @@ import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
+import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
+import { searchActivityPlatformLabel } from "@/lib/adminSearchDetailPresentation";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { formatViewerTimestamp } from "@/lib/adminLocalTime";
-import { handoffReturnHref } from "@/lib/adminReferralHandoffNavigation";
+import { handoffReturnHref, referralHandoffReturnHref } from "@/lib/adminReferralHandoffNavigation";
 import { adminOperationalReads } from "@/services/adminOperationalReadService";
 
 export const metadata = { title: "Admin Provider Handoff Detail" };
@@ -27,7 +29,8 @@ async function AdminHandoffDetailPage({
   const result = await adminOperationalReads.handoffs.detail(id, query);
   if (result.status === "not_found") notFound();
 
-  const backHref = handoffReturnHref(raw);
+  const referralReturn = referralHandoffReturnHref(raw);
+  const backHref = referralReturn ?? handoffReturnHref(raw);
 
   return (
     <section className="w-full min-w-0 bg-white text-[#0F172A]">
@@ -36,7 +39,7 @@ async function AdminHandoffDetailPage({
         <Link href={backHref}
           className="inline-flex items-center gap-2 text-[13px] font-medium text-[#475569] hover:text-[#004BB8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
           <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
-          Back to handoffs
+          {referralReturn ? "Back to Referral Attribution" : "Back to handoffs"}
         </Link>
       </div>
       {result.status === "ok" ? (
@@ -44,20 +47,21 @@ async function AdminHandoffDetailPage({
           <section aria-labelledby="handoff-identity" className="py-4">
             <h2 id="handoff-identity" className="text-[15px] font-semibold">Identity &amp; correlation</h2>
             <dl className="mt-3 grid min-w-0 gap-x-5 gap-y-3 md:grid-cols-3">
-              <Field label="Identity" value={result.data.identity.kind} />
+              <Field label="Identity" value={<>
+                {result.data.identity.kind === "registered" ? "Registered" : result.data.identity.kind === "guest" ? "Guest" : null}
+                <AdminRecordedIdentity identity={result.data.identity} />
+              </>} />
               <Field label="Search correlation"
                 value={<span className={result.data.searchCorrelation.kind === "exact"
                   ? "font-medium text-emerald-700" : "text-[#64748B]"}>
                   {result.data.searchCorrelation.kind === "exact" ? "Exact" : "Unavailable"}
                 </span>} />
-              <Field label="User ID" value={result.data.identity.userId || "—"} />
               <Field label="Handoff ID" value={result.data.id} />
-              <Field label="Search history ID" value={result.data.searchCorrelation.searchHistoryId ? (
+              <Field label="Search History ID" value={result.data.searchCorrelation.searchHistoryId ? (
                 <Link href={"/admin/searches/" + encodeURIComponent(result.data.searchCorrelation.searchHistoryId) + "?environment=" + encodeURIComponent(result.data.environment)} className="text-[#004BB8] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
                   {result.data.searchCorrelation.searchHistoryId}
                 </Link>
-              ) : "—"} />
-              <Field label="Visitor ID" value={result.data.identity.visitorId || "—"} />
+              ) : "No verified search association"} />
             </dl>
           </section>
           <section aria-labelledby="handoff-overview" className="py-4">
@@ -65,6 +69,7 @@ async function AdminHandoffDetailPage({
             <dl className="mt-3 grid min-w-0 gap-x-5 gap-y-3 md:grid-cols-3">
               <Field label="Provider" value={result.data.provider} />
               <Field label="Product" value={result.data.product} />
+              <Field label="Platform" value={searchActivityPlatformLabel(result.data.applicationSource, result.data.webPlatform)} />
               <Field label="Price" value={result.data.price
                 ? result.data.currency + " " + result.data.price : "—"} />
               <div className="min-w-0 md:col-span-2"><Field label={result.data.product.toUpperCase() === "HOTEL" ? "Property" : "Route"} value={result.data.route || "—"} /></div>

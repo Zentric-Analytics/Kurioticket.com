@@ -70,7 +70,7 @@ test("Online pagination is URL-backed for accounts and repeated filters show an 
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByText("Page 2 of 2", { exact: true }).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("page"), "2");
-    const activity = new URL((await page.getByRole("link", { name: "View activity", exact: true }).first().getAttribute("href"))!, "http://fixture.local");
+    const activity = new URL((await page.getByRole("link", { name: /^User ID: qa-account-/ }).first().getAttribute("href"))!, "http://fixture.local");
     assert.match(activity.pathname, /^\/admin\/users\/user\/qa-account-\d+\/activity$/);
     assert.equal(activity.searchParams.get("usersReturn"), "/admin/users/online?type=registered&platform=website&page=2");
   });
@@ -216,7 +216,7 @@ test("a roster response arriving during a pointer interaction cannot move the se
     await expect(first).toContainText("QA account 0");
     await page.clock.runFor(30_100);
     await expect.poll(() => page.evaluate(() => (window as unknown as { fixtureRequests: number }).fixtureRequests)).toBe(1);
-    const link = first.getByRole("link", { name: "View activity", exact: true });
+    const link = first.getByRole("link", { name: /^User ID: qa-account-/ });
     const href = await link.getAttribute("href");
     await link.dispatchEvent("pointerdown");
     await page.evaluate(() => {
@@ -227,7 +227,7 @@ test("a roster response arriving during a pointer interaction cannot move the se
     });
     await expect.poll(() => page.evaluate(() => (window as unknown as { fixtureDecoded: number }).fixtureDecoded)).toBe(1);
     await page.clock.runFor(2_100);
-    assert.equal(await first.getByRole("link", { name: "View activity", exact: true }).getAttribute("href"), href,
+    assert.equal(await first.getByRole("link", { name: /^User ID: qa-account-/ }).getAttribute("href"), href,
       "the identity under the held pointer remains unchanged after a late response");
     assert.equal(await page.evaluate(() => (window as unknown as { fixtureRequests: number }).fixtureRequests), 1);
     await link.dispatchEvent("pointerup");

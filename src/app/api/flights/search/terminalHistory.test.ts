@@ -231,6 +231,7 @@ for (const anonymous of [true, false]) {
     assert.equal(fixture.histories[0].resultCount, 3);
     assert.deepEqual(readHotelResultAccounting(fixture.histories[0].query, 3), { version: 1, offerCount: 3, propertyCount: 2 });
     assert.equal((fixture.histories[0].query as Record<string, unknown>).operationalHotelSnapshotId, hotelSnapshot);
+    assert.equal((fixture.histories[0].query as Record<string, unknown>).operationalHotelSnapshotOwner, anonymous ? "guest" : "registered");
     assert.equal(fixture.histories[0].userId, anonymous ? null : "verified-account");
     assert.equal(fixture.lookups(), 1, "binding and history reuse the same resolved identity");
     assert.equal(fixture.analyticsEvents.length, anonymous ? 0 : 1);
@@ -245,7 +246,8 @@ test("hotel returns valid inventory and records history even if binding storage 
   assert.equal(fixture.bindingCalls.length, 1);
   await fixture.deferred[0]();
   assert.equal(fixture.histories[0].status, "SUCCESS");
-  assert.equal((fixture.histories[0].query as Record<string, unknown>).operationalHotelSnapshotId, undefined);
+  assert.equal((fixture.histories[0].query as Record<string, unknown>).operationalHotelSnapshotId, hotelSnapshot);
+  assert.equal((fixture.histories[0].query as Record<string, unknown>).operationalHotelSnapshotOwner, "guest");
   assert.deepEqual(readHotelResultAccounting(fixture.histories[0].query, 3), { version: 1, offerCount: 3, propertyCount: 2 });
   assert.deepEqual(fixture.analyticsEvents, []);
 });

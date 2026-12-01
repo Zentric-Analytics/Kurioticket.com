@@ -3,7 +3,8 @@ import { recordedSearchNetwork } from "@/lib/searchNetworkObservation";
 import { applicationMetadata } from "@/lib/application-source";
 import { handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffEvidenceRow } from "./adminHandoffEvidence";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { eligibleGuestVisitorWhere, eligibleLinkedVisitorWhere } from "@/lib/adminIdentityJourney";
+import { eligibleLinkedVisitorWhere } from "@/lib/adminIdentityJourney";
+import { recordedOperationalWebPlatform } from "@/lib/adminDevicePlatform";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { classifyProviderIssue, providerSearchService } from "@/services/searchFailureDiagnostics";
@@ -48,10 +49,14 @@ type Dependencies = {
   environment: () => PublicEnvironment;
 };
 
+const recordedVisitorSelect = {
+  consentStatus: true, trackingDisabledAt: true, currentUserId: true,
+  identityLinks: { select: { userId: true }, take: 2 },
+} satisfies Prisma.VisitorSelect;
 const searchSelect = {
   id: true, requestId: true, userId: true, visitorId: true, type: true, origin: true, destination: true,
   checkIn: true, checkOut: true, query: true, resultCount: true, latencyMs: true, status: true, createdAt: true,
-  visitor: { select: { consentStatus: true, trackingDisabledAt: true } },
+  visitor: { select: recordedVisitorSelect },
   journeyEvents: { where: { provider: { not: null } }, select: { provider: true }, take: 20 },
 } satisfies Prisma.SearchHistorySelect;
 type SearchRow = Prisma.SearchHistoryGetPayload<{ select: typeof searchSelect }>;
@@ -59,7 +64,7 @@ type SearchRow = Prisma.SearchHistoryGetPayload<{ select: typeof searchSelect }>
 const handoffSelect = {
   id: true, userId: true, visitorId: true, type: true, provider: true, route: true, price: true, currency: true,
   sourcePage: true, destinationUrl: true, metadata: true, createdAt: true,
-  visitor: { select: { consentStatus: true, trackingDisabledAt: true } },
+  visitor: { select: recordedVisitorSelect },
   journeyEvents: { where: { type: "PROVIDER_HANDOFF_STARTED", searchHistoryId: { not: null } }, select: { searchHistoryId: true }, take: 1 },
 } satisfies Prisma.RedirectLogSelect;
 type HandoffRow = Prisma.RedirectLogGetPayload<{ select: typeof handoffSelect }>;
@@ -130,6 +135,34 @@ function attributableVisitorId(
   visitor: { consentStatus: string; trackingDisabledAt: Date | null } | null,
 ) {
   return visitorId && visitor?.consentStatus === "GRANTED" && visitor.trackingDisabledAt === null ? visitorId : null;
+}
+
+function recordedIdentity(
+  row: Pick<SearchRow, "userId" | "visitorId" | "visitor">,
+  metadata: Prisma.JsonValue | null,
+  activityInCurrentEnvironment: boolean,
+): AdminOperationalIdentity {
+  const { userId, visitor } = row;
+  const links = visitor?.identityLinks ?? [];
+  const conflictingVisitor = userId && visitor &&
+    ((visitor.currentUserId && visitor.currentUserId !== userId) || links.some(link => link.userId !== userId));
+  const visitorId = conflictingVisitor ? null : attributableVisitorId(row.visitorId, visitor);
+  // A withdrawn visitor cannot be reinterpreted as an Essential guest.
+  const operationalGuestId = !userId && !row.visitorId ? handoffOperationalSessionId(metadata) : null;
+  const recorded = identity(userId, visitorId, operationalGuestId);
+  if (operationalGuestId) recorded.guestId = operationalGuestId;
+  if (!activityInCurrentEnvironment) return recorded;
+  if (userId) recorded.activity = { kind: "user", id: userId };
+  else if (operationalGuestId) recorded.activity = { kind: "guest", id: operationalGuestId };
+  else if (visitorId && visitor) {
+    // Mirror the Activity reader's guest and exclusive account-owner rules.
+    // The current destination does not alter the saved, originally guest activity.
+    if (visitor.currentUserId === null && links.length === 0) recorded.activity = { kind: "guest", id: visitorId };
+    if (visitor.currentUserId && links.length === 1 && links[0].userId === visitor.currentUserId) {
+      recorded.activity = { kind: "user", id: visitor.currentUserId };
+    }
+  }
+  return recorded;
 }
 
 function safeDomain(value: string) {
@@ -475,6 +508,9 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
       AND v."consentStatus"::text = 'GRANTED'
       AND v."trackingDisabledAt" IS NULL
   )`;
+  const operationalGuest = Prisma.sql`(s."visitorId" IS NULL AND COALESCE(
+    s."query"->>'operationalSessionId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$', FALSE
+  ))`;
   const registeredDrilldown = scope.surface !== "activity" && scope.identity === "registered" && scope.userId && !scope.visitorId;
   if (scope.surface === "activity") {
     // Only the stored crawler attribution determines bot status on this read.
@@ -515,19 +551,11 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
     if (scope.identity === "registered") clauses.push(Prisma.sql`s."userId" IS NOT NULL`);
     if (scope.identity === "guest") {
       clauses.push(Prisma.sql`s."userId" IS NULL`);
-      clauses.push(Prisma.sql`(${eligible} OR s."query"->>'operationalSessionId' IS NOT NULL)`);
+      clauses.push(Prisma.sql`(${eligible} OR ${operationalGuest})`);
     }
     if (scope.identity === "unattributed") {
       clauses.push(Prisma.sql`s."userId" IS NULL`);
-      clauses.push(Prisma.sql`s."query"->>'operationalSessionId' IS NULL`);
-      clauses.push(Prisma.sql`(
-        s."visitorId" IS NULL
-        OR EXISTS (
-          SELECT 1 FROM "Visitor" v
-          WHERE v."id" = s."visitorId"
-            AND (v."consentStatus"::text <> 'GRANTED' OR v."trackingDisabledAt" IS NOT NULL)
-        )
-      )`);
+      clauses.push(Prisma.sql`NOT ${eligible} AND NOT ${operationalGuest}`);
     }
   }
   if (scope.userId && !registeredDrilldown) clauses.push(Prisma.sql`s."userId" = ${scope.userId}`);
@@ -547,19 +575,22 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
 }
 
 function usesExactSearchFilter(scope: SearchScope) {
-  return Boolean(scope.provider || scope.applicationSource || (scope.surface === "activity" && scope.identity !== "all"));
+  return Boolean(scope.provider || scope.applicationSource
+    || (scope.surface === "activity" && scope.identity !== "all")
+    || scope.identity === "guest" || scope.identity === "unattributed");
 }
 
-function searchDto(row: SearchRow, environment: PublicEnvironment, exactLogs: readonly ProviderExecution[] = []): AdminSearchRead {
+function searchDto(row: SearchRow, environment: PublicEnvironment, exactLogs: readonly ProviderExecution[] = [], activityInCurrentEnvironment = false): AdminSearchRead {
   const query = jsonRecord(row.query);
-  const visitorId = attributableVisitorId(row.visitorId, row.visitor);
+  const webPlatform = recordedOperationalWebPlatform(query);
   const providers = [...new Set(exactLogs.map(log => text(log.provider, 100)).filter((value): value is string => Boolean(value)))].slice(0, 10);
   return {
     ...applicationMetadata(query),
+    ...(webPlatform ? { webPlatform } : {}),
     id: row.id,
     requestId: text(row.requestId, 128),
-    operationalSessionId: text(query.operationalSessionId, 64),
-    identity: identity(row.userId, visitorId, text(query.operationalSessionId, 64)),
+    operationalSessionId: handoffOperationalSessionId(row.query),
+    identity: recordedIdentity(row, row.query, activityInCurrentEnvironment),
     product: row.type,
     origin: text(row.origin, 160),
     destination: text(row.destination, 160),
@@ -579,19 +610,18 @@ function searchDto(row: SearchRow, environment: PublicEnvironment, exactLogs: re
 }
 
 function searchActivityDto(search: AdminSearchRead, row: SearchRow): AdminSearchActivityRead {
-  const { userId, visitorId } = search.identity;
+  const { userId } = search.identity;
   const identity: AdminSearchActivityRead["identity"] = search.applicationSource === "BOT"
     ? { kind: "bot", userId: null, visitorId: null }
-    : { kind: userId === null ? "guest" : "registered", userId, visitorId };
+    : { ...search.identity, kind: userId === null ? "guest" : "registered" };
   return {
     ...search, identity,
     ...(identity.kind === "bot" ? { crawlerName: recordedSearchCrawler(row.query)?.name ?? null } : {}),
   };
 }
 
-function searchActivityDetailDto(search: AdminSearchActivityRead & SearchDetailFields, row: SearchRow, inCurrentEnvironment: boolean): AdminSearchActivityDetail {
-  const session = inCurrentEnvironment && search.identity.kind === "guest" && row.userId === null && row.visitorId === null
-    ? handoffOperationalSessionId(row.query) : null;
+function searchActivityDetailDto(search: AdminSearchActivityRead & SearchDetailFields): AdminSearchActivityDetail {
+  const session = search.identity.activity?.kind === "guest" ? search.identity.guestId : null;
   return {
     ...search,
     searcher: {
@@ -601,12 +631,14 @@ function searchActivityDetailDto(search: AdminSearchActivityRead & SearchDetailF
   };
 }
 
-function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSearchId: string | null = null): AdminHandoffRead {
+function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSearchId: string | null = null, activityInCurrentEnvironment = false): AdminHandoffRead {
   const searchHistoryId = row.journeyEvents[0]?.searchHistoryId ?? verifiedSearchId;
-  const visitorId = attributableVisitorId(row.visitorId, row.visitor);
+  const webPlatform = recordedOperationalWebPlatform(row.metadata);
   return {
     id: row.id,
-    identity: identity(row.userId, visitorId, handoffOperationalSessionId(row.metadata)),
+    identity: recordedIdentity(row, row.metadata, activityInCurrentEnvironment),
+    ...applicationMetadata(jsonRecord(row.metadata)),
+    ...(webPlatform ? { webPlatform } : {}),
     product: row.type,
     provider: text(row.provider, 100) ?? "Unknown provider",
     route: text(row.route, 200),
@@ -659,23 +691,13 @@ function deletionDto(row: DeletionRow): AdminDeletionListItem {
 
 function searchWhere(scope: SearchScope, cursor?: { at: string; id: string } | null): Prisma.SearchHistoryWhereInput {
   return {
-    ...identityWhere({ ...scope, identity: scope.surface === "activity" || scope.identity === "guest" ? "all" : scope.identity }),
+    ...identityWhere({ ...scope, identity: scope.surface === "activity" || scope.identity === "guest" || scope.identity === "unattributed" ? "all" : scope.identity }),
     countAsSearch: true,
     ...(scope.product ? { type: scope.product } : {}),
     ...(scope.status ? { status: scope.status } : {}),
     ...(dateRange(scope.from, scope.to) ? { createdAt: dateRange(scope.from, scope.to) } : {}),
     query: { path: ["environment"], equals: scope.environment },
     AND: [
-      ...(scope.surface !== "activity" && scope.identity === "guest" ? [{
-        userId: null,
-        OR: [
-          { visitor: { is: { consentStatus: "GRANTED" as const, trackingDisabledAt: null } } },
-          { query: { path: ["operationalSessionId"], not: Prisma.DbNull } },
-        ],
-      }] : []),
-      ...(scope.surface !== "activity" && scope.identity === "unattributed" ? [{
-        query: { path: ["operationalSessionId"], equals: Prisma.DbNull },
-      }] : []),
       ...(cursor ? [{ OR: [{ createdAt: { lt: new Date(cursor.at) } }, { createdAt: new Date(cursor.at), id: { lt: cursor.id } }] }] : []),
     ],
   };
@@ -748,7 +770,9 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const byRequest = logs.length <= 2000
             ? correlatedProviderLogs(page.page, logs, scope.environment)
             : new Map<string, ProviderExecutionLog[]>();
-          const items = page.page.map(row => toRead(searchDto(row, scope.environment, row.requestId ? byRequest.get(row.requestId) ?? [] : []), row));
+          const activityInCurrentEnvironment = scope.environment === dependencies.environment();
+          const items = page.page.map(row => toRead(searchDto(row, scope.environment,
+            row.requestId ? byRequest.get(row.requestId) ?? [] : [], activityInCurrentEnvironment), row));
           return { status: "ok", data: { scope, items, nextCursor: page.next } };
         });
       },
@@ -820,28 +844,17 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             });
             providers = logs.map(providerDiagnostic);
           }
-          const search = toRead(searchDto(row, env.data, providers), row);
-          const { userId, visitorId } = search.identity;
-          // These IDs come from the exact search and are omitted for bots.
-          // Never attach a guest search to a later-linked account by inference.
-          const account = userId
-            ? await db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } })
-            : null;
           // The Users activity reader is scoped to this deployment's environment.
           const activityInCurrentEnvironment = env.data === dependencies.environment();
-          const guest = activityInCurrentEnvironment && !userId && visitorId
-            ? await db.visitor.findFirst({
-                where: eligibleGuestVisitorWhere(visitorId),
-                select: { id: true },
-              })
+          const search = toRead(searchDto(row, env.data, providers, activityInCurrentEnvironment), row);
+          const { userId } = search.identity;
+          const account = userId
+            ? await db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } })
             : null;
           const searcher: AdminSearchDetail["searcher"] = {
             name: account ? text(account.name, 160) : null,
             email: account ? text(account.email, 320) : null,
-            activity: activityInCurrentEnvironment
-              ? account ? { kind: "user", id: account.id }
-                : guest ? { kind: "guest", id: guest.id } : null
-              : null,
+            activity: search.identity.activity ?? null,
           };
           return {
             status: "ok",
@@ -882,7 +895,7 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             scope,
             items: page.page.flatMap(candidate => {
               const row = recordsById.get(candidate.id);
-              return row ? [handoffDto(row, scope.environment, candidate.searchHistoryId)] : [];
+              return row ? [handoffDto(row, scope.environment, candidate.searchHistoryId, scope.environment === dependencies.environment())] : [];
             }),
             nextCursor: page.next,
           } };
@@ -897,7 +910,7 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const row = await db.redirectLog.findFirst({ where: { id: parsedId.data, metadata: { path: ["environment"], equals: env.data } }, select: handoffSelect });
           if (!row) return { status: "not_found" };
           const matches = await db.$queryRaw<Array<{ searchHistoryId: string | null }>>(handoffEvidenceDetailSql(row.id, env.data));
-          return { status: "ok", data: handoffDto(row, env.data, matches[0]?.searchHistoryId ?? null) };
+          return { status: "ok", data: handoffDto(row, env.data, matches[0]?.searchHistoryId ?? null, env.data === dependencies.environment()) };
         });
       },
     },
