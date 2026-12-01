@@ -4,6 +4,7 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 import { createHash } from "node:crypto";
+import { withCacheDiagnosticStage } from "@/lib/search/diagnosticContext";
 test("failed required individual publication fails closed while optional legacy writes remain best effort", async () => {
   let attempts = 0; let partialWrite = false;
   const firstSnapshot = "00000000-0000-4000-8000-000000000001";
@@ -23,6 +24,7 @@ test("failed required individual publication fails closed while optional legacy 
       } },
     }) },
     "@/lib/search/cacheWriteGate": { runCacheWrite: (task: () => Promise<void>) => task() },
+    "@/lib/search/diagnosticContext": { withCacheDiagnosticStage },
     "@/lib/search/publishCohort": {}, "./publishHotelCohortAliases": {},
     "@/generated/prisma/client": { Prisma: { sql: () => ({}), join: () => ({}) } },
   };

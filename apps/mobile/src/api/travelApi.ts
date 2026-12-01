@@ -13,7 +13,7 @@ import type { ContractResult, TravelSearchResponse } from "../../../../src/lib/t
 import type { FlightDetailsResponse } from "../../../../src/lib/flights/flightDetailsContract";
 import { parseMobileExploreCatalogue, type MobileExploreCatalogue } from "./exploreCatalogueContract";
 import { logFlightSearchCheckpoint } from "../features/search/flightSearchDiagnostics";
-import { createSearchDiagnostics } from "../../../../src/shared/search/diagnostics";
+import { createSearchDiagnostics, measureSearchPreparation } from "../../../../src/shared/search/diagnostics";
 import { visitorIdentity } from "../features/privacy/visitorIdentity";
 import type { JourneyEvent, JourneyEventResponse } from "../features/privacy/journeyEventCoordinator";
 import { rememberJourneyResponseContext } from "../features/privacy/journeyResponseContext";
@@ -200,7 +200,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const base = getApiBaseUrl(Platform.OS, __DEV__);
   if (!base.ok) { trace("terminal", { category: "configuration" }); throw new TravelApiError(base.message, 0, "configuration"); }
   const startingEpoch = accountEpoch;
-  const session = options.session ?? await readSession().catch(() => null);
+  const session = options.session ?? await measureSearchPreparation(trace, "session", () => readSession()).catch(() => null);
   const ordinarySession = session?.recovery ? null : session;
   const actor = ordinarySession?.user?.id ?? null;
   if (observedSessionToken === undefined) observedSessionToken = ordinarySession?.token ?? null;
@@ -218,7 +218,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const accountActivity = options.accountActivity;
   const prepareAccountActivity = Boolean(accountActivity && accountOwned && actor && startingEpoch === epoch
     && ordinarySession?.token === observedSessionToken && visitorIdentity.trackingContext() === accountActivity.context);
-  const visitorHeaders = await visitorIdentity.headers(path, ordinarySession, prepareAccountActivity).catch(() => ({}));
+  const visitorHeaders = await measureSearchPreparation(trace, "visitor-headers", () => visitorIdentity.headers(path, ordinarySession, prepareAccountActivity)).catch(() => ({}));
   const requestVisitorContext = "x-kt-visitor" in visitorHeaders ? visitorIdentity.trackingContext() : null;
   const confirmedAccountActivity = accountActivity && prepareAccountActivity && epoch === accountEpoch && requestVisitorContext === accountActivity.context
     ? accountActivity.eventId : undefined;
