@@ -42,12 +42,16 @@ async function requestJson<T>(path: string, parser: (value: unknown) => ApiResul
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const response = await fetcher(`${baseUrl.baseUrl}${path}`, { method: "GET", signal: controller.signal, headers: { Accept: "application/json", ...previewSoftwareHeaders(path, baseUrl.baseUrl) } });
+    // Some native transports/body readers can resolve after AbortSignal fires.
+    // A completed abort must retain timeout ownership over those late results.
+    if (controller.signal.aborted) throw new Error("Bootstrap request aborted.");
     if (!response.ok) { report("http", response.status); return { ok: false, error: { code: "http", message: SAFE_ERROR_MESSAGE } }; }
     let json: unknown;
     try { json = await response.json(); } catch {
       const code = controller.signal.aborted ? "timeout" : "parse";
       report(code); return { ok: false, error: { code, message: SAFE_ERROR_MESSAGE } };
     }
+    if (controller.signal.aborted) throw new Error("Bootstrap request aborted.");
     const result = parser(json);
     report(result.ok ? "success" : result.error.code);
     return result;

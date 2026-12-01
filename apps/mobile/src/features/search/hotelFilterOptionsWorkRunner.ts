@@ -1,6 +1,13 @@
 import type { HotelFilterOptions, HotelFilterOptionsWork } from "./hotelFilters";
 
 export type HotelWorkScheduler = (callback: () => void) => () => void;
+export type HotelWorkObservation = Readonly<{
+  phase: "started" | "scheduled" | "executed" | "progress" | "terminal";
+  outcome: "complete" | "cancelled" | "failed" | null;
+  slices: number; units: number; callbackPending: boolean;
+  maximumSliceMs: number | null; computationMs: number | null;
+  schedulerWaitMs: number | null; maximumSchedulerWaitMs: number | null; timingValid: boolean | null;
+}>;
 export type HotelWorkMetrics = { slices: number; units: number; maximumSliceMs: number | null; computationMs: number | null };
 
 /** A timer turn yields to the host; promises/setImmediate are deliberately not used. */
@@ -15,6 +22,7 @@ export function runHotelFilterOptionsWork(input: {
   isCurrent: () => boolean;
   onComplete: (value: HotelFilterOptions, metrics: HotelWorkMetrics) => void;
   onError: () => void;
+  observe?: (snapshot: HotelWorkObservation) => void;
   schedule?: HotelWorkScheduler;
   now?: () => number;
 }) {
@@ -37,7 +45,30 @@ export function runHotelFilterOptionsWork(input: {
     catch { /* Work caps still guarantee finite turns. */ }
     clockReliable = false; return null;
   };
-  function cancel() {
+  let queuedAt: number | null = null;
+  let schedulerWaitMs: number | null = null;
+  let maximumSchedulerWaitMs: number | null = null;
+  let terminal = false;
+  function observe(phase: HotelWorkObservation["phase"], outcome: HotelWorkObservation["outcome"] = null) {
+    // Fixed milestones bound each job to seven observations including its
+    // terminal. No inventory, owner references or identifiers leave this runner.
+    try { input.observe?.(Object.freeze({ phase, outcome, ...metrics,
+      maximumSliceMs: clockReliable ? metrics.maximumSliceMs : null,
+      computationMs: clockReliable ? metrics.computationMs : null,
+      schedulerWaitMs: clockReliable ? schedulerWaitMs : null,
+      maximumSchedulerWaitMs: clockReliable ? maximumSchedulerWaitMs : null,
+      timingValid: !clockReliable ? false : previousReading === null ? null : true,
+      callbackPending: cancelScheduled !== null })); }
+    catch { /* Diagnostics never control work or error handling. */ }
+  }
+  function finish(outcome: NonNullable<HotelWorkObservation["outcome"]>) {
+    if (terminal) return;
+    terminal = true;
+    observe("terminal", outcome);
+    release();
+  }
+  function cancel() { finish("cancelled"); }
+  function release() {
     cancelled = true;
     const scheduled = cancelScheduled; cancelScheduled = null;
     const owned = work; work = null;
@@ -47,14 +78,27 @@ export function runHotelFilterOptionsWork(input: {
     try { owned?.dispose(); } catch { /* Never throw from lifecycle cleanup. */ }
   }
   function current() { try { return !cancelled && input.isCurrent(); } catch { return false; } }
-  function enqueue() { cancelScheduled = schedule(tick); }
+  function enqueue() {
+    // No extra clock read when diagnostics are absent. The queue interval ends
+    // at the existing slice-start reading, before calculation begins.
+    queuedAt = input.observe ? now() : null;
+    cancelScheduled = schedule(tick);
+    if (metrics.slices === 0) observe("scheduled");
+  }
   function tick() {
     cancelScheduled = null;
     try {
       if (!current() || !work) { cancel(); return; }
       const started = now();
+      if (input.observe && clockReliable && queuedAt !== null && started !== null) {
+        const waited = started - queuedAt;
+        schedulerWaitMs = (schedulerWaitMs ?? 0) + waited;
+        maximumSchedulerWaitMs = Math.max(maximumSchedulerWaitMs ?? 0, waited);
+      }
+      queuedAt = null;
       let last = started;
       metrics.slices++;
+      if (metrics.slices === 1) observe("executed");
       let value: HotelFilterOptions | undefined;
       // Work-unit cap guarantees a finite turn even if a clock is unavailable,
       // frozen or moves backwards. One string operation is not a real-time bound.
@@ -73,17 +117,19 @@ export function runHotelFilterOptionsWork(input: {
         metrics.maximumSliceMs = Math.max(metrics.maximumSliceMs ?? 0, elapsed); metrics.computationMs = (metrics.computationMs ?? 0) + elapsed;
       } else { metrics.maximumSliceMs = null; metrics.computationMs = null; }
       if (!current()) { cancel(); return; }
+      if ([8, 64, 256].includes(metrics.slices)) observe("progress");
       if (value) {
-        cancel();
+        finish("complete");
         input.onComplete(value, { ...metrics });
       } else enqueue();
     } catch {
       const report = current();
-      cancel();
+      finish("failed");
       if (report) input.onError();
     }
   }
+  observe("started");
   try { if (current()) enqueue(); else cancel(); }
-  catch { const report = current(); cancel(); if (report) input.onError(); }
+  catch { const report = current(); finish("failed"); if (report) input.onError(); }
   return cancel;
 }

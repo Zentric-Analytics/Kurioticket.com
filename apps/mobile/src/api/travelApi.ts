@@ -497,7 +497,9 @@ export const travelApi = {
   searchPackages: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<PackageSearchResponse>("/api/packages/search", { method: "POST", body: JSON.stringify(body) }, options),
   trips: (status?: "upcoming" | "past" | "cancelled") => request<{ trips: MobileTrip[]; summary: Record<string, number> }>(`/api/mobile/v1/trips${status ? `?status=${status}` : ""}`),
   flightStatus: (tripId: string) => request<MobileFlightStatus>(`/api/mobile/v1/trips/${encodeURIComponent(tripId)}/flight-status`),
-  profile: () => request<{ profile: MobileProfile | null; user: { id: string; email: string; name?: string | null } }>("/api/mobile/v1/profile"),
+  hotelWorkProbeAccess: (session: StoredSession, signal: AbortSignal) => request<{ data: { allowed: true; version: 1; fixtureCounts: [3710, 10204]; maximumRunMs: 60000 } }>(
+    "/api/mobile/v1/diagnostics/hotel-work", {}, { session, expectedUserId: session.user.id, signal, timeoutMs: 8000 }),
+  profile: () => request<{ profile: MobileProfile | null; user: { id: string; email: string; name?: string | null; role?: string } }>("/api/mobile/v1/profile"),
   securityOverview: () => request<{ overview: SecurityOverview }>("/api/mobile/v1/security/overview"),
   passkeys: () => request<{passkeys:MobilePasskey[]}>("/api/mobile/v1/security/passkeys"),
   passkeyReauth: (body:{action?:"send-email-code"|"verify";purpose:"setup"|"removal";code?:string;password?:string}) => request<{ok?:true;method:string;purpose:string;reauthToken?:string;expiresAt?:string}>("/api/mobile/v1/security/passkeys/reauth",{method:"POST",body:JSON.stringify(body)}),

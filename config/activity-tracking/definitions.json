@@ -546,6 +546,18 @@
     },
     "apps/mobile/src/features/search/HotelResultsQuickFilterSheet.tsx#41dbc33853088097": {
       "exclusion": "Delegates the applied-group reset to the existing hotel results clear handler. This child emits no independent navigation, supplier request, or additional behavioral event."
+    },
+    "apps/mobile/src/features/search/HotelWorkProbe.tsx#b816b3df89481c3d": {
+      "exclusion": "Private staging ADMIN diagnostic runs 3710 fixed synthetic offers locally after fresh authorization. It is not a customer search or employee behavioral event; only bounded technical work observations are emitted."
+    },
+    "apps/mobile/src/features/search/HotelWorkProbe.tsx#2283863b5d558f08": {
+      "exclusion": "Private staging ADMIN diagnostic runs 10204 fixed synthetic offers locally after fresh authorization. It is not a customer search or employee behavioral event; only bounded technical work observations are emitted."
+    },
+    "apps/mobile/src/features/search/HotelWorkProbe.tsx#57eacb67add017b3": {
+      "exclusion": "Private staging ADMIN diagnostic replaces fixed synthetic inventory locally after fresh authorization. This exercises work ownership without customer navigation, supplier requests or employee behavioral monitoring."
+    },
+    "apps/mobile/src/features/search/HotelWorkProbe.tsx#62014decfa92d17e": {
+      "exclusion": "Cancels the private local synthetic work probe and its watchdog. This performs no customer navigation, supplier operation or independent behavioral recording; bounded technical cancellation diagnostics remain separate."
     }
   },
   "routeExclusions": {
