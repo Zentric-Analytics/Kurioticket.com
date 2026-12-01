@@ -80,7 +80,7 @@ function WorkspaceSidebar({ pathname, role }: { pathname: string; role: AdminRol
                     </button> : null}
                   </div>
                   {hasChildren ? <div id="admin-handoff-subsections" hidden={!expanded} className="relative ml-5 border-l border-[#94A3B8] pl-2 pt-1">
-                    {link.children?.map(child => {
+                    {expanded && link.children?.map(child => {
                       const current = isAdminWorkspaceSectionActive(pathname, child.href, searchParams);
                       return <Link key={child.href} href={child.href} aria-current={current ? "page" : undefined}
                         className={"relative block min-w-0 rounded-md px-2 py-2 text-[13px] font-medium leading-5 before:absolute before:-left-2 before:top-1/2 before:w-2 before:border-t before:border-[#94A3B8] focus-visible:outline-2 focus-visible:outline-[#004BB8] " +

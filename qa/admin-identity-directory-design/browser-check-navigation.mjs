@@ -256,10 +256,19 @@ try {
     await checkHeader("Search Activity");
     await checkSidebar("Search Activity", searchSections, selected);
   }
-  await page.getByRole("button", { name: "Collapse Provider Handoffs", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Unlinked Handoffs", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Expand Provider Handoffs", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Unlinked Handoffs", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Admin navigation QA — redirects/[id]", exact: true })).toHaveAttribute("data-qa-hydrated", "true");
+  const handoffDisclosure = searchSidebar.getByRole("button", { name: "Collapse Provider Handoffs", exact: true });
+  const nestedHandoff = searchSidebar.getByRole("link", { name: "Unlinked Handoffs", exact: true });
+  await expect(handoffDisclosure).toHaveAttribute("aria-expanded", "true");
+  await handoffDisclosure.click();
+  const collapsedDisclosure = searchSidebar.getByRole("button", { name: "Expand Provider Handoffs", exact: true });
+  await expect(collapsedDisclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(searchSidebar.locator("#admin-handoff-subsections")).toBeHidden();
+  await expect(nestedHandoff).toHaveCount(0);
+  await collapsedDisclosure.click();
+  await expect(handoffDisclosure).toHaveAttribute("aria-expanded", "true");
+  await expect(nestedHandoff).toBeVisible();
+  await expect(nestedHandoff).toHaveAttribute("aria-current", "page");
   await screenshot("search-activity-handoffs-navbar-1280");
   checks.push("Search Activity retains subsection order and highlights handoff details and both attribution URLs across reloads");
 
