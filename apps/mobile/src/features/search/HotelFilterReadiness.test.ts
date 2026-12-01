@@ -133,6 +133,14 @@ test("sort remains available independently of pending hotel facets", async () =>
   await value.press(topRated); await value.press(value.button("Apply")); assert.equal(value.sort(), "topRated");
 }));
 
+test("an unapplied sort choice survives facet completion, progressive options and unrelated FX generations", async () => mounted("sort", async value => {
+  const topRated = [...value.document.querySelectorAll("button")].find(node => node.textContent?.startsWith("Top rated")); assert.ok(topRated);
+  await value.press(topRated);
+  await value.render({ options: options(), generation: {} });
+  await value.render({ options: options(), generation: {}, displayCurrency: "EUR", rates: { USD: 1, EUR: 0.5 } });
+  await value.press(value.button("Apply")); assert.equal(value.sort(), "topRated");
+}));
+
 test("price-filtered inventory uses current evaluation without waiting for facet bounds", () => {
   const hotels = hotelWorkFixture(8), filters = { ...filtersModel.emptyHotelFilters(), minimumPrice: 500, maximumPrice: 510 };
   const first = filtersModel.filterHotels(hotels, filters, { price: { valueForResult: filtersModel.createHotelPriceEvaluator({ USD: 1, EUR: 0.8 }) } });

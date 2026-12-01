@@ -18,10 +18,14 @@ const quickFilterTitle=(kind:HotelResultsQuickFilterKind)=>kind==="sort"?"Sort":
 
 export function HotelResultsQuickFilterSheet(props:Props){
  const {theme}=useAppTheme();
- // Reset draft ownership before committing a different options/FX generation.
- const [owner,setOwner]=useState({options:props.options,rates:props.rates,filters:props.filters,kind:props.kind,currency:props.displayCurrency,generation:props.generation,revision:0});
- if(owner.options!==props.options||owner.rates!==props.rates||owner.filters!==props.filters||owner.kind!==props.kind||owner.currency!==props.displayCurrency||owner.generation!==props.generation)
-  setOwner({options:props.options,rates:props.rates,filters:props.filters,kind:props.kind,currency:props.displayCurrency,generation:props.generation,revision:owner.revision+1});
+ // Sort choices are independent of facets/FX. Preserve that draft and avoid
+ // retaining an obsolete inventory generation just to identify the sort sheet.
+ const inputs=props.kind==="sort"
+  ?{options:null,rates:null,filters:null,kind:props.kind,currency:null,generation:null}
+  :{options:props.options,rates:props.rates,filters:props.filters,kind:props.kind,currency:props.displayCurrency,generation:props.generation};
+ const [owner,setOwner]=useState({...inputs,revision:0});
+ if(owner.options!==inputs.options||owner.rates!==inputs.rates||owner.filters!==inputs.filters||owner.kind!==inputs.kind||owner.currency!==inputs.currency||owner.generation!==inputs.generation)
+  setOwner({...inputs,revision:owner.revision+1});
  if(!props.options&&props.kind!=="sort"){
   const clear=()=>{if(props.onResetPending){props.onResetPending();return;}props.onChange(current=>{
    switch(props.kind){case "price":return {...current,minimumPrice:null,maximumPrice:null};case "stars":return {...current,starRatings:[]};case "facilities":return {...current,facilities:[]};case "roomTypes":return {...current,roomTypes:[]};default:return current;}
