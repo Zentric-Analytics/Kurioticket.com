@@ -101,7 +101,13 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />By Performance</);
     assert.match(overview, />Provider Handoffs</);
     assert.match(overview, /grid min-w-0 grid-cols-1 gap-y-2/);
-    assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2"/g) ?? []).length, 3);
+    assert.equal((overview.match(/class="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,13fr\)\]"/g) ?? []).length, 3);
+    const gutters = Array.from(overview.matchAll(/data-testid="overview-trend-axis-gutter"[^>]*style="width:(\d+)ch"/g), ([, width]) => width);
+    assert.deepEqual(gutters, ["2", "2", "2"]);
+    for (const heading of ["Platform trend", "Performance trend", "Handoff trend"]) {
+      assert.match(overview, new RegExp("<figcaption[^>]*>" + heading + "</figcaption>"));
+    }
+    assert.doesNotMatch(overview, /<figcaption[^>]*>Accumulated/);
     assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 3);
     assert.equal((overview.match(/data-trend-category=/g) ?? []).length, 11);
     assert.doesNotMatch(overview, /data-trend-label=|viewBox="0 0 12 80"/);
@@ -185,7 +191,10 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(zeroHandoffs, /aria-label="View provider handoffs: 0 recorded"/);
     assert.match(zeroHandoffs, /aria-label="View Provider Handoffs details"/);
     assert.doesNotMatch(zeroHandoffs, /data-donut-segment="Flights"/);
-    assert.match(zeroHandoffs, /data-trend-category="FLIGHT" data-trend-final="0"/);
+    assert.doesNotMatch(zeroHandoffs, /data-trend-category="(?:FLIGHT|HOTEL|CAR)"|data-trend-marker="(?:FLIGHT|HOTEL|CAR)"/);
+    assert.match(zeroHandoffs, /aria-label="Accumulated handoffs by product: Flights 0, Hotels 0, Cars 0; total 0"/);
+    assert.match(zeroHandoffs, /title="[^"]*Flights: 0[^"]*Hotels: 0[^"]*Cars: 0/);
+    assert.match(zeroHandoffs, /<figcaption[^>]*>Handoff trend<\/figcaption>/);
     const mismatched = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data, performance, handoffs, trends: { ...trends, environment: data.environment === "staging" ? "production" : "staging" } }));
     assert.doesNotMatch(mismatched, /data-testid="overview-cumulative-trend"/);
     assert.equal((mismatched.match(/Trend unavailable\./g) ?? []).length, 3);

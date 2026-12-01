@@ -569,7 +569,10 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
 
 test("Search Activity pairs three left-aligned donuts with compact cumulative lines and one handoff separator", () => {
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
-  assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2/g) ?? []).length, 3);
+  assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,13fr\)\]/g) ?? []).length, 3);
+  assert.match(platformSummary, /const trendAxisWidth = overviewTrendAxisWidth\(\[chartSegments, performanceSegments, handoffSegments\]\)/);
+  assert.equal((platformSummary.match(/axisWidth=\{trendAxisWidth\}/g) ?? []).length, 3);
+  for (const heading of ["Platform trend", "Performance trend", "Handoff trend"]) assert.ok(platformSummary.includes('heading="' + heading + '"'));
   for (const title of ["By Platform", "By Performance"]) {
     assert.match(platformSummary, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
   }
