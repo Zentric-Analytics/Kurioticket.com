@@ -101,18 +101,27 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
           {performance && <OverviewCumulativeTrend total={performance.total} segments={performanceSegments} trends={scopedTrends} series={scopedTrends?.performance ?? null} label="Accumulated search outcomes" />}
         </div>
         <hr className="border-0 border-t border-slate-200" />
-        <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2">
-          <div className="min-w-0">
-            <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
-            {handoffs ? (
-              <OverviewDonut total={handoffs.total} totalLabel="Recorded" legendPosition="below"
-                chartLink={{ href: handoffReturnHref({ from: window.from, to: window.to }), label: "View provider handoffs" }}
-                segments={handoffSegments} />
-            ) : (
-              <p role="status" className="mt-1 text-sm text-slate-600">Provider handoffs are unavailable.</p>
-            )}
+        <div className="min-w-0">
+          <div className="mb-0.5 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-slate-700">Provider Handoffs</h3>
+            <Link href={handoffReturnHref({ from: window.from, to: window.to })} prefetch={false}
+              className="focus-ring inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
+              aria-label="View Provider Handoffs details">
+              View details <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
           </div>
-          {handoffs && <OverviewCumulativeTrend total={handoffs.total} segments={handoffSegments} trends={scopedTrends} series={scopedTrends?.handoffs ?? null} label="Accumulated handoffs by product" />}
+          <div className="grid min-w-0 items-center gap-x-8 gap-y-2 lg:grid-cols-2">
+            <div className="min-w-0">
+              {handoffs ? (
+                <OverviewDonut total={handoffs.total} totalLabel="Recorded" legendPosition="below"
+                  chartLink={{ href: handoffReturnHref({ from: window.from, to: window.to }), label: "View provider handoffs" }}
+                  segments={handoffSegments} />
+              ) : (
+                <p role="status" className="mt-1 text-sm text-slate-600">Provider handoffs are unavailable.</p>
+              )}
+            </div>
+            {handoffs && <OverviewCumulativeTrend total={handoffs.total} segments={handoffSegments} trends={scopedTrends} series={scopedTrends?.handoffs ?? null} label="Accumulated handoffs by product" />}
+          </div>
         </div>
       </div>
     </section>
