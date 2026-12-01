@@ -1,10 +1,9 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { SearchDetailActivityPanel } from "@/components/admin/SearchDetailActivityPanel";
 import { countryCodeToCountryName } from "@/lib/geo/context";
-import Link from "next/link";
 import { ChevronDown } from "lucide-react";
-import { validActivityIdentity } from "@/lib/adminIdentityActivity";
 import { notFound } from "next/navigation";
+import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
 
 import { AdminPageShell } from "@/components/admin/AdminPageShell";
 import { SearchWorkspaceBackLink } from "@/components/admin/SearchWorkspaceBackLink";
@@ -68,8 +67,6 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
   const isBot = identityKind === "bot";
   const accountName = identityKind === "registered" ? search.searcher.name : null;
   const accountEmail = identityKind === "registered" ? search.searcher.email : null;
-  const activity = isBot ? null : search.searcher.activity;
-  const activityKind = activity?.kind === "user" ? "user" : "guest";
   const searcherName = isBot ? searchDetailCrawlerName(search.crawler?.name) : accountName || accountEmail;
   const countryCode = search.network?.countryCode;
   const country = countryCode ? (countryCodeToCountryName(countryCode) || countryCode) + " (" + countryCode + ")" : "Unavailable";
@@ -105,7 +102,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
       <section className="border-b border-[#E5E7EB] px-2 py-4">
         <h2 className="text-[14px] font-semibold text-[#111827]">Search information</h2>
         <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 md:grid-cols-3 lg:grid-cols-5">
-          <Field label="Platform" value={searchActivityPlatformLabel(search.applicationSource)} />
+          <Field label="Platform" value={searchActivityPlatformLabel(search.applicationSource, search.webPlatform)} />
           {isBot ? <Field label="Verification" value={searchDetailCrawlerEvidenceLabel(search.crawler?.evidence)} /> : null}
           {search.appVersion?<Field label="App version" value={search.appVersion}/>:null}
           {/* Product and locations are already identifiable in the Search overview headline. */}
@@ -122,7 +119,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
         </div>
         <div className="mt-4 border-t border-[#E5E7EB] pt-3">
           <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#6B7280]">Searched by</p>
-          <div className="mt-2 min-w-0 sm:flex sm:items-start sm:justify-between sm:gap-5">
+          <div className="mt-2 min-w-0 space-y-2">
             <div className="min-w-0">
               <p className="text-[13px] font-semibold text-[#111827]">{searchActivityIdentityLabels[identityKind]}</p>
               {searcherName ? (
@@ -132,12 +129,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
                 <p className="mt-0.5 break-words text-[12px] text-[#6B7280]">{accountEmail}</p>
               ) : null}
             </div>
-            {activity && validActivityIdentity(activityKind, activity.id) ? (
-              <Link href={"/admin/users/" + activityKind + "/" + encodeURIComponent(activity.id) + "/activity"}
-                className="focus-ring mt-2 inline-flex shrink-0 min-h-9 items-center text-[13px] font-medium text-[#004BB8] hover:underline sm:mt-0">
-                {activity.kind === "user" ? "View user details ↗" : activity.kind === "guest" ? "View guest activity" : "View recorded guest session"}
-              </Link>
-            ) : null}
+            {!isBot ? <AdminRecordedIdentity identity={search.identity} /> : null}
           </div>
         </div>
       </section>
@@ -219,9 +211,6 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
               value={diagnostic.correlation === "exact" ? "Exact provider telemetry" : "Legacy / general fallback"}
             />
             <Field label="Environment" value={search.environment} />
-            {search.identity.userId ? <Field label="User ID" value={search.identity.userId} /> : null}
-            {search.identity.visitorId ? <Field label="Visitor ID" value={search.identity.visitorId} /> : null}
-            {search.operationalSessionId ? <Field label="Operational session ID" value={search.operationalSessionId} /> : null}
             {providerReasonCodes.length ? <Field label="Provider reason codes" value={providerReasonCodes.join("; ")} /> : null}
             {diagnostic.providers.some(provider => Math.abs(Date.parse(provider.observedAt) - Date.parse(search.createdAt)) > 60_000) ? (
               <Field label="Provider observation times" value={diagnostic.providers.map(provider => provider.provider + ": " + formatViewerTimestamp(provider.observedAt, timeZone)).join("; ")} />

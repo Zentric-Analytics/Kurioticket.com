@@ -23,6 +23,7 @@ const searches: AdminSearchActivityRead[] = (["WEB", "IOS", "ANDROID", "BOT", un
             kind: applicationSource === "WEB" ? "registered" : applicationSource === "BOT" ? "bot" : "guest",
             userId: applicationSource === "WEB" ? "user_qa000" : null,
             visitorId: null,
+            ...(applicationSource === "WEB" ? { activity: { kind: "user" as const, id: "user_qa000" } } : {}),
         },
         product: "FLIGHT",
         origin: "LOS",

@@ -99,7 +99,14 @@ export async function POST(request: Request) {
   const botDenial = await bot?.reserve();
   if (botDenial) return botDenial;
   try {
-    const { results, status, warnings, providerStatuses, unsupported } = await withSearchDiagnosticContext("car", requestId, () => searchCars(search, { requestId, kayak: { trackId: operationalSession?.reference.id, requestId, clientIp: getKayakClientIp(request), userAgent: request.headers.get("user-agent") || undefined, signal: request.signal } }), undefined, request);
+    const reference = operationalSession?.reference;
+    const { results, status, warnings, providerStatuses, unsupported } = await withSearchDiagnosticContext("car", requestId, () => searchCars(search, {
+      requestId,
+      ...(reference?.nativePlatform ? {
+        nativeHandoffSearch: { requestId, sessionId: reference.id, environment: reference.environment },
+      } : {}),
+      kayak: { trackId: reference?.id, requestId, clientIp: getKayakClientIp(request), userAgent: request.headers.get("user-agent") || undefined, signal: request.signal },
+    }), undefined, request);
     const response = classifyCars(results, search, requestId, warnings);
     if (unsupported) {
       bot?.outcome("FAILED");

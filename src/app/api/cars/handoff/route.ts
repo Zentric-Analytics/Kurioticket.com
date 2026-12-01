@@ -3,8 +3,10 @@ import { NextResponse } from "next/server";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSameOriginRequest } from "@/lib/visitor-identity";
+import { readOperationalSearchSession } from "@/lib/operationalSearchSession";
 import type { NormalizedCarResult } from "@/lib/cars/types";
-import { getProviderResult } from "@/services/travel/providerResultCache";
+import { getProviderResult, getProviderResultWithContext } from "@/services/travel/providerResultCache";
+import type { NativeCarHandoffSearch } from "@/services/travel/carAggregator";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { handoffTrackingId } from "@/services/providerHandoffStore";
 import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
@@ -15,10 +17,13 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
 
   const origin = request.headers.get("origin");
-  if (!origin || !isSameOriginRequest(request)
-    || request.headers.get("sec-fetch-site") !== "same-origin"
-    || request.headers.has("authorization")) {
-    return NextResponse.json({ error: "Verified same-origin browser request required." }, { status: 403 });
+  const nativeSession = !origin ? readOperationalSearchSession(request) : null;
+  const native = Boolean(nativeSession?.nativePlatform);
+  const browser = Boolean(origin && isSameOriginRequest(request)
+    && request.headers.get("sec-fetch-site") === "same-origin"
+    && !request.headers.has("authorization") && !request.headers.has("x-mobile-platform"));
+  if (!browser && !native) {
+    return NextResponse.json({ error: "Verified handoff request required." }, { status: 403 });
   }
   // Bound amplification before touching the offer cache or recording a redirect.
   const ipLimit = checkRateLimit(`car-handoff:ip:${getClientIp(request)}`, 30, 60_000);
@@ -31,7 +36,7 @@ export async function POST(request: Request) {
     });
   }
   const body = await readBoundedJsonBody(request, 2048).catch(() => null) as {
-    resultId?: unknown; offerId?: unknown; sourcePage?: unknown; handoffId?: unknown; requestId?: unknown;
+    resultId?: unknown; offerId?: unknown; sourcePage?: unknown; handoffId?: unknown; requestId?: unknown; operationalRequestId?: unknown;
   } | null;
   if (!body || !handoffTrackingId(body.handoffId)
     || typeof body.resultId !== "string" || typeof body.offerId !== "string"
@@ -39,8 +44,21 @@ export async function POST(request: Request) {
     || body.resultId.length > 512 || body.offerId.length > 512) {
     return NextResponse.json({ error: "Invalid car offer." }, { status: 400 });
   }
+  const operationalRequestId = native ? handoffTrackingId(body.operationalRequestId) : undefined;
+  if (native && !operationalRequestId) {
+    return NextResponse.json({ error: "Verified native search reference required." }, { status: 403 });
+  }
   if (productionSandboxHost() && body.resultId.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
-  const car = await getProviderResult<NormalizedCarResult>("car", body.resultId);
+  const cached = native ? await getProviderResultWithContext<NormalizedCarResult>("car", body.resultId) : null;
+  if (native) {
+    const context = cached?.searchContext as { nativeHandoffSearch?: Partial<NativeCarHandoffSearch> } | null | undefined;
+    const provenance = context?.nativeHandoffSearch;
+    if (!provenance || provenance.requestId !== operationalRequestId || provenance.sessionId !== nativeSession?.id
+      || provenance.environment !== nativeSession?.environment) {
+      return NextResponse.json({ error: "Car search provenance unavailable." }, { status: 409 });
+    }
+  }
+  const car = native ? cached?.result : await getProviderResult<NormalizedCarResult>("car", body.resultId);
   if (!car || car.id !== body.resultId || !Array.isArray(car.offers)) {
     return NextResponse.json({ error: "Car offer no longer available." }, { status: 410 });
   }
@@ -69,10 +87,12 @@ export async function POST(request: Request) {
     price: offer.totalPrice,
     currency: offer.currency,
     destinationUrl: destination.href,
-    sourcePage: typeof body.sourcePage === "string" ? body.sourcePage : undefined,
+    sourcePage: native ? "/car-results" : typeof body.sourcePage === "string" ? body.sourcePage : undefined,
     resultId: car.id,
-    ...(handoffTrackingId(body.requestId) ? { requestId: handoffTrackingId(body.requestId) } : {}),
+    ...(!native || handoffTrackingId(body.requestId) === operationalRequestId ? { requestId: handoffTrackingId(body.requestId) } : {}),
+    ...(operationalRequestId ? { operationalRequestId } : {}),
     ...(handoffTrackingId(body.handoffId) ? { handoffId: handoffTrackingId(body.handoffId) } : {}),
   });
+  if (native) return NextResponse.json({ accepted: true }, { headers: { "Cache-Control": "no-store" } });
   return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 }

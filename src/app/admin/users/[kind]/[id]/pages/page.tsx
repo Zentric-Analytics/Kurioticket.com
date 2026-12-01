@@ -12,6 +12,7 @@ import { loadAdminIdentityActivity } from "@/services/adminIdentityActivityServi
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminPageHistoryFilters } from "@/components/admin/AdminPageHistoryFilters";
 import { PageViewRecords } from "@/components/admin/PageViewRecords";
+import { AdminIdentityReference, customerActivityHref } from "@/components/admin/AdminIdentityReference";
 
 export const metadata = { title: "Admin Pages Visited History" };
 type Props = { params: Promise<{ kind: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -50,7 +51,8 @@ async function AdminPagesHistoryPage({ params, searchParams }: Props) {
     <section aria-label="Full pages visited history" className="min-w-0 space-y-4 rounded-xl border border-[#E2E8F0] bg-white p-3 sm:p-5">
       <header className="min-w-0">
         <h1 className="text-[19px] font-semibold">Pages Visited History</h1>
-        <p className="mt-1 break-words text-[12px] text-[#64748B]">{data.title} · {data.email ? data.email + " · " : ""}{id} · Recorded page and screen visits · {formatAdminTimeZoneLabel(timeZone)}</p>
+        <p className="mt-1 break-words text-[12px] text-[#64748B]">{data.title} · {data.email ? data.email + " · " : ""}Recorded page and screen visits · {formatAdminTimeZoneLabel(timeZone)}</p>
+        <div className="mt-1"><AdminIdentityReference kind={kind} id={id} href={directoryReturn ? customerActivityHref({ kind, id }) : null} /></div>
       </header>
       <AdminPageHistoryFilters timeZone={timeZone} key={pageHistoryFiltersKey(query, timeZone)} path={path} query={query} returnHref={backHref}/>
       {query.page > totalPages ? <AdminEmptyState title="No records on this page" message="Go to the first page to review the available history." action={<Link className={linkClass} href={url(1)}>First page</Link>}/> :

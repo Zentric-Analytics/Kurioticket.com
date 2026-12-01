@@ -4,7 +4,7 @@ import { CarFront, ChevronRight, IdCard, Info, MapPin, ShieldCheck, Wallet, X } 
 import { journeyEvents } from "../privacy/journeyEvents";
 import { SvgUri } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import type { CarResult } from "../../api/travelApi";
+import { travelApi, type CarResult } from "../../api/travelApi";
 import type { SearchPlan } from "../flow/travelSearchModel";
 import { CarPriceAlertSnackbar, NativeCarPriceAlert, type CarPriceAlertFeedback } from "./NativeCarPriceAlert";
 import { useAppTheme } from "../../theme/AppTheme";
@@ -100,11 +100,12 @@ export function NativeCarResultOfferPicker({
 
   // Keep Rate details mounted while the provider browser is presented.
   // Dismissing the sheet here returns users to Cars results when Safari closes.
-  const continueRateDeal = (offerId: string, providerName: string, url: string) => {
+  const continueRateDeal = (offerId: string, url: string) => {
     if (dealOpeningRef.current) return;
-    // This records the actual provider selection, not a rate-details preview.
-    // The shared coordinator enforces consent, search ownership and deduplication.
-    journeyEvents.offerSelected(journeyRequestId ?? undefined, `car:${result.id}:${offerId}`, providerName, "/car-results");
+    const requestId = journeyRequestId ?? undefined;
+    void travelApi.recordCarHandoff(result.id, offerId, {
+      handoff: journeyEvents.prepareHandoff(requestId), operationalRequestId: requestId,
+    }).catch(() => undefined);
     void openProviderInApp(url);
   };
   const choices = nativeCarResultDealChoices(result);
@@ -167,7 +168,7 @@ export function NativeCarResultOfferPicker({
             accessibilityLabel={"View deal from " + providerName}
             accessibilityState={{ disabled: !bookingUrl }}
             disabled={!bookingUrl}
-            onPress={bookingUrl ? () => continueRateDeal(offer.id, providerName, bookingUrl) : undefined}
+            onPress={bookingUrl ? () => continueRateDeal(offer.id, bookingUrl) : undefined}
             style={styles.action}
           >
             <Text style={[styles.link, { color: actionColor }]}>View deal</Text>
@@ -253,7 +254,7 @@ export function NativeCarResultOfferPicker({
               accessibilityLabel={selectedChoice ? "View deal from " + selectedChoice.providerName : "View deal"}
               accessibilityState={{ disabled: !selectedRateBookingUrl }}
               disabled={!selectedRateBookingUrl}
-              onPress={selectedRateBookingUrl && selectedChoice ? () => continueRateDeal(selectedChoice.offer.id, selectedChoice.providerName, selectedRateBookingUrl) : undefined}
+              onPress={selectedRateBookingUrl && selectedChoice ? () => continueRateDeal(selectedChoice.offer.id, selectedRateBookingUrl) : undefined}
               style={({ pressed }) => [
                 styles.sheetViewDeal,
                 !selectedRateBookingUrl && styles.sheetViewDealDisabled,

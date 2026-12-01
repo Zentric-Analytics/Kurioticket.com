@@ -109,7 +109,10 @@ export async function POST(request: Request) {
   if (state?.operationalBinding && operationalHotelSnapshotId !== snapshot) {
     return NextResponse.json({ error: "This hotel search expired. Search again." }, { status: 400 });
   }
-  const recordedSearch = () => ({ ...search, ...searchNetworkObservation(request), ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}), ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}) });
+  const recordedSearch = (userId: string | null) => ({ ...search, ...searchNetworkObservation(request),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+    ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId, operationalHotelSnapshotOwner: userId ? "registered" : "guest" } : {}),
+  });
   try {
     const outcome = await withSearchDiagnosticContext("hotel", trackId, () => searchHotelBatch(search,{clientIp:getKayakClientIp(request),userAgent:request.headers.get("user-agent")??undefined,trackId,requestId:trackId,signal:request.signal},snapshot,state?.checkpoint,{defer:process.env.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" ? after : undefined}),request.headers.get("x-search-request-id")??undefined,request);
     if (!outcome.supported) {
@@ -118,7 +121,7 @@ export async function POST(request: Request) {
         await Promise.all([
           logSearchHistory({ ...application, userId, visitorId, requestId: trackId, progressive: true, type: "HOTEL", destination: search.destination,
             checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
-            query: { ...recordedSearch(), hotelResultAccounting: countHotelInventory([]) }, resultCount: 0, latencyMs: Date.now() - startedAt, status: "FAILED" }),
+            query: { ...recordedSearch(userId), hotelResultAccounting: countHotelInventory([]) }, resultCount: 0, latencyMs: Date.now() - startedAt, status: "FAILED" }),
           ...(visitorId ? [trackAnalyticsEvent({ ...application, userId, visitorId, type: "SEARCH",
             name: "hotel_search", metadata: { destination: search.destination, resultCount: 0, progressive: true, unsupported: true, trackId } })] : []),
           logProviderCall({ provider: "KAYAK sandbox", service: "hotel-search", status: "DISABLED",
@@ -134,7 +137,10 @@ export async function POST(request: Request) {
     if (!continued && operationalSession?.reference.environment === "staging" &&
         (returnedKayakHotelSnapshot(cumulative) === snapshot || (!cumulative.length && batch.checkpoint))) {
       const owner = await resolveSearchIdentity();
-      if (await rememberHotelOperationalBinding(snapshot, trackId, operationalSession.reference, owner.userId)) operationalHotelSnapshotId = snapshot;
+      const bound = await rememberHotelOperationalBinding(snapshot, trackId, operationalSession.reference, owner.userId);
+      // A single batch needs no continuation authorization. It can preserve
+      // the durable snapshot even when the temporary cache is unavailable.
+      if (bound || !batch.checkpoint) operationalHotelSnapshotId = snapshot;
     }
     const classified = classifyHotels(results.map(toPublicHotel), [], trackId);
     // Match the canonical classifier's inventory admission rule for all pages.
@@ -153,7 +159,7 @@ export async function POST(request: Request) {
       await logSearchHistory({ ...application, userId, visitorId, requestId: trackId, progressive: true,
         completed: nextCursor === null, type: "HOTEL", destination: search.destination,
         checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
-        query: { ...recordedSearch(), hotelResultAccounting }, resultCount: returnedCumulative.length, latencyMs: Date.now() - startedAt,
+        query: { ...recordedSearch(userId), hotelResultAccounting }, resultCount: returnedCumulative.length, latencyMs: Date.now() - startedAt,
         status: nextCursor ? "PARTIAL" : "SUCCESS" });
       if (!nextCursor) {
         await Promise.all([
@@ -174,7 +180,7 @@ export async function POST(request: Request) {
       await Promise.all([
         logSearchHistory({ ...application, userId, visitorId, requestId: trackId, progressive: true, type: "HOTEL", destination: search.destination,
           checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
-          query: { ...recordedSearch(), hotelResultAccounting: countHotelInventory([]) }, resultCount: 0, latencyMs: Date.now() - startedAt, status: "FAILED" }),
+          query: { ...recordedSearch(userId), hotelResultAccounting: countHotelInventory([]) }, resultCount: 0, latencyMs: Date.now() - startedAt, status: "FAILED" }),
         ...(visitorId ? [trackAnalyticsEvent({ ...application, userId, visitorId, type: "SEARCH",
           name: "hotel_search", metadata: { destination: search.destination, resultCount: 0, progressive: true, failed: true, trackId } })] : []),
         logProviderCall({ provider: "KAYAK sandbox", service: "hotel-search",

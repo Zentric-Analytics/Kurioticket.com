@@ -420,7 +420,9 @@ function HotelDetail({
   });
 
   const viewRelatedHotel = (item: NativeRelatedHotel) => {
-    journeyEvents.offerSelected(journeyRequestId, `hotel:${item.result.id}`, item.result.provider, "/hotel-details");
+    if (!hasDisplayOnlyInventory(item.result)) {
+      journeyEvents.workflowDecision("RESULT_DETAILS_OPENED", journeyRequestId, "/hotel-details", { offerId: item.result.id });
+    }
     const snapshot = item.displayPrices;
     const consistentContext =
       snapshot?.nightly?.currency &&
@@ -476,7 +478,6 @@ function HotelDetail({
     if (dealsOpeningRef.current.has(rateId)) return;
     const selected = rateRows.find(row => row.id === rateId && row.actionable);
     if (!selected) return;
-    journeyEvents.offerSelected(journeyRequestId, `rate:${result.id}:${selected.offerId}`, selected.providerName, "/hotel-details");
     closeRateInfo();
     dealsOpeningRef.current.add(rateId);
     try {

@@ -200,7 +200,7 @@ test("Visitor Journeys sidebar destination is absent but historic journeys and i
   const details = readFileSync("src/app/admin/journeys/[id]/page.tsx", "utf8");
   const scoped = readFileSync("src/app/admin/users/[kind]/[id]/journeys/page.tsx", "utf8");
   assert.match(activity, /View Journey History/);
-  assert.match(scoped, /adminJourneys\.list/);
+  assert.match(scoped, /adminJourneys\.listSearchJourneys/);
   assert.match(details, /adminJourneys\.detail/);
 });
 

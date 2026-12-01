@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AdminIdentityReference } from "./AdminIdentityReference";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Monitor, Smartphone, TabletSmartphone, UsersRound } from "lucide-react";
@@ -262,13 +263,13 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
         <table className="w-full min-w-0 table-fixed text-left text-[13px]">
           <thead className="border-b border-[#E2E8F0] text-[11px] font-medium text-[#64748B]">
             <tr>
-              <th className="w-[23%] px-3 py-3 font-medium">IDENTITY</th>
+              <th className="w-[20%] px-3 py-3 font-medium">IDENTITY</th>
               <th className="w-[9%] px-3 py-3 font-medium">TYPE</th>
               <th className="w-[16%] px-3 py-3 font-medium">PLATFORMS</th>
               <th className="w-[16%] px-3 py-3 font-medium">LOCATION</th>
               <th className="w-[15%] px-3 py-3 font-medium">LAST SEEN</th>
               <th className="w-[12%] px-3 py-3 font-medium">STATUS</th>
-              <th className="w-[9%] px-3 py-3 font-medium">ACTIVITY</th>
+              <th className="w-[12%] px-3 py-3 font-medium">ACTIVITY</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E2E8F0]">
@@ -281,6 +282,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
               <td data-label="Identity" className="break-words px-3 py-3">
                 <p className="font-medium text-[#0F172A]">{row.name}</p>
                 {row.email ? <p className="mt-0.5 break-all text-[11px] text-[#64748B]">{row.email}</p> : null}
+                {row.kind === "guest" ? <p className="mt-0.5 text-[11px] text-[#64748B]">Guest ID unavailable in live roster</p> : null}
               </td>
               <td data-label="Type" className="px-3 py-3 text-[#475569]">
                 {row.kind === "guest" ? "Guest" : roleNames[row.role ?? "USER"]}
@@ -305,7 +307,8 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
                 </span>
               </td>
               <td data-label="Activity" className="px-3 py-3">
-                {activityHref ? <Link prefetch={row.kind === "guest" ? false : undefined} href={activityHref}
+                {row.kind === "registered" ? <AdminIdentityReference kind="user" id={row.id} href={activityHref} />
+                  : activityHref ? <Link prefetch={false} href={activityHref}
                   className="focus-ring font-medium text-[#004BB8] hover:underline">View activity</Link>
                   : <span className="text-[11px] text-[#64748B]">Not linked</span>}
               </td>

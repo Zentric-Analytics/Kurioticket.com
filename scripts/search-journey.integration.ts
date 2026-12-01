@@ -18,6 +18,7 @@ import { prepareOperationalSearchSession, operationalSessionMetadata, operationa
 import { getPublicEnvironment } from "../src/lib/stagingSafety";
 import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
 import { createHotelOperationalBindingStore } from "../src/services/travel/hotelOperationalBinding";
+import { resolveRecordedHotelSnapshotRequest } from "../src/services/travel/hotelHandoffSnapshotEvidence";
 
 // This suite creates its own disposable database and refuses every remote target.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -850,7 +851,8 @@ test("server-owned hotel bindings recover missing references without Analytics, 
       assert.ok(prepared && otherSession);
       const requestId = randomUUID(), snapshot = randomUUID(), unrelatedId = randomUUID();
       const resultId = "kayak-sandbox:" + snapshot + ":210:2";
-      const query = { ...operationalSessionMetadata(prepared.reference), operationalHotelSnapshotId: snapshot };
+      const query = { ...operationalSessionMetadata(prepared.reference), operationalHotelSnapshotId: snapshot,
+        operationalHotelSnapshotOwner: userId ? "registered" : "guest" };
       assert.equal(await bindings.remember(snapshot, requestId, prepared.reference, userId), true);
       assert.equal(await bindings.remember(snapshot, unrelatedId, prepared.reference, userId), false);
       // A different search with identical owner/session/product is not evidence.
@@ -871,6 +873,8 @@ test("server-owned hotel bindings recover missing references without Analytics, 
           event: async () => { assert.fail("no optional analytics"); },
           journey: async () => { assert.fail("no optional journey"); return null; },
           hotelBinding: bindings.resolve,
+          hotelSnapshotSearch: (snapshot, session, ownerId, visitorId) =>
+            resolveRecordedHotelSnapshotRequest(snapshot, session, ownerId, visitorId, db),
         });
         assert.ok(receiptId, "valid provider handoff remains independently recorded");
         return db.redirectLog.findUniqueOrThrow({ where: { id: receiptId } });
@@ -906,16 +910,68 @@ test("server-owned hotel bindings recover missing references without Analytics, 
       assert.equal(await readLink(wrongSnapshot.id), null);
       const binding = await db.providerResultCache.findFirstOrThrow({ where: { vertical: "hotel-operational-binding-v1", resultId: "staging:" + snapshot } });
       await db.providerResultCache.update({ where: { cacheKey: binding.cacheKey }, data: { expiresAt: new Date(Date.now() - 1000) } });
-      const expired = await post({ ...input, handoffId: randomUUID() }, userId, prepared.credential);
-      assert.equal(await readLink(expired.id), null);
+      const cacheUnavailable = await post({ ...input, handoffId: randomUUID() }, userId, prepared.credential);
+      assert.equal((cacheUnavailable.metadata as Record<string, unknown>).operationalRequestId, requestId,
+        "a valid signed session and verified history can replace a missing temporary cache entry");
+      assert.equal(await readLink(cacheUnavailable.id), history.id);
       assert.equal(await readLink(receipt.id), history.id, "previously verified history does not depend on retained cache");
       assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: history.id } }), 0);
-      assert.equal(await db.journeyEvent.count({ where: { redirectLogId: { in: [receipt.id, noClientReference.id, expired.id] } } }), 0);
+      assert.equal(await db.journeyEvent.count({ where: { redirectLogId: { in: [receipt.id, noClientReference.id, cacheUnavailable.id] } } }), 0);
     }
   } finally {
     if (previousSecret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = previousSecret;
     if (previousMode === undefined) delete process.env.TRAVEL_PROVIDER_MODE; else process.env.TRAVEL_PROVIDER_MODE = previousMode;
   }
+});
+
+test("a missing-request hotel handoff resolves only by one durable snapshot in the original signed guest session", async () => {
+  // Synthetic equivalent of the Paris search and Cambridge sandbox handoff.
+  // Neither the search destination nor the handoff address is correlation evidence.
+  const snapshot = randomUUID();
+  const requestId = randomUUID();
+  const session = randomUUID();
+  const started = Date.parse("2026-11-30T16:10:00Z");
+  const handoffAt = new Date("2026-11-30T16:17:08.630Z");
+  const searchAt = new Date(handoffAt.getTime() + 1000); // delayed history write
+  const context = { environment: "staging", operationalHotelSnapshotId: snapshot, operationalSessionId: session,
+    operationalSessionExpiresAtMs: started + 30 * 60_000 };
+  const resultId = `kayak-sandbox:${snapshot}:210:2`;
+  const readLink = async (id: string, environment: "staging" | "production" = "staging") =>
+    (await db.$queryRaw<Array<{ id: string; searchHistoryId: string | null }>>(handoffEvidenceForActivitySql([id], environment)))[0]?.searchHistoryId;
+  const createHandoff = (metadata: Record<string, string | number> = {}, createdAt = handoffAt) => db.redirectLog.create({ data: {
+    type: "HOTEL", provider: "KAYAK sandbox", userType: "guest", route: "10 Canal Park, Cambridge",
+    destinationUrl: "https://provider.example/sandbox", sourcePage: "/hotel_details", price: 302,
+    createdAt, metadata: { ...context, resultId, ...metadata },
+  } });
+  const search = {
+    type: "HOTEL" as const, destination: "Paris, France", createdAt: searchAt, resultCount: 3,
+    query: { ...context, guestAccess: { version: 1, platform: "desktop" } },
+  };
+  const receipt = await createHandoff();
+  assert.equal(await readLink(receipt.id), null, "absence of history remains visible");
+  const original = await db.searchHistory.create({ data: { ...search, requestId } });
+  await db.searchHistory.create({ data: { ...search, requestId: randomUUID(), query: { ...search.query, operationalHotelSnapshotId: randomUUID() } } });
+  assert.equal(await readLink(receipt.id), original.id, "exact snapshot can resolve after asynchronous history persistence");
+  assert.equal(await readLink(receipt.id, "production"), undefined);
+
+  const invalidMetadata: Array<Record<string, string | number>> = [
+    { requestId: "invalid" },
+    { operationalRequestId: randomUUID() },
+    { operationalSessionId: randomUUID() },
+    { operationalSessionExpiresAtMs: context.operationalSessionExpiresAtMs + 1000 },
+    { operationalSessionExpiresAtMs: "invalid" },
+    { resultId: `kayak-sandbox:${randomUUID()}:210:2` },
+  ];
+  for (const metadata of invalidMetadata) assert.equal(await readLink((await createHandoff(metadata)).id), null);
+  assert.equal(await readLink((await createHandoff({}, new Date(context.operationalSessionExpiresAtMs))).id), null);
+
+  const duplicate = await db.searchHistory.create({ data: { ...search, requestId: randomUUID(),
+    userId: (await account()).id, query: { ...context, operationalHotelSnapshotOwner: "registered" } } });
+  assert.equal(await readLink(receipt.id), null, "contradictory snapshot records are not recoverable");
+  await db.searchHistory.delete({ where: { id: duplicate.id } });
+  await db.searchHistory.update({ where: { id: original.id }, data: { query: context } });
+  assert.equal(await readLink(receipt.id), null, "a null account alone does not prove original guest ownership");
+  assert.equal(await db.journeyEvent.count({ where: { redirectLogId: receipt.id } }), 0);
 });
 
 test("PostgreSQL stores cumulative hotel counts together, keeps original context and rejects a competing owner", async () => {

@@ -6,6 +6,16 @@ export const recordedDevicePlatformLabels: Record<RecordedDevicePlatform, string
   ios: "iOS app", android: "Android app", desktop: "Desktop web", mobile: "Mobile web",
   web: "Website", native: "Mobile app", unknown: "Unknown",
 };
+
+/** Refine a recorded WEB source using a device observation on the same request. */
+export function recordedOperationalWebPlatform(value: unknown): "desktop" | "mobile" | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const metadata = value as Record<string, unknown>;
+  const access = metadata.guestAccess;
+  if (metadata.applicationSource !== "WEB" || !access || typeof access !== "object" || Array.isArray(access)) return;
+  const observation = access as Record<string, unknown>;
+  if (observation.version === 1 && (observation.platform === "desktop" || observation.platform === "mobile")) return observation.platform;
+}
 const mobileParts = ["iPhone", "iPad", "Android"];
 const desktopParts = ["computer"];
 const desktopSuffix = "Mac";

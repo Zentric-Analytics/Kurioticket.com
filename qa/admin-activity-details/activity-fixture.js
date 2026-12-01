@@ -16,8 +16,8 @@ export const recorded = [
   ),
   journey("qa-journey-hotel", time(46), { id: "j-qa-hotel-results", at: time(48), label: "Results viewed", detail: "HOTEL · Johannesburg, South Africa", stage: "RESULTS_VIEWED", product: "HOTEL", searchHistoryId: "qa-hotel-search" }),
   journey("qa-journey-hotel", time(46), { id: "j-qa-hotel-search", at: time(47), label: "Search completed", detail: "HOTEL · Johannesburg, South Africa · SUCCESS", stage: "SEARCH_COMPLETED", product: "HOTEL", searchHistoryId: "qa-hotel-search" }),
-  journey("qa-journey-flight", time(43), { id: "j-qa-flight-handoff", at: time(46), label: "Provider handoff started", detail: "FLIGHT · LOS → IST · Duffel", stage: "PROVIDER_HANDOFF_STARTED", product: "FLIGHT", provider: "Duffel", redirectLogId: "qa-duffel-handoff" }),
-  journey("qa-journey-flight", time(43), { id: "j-qa-flight-offer", at: time(45), label: "Offer selected", detail: "FLIGHT · LOS → IST · Jetabroad", stage: "OFFER_SELECTED", product: "FLIGHT", provider: "Jetabroad" }),
+  journey("qa-journey-flight", time(43), { id: "j-qa-flight-handoff", at: time(46), label: "Provider handoff started", detail: "FLIGHT · LOS → IST · Duffel", stage: "PROVIDER_HANDOFF_STARTED", product: "FLIGHT", provider: "Duffel", redirectLogId: "qa-duffel-handoff", searchHistoryId: "qa-flight-search" }),
+  journey("qa-journey-flight", time(43), { id: "j-qa-flight-offer", at: time(45), label: "Offer selected", detail: "FLIGHT · LOS → IST · Jetabroad", stage: "OFFER_SELECTED", product: "FLIGHT", provider: "Jetabroad", searchHistoryId: "qa-flight-search" }),
   journey("qa-journey-flight", time(43), { id: "j-qa-flight-results", at: time(44), label: "Results viewed", detail: "FLIGHT · LOS → IST", stage: "RESULTS_VIEWED", product: "FLIGHT", searchHistoryId: "qa-flight-search" }),
   journey("qa-journey-flight", time(43), { id: "j-qa-flight-search", at: time(43), label: "Search completed", detail: "FLIGHT · LOS → IST · SUCCESS", stage: "SEARCH_COMPLETED", product: "FLIGHT", searchHistoryId: "qa-flight-search" }),
   { id: "e-qa-account-event", at: time(39), label: "Price alert created", detail: "Recorded account activity", stage: "ACCOUNT_ACTIVITY", product: null },
@@ -105,7 +105,7 @@ export async function loadAdminIdentityActivity(kind, id, filters, cursor, readM
     resultsViewed: allMatched.filter(row => row.stage === "RESULTS_VIEWED").length,
     offersSelected: allMatched.filter(row => row.stage === "OFFER_SELECTED").length,
     providerHandoffs: allMatched.filter(row => row.stage === "PROVIDER_HANDOFF_STARTED").length,
-    journeysTracked: new Set(allMatched.map(row => row.journeyId).filter(Boolean)).size,
+    journeysTracked: new Set(allMatched.filter(row => row.journeyId).map(row => row.searchHistoryId).filter(Boolean)).size,
   };
   const currentRows = id === "qa-no-events-0001" ? [] : recorded.filter(matches);
   const olderRows = id === "qa-no-events-0001" ? [] : olderRecorded.filter(matches);

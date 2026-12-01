@@ -126,10 +126,11 @@ test("Online data validates deduplicated web counts for admin, support and custo
 });
 
 test("Search Activity links only verified operational guest sessions to Users Directory", () => {
-  assert.match(searchDetails, /const activity = isBot \? null : search\.searcher\.activity/);
-  assert.match(searchDetails, /activity && validActivityIdentity\(activityKind, activity\.id\)/);
-  assert.match(searchDetails, /encodeURIComponent\(activity\.id\)/);
-  assert.match(searchDetails, /View recorded guest session/);
+  const identityReference = readFileSync("src/components/admin/AdminIdentityReference.tsx", "utf8");
+  assert.match(searchDetails, /\{!isBot \? <AdminRecordedIdentity identity=\{search\.identity\} \/> : null\}/);
+  assert.match(identityReference, /!activity \|\| !validActivityIdentity\(activity\.kind, activity\.id\)/);
+  assert.match(identityReference, /encodeURIComponent\(activity\.id\)/);
+  assert.match(identityReference, /activity\?\.kind === "guest" && activity\.id === guestId \? href : null/);
   assert.doesNotMatch(searchDetails, /encodeURIComponent\(search\.operationalSessionId/);
   assert.doesNotMatch(searchDetails, /createVisitorToken|Visitor\.create/);
 });

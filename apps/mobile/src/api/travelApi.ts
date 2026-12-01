@@ -143,7 +143,7 @@ function setOperationalSearchCredential(credential: string | null) {
     try { listener(); } catch { /* Optional presence observers cannot interrupt a search. */ }
   }
 }
-const operationalPaths = new Set(["/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/mobile/v1/hotels/progressive", "/api/redirect"]);
+const operationalPaths = new Set(["/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/mobile/v1/hotels/progressive", "/api/redirect", "/api/cars/handoff"]);
 /** Identify the real Android application and transport, never a browser. */
 export function carSearchClientHeaders(platform: string, version?: string): Record<string, string> {
   if (platform !== "android" || !version || !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(version)) return {};
@@ -371,23 +371,45 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
 
 type RedirectOptions = { signal?: AbortSignal; sourcePage?: string; handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string };
 
-function providerRedirect(id: string, type: "flight" | "hotel", options: RedirectOptions = {}) {
-  const handoff = options.handoff ?? createProviderHandoffMetadata(() => null, randomUUID);
-  const idFromSearch = typeof options.operationalRequestId === "string" && operationalRequestPattern.test(options.operationalRequestId)
-    ? options.operationalRequestId.toLowerCase() : null;
+function captureOperationalHandoffReference(requestId: string | undefined) {
+  const idFromSearch = typeof requestId === "string" && operationalRequestPattern.test(requestId)
+    ? requestId.toLowerCase() : null;
   const reference = idFromSearch ? operationalSearchReferences.get(idFromSearch) : undefined;
   // Recheck after async identity/session restoration. Missing context is fine:
   // the customer's verified provider link must still work.
   let eligible = Boolean(reference && reference.expiresAt > Date.now());
-  const operationalReference = () => {
+  return () => {
     eligible = eligible && Boolean(idFromSearch && reference && operationalSearchReferences.get(idFromSearch) === reference
       && reference.epoch === accountEpoch && reference.credential === operationalSearchCredential && reference.expiresAt > Date.now());
-    return eligible && idFromSearch ? { operationalRequestId: idFromSearch } : {};
+    return eligible ? idFromSearch : null;
   };
+}
+
+function providerRedirect(id: string, type: "flight" | "hotel", options: RedirectOptions = {}) {
+  const handoff = options.handoff ?? createProviderHandoffMetadata(() => null, randomUUID);
+  const readOperationalReference = captureOperationalHandoffReference(options.operationalRequestId);
   return request<FlightRedirectResponse>("/api/redirect", { method: "POST" }, {
     signal: options.signal,
     // Resolve correlation after the transport restores/synchronizes its identity.
-    body: () => ({ id, type, sourcePage: options.sourcePage ?? `native_${type}_details`, ...handoff(), ...operationalReference() }),
+    body: () => {
+      const operationalRequestId = readOperationalReference();
+      return { id, type, sourcePage: options.sourcePage ?? `native_${type}_details`, ...handoff(), ...(operationalRequestId ? { operationalRequestId } : {}) };
+    },
+  });
+}
+
+/** The provider URL remains on the result. A verified click is recorded separately on Kurioticket. */
+function recordCarHandoff(resultId: string, offerId: string, options: Pick<RedirectOptions, "handoff" | "operationalRequestId">) {
+  const readOperationalReference = captureOperationalHandoffReference(options.operationalRequestId);
+  if (!readOperationalReference()) return Promise.resolve();
+  const handoff = options.handoff ?? createProviderHandoffMetadata(() => null, randomUUID);
+  return request<{ accepted: boolean }>("/api/cars/handoff", { method: "POST" }, {
+    timeoutMs: 4_000,
+    body: () => {
+      const operationalRequestId = readOperationalReference();
+      if (!operationalRequestId) throw new TravelApiError("The car search context has changed.", 0, "cancelled");
+      return { resultId, offerId, ...handoff(), operationalRequestId };
+    },
   });
 }
 
@@ -434,6 +456,7 @@ export const travelApi = {
     return request<{ suggestions?: HotelDestinationSuggestion[] }>(`/api/hotels/destinations?${params.toString()}`, {}, { signal: options.signal, sandboxDisplay: true });
   },
   carDetails: (id: string, options?: { signal?: AbortSignal; sandboxDisplay?: boolean }) => request<{results: CarResult[]}>(`/api/cars/details?id=${encodeURIComponent(id)}`, {}, options),
+  recordCarHandoff,
   searchCars: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<TravelSearchResponse<NormalizedCarResult>>("/api/cars/search", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
   searchPackages: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<PackageSearchResponse>("/api/packages/search", { method: "POST", body: JSON.stringify(body) }, options),
   trips: (status?: "upcoming" | "past" | "cancelled") => request<{ trips: MobileTrip[]; summary: Record<string, number> }>(`/api/mobile/v1/trips${status ? `?status=${status}` : ""}`),

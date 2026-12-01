@@ -3,8 +3,10 @@ import { ReferralUnlinkedHandoffs } from "@/components/admin/ReferralUnlinkedHan
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { ReferralWindowFilter } from "@/components/admin/ReferralWindowFilter";
 import { SearchWorkspaceBackLink } from "@/components/admin/SearchWorkspaceBackLink";
+import { referralHandoffRecordsState, referralReportingAsOf, referralUnlinkedRecordsParams } from "@/lib/adminReferralHandoffNavigation";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { requireAdminApiSession } from "@/lib/admin";
+import { parseAdminHandoffQuery } from "@/services/adminOperationalReadContract";
 import {
   currentReferralAttributionEnvironment,
   getReferralAttributionSummary,
@@ -41,7 +43,15 @@ async function AdminReferralAttributionPage({
   }
 
   const environment = currentReferralAttributionEnvironment();
-  const summary = await getReferralAttributionSummary(days, environment, period, timeZone);
+  const asOf = referralReportingAsOf(raw, new Date());
+  const summary = await getReferralAttributionSummary(days, environment, period, timeZone, asOf);
+  const records = referralHandoffRecordsState(raw);
+  const recordsQuery = referralUnlinkedRecordsParams({
+    ...summary.window, environment,
+    provider: records.provider || undefined, product: records.product || undefined, cursor: records.cursor,
+  });
+  const validCursor = records.cursor && asOf && parseAdminHandoffQuery(recordsQuery, environment).status === "ok";
+  const initial = validCursor ? records : { ...records, cursor: null, previousCursors: [], page: 1 };
 
   return (
     <section aria-label="Referral Attribution" className="w-full min-w-0 bg-white text-[#0F172A]">
@@ -168,7 +178,10 @@ async function AdminReferralAttributionPage({
       {summary.dataAvailable ? (
         <ReferralUnlinkedHandoffs
           key={summary.environment + ":" + summary.window.start + ":" + summary.window.end + ":" + timeZone}
-          window={{ start: summary.window.start, end: summary.window.end }}
+          window={summary.window}
+          period={period}
+          embedded={embedded}
+          initial={initial}
           environment={summary.environment}
           timeZone={timeZone}
           unlinkedCount={summary.handoffs.notLinkedToSearch}

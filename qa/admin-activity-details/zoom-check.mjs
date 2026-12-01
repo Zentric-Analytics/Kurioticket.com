@@ -85,7 +85,7 @@ try {
           await expect(page.getByRole('columnheader')).toHaveCount(4);
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth > innerWidth+1),false);
           assert.equal(await page.getByRole('table').evaluate(el=>el.scrollWidth > el.clientWidth+1),false);
-          await expect(page.getByText('Journey events count',{exact:true})).toBeVisible();
+          await expect(page.getByText('Recorded events',{exact:true})).toBeVisible();
         }
         await screenshot(`${version}-journey-${width}-zoom-${Math.round(zoom*100)}`,zoom);
       }

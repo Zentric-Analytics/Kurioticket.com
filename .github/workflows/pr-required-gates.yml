@@ -165,6 +165,18 @@ jobs:
           await import("./src/components/admin/ProductSearchRecordsPanel.test.ts");
           await import("./src/lib/adminSearchWorkspace.test.ts");
           await import("./src/lib/adminHandoffDateRange.test.ts");'
+      - name: Verify referral attribution and search-scoped identity activity
+        env:
+          JITI_TSCONFIG_PATHS: ./tsconfig.json
+          JITI_JSX: "true"
+        run: >-
+          node --test --import jiti/register
+          src/services/referralAttributionService.test.ts
+          src/services/adminSearchScopedActivityCore.test.ts
+          src/components/admin/SearchDetailActivityPanel.test.ts
+          src/components/admin/AdminIdentityReference.test.ts
+          src/components/admin/ReferralUnlinkedHandoffs.test.ts
+          src/lib/adminReferralHandoffNavigation.test.ts
       - name: Validate Support queue filters and loading contracts
         env:
           JITI_TSCONFIG_PATHS: ./tsconfig.json

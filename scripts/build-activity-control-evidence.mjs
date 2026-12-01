@@ -137,7 +137,6 @@ const explicitSectionSources = {
   "team-member-details": ["src/components/admin/PreviewTesterRegistry.tsx", 'data-admin-behavioral-disclosure="team-member-details"'],
   "provider-attention-details": ["src/app/admin/providers/page.tsx", 'data-admin-behavioral-disclosure="provider-attention-details"'],
   "provider-directory-details": ["src/components/admin/ProviderDirectoryTable.tsx", 'useAdminBehavioralSection("provider-directory-details"'],
-  "unlinked-handoff-details": ["src/components/admin/ReferralUnlinkedHandoffs.tsx", 'useAdminBehavioralSection("unlinked-handoff-details"'],
   "search-diagnostics": ["src/app/admin/searches/[id]/page.tsx", 'data-admin-behavioral-disclosure="search-diagnostics"'],
   "settings-change-details": ["src/app/admin/settings/recent-changes/page.tsx", 'data-admin-behavioral-disclosure="settings-change-details"'],
   "request-context": ["src/app/admin/support/[id]/page.tsx", 'data-admin-behavioral-disclosure="request-context"'],

@@ -6,6 +6,7 @@ import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 import { journeyEventKey, recordJourneyEvent } from "@/services/searchJourneyService";
 import { kayakHotelSnapshot, resolveHotelOperationalBinding } from "@/services/travel/hotelOperationalBinding";
+import { resolveRecordedHotelSnapshotRequest } from "@/services/travel/hotelHandoffSnapshotEvidence";
 import { recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
 
 export type { ProviderHandoffActivity } from "./providerHandoffStore";
@@ -15,6 +16,7 @@ type ActivityDependencies = {
   event: typeof trackAnalyticsEvent;
   journey?: typeof recordJourneyEvent;
   hotelBinding?: typeof resolveHotelOperationalBinding;
+  hotelSnapshotSearch?: typeof resolveRecordedHotelSnapshotRequest;
 };
 
 const dependencies: ActivityDependencies = {
@@ -23,6 +25,7 @@ const dependencies: ActivityDependencies = {
   event: trackAnalyticsEvent,
   journey: recordJourneyEvent,
   hotelBinding: resolveHotelOperationalBinding,
+  hotelSnapshotSearch: resolveRecordedHotelSnapshotRequest,
 };
 
 /** Schedule only after a verified provider URL is ready; this does not confirm a booking. */
@@ -37,10 +40,13 @@ export async function recordProviderHandoffActivity(
     // The redirect route extracted this snapshot from its already validated,
     // server-cached selected offer. Do not manufacture Analytics attribution.
     const snapshot = input.type === "hotel" ? kayakHotelSnapshot({ id: input.resultId, provider: input.provider }) : undefined;
-    const bound = snapshot === input.operationalHotelSnapshotId && operationalSession && record.hotelBinding
-      ? await record.hotelBinding(snapshot, operationalSession, identity.userId).catch(() => undefined) : undefined;
-    input = { ...input, operationalRequestId: bound,
-      requestId: identity.visitorId && bound && input.requestId === bound ? input.requestId : undefined };
+    let verified: string | undefined;
+    if (snapshot === input.operationalHotelSnapshotId && operationalSession) {
+      verified = await record.hotelBinding?.(snapshot, operationalSession, identity.userId).catch(() => undefined)
+        ?? await record.hotelSnapshotSearch?.(snapshot, operationalSession, identity.userId, identity.visitorId).catch(() => undefined);
+    }
+    input = { ...input, operationalRequestId: verified,
+      requestId: identity.visitorId && verified && input.requestId === verified ? input.requestId : undefined };
   }
   const guestAccess = operationalGuestDeviceObservation(request, identity, operationalSession?.id);
   const redirect = await record.redirect({ ...input, ...identity, ...(operationalSession ? operationalSessionMetadata(operationalSession) : {}),
