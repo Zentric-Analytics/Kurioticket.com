@@ -404,6 +404,37 @@ test("Postgres cache persistence uses one atomic set-based upsert for 603 rows",
   assert.equal(query.values.length, records.length * 6);
 });
 
+test("unsupported experiment batch sizes fail before database access", () => {
+  let calls = 0;
+  for (const value of [0, 1, 51, 201, Infinity, "100", null])
+    assert.throws(() => createPrismaFlightCacheBackend(() => { calls++; throw new Error("must not connect"); }, value as never), RangeError);
+  assert.equal(calls, 0);
+});
+
+for (const batchSize of [50, 100, 200] as const) test(`internal batch ${batchSize} preserves transaction limits and complete returned identity`, async () => {
+  const ids = Array.from({length:401}, (_, index) => `batch-fixture-${index}`);
+  let transactions = 0, statements = 0;
+  const database = {
+    async $transaction(run: (tx: unknown) => Promise<unknown>, options: unknown) {
+      transactions++;
+      assert.deepEqual(options, {maxWait:1000,timeout:10000});
+      return run(database);
+    },
+    async $executeRaw(query: TemplateStringsArray) { assert.match(query.join(""), /SET LOCAL statement_timeout = '4000ms'/); },
+    async $queryRaw(query: {values:unknown[]}) {
+      statements++;
+      const count = query.values.length / 6;
+      assert.ok(count <= batchSize);
+      return Array.from({length:count}, (_, index) => ({publicResultId:query.values[index*6]}));
+    },
+  };
+  const backend = createPrismaFlightCacheBackend(() => database as never, batchSize);
+  const records = ids.map((id):SharedFlightCacheRecord => ({publicResultId:id,normalizedResult:flight(id,40000),searchContext:oneWaySearch,searchKey:"search",itineraryKey:"itinerary",expiresAt:40000}));
+  assert.deepEqual(await backend.write(records), ids);
+  assert.equal(transactions,1);
+  assert.equal(statements,Math.ceil(401/batchSize));
+});
+
 test("production backend bounds statements to 50 rows in one transaction per search", async () => {
   let executeCount = 0;
   let transactions = 0;
