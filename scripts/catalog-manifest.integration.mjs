@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { recoveryTargets } from './full-schema-recovery.mjs';
 import { catalogQuery, catalogExtractorDigest } from './lib/catalog-query.mjs';
 import { compareCatalogManifests, validateCatalogManifest } from './lib/catalog-manifest.mjs';
+import { writeExpectedCatalogArtifact } from './catalog-artifact-output.mjs';
 
 export function catalogTargets(env) {
   const target = recoveryTargets(env); // Existing disposable CI guards, before any process.
@@ -70,8 +71,10 @@ export function verifyCatalogs(env = process.env, execute = execFileSync) {
     assert.equal(compareCatalogManifests(baseline, capture(target.mutation), provenance).status,
       'COVERED_METADATA_MATCHES', `Mutation ${name} must be rolled back`);
   }
+  const artifact = writeExpectedCatalogArtifact(source, env, execute);
   console.info(JSON.stringify({ event: 'isolated-catalog-manifest', postgres: 18,
     extractorDigest: catalogExtractorDigest, sourceRestoredCoveredMatch: true, mutationCases: cases.length,
+    artifact,
     scope: 'Opaque public catalog metadata only; unsupported classes remain explicit. No live schema, customer data, roles or PITR proof.' }));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
