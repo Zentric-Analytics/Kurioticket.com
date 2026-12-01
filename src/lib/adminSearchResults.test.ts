@@ -47,6 +47,7 @@ test("page searches return exactly one link per consolidated admin destination",
     ["Hotels", "/admin/hotels"],
     ["Cars", "/admin/cars"],
     ["Provider Handoffs", "/admin/redirects"],
+    ["Unlinked Handoffs", "/admin/redirects?view=unlinked"],
     ["Referral Attribution", "/admin/providers?view=attribution"],
     ["Homepage Fares", "/admin/homepage-fares"],
   ];

@@ -86,14 +86,14 @@ test("Providers inline filters and pagination retain the unlinked correlation re
   assert.equal(params.get("to"), to);
 });
 
-test("dedicated detail returns to the originating Attribution route with its original reporting and paging context", () => {
+test("dedicated detail returns to Unlinked Handoffs with its original reporting and paging context", () => {
   const state = {
     provider: "KAYAK sandbox", product: "HOTEL" as const, cursor: "third_page_cursor",
     previousCursors: [null, "second_page_cursor"], page: 3,
   };
   for (const embedded of [true, false]) {
     const detail = new URL(referralHandoffDetailHref({
-      id: "handoff_123", environment: "staging", embedded, asOf: to,
+      id: "handoff_123", environment: "staging", asOf: to,
       period: embedded ? "today" : "rolling", days: 7, state,
     }), "https://example.test");
     assert.equal(detail.pathname, "/admin/redirects/handoff_123");
@@ -102,9 +102,10 @@ test("dedicated detail returns to the originating Attribution route with its ori
     assert.ok(href);
     const returned = new URL(href, "https://example.test");
     const raw = Object.fromEntries(returned.searchParams);
-    assert.equal(returned.pathname, embedded ? "/admin/providers" : "/admin/referral-attribution");
-    assert.equal(returned.hash, "#unlinked-handoffs");
-    assert.equal(raw.view, embedded ? "attribution" : undefined);
+    assert.equal(returned.pathname, "/admin/redirects");
+    assert.equal(returned.hash, "");
+    assert.equal(raw.view, "unlinked");
+    assert.equal(detail.searchParams.get("origin"), "unlinked-handoffs");
     assert.equal(raw.period, embedded ? "today" : undefined);
     assert.equal(raw.days, embedded ? undefined : "7");
     assert.equal(raw.asOf, to);
@@ -125,5 +126,18 @@ test("return navigation validates route, period, timestamp and list context", ()
   assert.equal(referralHandoffReturnHref({
     ...embedded, returnTo: "https://another.example", recordProvider: "Bad\nname",
     recordCursor: "//malformed", recordTrail: "first,second", recordProduct: "OTHER", recordPage: "42",
-  }, now), "/admin/providers?asOf=2026-11-03T12%3A00%3A00.000Z&period=today&view=attribution#unlinked-handoffs");
+  }, now), "/admin/redirects?asOf=2026-11-03T12%3A00%3A00.000Z&period=today&view=unlinked");
+});
+
+
+test("legacy attribution detail links return to the relocated view", () => {
+  for (const origin of ["providers-attribution", "referral-attribution"]) {
+    const href = referralHandoffReturnHref({ origin, asOf: to, period: "today", recordProvider: "KAYAK sandbox", recordProduct: "HOTEL" }, new Date("2026-11-04T00:00:00Z"));
+    const url = new URL(href!, "https://example.test");
+    assert.equal(url.pathname, "/admin/redirects");
+    assert.equal(url.searchParams.get("view"), "unlinked");
+    assert.equal(url.searchParams.get("recordProvider"), "KAYAK sandbox");
+    assert.equal(url.searchParams.get("recordProduct"), "HOTEL");
+    assert.equal(url.searchParams.get("asOf"), to);
+  }
 });

@@ -1,9 +1,10 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
+import Link from "next/link";
 import { ReferralUnlinkedHandoffs } from "@/components/admin/ReferralUnlinkedHandoffs";
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { ReferralWindowFilter } from "@/components/admin/ReferralWindowFilter";
 import { SearchWorkspaceBackLink } from "@/components/admin/SearchWorkspaceBackLink";
-import { referralHandoffRecordsState, referralReportingAsOf, referralUnlinkedRecordsParams } from "@/lib/adminReferralHandoffNavigation";
+import { referralHandoffRecordsState, referralReportingAsOf, referralUnlinkedHandoffsHref, referralUnlinkedRecordsParams } from "@/lib/adminReferralHandoffNavigation";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { requireAdminApiSession } from "@/lib/admin";
 import { parseAdminHandoffQuery } from "@/services/adminOperationalReadContract";
@@ -20,7 +21,8 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 async function AdminReferralAttributionPage({
   searchParams,
   embedded = false,
-}: { embedded?: boolean; searchParams: SearchParams }) {
+  unlinked = false,
+}: { embedded?: boolean; unlinked?: boolean; searchParams: SearchParams }) {
   const auth = await requireAdminApiSession();
   if (auth.response) {
     return <section className="min-w-0 bg-white py-4">
@@ -52,6 +54,23 @@ async function AdminReferralAttributionPage({
   });
   const validCursor = records.cursor && asOf && parseAdminHandoffQuery(recordsQuery, environment).status === "ok";
   const initial = validCursor ? records : { ...records, cursor: null, previousCursors: [], page: 1 };
+  const unlinkedHref = referralUnlinkedHandoffsHref({ asOf: summary.window.end, period, days: summary.window.days, state: initial });
+
+  if (unlinked) return (
+    <ReferralUnlinkedHandoffs
+      key={JSON.stringify([summary.environment, summary.window, timeZone, initial, summary.dataAvailable])}
+      window={summary.window}
+      period={period}
+      initial={initial}
+      environment={summary.environment}
+      timeZone={timeZone}
+      dataAvailable={summary.dataAvailable}
+      totalCount={summary.handoffs.total}
+      linkedCount={summary.handoffs.linkedToSearch}
+      unlinkedCount={summary.handoffs.notLinkedToSearch}
+      providers={summary.providers.map(item => item.provider)}
+    />
+  );
 
   return (
     <section aria-label="Referral Attribution" className="w-full min-w-0 bg-white text-[#0F172A]">
@@ -88,7 +107,7 @@ async function AdminReferralAttributionPage({
         <div className="min-w-0 px-2 lg:border-r lg:border-[#E7ECF5]">
           <dt className="text-[12px] text-[#64748B]">Not linked to search</dt>
           <dd className="mt-1 text-[20px] font-semibold tabular-nums">
-            {summary.dataAvailable ? summary.handoffs.notLinkedToSearch.toLocaleString() : "—"}
+            {summary.dataAvailable ? <Link id="unlinked-handoffs" href={unlinkedHref} className="text-[#004BB8] hover:underline focus-visible:outline-2 focus-visible:outline-[#004BB8]" aria-label={`View ${summary.handoffs.notLinkedToSearch.toLocaleString()} unlinked handoffs`}>{summary.handoffs.notLinkedToSearch.toLocaleString()}</Link> : "—"}
           </dd>
         </div>
         <div className="min-w-0 px-2 last:pr-0">
@@ -175,19 +194,6 @@ async function AdminReferralAttributionPage({
           </section>
         </div>
       )}
-      {summary.dataAvailable ? (
-        <ReferralUnlinkedHandoffs
-          key={summary.environment + ":" + summary.window.start + ":" + summary.window.end + ":" + timeZone}
-          window={summary.window}
-          period={period}
-          embedded={embedded}
-          initial={initial}
-          environment={summary.environment}
-          timeZone={timeZone}
-          unlinkedCount={summary.handoffs.notLinkedToSearch}
-          providers={summary.providers.map(item => item.provider)}
-        />
-      ) : null}
     </section>
   );
 }

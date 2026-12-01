@@ -104,6 +104,12 @@ test("the current Admin workspace links and Homepage CMS variants have destinati
       assert.equal(adminBehavioralDestinationKey("/admin/providers", "referral-attribution"), "/admin/providers#referral-attribution");
       continue;
     }
+    if (href === "/admin/redirects?view=unlinked") {
+      assert.equal(adminBehavioralDestinationKey("/admin/redirects", "unlinked-handoffs"), "/admin/redirects#unlinked-handoffs");
+      assert.equal(isAdminBehavioralRuntimeDestinationKey("/admin/redirects#unlinked-handoffs"), true);
+      assert.equal(adminBehavioralDestinationKey(href), null);
+      continue;
+    }
     const cmsSection = /^\/admin\/content\/homepage\/([^/]+)$/.exec(href)?.[1];
     if (cmsSection) assert.ok(adminBehavioralDestinationKey("/admin/content/homepage/[section]", cmsSection), href);
     else assert.ok(adminBehavioralDestinationKey(href), href);
@@ -112,6 +118,29 @@ test("the current Admin workspace links and Homepage CMS variants have destinati
     assert.ok(adminBehavioralDestinationKey("/admin/content/homepage/[section]/new", section));
     assert.ok(adminBehavioralDestinationKey("/admin/content/homepage/[section]/[id]", section));
   }
+});
+
+test("Unlinked Handoffs uses a closed section key and requires independent employee authorization", async () => {
+  const routeTemplate = "/admin/redirects";
+  const section = "unlinked-handoffs";
+  const destinationKey = routeTemplate + "#" + section;
+  const wrapper = readFileSync("src/components/admin/withAdminBehavioralPage.tsx", "utf8");
+  assert.match(wrapper, /template === "\/admin\/redirects"[\s\S]*?if \(query\.view === "unlinked"\) \{[\s\S]*?section = "unlinked-handoffs";[\s\S]*?explicitSection = true;/);
+
+  const h = harness();
+  const event = { ...firstVisit, routeTemplate, section };
+  const proof = (await h.access.collectionScope())!.context;
+  assert.equal((await h.post(request(proof, event))).status, 404);
+  assert.equal(h.events.size, 0);
+
+  h.setPolicy({ ...authorizedPolicy, destinationKeys: new Set([destinationKey]) });
+  const approvedProof = (await h.access.collectionScope())!.context;
+  assert.equal((await h.post(request(approvedProof, { ...event, routeTemplate: routeTemplate + "?view=unlinked" }))).status, 400);
+  assert.equal((await h.post(request(approvedProof, { ...event, section: section + "&provider=example" }))).status, 400);
+  assert.equal((await h.post(request(approvedProof, event))).status, 201);
+  assert.equal(h.events.size, 1);
+  assert.equal([...h.events.values()][0].metadata.destinationKey, destinationKey);
+  assert.equal([...h.events.values()][0].metadata.category, "section_visit");
 });
 
 test("default and expired scopes reject without storing, even from a signed-in Admin", async () => {

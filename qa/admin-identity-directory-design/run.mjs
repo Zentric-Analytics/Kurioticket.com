@@ -105,6 +105,19 @@ if (process.env.ADMIN_DIRECTORY_QA_BROWSER === "navigation") {
     await put(`app/admin/${route}/page.jsx`,
       `export default function Workspace(){return <h1>Admin navigation QA — ${route}</h1>;}`);
   }
+  // Mark the handoff detail fixture after React commits, so a click after a
+  // document reload cannot race hydration of the shared navigation shell.
+  await put("app/admin/redirects/[id]/page.jsx", `
+"use client";
+import { useEffect, useRef } from "react";
+export default function HandoffDetailFixture() {
+  const heading = useRef(null);
+  useEffect(() => {
+    heading.current?.setAttribute("data-qa-hydrated", "true");
+  }, []);
+  return <h1 ref={heading}>Admin navigation QA — redirects/[id]</h1>;
+}
+`);
   await put("app/admin/providers/page.jsx", `
 "use client";
 

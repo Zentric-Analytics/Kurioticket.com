@@ -362,7 +362,10 @@ test("Task 3: referral attribution uses compact preset auto-apply and white metr
   assert.match(referralPage, /lg:grid-cols-2/);
   assert.match(referralPage, /grid grid-cols-2 gap-x-4 gap-y-4/);
   assert.match(inlineUnlinkedPanel, /aria-labelledby="unlinked-handoffs"/);
-  assert.match(referralPage, /<ReferralUnlinkedHandoffs/);
+  assert.match(referralPage, /if \(unlinked\) return \(\s*<ReferralUnlinkedHandoffs/);
+  assert.match(handoffsPage, /supplied\.view === "unlinked"/);
+  assert.match(referralPage, /href=\{unlinkedHref\}/);
+  assert.equal((referralPage.match(/<ReferralUnlinkedHandoffs/g) ?? []).length, 1);
   assert.match(referralPage, /unlinkedCount={summary.handoffs.notLinkedToSearch}/);
   assert.match(referralPage, /providers={summary.providers.map\(item => item.provider\)}/);
   assert.doesNotMatch(referralPage, /href=\{referralHandoffHref/);
@@ -375,7 +378,9 @@ test("Task 3: referral attribution uses compact preset auto-apply and white metr
   assert.doesNotMatch(inlineUnlinkedPanel, /setSelectedId|aria-controls=\{selectedId/);
   assert.match(inlineUnlinkedPanel, /credentials: "include"/);
   assert.match(inlineUnlinkedPanel, /cache: "no-store"/);
-  assert.doesNotMatch(inlineUnlinkedPanel, /\/admin\/redirects|\/admin\/searches|router\.push|router\.replace/);
+  assert.match(inlineUnlinkedPanel, /<form action="\/admin\/redirects" method="get"/);
+  assert.match(inlineUnlinkedPanel, /name="view" value="unlinked"/);
+  assert.doesNotMatch(inlineUnlinkedPanel, /\/admin\/searches|router\.push|router\.replace/);
   assert.match(referralPage, /not confirmed bookings or payments/);
   assert.match(referralPage, /table className="w-full table-fixed text-\[13px\]"/);
   assert.doesNotMatch(referralPage, /AdminMetricCard|AdminFilterBar|AdminDataTable|AdminStatusBadge/);
@@ -601,7 +606,7 @@ test("Tasks 9–10 simplify only the handoff detail header and move back navigat
   assert.match(handoffDetailPage, /<h1 className="sr-only">Provider handoff detail<\/h1>/);
   assert.match(handoffDetailPage, /<ArrowLeft size=\{16\}/);
   assert.match(handoffDetailPage, /<Link href=\{backHref\}/);
-  assert.match(handoffDetailPage, /referralReturn \? "Back to Referral Attribution" : "Back to handoffs"/);
+  assert.match(handoffDetailPage, /referralReturn \? "Back to Unlinked Handoffs" : "Back to handoffs"/);
   assert.match(handoffDetailPage, /referralReturn \?\? handoffReturnHref\(raw\)/);
   assert.ok(handoffDetailPage.indexOf("Back to handoffs") < handoffDetailPage.indexOf("Handoff overview"));
   assert.doesNotMatch(handoffDetailPage, /justify-between gap-3 border-b/);
@@ -675,7 +680,10 @@ test("product filtering retains truthful timing metrics for a single-service pro
 test("provider workflow drilldowns preserve attribution scope and leave Search Activity navigation intact", () => {
   assert.doesNotMatch(referralPage, /provider: item\.provider, product: item\.product/);
   assert.doesNotMatch(referralPage, /sourcePage: item\.sourcePage/);
-  assert.match(referralPage, /<ReferralUnlinkedHandoffs/);
+  assert.match(referralPage, /if \(unlinked\) return \(\s*<ReferralUnlinkedHandoffs/);
+  assert.match(handoffsPage, /supplied\.view === "unlinked"/);
+  assert.match(referralPage, /href=\{unlinkedHref\}/);
+  assert.equal((referralPage.match(/<ReferralUnlinkedHandoffs/g) ?? []).length, 1);
   assert.match(inlineUnlinkedPanel, /referralUnlinkedRecordsParams/);
   assert.match(handoffsPage, /sourcePage: one\(scopedRaw.sourcePage\)/);
   assert.match(handoffsPage, /handoffDetailHref\(handoff.id, handoff.environment, scopedRaw\)/);
