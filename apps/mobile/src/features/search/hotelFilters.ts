@@ -70,7 +70,10 @@ const facilityAliasValues: Record<string, string> = {
   bar:"bar","air conditioning":"airConditioning","air-conditioned":"airConditioning","climate control":"airConditioning",
 };
 const excludedFacility = (v:string) => /\b(cancellation|cancel|policy|refund|refundable|prepayment|payment|pay at property|pay later)\b/.test(v) || /\b(verified partner inventory|provider placeholder|inventory placeholder)\b/.test(v) || /^(room only|accommodation only|half board|full board|all-inclusive|all inclusive)$/.test(v) || /^(airport corridor|airport area|city centre|city center|business district|museum district|old town|waterfront|riverside quarter|central|transit-friendly area|central or transit-friendly area)$/.test(v);
-const facilitiesFor = (hotel: HotelResult, text: HotelFilterTextLookup = ordinaryText, work?: HotelOptionWorkCache) => new Map(hotel.amenities.flatMap(raw => { const label=cleanFacilityLabel(raw,work),n=text.normalize(label); if (!n || excludedFacility(n)) return []; const value=facilityAliasValues[n]; return [[value ?? `generic-${n}`,value ? facilityLabels[value] : label] as [string,string]]; }));
+const excludedOptionFacility = (value: string, work?: HotelOptionWorkCache) => work
+  ? work.mask("facility-exclusion", value, () => Number(excludedFacility(value))) !== 0
+  : excludedFacility(value);
+const facilitiesFor = (hotel: HotelResult, text: HotelFilterTextLookup = ordinaryText, work?: HotelOptionWorkCache) => new Map(hotel.amenities.flatMap(raw => { const label=cleanFacilityLabel(raw,work),n=text.normalize(label); if (!n || excludedOptionFacility(n,work)) return []; const value=facilityAliasValues[n]; return [[value ?? `generic-${n}`,value ? facilityLabels[value] : label] as [string,string]]; }));
 const optionSort=(a:HotelFilterOption,b:HotelFilterOption)=>b.count-a.count||a.label.localeCompare(b.label);
 const facilityPriority=["petFriendly","parking","evCharging","pool","spa","fitness"];
 const facilitySort=(a:HotelFilterOption,b:HotelFilterOption)=>{const ai=facilityPriority.indexOf(a.value),bi=facilityPriority.indexOf(b.value);if(ai>=0||bi>=0){if(ai<0)return 1;if(bi<0)return -1;return ai-bi;}return optionSort(a,b);};

@@ -53,7 +53,7 @@ test("independent calls reflect changed destination, rates and mutated source te
 });
 
 test("repeated-rate facets avoid repeated label cleanup and matching without dropping counts", t => {
-  const counts = { replace: 0, includes: 0, join: 0 };
+  const counts = { replace: 0, includes: 0, join: 0, test: 0 };
   const replace = String.prototype.replace, includes = String.prototype.includes, join = Array.prototype.join;
   t.mock.method(String.prototype, "replace", function (this: string, ...args: Parameters<typeof replace>) {
     counts.replace++; return replace.apply(this, args);
@@ -65,14 +65,19 @@ test("repeated-rate facets avoid repeated label cleanup and matching without dro
     counts.join++; return join.call(this, separator);
   };
   t.after(() => { Array.prototype.join = join; });
+  const regexTest = RegExp.prototype.test;
+  t.mock.method(RegExp.prototype, "test", function (this: RegExp, value: string) {
+    counts.test++; return regexTest.call(this, value);
+  });
   const small = buildHotelFilterOptions(Array.from({ length: 8 }, (_, index) => rate(index)), "İstanbul", { USD: 1, EUR: 0.8 });
-  const smallWork = { ...counts }; counts.replace = counts.includes = counts.join = 0;
+  const smallWork = { ...counts }; counts.replace = counts.includes = counts.join = counts.test = 0;
   const size = 10204;
   const large = buildHotelFilterOptions(Array.from({ length: size }, (_, index) => rate(index)), "İstanbul", { USD: 1, EUR: 0.8 });
   const largeWork = { ...counts };
   t.diagnostic(JSON.stringify({ smallWork, largeWork }));
   assert.ok(largeWork.replace <= smallWork.replace + 128, "cleanup should follow distinct text within the admission budget");
   assert.ok(largeWork.includes <= smallWork.includes + 128, "term matching should follow distinct text within the admission budget");
+  assert.ok(largeWork.test <= smallWork.test + 128, "facility exclusion should follow distinct normalized labels within the admission budget");
   assert.ok(largeWork.join <= size * 2, "assemble each meals/cancellation text at most once per rate");
   for (const group of ["areas", "propertyTypes", "roomTypes", "bedTypes", "meals", "cancellationPolicies", "facilities", "travellerFeatures", "accessibility"] as const) {
     assert.deepEqual(large[group], small[group].map(option => ({ ...option, count: option.count * size / 8 })), group);

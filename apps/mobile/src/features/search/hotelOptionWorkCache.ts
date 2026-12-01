@@ -1,8 +1,8 @@
 type LabelScope = "label" | "facility-label" | "normalized" | "provider-room";
-type TermScope = "propertyTypes" | "roomTypes" | "bedTypes" | "meals" | "cancellationPolicies";
+type MaskScope = "propertyTypes" | "roomTypes" | "bedTypes" | "meals" | "cancellationPolicies" | "facility-exclusion";
 export type HotelOptionWorkCache = {
   string: (scope: LabelScope, value: string, compute: () => string) => string;
-  mask: (scope: TermScope, value: string, compute: () => number) => number;
+  mask: (scope: MaskScope, value: string, compute: () => number) => number;
 };
 
 /** One options calculation; strings and fixed-size term masks only. No rate objects or closures are retained. */

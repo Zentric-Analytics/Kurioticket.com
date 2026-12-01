@@ -11,6 +11,7 @@ test("exact input and operation scopes retain empty labels and zero masks", () =
   assert.equal(cache.mask("meals", " I—İ ", mask), 0); assert.equal(calls, 2);
   assert.equal(cache.string("facility-label", " I—İ ", () => "different cleanup"), "different cleanup");
   assert.equal(cache.mask("bedTypes", " I—İ ", () => 7), 7);
+  assert.equal(cache.mask("facility-exclusion", " I—İ ", () => 1), 1);
   assert.equal(cache.string("label", "I—İ", () => "different exact input"), "different exact input");
 });
 
