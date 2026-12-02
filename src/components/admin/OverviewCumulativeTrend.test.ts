@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 import { buildOverviewSearchTrends, overviewTrendWindow, type TrendSegment } from "@/lib/overviewSearchTrends";
-import { selectOverviewTrendHover, overviewTrendTooltipPosition } from "@/lib/overviewTrendHover";
+import { selectOverviewTrendHover, overviewTrendTooltipPosition, overviewTrendTooltipBounds } from "@/lib/overviewTrendHover";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, fsCache: false });
 const { OverviewCumulativeTrend, overviewTrendAxisWidth, overviewTrendTimeIndices } = jiti("./OverviewCumulativeTrend") as typeof import("./OverviewCumulativeTrend");
@@ -342,4 +342,32 @@ test("compact tooltip flips and clamps within viewport edges", () => {
   assert.deepEqual(overviewTrendTooltipPosition({ x: 30, y: 40 }, { width: 160, height: 80 }, { width: 500, height: 300 }), { left: 42, top: 52 });
   assert.deepEqual(overviewTrendTooltipPosition({ x: 480, y: 280 }, { width: 160, height: 80 }, { width: 500, height: 300 }), { left: 308, top: 188 });
   assert.deepEqual(overviewTrendTooltipPosition({ x: 60, y: 50 }, { width: 184, height: 84 }, { width: 200, height: 100 }), { left: 8, top: 8 });
+});
+
+test("nearly vertical short partial bucket remains hittable between former fixed x samples", () => {
+  const line = { category: "WEB", label: "Website", color: "#2563EB", values: [0, 0, 100] };
+  const xs = [0, 998, 1000], size = { width: 500, height: 144 };
+  // At t=0.5 the curve is (499.5,72), less than 1px from the
+  // pointer. The previous x-only samples hit the horizontal zero line
+  // or the endpoints instead and incorrectly returned null.
+  const hit = selectOverviewTrendHover(xs, [line], 100, { x: 498.6, y: 72 }, size);
+  assert.deepEqual(hit?.rows.map(row => row.category), ["WEB"]);
+  assert.ok(hit?.rows.every(row => Number.isInteger(row.value)));
+  for (const y of [8, 23, 47, 92, 121, 137]) {
+    const selected = selectOverviewTrendHover(xs, [line], 100, { x: 498.5, y }, size);
+    assert.ok(selected, "steep segment should be hittable at y=" + y);
+    assert.ok([0, 100].includes(selected.rows[0].value));
+  }
+  assert.equal(selectOverviewTrendHover(xs, [line], 100, { x: 470, y: 72 }, size), null);
+});
+
+test("oversized tooltip is constrained before placement, even in a short viewport", () => {
+  assert.deepEqual(overviewTrendTooltipBounds({ width: 200, height: 100 }), { width: 184, height: 84 });
+  const viewport = { width: 200, height: 100 };
+  const box = { width: 400, height: 280 };
+  const position = overviewTrendTooltipPosition({ x: 190, y: 90 }, box, viewport);
+  const available = overviewTrendTooltipBounds(viewport);
+  assert.deepEqual(position, { left: 8, top: 8 });
+  assert.equal(position.left + available.width, 192);
+  assert.equal(position.top + available.height, 92);
 });

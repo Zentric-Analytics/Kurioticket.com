@@ -363,6 +363,7 @@
     "customer.navigation-proposed": "Deferred account, legal, packages or in-page navigation gap. Collection requires approval."
   },
   "reviews": {
+    "src/components/admin/OverviewTrendHover.tsx#54f8a5bd42993f8b": { "exclusion": "Suppresses navigation when interacting with an overflowing local chart tooltip. No employee event, query, customer identifier or additional behavioral collection occurs." },
     "src/components/results/CarDetailsClient.tsx#d196f23f9c2a1f80": { "definition": "customer.provider-handoff" },
     "src/components/results/CarDetailsClient.tsx#1b10395fff93f795": { "definition": "customer.search-decision" },
     "src/components/results/CarDetailsClient.tsx#d196f23f9c2a1f80": { "definition": "customer.provider-handoff" },
