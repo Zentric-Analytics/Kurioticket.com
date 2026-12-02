@@ -181,3 +181,12 @@ test('check-mode success waits for packaging output completion',async()=>{
   await new Promise(resolve=>setImmediate(resolve));assert.equal(settled,false);assert.deepEqual(f.calls,[]);
   release();assert.equal(await pending,0);
 });
+
+test('real Writable callback and error event are redacted after cleanup',async()=>{
+  const {Writable}=await import('node:stream');const f=fixture();
+  const stdout=new Writable({write(_chunk,_encoding,callback){callback(Error('private stream detail'));}});
+  assert.equal(await runCatalogProcess({run:streams=>runCatalogCli({...f.options,...streams}),stdout,
+    stderr:f.options.stderr}),1);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(f.errors,['CATALOG_OUTPUT_FAILED\n']);assert.equal(f.calls.at(-1),'end');
+});

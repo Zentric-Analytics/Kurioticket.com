@@ -41,9 +41,18 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
       })]);
     } finally { cancel?.(); }
   };
-  const writeOutput = text => within(() => new Promise((resolve, reject) => {
-    stdout.write(text, error => error ? reject(error) : resolve());
-  }), 3500);
+  const writeOutput = async text => {
+    let onError;
+    try {
+      await within(() => new Promise((resolve, reject) => {
+        onError = reject; stdout.on?.('error', onError);
+        stdout.write(text, error => error ? reject(error) : resolve());
+      }), 3500);
+    } finally {
+      // Writable emits its error event after invoking the failed callback.
+      setImmediate(() => stdout.removeListener?.('error', onError));
+    }
+  };
   try {
     const args = parseCatalogArguments(argv);
     const context = resolveCatalogContext(args, env, execute);
@@ -113,7 +122,7 @@ export async function runCatalogProcess({ run = runCatalogCli, stdout = process.
     return await Promise.race([
       Promise.resolve().then(() => run({ stdout: { write: (text, callback) => {
         if (!expired) stdout.write(text, callback); else callback?.(new Error('Output deadline expired'));
-      } },
+      }, on: (...args) => stdout.on?.(...args), removeListener: (...args) => stdout.removeListener?.(...args) },
         stderr: { write: text => { if (!expired) stderr.write(text); } } })),
       new Promise(resolve => { cancel = schedule(() => {
         expired = true; stderr.write('CATALOG_TOTAL_DEADLINE\n'); resolve(1);
