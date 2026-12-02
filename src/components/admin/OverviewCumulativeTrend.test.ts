@@ -80,7 +80,10 @@ test("a valid all-zero trend shows a clear empty state and keeps exact accessibl
   assert.match(html, /No recorded activity/);
   assert.doesNotMatch(html, /<svg|data-trend-start=/);
   assert.match(html, /aria-label="Accumulated searches by platform: Website 0, iOS 0, Android 0, Bots 0; total 0"/);
-  for (const name of ["Website", "iOS", "Android", "Bots"]) assert.ok(html.includes(name + ": 0"));
+  // A zero-only trend intentionally has no plotted hover regions. The
+  // accessible summary and full table retain every category and count.
+  for (const name of ["Website", "iOS", "Android", "Bots"]) assert.ok(html.includes('<th scope="col">' + name + '</th>'));
+  assert.doesNotMatch(html, /cumulative through this boundary/);
   assert.match(html, /<td>0<\/td><td>0<\/td><td>0<\/td><td>0<\/td><\/tr><\/tbody><\/table>/);
   assert.doesNotMatch(html, /data-trend-category=|data-trend-marker=|<path\b|Trend unavailable|NaN|Infinity/);
 });
@@ -177,7 +180,7 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
       { category: "FAILED", label: "Failed", color: "#DC2626", value: 0 },
       { category: "PARTIAL", label: "Partial", color: "#EAB308", value: 0 }], series: data.performance },
   }));
-  assert.match(search, /viewBox="0 0 1000 96"/);
+  assert.match(search, /viewBox="0 0 1000 144"/);
   assert.match(search, /data-trend-start="2026-12-01T10:00:00.000Z"/);
   assert.match(search, /data-trend-end="2026-12-01T13:30:00.000Z"/);
   assert.equal((search.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 5);
@@ -188,7 +191,7 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
       { category: "CAR", label: "Cars", value: 0, color: "#0891B2" }],
     trends: data, series: data.handoffs, label: "Accumulated handoffs by product", fullWidth: true,
   }));
-  assert.match(handoffs, /viewBox="0 0 1000 48"/);
+  assert.match(handoffs, /viewBox="0 0 1000 96"/);
   assert.match(handoffs, /data-trend-start="2026-12-01T09:00:00.000Z"/);
   assert.match(handoffs, /data-trend-end="2026-12-01T13:30:00.000Z"/);
   assert.equal((handoffs.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 6);

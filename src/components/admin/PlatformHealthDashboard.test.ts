@@ -123,8 +123,8 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
       assert.ok(overview.includes('data-trend-category="' + category + '"'), category);
     }
     assert.match(overview, /aria-label="Accumulated search activity: By Platform: [^"]+; By Performance: Successful 31, Failed 9, Partial 15; total searches 55"/);
+    assert.match(overview, /viewBox="0 0 1000 144"/);
     assert.match(overview, /viewBox="0 0 1000 96"/);
-    assert.match(overview, /viewBox="0 0 1000 48"/);
     assert.match(overview, /data-trend-category="SUCCESS"[^>]*stroke="#0891B2"/);
     assert.match(overview, /aria-label="Accumulated handoffs by product: Flights 4, Hotels 3, Cars 2; total 9"/);
     assert.doesNotMatch(overview, /Trend unavailable/);
