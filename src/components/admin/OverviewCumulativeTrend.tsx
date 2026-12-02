@@ -69,7 +69,7 @@ type TrendBreakdown = {
   series: TrendCounts | null;
 };
 
-export function OverviewCumulativeTrend({ total, segments, trends, series, label, heading = label, comparison, axisWidth = overviewTrendAxisWidth([segments, comparison?.segments ?? []]) }: {
+export function OverviewCumulativeTrend({ total, segments, trends, series, label, heading = label, comparison, fullWidth = false, axisWidth = overviewTrendAxisWidth([segments, comparison?.segments ?? []]) }: {
   total: number;
   segments: readonly TrendSegment[];
   trends: OverviewSearchTrends | null;
@@ -78,6 +78,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   heading?: string;
   axisWidth?: number;
   comparison?: TrendBreakdown;
+  fullWidth?: boolean;
 }) {
   const primary = trends && reconcileOverviewTrend(total, segments, series, trends.times);
   const secondary = trends && comparison && reconcileOverviewTrend(comparison.total, comparison.segments, comparison.series, trends.times);
@@ -91,12 +92,18 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   if (!lines || !trends) {
     return <p role="status" className="text-xs text-slate-600">Trend unavailable.</p>;
   }
-  const times = trends.times;
+  // Reconcile the complete reporting window before cropping the visual domain.
+  // Keep the zero boundary immediately before the first positive observation;
+  // never trim internal or trailing idle periods or shift recorded timestamps.
+  const allTimes = trends.times;
+  const firstActiveIndex = allTimes.findIndex((_, index) => lines.some(item => item.values[index] > 0));
+  const startIndex = Math.max(0, firstActiveIndex - 1);
+  const times = allTimes.slice(startIndex);
   const start = Date.parse(times[0]), end = Date.parse(times[times.length - 1]);
   const xs = times.map(time => (Date.parse(time) - start) / (end - start) * plotWidth);
   const max = Math.max(...lines.map(item => item.value));
   const { ceiling, ticks } = trendAxis(max);
-  const height = comparison ? 208 : plotHeight;
+  const height = fullWidth ? (comparison ? 96 : 48) : (comparison ? 208 : plotHeight);
   const y = (value: number) => height * (1 - value / ceiling);
   const id = "overview-trend-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const hour = trends.window.granularity === "hour";
@@ -126,14 +133,18 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   // but do not overlay colored zero paths or markers on the neutral axis.
   const plotLines = lines.flatMap((item, i) => {
     if (item.value === 0) return [];
-    const ys = item.values.map(y);
+    const ys = item.values.slice(startIndex).map(y);
     return [{ ...item, index: i, ys, path: smoothPath(xs, ys) }];
   });
   const paintOrder = [...plotLines].sort((a, b) => b.value - a.value || a.index - b.index);
   return (
     <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
-      <figcaption className="mb-2 text-xs font-medium text-slate-600">{heading}</figcaption>
-      <div role="img" aria-label={description} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
+      <figcaption className={fullWidth ? "sr-only" : "mb-2 text-xs font-medium text-slate-600"}>{heading}</figcaption>
+      {startIndex > 0 && <p className="sr-only">No recorded activity before {exactTime.format(new Date(times[0]))} in the selected period.</p>}
+      {firstActiveIndex < 0 ? (
+        <p role="status" aria-label={description} className="rounded-md bg-slate-50 px-2 py-2 text-center text-xs text-slate-600">No recorded activity.</p>
+      ) : (
+      <div role="img" aria-label={description} data-trend-start={times[0]} data-trend-end={times[times.length - 1]} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
         <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative text-right text-[10px] leading-3 tabular-nums text-slate-500"
           style={{ width: axisWidth + "ch", height }}>
           {ticks.map(tick => <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: y(tick) }}>{axisLabel(tick)}</span>)}
@@ -167,26 +178,27 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             const left = i === 0 ? 0 : (xs[i - 1] + xs[i]) / 2;
             const right = i === times.length - 1 ? plotWidth : (xs[i] + xs[i + 1]) / 2;
             const tooltip = exactTime.format(new Date(time)) + " · cumulative through this boundary\n"
-              + lines.map(item => item.label + ": " + numberFormat.format(item.values[i])).join("\n");
+              + lines.map(item => item.label + ": " + numberFormat.format(item.values[startIndex + i])).join("\n");
             return <span key={time} title={tooltip} className="absolute inset-y-0" style={{ left: left / 10 + "%", width: (right - left) / 10 + "%" }} />;
           })}
         </div>
         <div aria-hidden="true" className="relative col-start-2 h-4 @container text-[10px] leading-3 text-slate-500">
           {timeAxisLayouts.map(layout => (
             <div key={layout.density} data-trend-axis-density={layout.density} className={layout.className}>
-              {layout.indices.map(index => <span key={times[index]} data-trend-time-index={index}
+              {layout.indices.map(index => <span key={times[index]} data-trend-time-index={startIndex + index}
                 className={"absolute whitespace-nowrap " + (index === 0 ? "" : index === times.length - 1 ? "-translate-x-full" : "-translate-x-1/2")}
                 style={{ left: xs[index] / 10 + "%" }}>{timeLabels[index]}</span>)}
             </div>
           ))}
         </div>
       </div>
-      {/* Clip the entire table wrapper, including the CSS table caption box. */}
+      )}
+      {/* Clip the entire table wrapper, including the CSS table caption box. Keep the full selected reporting window. */}
       <div className="sr-only" data-testid="overview-trend-accessible-data">
         <table>
           <caption>{label} — accumulated counts at bucket boundaries</caption>
           <thead><tr><th scope="col">Through (local time)</th>{lines.map(item => <th key={item.category} scope="col">{item.label}</th>)}</tr></thead>
-          <tbody>{times.map((time, i) => <tr key={time}><th scope="row">{exactTime.format(new Date(time))}</th>{lines.map(item => <td key={item.category}>{numberFormat.format(item.values[i])}</td>)}</tr>)}</tbody>
+          <tbody>{allTimes.map((time, i) => <tr key={time}><th scope="row">{exactTime.format(new Date(time))}</th>{lines.map(item => <td key={item.category}>{numberFormat.format(item.values[i])}</td>)}</tr>)}</tbody>
         </table>
       </div>
     </figure>

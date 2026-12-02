@@ -490,6 +490,9 @@
     "src/components/admin/OverviewDonut.tsx#2d56955ada49e100": {
       "definition": "admin.navigation-proposed"
     },
+    "src/components/admin/PlatformOverviewSummary.tsx#d665dc30f2c9fd03": {
+      "definition": "admin.navigation-proposed"
+    },
     "src/components/admin/PlatformOverviewSummary.tsx#83bb07c5d1ede03b": {
       "definition": "admin.navigation-proposed"
     },

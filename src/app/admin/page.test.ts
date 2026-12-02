@@ -207,11 +207,12 @@ test("Visitor Activity donut retains exactly four consented action-event counts 
 
 test("all recorded searches are separate from consented search events in one Search Activity card", () => {
   assert.match(platformSummary, />Search Activity<\/h2>/);
-  assert.match(platformSummary, />By Platform<\/h3>/);
-  assert.match(platformSummary, />By Performance<\/h3>/);
-  assert.equal((platformSummary.match(/<OverviewDonut /g) ?? []).length, 3);
+  assert.match(platformSummary, /<MetricLegend label="By Platform"/);
+  assert.match(platformSummary, /<MetricLegend label="By Performance"/);
+  assert.doesNotMatch(platformSummary, /OverviewDonut/);
   assert.equal((platformSummary.match(/View details <ChevronRight/g) ?? []).length, 2);
-  assert.match(platformSummary, /<OverviewDonut total=\{performance\.total\} totalLabel="Total"/);
+  assert.match(platformSummary, /<Total label="Total searches" value=\{searches\.combined\.total\}/);
+  assert.match(platformSummary, /searches\.combined\.total === performance\.total/);
   for (const [label, key] of [
     ["Successful", "success"], ["Failed", "failed"], ["Partial", "partial"],
   ]) {
@@ -220,7 +221,7 @@ test("all recorded searches are separate from consented search events in one Sea
   assert.match(platformSummary, /searchInvestigationHref\(window, "ALL"\)/);
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.match(platformSummary, /bg-white p-1\.5 sm:p-2/);
-  assert.equal((platformSummary.match(/className="mt-1 flex justify-end"/g) ?? []).length, 2);
+  assert.equal((platformSummary.match(/data-testid="overview-(?:search|handoff)-footer"/g) ?? []).length, 2);
   assert.doesNotMatch(platformSummary, /Includes unattributed searches|success does not guarantee offers|partialWithResults|partialWithoutResults/);
   assert.match(readFileSync("src/app/admin/searches/activity/page.tsx", "utf8"), /AdminPageShell/);
 });
@@ -232,10 +233,11 @@ test("provider handoffs remain recorded redirects with only the product breakdow
     assert.ok(platformSummary.includes('label: "' + label + '", value: handoffs.' + key), label);
   }
   assert.match(handoffs, /segments=\{handoffSegments\}/);
-  assert.match(handoffs, /<OverviewDonut total=\{handoffs\.total\} totalLabel="Recorded"/);
+  assert.match(handoffs, /<Total label="Recorded" value=\{handoffs\.total\}/);
+  assert.match(handoffs, /<MetricLegend label="Provider Handoffs by product" total=\{handoffs\.total\} segments=\{handoffSegments\}/);
   assert.match(handoffs, /<Link href=\{handoffReturnHref\(\{ from: window\.from, to: window\.to \}\)\} prefetch=\{false\}/);
   assert.match(handoffs, /aria-label="View Provider Handoffs details">\s*View details <ChevronRight/);
-  assert.match(handoffs, /chartLink=\{\{ href: handoffReturnHref\(\{ from: window\.from, to: window\.to \}\), label: "View provider handoffs" \}\}/);
+  assert.match(handoffs, /<Link href=\{handoffReturnHref\(\{ from: window\.from, to: window\.to \}\)\} prefetch=\{false\} aria-label="View handoff trend"/);
   assert.doesNotMatch(handoffs, /supplementary=|inConsentedJourneys|withoutVisitorIdentity|In consented journeys|Without visitor identity|<MiniMetric /);
   assert.match(handoffs, /Provider handoffs are unavailable/);
   assert.doesNotMatch(dashboard, /ProviderHandoffsSummary/);
@@ -567,33 +569,32 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("Search Activity pairs three left-aligned donuts with two cumulative graphs and full-width details footers", () => {
+test("Search Activity uses two full-width cumulative graphs with compact legends in their details footers", () => {
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
-  assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]/g) ?? []).length, 2);
+  assert.doesNotMatch(platformSummary, /lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]|OverviewDonut|OverviewCategoryBars/);
   assert.match(platformSummary, /const trendAxisWidth = overviewTrendAxisWidth\(\[chartSegments, performanceSegments, handoffSegments\]\)/);
-  assert.equal((platformSummary.match(/axisWidth=\{trendAxisWidth\}/g) ?? []).length, 2);
-  for (const heading of ["Search activity trend", "Handoff trend"]) assert.ok(platformSummary.includes('heading="' + heading + '"'));
-  for (const title of ["By Platform", "By Performance"]) {
-    assert.match(platformSummary, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
-  }
+  assert.equal((platformSummary.match(/axisWidth=\{trendAxisWidth\} fullWidth/g) ?? []).length, 2);
   assert.equal((platformSummary.match(/<OverviewCumulativeTrend /g) ?? []).length, 2);
-  for (const segments of ["chartSegments", "performanceSegments", "handoffSegments"]) {
-    assert.equal((platformSummary.match(new RegExp("segments=\\{" + segments + "\\}", "g")) ?? []).length, segments === "performanceSegments" ? 1 : 2);
+  assert.equal((platformSummary.match(/<MetricLegend /g) ?? []).length, 3);
+  for (const [name, heading, details] of [
+    ["search", "Search activity trend", "View Search Activity details"],
+    ["handoff", "Handoff trend", "View Provider Handoffs details"],
+  ]) {
+    const chart = platformSummary.indexOf('heading="' + heading + '"');
+    const footer = platformSummary.indexOf('data-testid="overview-' + name + '-footer"');
+    const link = platformSummary.indexOf('aria-label="' + details + '"');
+    assert.ok(chart >= 0 && chart < footer && footer < link);
+    assert.ok(platformSummary.slice(footer, link).includes("<MetricLegend"));
   }
-  assert.doesNotMatch(display, /OverviewCumulativeTrend/);
-  assert.doesNotMatch(platformSummary, /OverviewCategoryBars/);
+  assert.match(platformSummary, /flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1/);
+  assert.equal((platformSummary.match(/focus-ring ml-auto inline-flex shrink-0/g) ?? []).length, 2);
   assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
-  assert.equal((platformSummary.match(/legendPosition="below"/g) ?? []).length, 3);
-  assert.doesNotMatch(display, /legendPosition=/);
-  assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
-  assert.match(platformSummary, /<hr className="-mx-1\.5 border-0 border-t border-\[#CBD5E1\] sm:-mx-2" \/>\s*<div className="min-w-0">\s*<h3[^>]*>Provider Handoffs<\/h3>/);
-  assert.ok(platformSummary.indexOf('aria-label="View Search Activity details"') < platformSummary.indexOf("<hr "));
   assert.match(platformSummary, /comparison=\{\{ total: performance\.total, segments: performanceSegments, series: scopedTrends\?\.performance \?\? null \}\}/);
-  assert.ok(platformSummary.indexOf('heading="Search activity trend"') < platformSummary.indexOf('aria-label="View Search Activity details"'));
-  assert.ok(platformSummary.indexOf('heading="Handoff trend"') < platformSummary.indexOf('aria-label="View Provider Handoffs details"'));
+  assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
+  assert.match(platformSummary, /<hr className="-mx-1\.5 border-0 border-t border-\[#CBD5E1\] sm:-mx-2" \/>/);
+  assert.ok(platformSummary.indexOf('aria-label="View Search Activity details"') < platformSummary.indexOf("<hr "));
+  assert.ok(platformSummary.indexOf("<hr ") < platformSummary.indexOf(">Provider Handoffs</h3>"));
   assert.doesNotMatch(platformSummary, /ArrowUpRight/);
-  assert.ok(platformSummary.indexOf(">By Platform</h3>") < platformSummary.indexOf(">By Performance</h3>"));
-  assert.ok(platformSummary.indexOf(">By Performance</h3>") < platformSummary.indexOf("<hr "));
   assert.equal((platformSummary.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
   assert.equal((platformSummary.match(/<section\b/g) ?? []).length, 1);
 });
