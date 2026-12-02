@@ -366,6 +366,8 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
     async getHandoff(publicResultId: string, now = Date.now()) {
       try {
         const record = await backend.find(publicResultId, now);
+        console.info("[flight-result-cache]", { event: record ? "hit" : "miss" });
+        await cleanup(now);
         return record && !productionSandboxInventory(record.normalizedResult) ? {
           flight: record.normalizedResult,
           binding: readStoredHandoffSearchBinding(record.searchContext?.handoffSearchBinding),
