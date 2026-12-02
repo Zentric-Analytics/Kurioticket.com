@@ -5,8 +5,37 @@ import { resolve } from "node:path";
 import { PreviewLedger } from "./ledger.mjs";
 import { PREVIEW_IDENTITY } from "./config.mjs";
 import { readOnlyDecisionTrace, withReadOnlyLedgerSnapshot } from "./read-only-decision-trace.mjs";
+import { readHistoricalLedgerReport } from "./historical-report-cli.mjs";
 
 const connectionString = process.env.PREVIEW_RELEASE_TEST_DATABASE_URL;
+
+test("PostgreSQL historical report preserves stranded rows and action facts without inferring delivery", { skip: !connectionString }, async () => {
+  const ledger = new PreviewLedger(connectionString, { maxConnections: 1, connectionTimeoutMs: 3_000 });
+  const sources = ['b'.repeat(40), 'f'.repeat(40)];
+  try {
+    await resetLedger(ledger);
+    for (const source of sources) {
+      await ledger.pool.query("INSERT INTO preview_release(source_sha,mode,state,validation_state,classification) VALUES($1,'active','DELIVERING','PASSED','OTA+WEB')", [source]);
+      await ledger.pool.query("INSERT INTO preview_release_action(source_sha,kind,identity_key,state,evidence) VALUES($1,'WEB',$1,'LIVE','{\"private\":\"do-not-report\"}')", [source]);
+    }
+    const before = (await ledger.pool.query('SELECT row_to_json(r) AS row FROM preview_release r ORDER BY source_sha')).rows;
+    const beforeActions = (await ledger.pool.query('SELECT row_to_json(a) AS row FROM preview_release_action a ORDER BY id')).rows;
+    const digest = (await ledger.pool.query("SELECT encode(sha256(convert_to(current_database(),'UTF8')),'hex') AS digest")).rows[0].digest;
+    const report = await readHistoricalLedgerReport(ledger.pool, sources, digest);
+    assert.equal(report.sources.length, 2);
+    for (const item of report.sources) {
+      assert.equal(item.recordedRelease.state, 'DELIVERING');
+      assert.equal(item.recordedRelease.completedAt, null);
+      assert.equal(item.recordedActions.length, 1);
+      assert.equal(item.deliveryConclusion, 'UNKNOWN_REQUIRES_INDEPENDENT_EVIDENCE');
+    }
+    assert.doesNotMatch(JSON.stringify(report), /do-not-report|identity_key|evidence/);
+    assert.deepEqual((await ledger.pool.query('SELECT row_to_json(r) AS row FROM preview_release r ORDER BY source_sha')).rows, before);
+    assert.deepEqual((await ledger.pool.query('SELECT row_to_json(a) AS row FROM preview_release_action a ORDER BY id')).rows, beforeActions);
+    assert.equal(ledger.pool.waitingCount, 0);
+    await assert.rejects(() => readHistoricalLedgerReport(ledger.pool, sources, 'wrong-database'));
+  } finally { await ledger.close(); }
+});
 
 test("PostgreSQL read-only trace rejects permanent writes, writable CTEs and sequence advancement", { skip: !connectionString }, async () => {
   const ledger = new PreviewLedger(connectionString, { maxConnections: 1, connectionTimeoutMs: 3_000 });
