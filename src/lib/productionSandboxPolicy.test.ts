@@ -123,3 +123,34 @@ test("hotel history accounts only for the final permitted inventory, including a
     assert.equal(history.query.destination, "Paris");
   }
 });
+
+test("final projection preserves nested removal order and special own JSON keys", async () => {
+  for (const pattern of ["SLL", "LSL", "LLS", "SSLLSSLSS"]) {
+    const live = { id: "live", provider: "Independent fixture", price: 123, variants: [{ id: "rate", price: 124 }] };
+    const rows = [...pattern].map(kind => kind === "S" ? result() : live);
+    const special = JSON.parse('{"__proto__":{"results":[]},"constructor":"fixture","prototype":null}');
+    const response = await withProductionSandboxRequest(request(false), async () => Response.json({
+      results: rows, nested: [rows, [null, 1, false, "fixture"]], special,
+    }), async () => state(false));
+    const body = await response.json();
+    assert.deepEqual(body.results, Array.from({ length: [...pattern].filter(kind => kind === "L").length }, () => live));
+    assert.deepEqual(body.nested[0], body.results);
+    assert.deepEqual(body.nested[1], [null, 1, false, "fixture"]);
+    assert.deepEqual(body.special, special);
+    assert.equal(Object.hasOwn(body.special, "__proto__"), true);
+  }
+});
+
+test("final grant reads cannot mutate response-owned nested producer rows", async () => {
+  const live = { id: "live", provider: "Independent fixture", price: 123, variants: [{ id: "rate", price: 124 }] };
+  let reads = 0;
+  const response = await withProductionSandboxRequest(request(), async () => Response.json({
+    results: [result(), live, live], status: "available",
+  }), async () => {
+    if (++reads > 1) { live.price = 999; live.variants[0].price = 888; return state(false); }
+    return state();
+  });
+  const body = await response.json();
+  assert.equal(reads, 2);
+  assert.deepEqual(body.results, Array.from({ length: 2 }, () => ({ id: "live", provider: "Independent fixture", price: 123, variants: [{ id: "rate", price: 124 }] })));
+});

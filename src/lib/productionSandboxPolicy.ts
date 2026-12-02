@@ -97,14 +97,37 @@ export async function withProductionSandboxRequest(request: Request, task: () =>
         }
         const final = await currentSandboxGrant();
         function filter(value: unknown): unknown {
-            if (Array.isArray(value))
-                return value.filter(item => !productionSandboxResult(item) || ((item as {
-                    sandboxRevision?: string;
-                }).sandboxRevision === final?.revision && final !== null)).map(filter);
+            // The response parse above owns this canonical JSON snapshot.
+            // Retain unchanged branches; copy only where policy changes them.
+            if (Array.isArray(value)) {
+                let projected: unknown[] | undefined;
+                for (let index = 0; index < value.length; index++) {
+                    const item = value[index];
+                    if (productionSandboxResult(item) &&
+                        !((item as { sandboxRevision?: string }).sandboxRevision === final?.revision && final !== null)) {
+                        projected ??= value.slice(0, index);
+                        continue;
+                    }
+                    const next = filter(item);
+                    if (next !== item) projected ??= value.slice(0, index);
+                    if (projected) Object.defineProperty(projected, projected.length, {
+                        value: next, enumerable: true, writable: true, configurable: true,
+                    });
+                }
+                return projected ?? value;
+            }
             if (!value || typeof value !== "object")
                 return value;
             const original = value as Record<string,unknown>;
-            const projected = Object.fromEntries(Object.entries(original).map(([key,item])=>[key,filter(item)]));
+            let changed: Record<string, unknown> | undefined;
+            for (const key of Object.keys(original)) {
+                const next = filter(original[key]);
+                if (next !== original[key]) {
+                    changed ??= { ...original };
+                    Object.defineProperty(changed, key, { value: next, enumerable: true, writable: true, configurable: true });
+                }
+            }
+            const projected = changed ?? original;
             if(Array.isArray(original.results) && Array.isArray(projected.results) && original.results.length !== projected.results.length) {
                 const count=projected.results.length;
                 projected.status=count?"partial":"unavailable";
