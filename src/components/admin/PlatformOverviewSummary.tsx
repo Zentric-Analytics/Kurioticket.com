@@ -15,15 +15,15 @@ type HandoffBreakdown = Pick<OverviewData["journeys"]["operationalHandoffs"], "t
 type LegendMetric = { label: string; value: number; color: string; labelContent?: ReactNode };
 const numberFormat = new Intl.NumberFormat("en-US");
 
-function MetricLegend({ total, segments, label, showLabel = false }: { total: number; segments: readonly LegendMetric[]; label: string; showLabel?: boolean }) {
+function MetricLegend({ total, segments, label, stacked = false }: { total: number; segments: readonly LegendMetric[]; label: string; stacked?: boolean }) {
   const valid = Number.isSafeInteger(total) && total >= 0
     && segments.every(item => Number.isSafeInteger(item.value) && item.value >= 0)
     && segments.reduce((sum, item) => sum + item.value, 0) === total;
   return (
     <div className="min-w-0 max-w-full">
-      <div data-legend-group={label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        {showLabel && <span className="shrink-0 text-xs font-semibold text-slate-700">{label}</span>}
-        <dl aria-label={label} className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <div data-legend-group={label} className={stacked ? "flex min-w-0 flex-col gap-y-0.5" : "flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5"}>
+        {stacked && <span className="text-xs font-semibold text-slate-700">{label}:</span>}
+        <dl aria-label={label} className={stacked ? "flex min-w-0 flex-col items-start gap-y-0.5" : "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5"}>
           {segments.map(item => (
             <div key={item.label} data-legend-metric={item.label} className="flex min-w-0 items-baseline gap-1">
               <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-slate-600">
@@ -111,13 +111,13 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
           )}
         </div>
         <div data-testid="overview-search-footer" className="flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1">
-          <div className="flex min-w-0 max-w-full flex-[1_1_auto] flex-wrap items-baseline gap-x-5 gap-y-1.5">
+          <div className="flex min-w-0 max-w-full flex-wrap items-start gap-x-6 gap-y-1.5">
             <div role="region" aria-label="Platform search activity by application" className="min-w-0 max-w-full">
-              {searches ? <MetricLegend label="By Platform" total={searches.combined.total} segments={chartSegments} showLabel /> : (
+              {searches ? <MetricLegend label="By Platform" total={searches.combined.total} segments={chartSegments} stacked /> : (
                 <p role="status" className="text-xs text-slate-600">Platform activity monitoring is unavailable. No platform totals are shown.</p>
               )}
             </div>
-            {performance ? <MetricLegend label="By Performance" total={performance.total} segments={performanceSegments} showLabel /> : (
+            {performance ? <MetricLegend label="By Performance" total={performance.total} segments={performanceSegments} stacked /> : (
               <p role="status" className="text-xs text-slate-600">Search performance is unavailable.</p>
             )}
           </div>

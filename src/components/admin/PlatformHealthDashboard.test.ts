@@ -97,11 +97,10 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />7</);
     assert.doesNotMatch(overview, /verified search crawler attempts blocked before provider execution/);
     assert.match(overview, />Search Activity</);
-    assert.match(overview, /aria-label="By Platform"/);
-    assert.match(overview, /aria-label="By Performance"/);
-    assert.match(overview, /data-legend-group="By Platform"[^>]*><span[^>]*>By Platform<\/span>/);
-    assert.match(overview, /data-legend-group="By Performance"[^>]*><span[^>]*>By Performance<\/span>/);
-    assert.match(overview, /data-legend-group="Provider Handoffs by product"[^>]*><dl/);
+    for (const label of ["By Platform", "By Performance"]) {
+        assert.match(overview, new RegExp(`data-legend-group="${label}"[^>]*><span[^>]*>${label}:</span><dl aria-label="${label}" class="[^"]*\\bflex-col\\b`));
+    }
+    assert.match(overview, /data-legend-group="Provider Handoffs by product"[^>]*><dl aria-label="Provider Handoffs by product" class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0\.5"/);
     assert.match(overview, />Provider Handoffs</);
     assert.match(overview, /grid min-w-0 grid-cols-1 gap-y-2/);
     assert.doesNotMatch(overview, /lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]/);
@@ -140,7 +139,6 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /aria-label="Accumulated handoffs by product: Flights 4, Hotels 3, Cars 2; total 9"/);
     assert.doesNotMatch(overview, /Trend unavailable/);
     assert.doesNotMatch(overview, /data-testid="overview-donut-ring"/);
-    assert.equal((overview.match(/class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0\.5"/g) ?? []).length, 3);
     assert.equal((overview.match(/<hr\b/g) ?? []).length, 1);
     assert.equal((overview.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
     assert.match(overview, /<hr class="-mx-2 border-0 border-t border-\[#CBD5E1\] sm:-mx-3"\/>/);
@@ -174,7 +172,16 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(overview, /overflow-x-auto/);
     assert.doesNotMatch(overview, /data-testid="overview-donut-ring"|data-donut-segment=/);
     assert.equal((overview.match(/data-legend-metric=/g) || []).length, 11);
-    for (const label of ["Successful", "Failed", "Partial", "Flights", "Hotels", "Cars", "Unverified"]) assert.ok(overview.includes('data-legend-metric="' + label + '"'));
+    for (const [label, count, color] of [
+        ["Website", 12, "#2563EB"], ["iOS", 12, "#8B5CF6"], ["Android", 12, "#16A34A"], ["Bots", 7, "#EA580C"], ["Unverified", 12, "#64748B"],
+        ["Successful", 31, "#0891B2"], ["Failed", 9, "#DC2626"], ["Partial", 15, "#EAB308"],
+        ["Flights", 4, "#2563EB"], ["Hotels", 3, "#8B5CF6"], ["Cars", 2, "#0891B2"],
+    ] as const) {
+        const metric = overview.match(new RegExp(`data-legend-metric="${label}"[^>]*>([\\s\\S]*?)</div>`))?.[1];
+        assert.ok(metric, label);
+        assert.match(metric, new RegExp(`style="background-color:${color}"`));
+        assert.match(metric, new RegExp(`>${label}</(?:span|a></span)></dt><dd[^>]*><span aria-hidden="true">= </span>${count}</dd>$`));
+    }
     assert.doesNotMatch(overview, /min-h-\[72px\]|bg-slate-50 p-3/);
     const links = Array.from(overview.matchAll(/href="([^"]+)"/g), ([, href]) =>
         new URL(href.replaceAll("&amp;", "&"), "https://example.invalid"));

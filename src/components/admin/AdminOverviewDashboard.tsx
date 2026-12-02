@@ -83,7 +83,7 @@ function SnapshotLink({ label, value, href, icon: Icon, hint, info }: {
   info?: React.ReactNode;
 }) {
   const link = (
-    <Link href={href} className="focus-ring group flex h-full min-w-0 flex-col rounded-lg border border-slate-200 px-3 py-2 transition hover:border-indigo-300 hover:bg-indigo-50/30">
+    <Link href={href} className="focus-ring group flex h-full min-w-0 flex-col rounded-lg border border-slate-200 bg-white px-3 py-2 transition hover:border-indigo-300 hover:bg-indigo-50/30">
       <div className="flex items-center justify-between gap-2">
         <Icon size={17} className="text-indigo-700" aria-hidden="true" />
       </div>
@@ -219,7 +219,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
 
         {/* Account and live activity totals sit beside Attention Required, not above it. */}
         <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
-          <section aria-label="Attention Required" className="min-w-0 rounded-xl border border-slate-200 p-3 sm:p-4">
+          <section aria-label="Attention Required" className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
             <h2 className="mb-2 text-[15px] font-semibold text-slate-950">Attention Required</h2>
             <div className="grid gap-1.5">
               <AttentionLink href="/admin/settings/notifications" label="Platform issues" value={platformIssues?.total ?? "Unknown"} icon={Activity} tone="bad" />

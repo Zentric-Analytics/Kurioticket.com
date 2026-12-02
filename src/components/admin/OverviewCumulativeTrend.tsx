@@ -210,6 +210,8 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             </defs>
             {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
             {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 " + height + " L 0 " + height + " Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
+            <path data-trend-axes="true" d={`M 0 0 V ${height} H ${plotWidth}`} fill="none"
+              stroke="#94A3B8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}

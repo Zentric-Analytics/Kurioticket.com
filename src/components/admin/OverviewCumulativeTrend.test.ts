@@ -201,6 +201,15 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
     trends: data, series: data.handoffs, label: "Accumulated handoffs by product", fullWidth: true,
   }));
   assert.match(handoffs, /viewBox="0 0 1000 96"/);
+  for (const [html, height] of [[search, 144], [handoffs, 96]] as const) {
+    const axes = html.match(/<path data-trend-axes="true"[^>]*>/);
+    assert.ok(axes && axes.index !== undefined);
+    assert.match(axes[0], new RegExp(`d="M 0 0 V ${height} H 1000"`));
+    assert.match(axes[0], /fill="none" stroke="#94A3B8" stroke-width="1" vector-effect="non-scaling-stroke"/);
+    assert.doesNotMatch(axes[0], /stroke-dasharray/);
+    const grid = html.indexOf('stroke-dasharray="4 4"');
+    assert.ok(grid >= 0 && grid < axes.index && axes.index < html.indexOf("data-trend-category="));
+  }
   assert.match(handoffs, /data-trend-start="2026-12-01T09:00:00.000Z"/);
   assert.match(handoffs, /data-trend-end="2026-12-01T13:30:00.000Z"/);
   assert.equal((handoffs.match(/data-testid="overview-trend-hover-area"/g) ?? []).length, 1);

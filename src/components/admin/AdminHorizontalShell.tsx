@@ -242,7 +242,7 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
       </div>
       </AdminSearchHeader>
     </header>
-    <main className={"mx-auto w-full max-w-[1920px] " + (isOverview ? "px-4 py-5 sm:px-6 lg:px-10" : "px-4 py-5 sm:px-5 lg:px-6")}>
+    <main className={"mx-auto w-full max-w-[1920px] " + (isOverview ? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10" : "px-4 py-5 sm:px-5 lg:px-6")}>
       <AdminSearchContent>
         {!isOverview && !isSettings && role === "ADMIN" ? (
           <div className="grid min-w-0 grid-cols-1 gap-5 bg-white lg:grid-cols-[196px_minmax(0,1fr)] lg:gap-4">

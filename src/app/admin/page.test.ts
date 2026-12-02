@@ -119,7 +119,6 @@ test("Overview shared sections and metric cards are compact without sacrificing 
   assert.match(snapshot, /text-\[22px\] font-semibold leading-\[26px\]/);
   assert.match(display, /className="min-w-0 space-y-3"/);
   assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
-  assert.match(page, /<AdminSectionCard className="min-w-0 p-4 sm:p-5 lg:p-6">/);
 });
 
 test("Four-column Platform Health and recent activity remain compact and complete", async () => {
@@ -417,19 +416,33 @@ test("the compact grid remains responsive without horizontal scrolling or crampe
   assert.doesNotMatch(dashboard, /overflow-x-auto|overflow-x-scroll|whitespace-nowrap/);
 });
 
-test("the white parent container, original admin header, and summary refresh remain", () => {
+test("Overview fills its workspace while preserving the shared header and summary refresh", () => {
   const shell = readFileSync("src/components/admin/AdminPageShellHistorical.tsx", "utf8");
   const horizontalShell = readFileSync("src/components/admin/AdminHorizontalShell.tsx", "utf8");
   assert.match(page, /title="Operations Dashboard"/);
   assert.match(page, /hideHeader/);
   assert.match(shell, /hideHeader = false/);
   assert.match(shell, /<h1 className="sr-only">\{title\}<\/h1>/);
-  assert.match(page, /<AdminSectionCard className="min-w-0 p-4 sm:p-5 lg:p-6">/);
-  assert.equal((page.match(/<AdminSectionCard /g) ?? []).length, 1);
+  assert.doesNotMatch(page, /AdminSectionCard/);
+  assert.match(page, /<AdminPageShell title="Operations Dashboard" hideHeader>\s*<AdminOverviewRangeTransitionProvider/);
+  assert.match(horizontalShell, /const isOverview = pathname === "\/admin" \|\| pathname === "\/admin\/"/);
+  assert.match(horizontalShell, /<main className=\{"mx-auto w-full max-w-\[1920px\] " \+ \(isOverview \? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10"/);
   assert.match(horizontalShell, /bg-\[#f1f5fb\]/);
   assert.match(page, /<AdminOverviewAutoRefresh \/>/);
   assert.match(controls, /!isUpdating && document\.visibilityState === "visible"\) router\.refresh\(\)/);
   assert.match(controls, /60_000/);
+});
+
+test("workspace insets are removed only when the Overview controls are visible", () => {
+  const css = readFileSync("src/app/globals.css", "utf8");
+  const search = readFileSync("src/components/admin/AdminWorkspaceSearch.tsx", "utf8");
+  assert.match(page, /<div data-admin-overview-controls\b[^>]*>[\s\S]*?<AdminOverviewRangeSelect/);
+  assert.match(search, /<div hidden=\{open\}>\{children\}<\/div>\{open \? <SearchResults \/> : null\}/);
+  const workspace = css.match(/\.admin-overview-workspace:has\(> div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{([^}]+)\}/)?.[1];
+  assert.ok(workspace);
+  assert.match(workspace, /max-width:\s*none;/);
+  assert.match(workspace, /margin:\s*0;/);
+  assert.match(workspace, /padding:\s*0;/);
 });
 
 test("changing reporting ranges consistently exposes a shared loading indicator", () => {
@@ -569,16 +582,23 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("Search Activity uses two full-width cumulative graphs with compact legends in their details footers", () => {
+test("the two cumulative graphs share the left half of the workspace on desktop", async () => {
+  assert.match(page, /<div className="mb-3 min-w-0 lg:w-1\/2">\s*<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
+  const engine = await compile("@theme { --breakpoint-lg: 64rem; } @tailwind utilities;");
+  const css = engine.build(["lg:w-1/2"]);
+  assert.match(css, /@media \(width >= 64rem\) \{\s*width: calc\(1 \/ 2 \* 100%\);/);
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
-  assert.doesNotMatch(platformSummary, /lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]|OverviewDonut|OverviewCategoryBars/);
   assert.match(platformSummary, /const trendAxisWidth = overviewTrendAxisWidth\(\[chartSegments, performanceSegments, handoffSegments\]\)/);
   assert.equal((platformSummary.match(/axisWidth=\{trendAxisWidth\} fullWidth/g) ?? []).length, 2);
   assert.equal((platformSummary.match(/<OverviewCumulativeTrend /g) ?? []).length, 2);
+  assert.doesNotMatch(platformSummary, /OverviewDonut|OverviewCategoryBars/);
+});
+
+test("Search Activity stacks both compact metric lists beneath the graph and retains the details links", () => {
   assert.equal((platformSummary.match(/<MetricLegend /g) ?? []).length, 3);
-  assert.match(platformSummary, /<MetricLegend label="By Platform" total=\{searches\.combined\.total\} segments=\{chartSegments\} showLabel/);
-  assert.match(platformSummary, /<MetricLegend label="By Performance" total=\{performance\.total\} segments=\{performanceSegments\} showLabel/);
-  assert.match(platformSummary, /showLabel && <span[^>]*>\{label\}<\/span>/);
+  assert.match(platformSummary, /<MetricLegend label="By Platform" total=\{searches\.combined\.total\} segments=\{chartSegments\} stacked/);
+  assert.match(platformSummary, /<MetricLegend label="By Performance" total=\{performance\.total\} segments=\{performanceSegments\} stacked/);
+  assert.match(platformSummary, /data-testid="overview-search-footer"[^>]*>\s*<div className="[^"]*\bgap-x-6\b/);
   assert.match(platformSummary, /text-base font-semibold leading-none tabular-nums/);
   for (const [name, heading, details] of [
     ["search", "Search activity trend", "View Search Activity details"],
