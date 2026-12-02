@@ -114,8 +114,14 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 2);
     assert.equal((overview.match(/data-trend-category=/g) ?? []).length, 11);
     assert.equal((overview.match(/data-trend-marker=/g) ?? []).length, 8);
-    assert.match(overview, /data-trend-marker="WEB IOS ANDROID BOT" data-trend-shared-endpoint="true"/);
-    assert.equal((overview.match(/data-trend-overlap="WEB IOS ANDROID BOT"/g) ?? []).length, 3);
+    // The fixture's four coincident categories each have 12 searches;
+    // Bots has 7 and must remain separate from Unverified.
+    assert.match(overview, /data-trend-marker="WEB IOS ANDROID UNKNOWN" data-trend-shared-endpoint="true"/);
+    assert.equal((overview.match(/data-trend-overlap="WEB IOS ANDROID UNKNOWN"/g) ?? []).length, 3);
+    assert.match(overview, /data-trend-category="BOT" data-trend-final="7"/);
+    assert.match(overview, /data-trend-marker="BOT"[^>]*border-color:#EA580C/);
+    assert.match(overview, /data-trend-category="UNKNOWN" data-trend-final="12"/);
+    assert.doesNotMatch(overview, /data-trend-overlap="[^"]*\bBOT\b/);
     for (const density of ["compact", "small", "medium", "wide"]) {
       assert.equal((overview.match(new RegExp('data-trend-axis-density="' + density + '"', "g")) ?? []).length, 2);
     }
