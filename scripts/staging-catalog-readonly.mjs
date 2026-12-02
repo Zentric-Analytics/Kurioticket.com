@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { parseCatalogArguments, resolveCatalogContext } from './lib/staging-catalog-context.mjs';
 import { boundedCatalogSelect, parseBoundedCatalog, catalogMaximumEnvelopeBytes } from './lib/catalog-query-bounds.mjs';
 import { catalogExtractorDigest } from './lib/catalog-query.mjs';
+import { writeDiagnosticOutput } from './lib/diagnostic-output.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const identitySql = `SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.current_database(), 'UTF8')), 'hex') AS database_digest,
@@ -41,18 +42,7 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
       })]);
     } finally { cancel?.(); }
   };
-  const writeOutput = async text => {
-    let onError;
-    try {
-      await within(() => new Promise((resolve, reject) => {
-        onError = reject; stdout.on?.('error', onError);
-        stdout.write(text, error => error ? reject(error) : resolve());
-      }), 3500);
-    } finally {
-      // Writable emits its error event after invoking the failed callback.
-      setImmediate(() => stdout.removeListener?.('error', onError));
-    }
-  };
+  const writeOutput = text => writeDiagnosticOutput(stdout, text, { schedule });
   try {
     const args = parseCatalogArguments(argv);
     const context = resolveCatalogContext(args, env, execute);
