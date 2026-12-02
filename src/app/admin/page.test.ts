@@ -427,7 +427,8 @@ test("Overview fills its workspace while preserving the shared header and summar
   assert.match(page, /<AdminPageShell title="Operations Dashboard" hideHeader>\s*<AdminOverviewRangeTransitionProvider/);
   assert.match(horizontalShell, /const isOverview = pathname === "\/admin" \|\| pathname === "\/admin\/"/);
   assert.match(horizontalShell, /<main className=\{"mx-auto w-full max-w-\[1920px\] " \+ \(isOverview \? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10"/);
-  assert.match(horizontalShell, /whiteWorkspace \? "bg-white" : "admin-overview-shell bg-\[#f1f5fb\]"/);
+  assert.match(horizontalShell, /whiteWorkspace \? "bg-white" : "bg-\[#f1f5fb\]"/);
+  assert.match(horizontalShell, /isOverview \? " admin-overview-shell" : ""/);
   assert.match(page, /<AdminOverviewAutoRefresh \/>/);
   assert.match(controls, /!isUpdating && document\.visibilityState === "visible"\) router\.refresh\(\)/);
   assert.match(controls, /60_000/);
