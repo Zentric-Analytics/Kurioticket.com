@@ -15,17 +15,17 @@ to make a diagnostic pass.
 
 In the existing authorized staging Shell, create a fresh private directory and
 preserve the collector's actual exit status. Substitute independently verified
-full source/query hashes in both invocations:
+full source/tree/query hashes in both invocations:
 
 ```sh
 umask 077
 kt_catalog_capture_dir="$(mktemp -d /tmp/kt-catalog.XXXXXXXX)" || exit 1
 node scripts/staging-catalog-readonly.mjs --staging \
-  --expected-source <verified-source> --expected-query <verified-query> \
+  --expected-source <verified-source> --expected-tree <verified-tree> --expected-query <verified-query> \
   >"$kt_catalog_capture_dir/catalog.json" 2>"$kt_catalog_capture_dir/catalog.stderr"
 kt_catalog_capture_status=$?
 node scripts/summarize-staging-catalog.mjs --staging \
-  --expected-source <same-source> --expected-query <same-query> \
+  --expected-source <same-source> --expected-tree <same-tree> --expected-query <same-query> \
   --capture-directory "$kt_catalog_capture_dir" --exit-code "$kt_catalog_capture_status"
 ```
 

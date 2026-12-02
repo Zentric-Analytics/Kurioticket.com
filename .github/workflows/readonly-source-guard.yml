@@ -1,0 +1,30 @@
+name: Read-only source guard
+on:
+  pull_request:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  private-source-guard:
+    name: Isolated Git source comparison (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        node: ['24.14.0', '24.14.1']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Download hash-pinned comparison fixture
+        run: >-
+          curl --proto '=https' --tlsv1.2 --fail --location --max-time 60 --max-filesize 7264380
+          'https://deb.debian.org/debian/pool/main/g/git/git_2.39.5-0+deb12u3_amd64.deb'
+          --output "$RUNNER_TEMP/private-git.deb"
+      - name: Verify and privately extract one executable
+        run: python3 scripts/prepare-private-git-ci.py "$RUNNER_TEMP/private-git.deb"
+      - name: Exercise private comparison, lifecycle and concurrency controls
+        env:
+          GIT_EXEC_PATH: ${{ env.KT_INDEX_TEST_GIT_EXEC_PATH }}
+        run: node --test scripts/private-*.test.mjs

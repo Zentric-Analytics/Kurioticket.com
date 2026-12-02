@@ -12,6 +12,7 @@ import { artifactDigest, canonicalJson, parseCatalogArtifact } from './lib/catal
 import { summarizeCatalogCapture, parseCatalogCaptureSummary, compareCatalogCaptureSummary, captureMaximumBytes } from './lib/catalog-capture-summary.mjs';
 import { readPrivateCatalogCapture } from './lib/private-catalog-capture.mjs';
 import { parseCaptureSummaryArguments, runCaptureSummaryCli } from './summarize-staging-catalog.mjs';
+import {resolveCatalogContext,approvedCatalogDatabase,databaseNameDigest} from './lib/staging-catalog-context.mjs';
 
 const source = 'a'.repeat(40), tree = 'b'.repeat(40);
 const identity = { mode: 'isolated', sourceSha: source, sourceTree: tree, databaseResource: 'isolated-restored-postgres18' };
@@ -192,6 +193,26 @@ test('summary CLI preserves target guards and emits one complete validated summa
     assert.throws(()=>parseCaptureSummaryArguments([...f.options.argv,...tail]));
   const bad=cliFixture();assert.equal(await runCaptureSummaryCli({...bad.options,env:{...bad.options.env,RENDER:'true'}}),1);
   assert.equal(bad.reads,0);assert.deepEqual(bad.output,[]);assert.deepEqual(bad.errors,['CATALOG_SUMMARY_FAILED\n']);
+});
+test('live staging summary awaits the private guard and never invokes original Git',async()=>{
+  const f=cliFixture(),databasePolicy={resource:approvedCatalogDatabase.resource,nameDigest:databaseNameDigest('synthetic_catalog')};
+  const env={RENDER:'true',RENDER_SERVICE_ID:'srv-dabmo50jo6nc73881d60',TRAVEL_PROVIDER_MODE:'staging',
+    NEXT_PUBLIC_APP_URL:'https://staging.kurioticket.com',NEXTAUTH_URL:'https://staging.kurioticket.com',RENDER_GIT_COMMIT:source,
+    DATABASE_URL:`postgresql://fixture:synthetic@${databasePolicy.resource}/synthetic_catalog`};
+  const argv=[...f.options.argv.map(value=>value==='--isolated'?'--staging':value),'--expected-tree',tree];
+  let finish,reads=0;
+  const pending=runCaptureSummaryCli({...f.options,argv,env,execute:()=>assert.fail('must not invoke original Git'),
+    loadContext:(args,values,command)=>resolveCatalogContext(args,values,command,{databasePolicy,
+      verifySource:()=>new Promise(resolve=>{finish=resolve;})}),
+    readCapture:()=>{reads++;return {bytes:bytes({...captured(),mode:'staging',databaseResource:databasePolicy.resource}),evidence:privateEvidence};}});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(reads,0);
+  finish({sourceSha:source,sourceTree:tree});assert.equal(await pending,0);assert.equal(reads,1);
+  assert.equal(parseCatalogCaptureSummary(Buffer.from(f.output[0])).mode,'staging');
+  const bad=cliFixture();assert.equal(await runCaptureSummaryCli({...bad.options,argv,env,
+    loadContext:(args,values,command)=>resolveCatalogContext(args,values,command,{databasePolicy,
+      verifySource:async()=>{throw Error('synthetic-private-marker');}}),
+    readCapture:()=>assert.fail('must not read private capture before source acceptance')}),1);
+  assert.deepEqual(bad.errors,['CATALOG_SUMMARY_FAILED\n']);assert.deepEqual(bad.output,[]);
 });
 
 test('summary output failures are bounded/redacted and imports are inert',async()=>{

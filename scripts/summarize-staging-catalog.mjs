@@ -26,12 +26,13 @@ export function parseCaptureSummaryArguments(argv) {
 /** No database import/connection and no environment reads or output on import. */
 export async function runCaptureSummaryCli({ argv = process.argv.slice(2), env = process.env,
   execute = (program, args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 65536, timeout: 2000 }),
+  loadContext = resolveCatalogContext,
   ownerUid = () => process.getuid?.(), readCapture = readPrivateCatalogCapture,
   stdout = process.stdout, stderr = process.stderr, outputOptions,
 } = {}) {
   try {
     const { args, directory, exitStatus } = parseCaptureSummaryArguments(argv);
-    const context = resolveCatalogContext(args, env, execute);
+    const context = await loadContext(args, env, execute);
     const expected = { mode: context.mode, sourceSha: context.sourceSha, sourceTree: context.sourceTree, databaseResource: context.resource };
     const captured = readCapture(directory, { ownerUid: ownerUid(), exitStatus });
     const summary = summarizeCatalogCapture(captured.bytes, expected, captured.evidence);
