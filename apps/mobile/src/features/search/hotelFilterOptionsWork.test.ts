@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HotelResult } from "../../api/travelApi";
-import { buildHotelFilterOptions, emptyHotelFilters, filterHotels } from "./hotelFilters";
+import { buildHotelFilterOptions, createHotelFilterOptionsWork, emptyHotelFilters, filterHotels } from "./hotelFilters";
 
 const rate = (index: number): HotelResult => ({
   id: `independent-rate-${index}`, provider: "fixture", name: ["İSTANBUL Hotel", "Quiet Apartment", "Family Resort", "City Inn"][index % 4],
@@ -50,6 +50,37 @@ test("independent calls reflect changed destination, rates and mutated source te
   assert.equal(first.areas.some(option => option.label === "New district, Paris"), false);
   assert.ok(second.facilities.some(option => option.value === "spa"));
   assert.ok(second.roomTypes.some(option => option.value === "provider-room:single room"));
+});
+
+test("high-cardinality areas cannot consume repeated work reuse for later facets", t => {
+  const original = String.prototype.toLocaleLowerCase;
+  let lowerCalls = 0;
+  t.mock.method(String.prototype, "toLocaleLowerCase", function (this: string, ...args: Parameters<typeof original>) {
+    lowerCalls++; return original.apply(this, args);
+  });
+  const size = 10204;
+  const baseline = buildHotelFilterOptions(Array.from({ length: size }, (_, i) => rate(i)), "İstanbul", { USD: 1, EUR: 0.8 });
+  for (const padding of ["", " Long district".repeat(100)]) {
+    lowerCalls = 0;
+    const hotels = Array.from({ length: size }, (_, i) => ({ ...rate(i), neighbourhood: `District ${i}${padding}` }));
+    const options = buildHotelFilterOptions(hotels, "İstanbul", { USD: 1, EUR: 0.8 });
+    assert.equal(options.areas.length, size);
+    for (const group of ["propertyTypes", "roomTypes", "bedTypes", "meals", "cancellationPolicies", "facilities", "travellerFeatures", "accessibility"] as const)
+      assert.deepEqual(options[group], baseline[group], group);
+    assert.deepEqual(options.starCounts, baseline.starCounts);
+    assert.equal(options.price?.maximum, baseline.price?.maximum);
+    assert.ok(lowerCalls <= size * 3 + 128, `late repeated facets recomputed after area admission saturated: ${lowerCalls}`);
+    t.diagnostic(`padding=${padding.length}, rows=${size}, locale lowerings=${lowerCalls}`);
+    assert.deepEqual(filterHotels(hotels, emptyHotelFilters(), options), hotels);
+    if (!padding) {
+      const work = createHotelFilterOptionsWork(hotels, "İstanbul", { USD: 1, EUR: 0.8 });
+      let next = work.step(1000);
+      while (!next.done) next = work.step(1000);
+      assert.deepEqual({ ...next.value, price: null }, { ...options, price: null });
+      assert.equal(next.value.price?.maximum, options.price?.maximum);
+      work.dispose();
+    }
+  }
 });
 
 test("repeated-rate facets avoid repeated label cleanup and matching without dropping counts", t => {

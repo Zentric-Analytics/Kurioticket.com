@@ -77,3 +77,21 @@ test("a failing built-in remains the original failure and cannot populate a cach
   assert.throws(() => text.normalize("Hotel"), error => error === expected);
   fail = false; assert.equal(text.normalize("Hotel"), "hotel");
 });
+
+test("facet reset releases prior text and both admission budgets", t => {
+  const original = String.prototype.toLocaleLowerCase; let calls = 0;
+  t.mock.method(String.prototype, "toLocaleLowerCase", function (this: string, ...args: Parameters<typeof original>) {
+    calls++; return original.apply(this, args);
+  });
+  const text = createHotelFilterTextLookup("en-US");
+  for (let i = 0; i < 4096; i++) text.normalize(`AREA-${i}`);
+  text.clear(); calls = 0;
+  text.normalize("LATE FACILITY"); text.normalize("LATE FACILITY");
+  assert.equal(calls, 1);
+  text.normalize("AREA-0"); assert.equal(calls, 2, "previous phase text was discarded");
+  text.clear();
+  text.normalize("A".repeat(100_000));
+  text.clear(); calls = 0;
+  text.normalize("B".repeat(100_000)); text.normalize("B".repeat(100_000));
+  assert.equal(calls, 1, "character admission was reset");
+});

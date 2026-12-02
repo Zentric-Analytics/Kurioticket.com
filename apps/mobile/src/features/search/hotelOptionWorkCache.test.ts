@@ -58,3 +58,21 @@ test("nested computation rechecks the shared entry budget before outer admission
   assert.equal(outerCalls, 2, "the nested final entry prevents outer admission");
   assert.equal(cache.string("label", "inner", () => { throw new Error("evicted"); }), "nested result");
 });
+
+test("facet reset discards previous entries and restores entry and character admission", () => {
+  const cache = createHotelOptionWorkCache(); let calls = 0;
+  const compute = () => { calls++; return 7; };
+  for (let i = 0; i < 4096; i++) cache.string("label", String(i), () => String(i));
+  cache.clear();
+  assert.equal(cache.mask("meals", "late", compute), 7);
+  assert.equal(cache.mask("meals", "late", compute), 7); assert.equal(calls, 1);
+  assert.equal(cache.string("label", "0", () => "new phase"), "new phase");
+  cache.clear();
+  const large = "A".repeat(100_000);
+  cache.string("label", large, () => large);
+  cache.clear(); calls = 0;
+  const later = "B".repeat(100_000);
+  const label = () => { calls++; return later; };
+  assert.equal(cache.string("label", later, label), later);
+  assert.equal(cache.string("label", later, label), later); assert.equal(calls, 1);
+});
