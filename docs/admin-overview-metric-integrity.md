@@ -297,3 +297,7 @@ Both Overview trend rows use 32/68 desktop tracks and a 16px column gap (previou
 ### Support-only legend alignment correction
 
 Restore the original pre-#7068 full-width side legend (flex basis 8rem, available-width expansion, right-aligned counts) as the default for Visitor Activity and Account Deletion. Support alone opts into a flexible side legend capped at 180px, placing its common value column between the previous far-right position and the too-tight intrinsic-width position. The cap approximates the requested screenshot position at its displayed scale and can shrink or wrap at narrower widths. Search Activity and Provider Handoffs retain their horizontal legends below the rings; all chart geometry, counts, labels, colors, links, section spacing, and bottom-right details footers remain unchanged.
+
+### Full-width Search Activity and Provider Handoffs footer dividers
+
+Both bottom-right View details footers now have a subtle one-pixel top border in #CBD5E1. Their responsive negative horizontal margins cancel the parent card's 6px/8px padding, while matching horizontal footer padding preserves the link alignment. The old inset divider after the Search Activity link is removed; each divider is above its own link, spanning the card's inner border edges. No changes to chart geometry, counts, links, date handling, other Overview sections or shared components.

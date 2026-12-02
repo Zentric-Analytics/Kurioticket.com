@@ -99,14 +99,13 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
             <p role="status" className="text-xs text-slate-600">Combined trend unavailable.</p>
           )}
         </div>
-        <div className="mt-1 flex justify-end">
+        <div data-testid="overview-details-footer" className="-mx-1.5 mt-1 flex justify-end border-t border-[#CBD5E1] px-1.5 pt-1 sm:-mx-2 sm:px-2">
           <Link href={searchInvestigationHref(window, "ALL")} prefetch={false}
           className="focus-ring inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#004BB8] hover:text-[#003A8F] hover:underline"
           aria-label="View Search Activity details">
           View details <ChevronRight size={14} aria-hidden="true" />
           </Link>
         </div>
-        <hr className="border-0 border-t border-slate-200" />
         <div className="min-w-0">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
           <div className="grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,8fr)_minmax(0,17fr)]">
@@ -121,7 +120,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
             </div>
             {handoffs && <OverviewCumulativeTrend total={handoffs.total} segments={handoffSegments} trends={scopedTrends} series={scopedTrends?.handoffs ?? null} label="Accumulated handoffs by product" heading="Handoff trend" axisWidth={trendAxisWidth} />}
           </div>
-          <div className="mt-1 flex justify-end">
+          <div data-testid="overview-details-footer" className="-mx-1.5 mt-1 flex justify-end border-t border-[#CBD5E1] px-1.5 pt-1 sm:-mx-2 sm:px-2">
             <Link href={handoffReturnHref({ from: window.from, to: window.to })} prefetch={false}
             className="focus-ring inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#004BB8] hover:text-[#003A8F] hover:underline"
             aria-label="View Provider Handoffs details">
