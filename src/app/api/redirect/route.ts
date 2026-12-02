@@ -29,15 +29,15 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({})) as {
     id?: string; type?: "flight" | "hotel"; sourcePage?: unknown; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown; correlationProof?: unknown;
   };
-  if (!body || typeof body.id !== "string" || !body.id || (body.type !== "flight" && body.type !== "hotel")) {
-    return NextResponse.json({ error: "Redirect target is required." }, { status: 400 });
-  }
-  if (productionSandboxHost() && body.id?.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
-  if (staging && !previewAllowsKayakSandboxHandoff(body)) {
+  if (productionSandboxHost() && typeof body?.id === "string" && body.id.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
+  if (staging && (typeof body?.id !== "string" || !previewAllowsKayakSandboxHandoff(body))) {
     return NextResponse.json(
       { error: "Provider checkout is disabled in Preview." },
       { status: 403 },
     );
+  }
+  if (!body || typeof body.id !== "string" || !body.id || (body.type !== "flight" && body.type !== "hotel")) {
+    return NextResponse.json({ error: "Redirect target is required." }, { status: 400 });
   }
   const cachedFlight = body.type === "flight" ? await getFlightHandoffFromCache(body.id) : null;
   let target = body.type === "flight"

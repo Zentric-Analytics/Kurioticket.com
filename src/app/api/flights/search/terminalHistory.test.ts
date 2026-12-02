@@ -162,14 +162,19 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
 }
 
 test("flight publishes exact result evidence and records the same binding with Analytics disabled", async t => {
+  const origin = "https://staging.kurioticket.com";
+  const previousPublicUrl = process.env.NEXT_PUBLIC_APP_URL;
   const previousSecret = process.env.AUTH_SECRET;
+  process.env.NEXT_PUBLIC_APP_URL = origin;
   process.env.AUTH_SECRET = "synthetic-test-secret-for-search-correlation-only";
   t.after(() => {
+    if (previousPublicUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+    else process.env.NEXT_PUBLIC_APP_URL = previousPublicUrl;
     if (previousSecret === undefined) delete process.env.AUTH_SECRET;
     else process.env.AUTH_SECRET = previousSecret;
   });
   const fixture = routeFixture("flight", { available: true, withOffers: true, operationalGuest: true, anonymous: true });
-  const response = await fixture.post({ origin: "https://staging.kurioticket.com", "sec-fetch-site": "same-origin" });
+  const response = await fixture.post({ origin, "sec-fetch-site": "same-origin" });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const payload = await response.json();

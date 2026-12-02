@@ -128,7 +128,12 @@ function click(platform: "ios" | "android", options: {
   }) });
 }
 
-const settings = { TRAVEL_PROVIDER_MODE: "staging", AUTH_SECRET: "synthetic-car-handoff-signing-key-for-fixtures" };
+const settings = {
+  TRAVEL_PROVIDER_MODE: "staging",
+  NEXT_PUBLIC_APP_URL: "https://staging.kurioticket.com",
+  NEXTAUTH_URL: "https://staging.kurioticket.com",
+  AUTH_SECRET: "synthetic-car-handoff-signing-key-for-fixtures",
+};
 function stagingFixture(t: TestContext) {
   const before = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
   Object.assign(process.env, settings);
