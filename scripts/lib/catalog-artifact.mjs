@@ -34,7 +34,7 @@ export function validateCatalogArtifact(value) {
  */
 export function parseCatalogArtifact(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength > catalogArtifactMaximumBytes) throw new Error('Invalid catalog artifact');
-  const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   const value = JSON.parse(raw);
   if (!validateCatalogArtifact(value) || raw !== `${canonicalJson(value)}\n`) throw new Error('Invalid catalog artifact');
   return value;
