@@ -6,6 +6,7 @@ import { CarFront, ChevronRight, IdCard, Info, MapPin, ShieldCheck, Wallet, X } 
 import { useCurrencyRates } from "@/components/currency/CurrencyRatesProvider";
 import { useRegion } from "@/components/region/RegionProvider";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import {
   getCarDealPickerGroups,
   type CarProviderOfferGroup,
@@ -113,6 +114,7 @@ export function CarDealPicker({
 }: Props) {
   const { selectedOption } = useRegion();
   const journeyEvents = useJourneyEvents();
+  const operationalHandoff = useOperationalHandoff();
   const currencyRates = useCurrencyRates();
   const groups = useMemo(() => getCarDealPickerGroups(car), [car]);
   // Only overflow cards reserve a three-row preview and a disclosure control.
@@ -164,7 +166,7 @@ export function CarDealPicker({
   }).formatted;
   const isolateProviderAction = (event: MouseEvent<HTMLAnchorElement>, offerId: string) => {
     event.stopPropagation();
-    recordCarHandoffClick(car.id, offerId, "car-results", requestId);
+    recordCarHandoffClick(car.id, offerId, "car-results", requestId, operationalHandoff.prepare("car", car.id)().correlationProof);
   };
   if (!groups.length) return null;
 

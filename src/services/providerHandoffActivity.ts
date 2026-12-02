@@ -8,8 +8,17 @@ import { journeyEventKey, recordJourneyEvent } from "@/services/searchJourneySer
 import { kayakHotelSnapshot, resolveHotelOperationalBinding } from "@/services/travel/hotelOperationalBinding";
 import { resolveRecordedHotelSnapshotRequest } from "@/services/travel/hotelHandoffSnapshotEvidence";
 import { recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
+import { verifyHandoffSearchBinding, type HandoffSearchBinding, type HandoffCorrelationReason } from "./handoffSearchBinding";
 
 export type { ProviderHandoffActivity } from "./providerHandoffStore";
+type SearchEvidence = {
+  binding?: HandoffSearchBinding;
+  proof?: unknown;
+  references: readonly unknown[];
+  requestedAt: number;
+  requireVerified?: boolean;
+  legacyExact?: boolean;
+};
 type ActivityDependencies = {
   identity: typeof resolveObservedActivityIdentity;
   redirect: (input: AttributedHandoff) => Promise<unknown>;
@@ -33,10 +42,25 @@ export async function recordProviderHandoffActivity(
   request: Request,
   input: ProviderHandoffActivity,
   record: ActivityDependencies = dependencies,
+  evidence?: SearchEvidence,
 ) {
   const identity = await record.identity(request).catch(() => ({ userId: null, visitorId: null, applicationSource: "UNKNOWN" as const }));
-  const operationalSession = readOperationalSearchSession(request);
-  if (input.operationalHotelSnapshotId) {
+  const operationalSession = readOperationalSearchSession(request, evidence?.requestedAt);
+  const verification = evidence?.binding ? verifyHandoffSearchBinding({
+    request, binding: evidence.binding, proof: evidence.proof, references: evidence.references,
+    product: input.type, userId: identity.userId, session: operationalSession, now: evidence.requestedAt,
+  }) : undefined;
+  const verifiedSearch = verification && "verified" in verification ? verification.verified : undefined;
+  if (evidence?.requireVerified && !verifiedSearch) return false;
+  let correlationReason: HandoffCorrelationReason | undefined;
+  if (verifiedSearch) {
+    input = { ...input, operationalRequestId: verifiedSearch.requestId,
+      requestId: identity.visitorId && input.requestId === verifiedSearch.requestId ? input.requestId : undefined };
+  } else if ((verification && "reason" in verification) || evidence?.proof !== undefined) {
+    // A conflicting or unverified result proof cannot be replaced by a weaker reference.
+    correlationReason = verification && "reason" in verification ? verification.reason : "invalid_result_reference";
+    input = { ...input, requestId: undefined, operationalRequestId: undefined, operationalHotelSnapshotId: undefined };
+  } else if (input.operationalHotelSnapshotId) {
     // The redirect route extracted this snapshot from its already validated,
     // server-cached selected offer. Do not manufacture Analytics attribution.
     const snapshot = input.type === "hotel" ? kayakHotelSnapshot({ id: input.resultId, provider: input.provider }) : undefined;
@@ -47,9 +71,20 @@ export async function recordProviderHandoffActivity(
     }
     input = { ...input, operationalRequestId: verified,
       requestId: identity.visitorId && verified && input.requestId === verified ? input.requestId : undefined };
+  } else if (evidence && !evidence.legacyExact) {
+    // Legacy client references only identify a search. Without exact cached
+    // offer evidence they cannot establish that it produced this result.
+    input = { ...input, requestId: undefined, operationalRequestId: undefined };
+  }
+  if (evidence && !verifiedSearch && !input.requestId && !input.operationalRequestId && !correlationReason) {
+    correlationReason = "missing_search_reference";
   }
   const guestAccess = operationalGuestDeviceObservation(request, identity, operationalSession?.id);
-  const redirect = await record.redirect({ ...input, ...identity, ...(operationalSession ? operationalSessionMetadata(operationalSession) : {}),
+  const redirect = await record.redirect({ ...input, ...identity,
+    ...(verifiedSearch ? { verifiedSearch, requestedAt: evidence?.requestedAt } : {}),
+    ...(evidence?.binding ? { resultBindingId: evidence.binding.bindingId } : {}),
+    ...(correlationReason ? { correlationReason } : {}),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession) : {}),
     ...(guestAccess ? { guestAccess } : {}) }).catch(() => null);
   // A rejected/reused key or unavailable durable write must not create a
   // second, independent redirect count in the legacy analytics table.
@@ -79,7 +114,7 @@ export async function recordProviderHandoffActivity(
       product: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
       provider: input.provider,
       redirectLogId,
-      ...(receipt?.searchHistoryId ? { searchHistoryId: receipt.searchHistoryId } : {}),
+      ...(receipt?.searchHistoryId && receipt.optionalSearchAssociation !== false ? { searchHistoryId: receipt.searchHistoryId } : {}),
       metadata: { applicationSource: identity.applicationSource ?? "UNKNOWN", ...(sourcePage ? { sourcePage } : {}), resultId: input.resultId },
     });
   }

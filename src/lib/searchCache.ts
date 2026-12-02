@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { runCacheWrite } from "@/lib/search/cacheWriteGate";
 import { currentSearchDiagnostics, withCacheDiagnosticStage } from "@/lib/search/diagnosticContext";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
+import { readStoredHandoffSearchBinding, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
 
 type CacheRecord<T> = {
   value: T;
@@ -25,7 +26,7 @@ type CacheRecord<T> = {
 export type SharedFlightCacheRecord = {
   publicResultId: string;
   normalizedResult: NormalizedFlightResult;
-  searchContext: FlightSearchParams | null;
+  searchContext: (FlightSearchParams & { handoffSearchBinding?: HandoffSearchBinding }) | null;
   searchKey: string | null;
   itineraryKey: string;
   expiresAt: number;
@@ -87,6 +88,13 @@ function withoutUnusedRawProviderReference(result: NormalizedFlightResult) {
   const persisted = jsonClone(result);
   delete persisted.rawProviderReference;
   return persisted;
+}
+
+function flightSearchCriteria(context: SharedFlightCacheRecord["searchContext"]): FlightSearchParams | null {
+  if (!context) return null;
+  const criteria = clone(context);
+  delete criteria.handoffSearchBinding;
+  return criteria;
 }
 
 function purgeExpired<T extends { expiresAt: number }>(cache: Map<string, T>, now = Date.now()) {
@@ -258,6 +266,7 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
       now = Date.now(),
       search?: FlightSearchParams,
       requestId?: string,
+      handoffSearchBinding?: HandoffSearchBinding,
     ) {
       const records = results.flatMap((result) => {
         if (productionSandboxInventory(result)) return [];
@@ -269,7 +278,7 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
         return [{
           publicResultId: result.id,
           normalizedResult: withoutUnusedRawProviderReference(result),
-          searchContext: search ? jsonClone(search) : null,
+          searchContext: search ? jsonClone({ ...search, ...(handoffSearchBinding ? { handoffSearchBinding } : {}) }) : null,
           searchKey: search ? searchCompatibilityIdentity(search) : null,
           itineraryKey: itineraryIdentity(result),
           expiresAt,
@@ -348,9 +357,21 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
     async getSearch(publicResultId: string, now = Date.now()) {
       try {
         const record = await backend.find(publicResultId, now);
-        return record?.searchContext && !productionSandboxInventory(record.normalizedResult) ? clone(record.searchContext) : null;
+        return record && !productionSandboxInventory(record.normalizedResult) ? flightSearchCriteria(record.searchContext) : null;
       } catch {
         console.error("[flight-result-cache]", { event: "search_read_error" });
+        return null;
+      }
+    },
+    async getHandoff(publicResultId: string, now = Date.now()) {
+      try {
+        const record = await backend.find(publicResultId, now);
+        return record && !productionSandboxInventory(record.normalizedResult) ? {
+          flight: record.normalizedResult,
+          binding: readStoredHandoffSearchBinding(record.searchContext?.handoffSearchBinding),
+        } : null;
+      } catch {
+        console.error("[flight-result-cache]", { event: "read_error" });
         return null;
       }
     },
@@ -373,10 +394,13 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
         const compatible = selected.itineraryKey && selected.searchKey
           ? await backend.findCompatible(selected.searchKey, selected.itineraryKey, now)
           : [selected];
+        const binding = readStoredHandoffSearchBinding(selected.searchContext?.handoffSearchBinding);
         return {
           flight: selected.normalizedResult,
-          search: selected.searchContext ? clone(selected.searchContext) : null,
-          compatibleFlights: compatible.map(({ normalizedResult }) => normalizedResult).filter(result=>!productionSandboxInventory(result)),
+          search: flightSearchCriteria(selected.searchContext),
+          ...(binding ? { binding } : {}),
+          compatibleFlights: compatible.filter(row => row.searchContext?.handoffSearchBinding?.bindingId === binding?.bindingId)
+            .map(({ normalizedResult }) => normalizedResult).filter(result=>!productionSandboxInventory(result)),
         };
       } catch {
         console.error("[flight-result-cache]", { event: "details_context_read_error" });
@@ -398,12 +422,17 @@ export async function rememberFlights(
   now = Date.now(),
   search?: FlightSearchParams,
   requestId?: string,
+  handoffSearchBinding?: HandoffSearchBinding,
 ) {
-  return flightResultCache.remember(results, now, search, requestId);
+  return flightResultCache.remember(results, now, search, requestId, handoffSearchBinding);
 }
 
 export async function getFlightFromCache(id: string, now = Date.now()) {
   return flightResultCache.get(id, now);
+}
+
+export async function getFlightHandoffFromCache(id: string) {
+  return flightResultCache.getHandoff(id);
 }
 
 /** Returns the server-owned search composition that produced this exact result. */

@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { readBoundedJsonBody } from "@/lib/bounded-json-body";
+import { operationalSearchTransport, operationalSessionHeaderName, operationalSessionTtlSeconds, prepareOperationalSearchSession, readOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { isSameOriginRequest } from "@/lib/visitor-identity";
+import { createHandoffSearchBinding, handoffSearchProof, readStoredHandoffSearchBinding } from "@/services/handoffSearchBinding";
+import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
+import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
+import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 
 const route = readFileSync(new URL("./route.ts", import.meta.url), "utf8");
 
-test("Car handoff checks browser origin or a signed native operational session before cache and writes", () => {
+test("Car handoff checks browser origin or native request transport before cache and writes", () => {
   const browserGuard = route.indexOf('origin && isSameOriginRequest(request)');
   const fetchSiteGuard = route.indexOf('request.headers.get("sec-fetch-site") === "same-origin"');
-  const nativeGuard = route.indexOf('!origin ? readOperationalSearchSession(request) : null');
-  const cacheRead = route.indexOf('getProviderResult<NormalizedCarResult>("car", body.resultId)');
+  const nativeGuard = route.indexOf('const transport = operationalSearchTransport(request)');
+  const cacheRead = route.indexOf('await getProviderResultWithContext<NormalizedCarResult>("car", body.resultId)');
   const persist = route.indexOf("await recordProviderHandoffActivity(request,");
   assert.ok(nativeGuard > 0 && browserGuard > nativeGuard && fetchSiteGuard > browserGuard);
   assert.ok(cacheRead > fetchSiteGuard && persist > cacheRead);
@@ -22,13 +31,12 @@ test("Car handoff rate limits and bounds requests before provider lookup", () =>
   assert.match(route, /status: 429/);
   assert.match(route, /readBoundedJsonBody\(request, 2048\)/);
   assert.match(route, /handoffTrackingId\(body\.handoffId\)/);
-  assert.ok(route.indexOf('readBoundedJsonBody(request, 2048)') < route.indexOf('getProviderResult<NormalizedCarResult>("car", body.resultId)'));
+  assert.ok(route.indexOf('readBoundedJsonBody(request, 2048)') < route.indexOf('await getProviderResultWithContext<NormalizedCarResult>("car", body.resultId)'));
 });
 
 test("Car handoff correlation uses validated UUID and server-owned offer", () => {
   assert.match(route, /handoffTrackingId\(body\.requestId\)/);
   assert.match(route, /const operationalRequestId = native \? handoffTrackingId\(body\.operationalRequestId\)/);
-  assert.match(route, /if \(native && !operationalRequestId\) \{/);
   assert.match(route, /handoffTrackingId\(body\.requestId\) === operationalRequestId/);
   assert.match(route, /car\.offers\.find\(item => item\.id === body\.offerId\)/);
   assert.match(route, /recordProviderHandoffActivity\(request,/);
@@ -37,7 +45,171 @@ test("Car handoff correlation uses validated UUID and server-owned offer", () =>
 test("native cars require the exact server-cached result, native session and search request", () => {
   const search = readFileSync(new URL("../search/route.ts", import.meta.url), "utf8");
   assert.match(search, /reference\?\.nativePlatform[\s\S]*?nativeHandoffSearch: \{ requestId, sessionId: reference\.id, environment: reference\.environment \}/);
-  assert.match(route, /native \? await getProviderResultWithContext<NormalizedCarResult>\("car", body\.resultId\)/);
+  assert.match(route, /await getProviderResultWithContext<NormalizedCarResult>\("car", body\.resultId\)/);
   assert.match(route, /provenance\.requestId !== operationalRequestId \|\| provenance\.sessionId !== nativeSession\?\.id[\s\S]*?provenance\.environment !== nativeSession\?\.environment/);
   assert.match(route, /car\.id !== body\.resultId/);
+});
+
+const firstResultId = "kayak-sandbox:00000000-0000-4000-8000-000000000001:car";
+const secondResultId = "kayak-sandbox:00000000-0000-4000-8000-000000000002:car";
+const offerId = "exact-provider-offer";
+const requestId = "00000000-0000-4000-8000-000000000011";
+const secondRequestId = "00000000-0000-4000-8000-000000000012";
+const handoffId = "00000000-0000-4000-8000-000000000021";
+
+function endpointFixture() {
+  const cached = new Map<string, { result: unknown; searchContext: unknown }>();
+  const memoryOnly = new Set<string>();
+  const recorded: AttributedHandoff[] = [];
+  let analytics = 0;
+  const json = ts.transpileModule(route, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports: { POST?: (request: Request) => Promise<Response> } = {};
+  const record = (...args: Parameters<typeof recordProviderHandoffActivity>) => recordProviderHandoffActivity(args[0], args[1], {
+    identity: async request => ({
+      userId: request.headers.get("authorization")?.replace("Bearer ", "") ?? null,
+      visitorId: null,
+      applicationSource: "UNKNOWN",
+    }),
+    redirect: async input => { recorded.push(input); return "saved-handoff"; },
+    event: async () => { analytics++; },
+  }, args[3]);
+  const get = async (_product: string, id: string) => memoryOnly.has(id) ? null : cached.get(id) ?? null;
+  const modules: Record<string, unknown> = {
+    "next/server": { NextResponse: Response },
+    "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
+    "@/lib/bounded-json-body": { readBoundedJsonBody },
+    "@/lib/rate-limit": { getClientIp: () => "192.0.2.20", checkRateLimit: () => ({ allowed: true }) },
+    "@/lib/visitor-identity": { isSameOriginRequest },
+    "@/lib/operationalSearchSession": { operationalSearchTransport, readOperationalSearchSession },
+    "@/services/travel/providerResultCache": {
+      getProviderResultWithContext: get,
+      getProviderResult: async (_product: string, id: string) => cached.get(id)?.result ?? null,
+    },
+    "@/services/travel/kayakSandboxPublic": { sandboxBookingUrl },
+    "@/services/providerHandoffStore": { handoffTrackingId },
+    "@/services/providerHandoffActivity": { recordProviderHandoffActivity: record },
+    "@/services/handoffSearchBinding": { readStoredHandoffSearchBinding },
+  };
+  runInNewContext(json, { exports, URL, require: (name: string) => {
+    assert.ok(name in modules, name);
+    return modules[name];
+  } });
+  function publish(resultId: string, searchContext: unknown, inMemoryOnly = false) {
+    if (inMemoryOnly) memoryOnly.add(resultId);
+    cached.set(resultId, { searchContext, result: {
+      id: resultId, pickupLocation: "Example airport", inventorySource: "kayak-sandbox", offers: [{
+        id: offerId, bookingUrl: "https://affiliates.kayak.com/sandbox-clickout",
+        totalPrice: 80, currency: "USD", bookingProviderName: "Example supplier",
+      }],
+    } });
+  }
+  return { publish, recorded, analytics: () => analytics, post: exports.POST! };
+}
+
+function nativeSearch(platform: "ios" | "android", owner: string | null = null, issuedAt = Date.now()) {
+  const request = new Request("https://staging.kurioticket.com/api/cars/search", { method: "POST", headers: {
+    "x-mobile-platform": platform, "x-kt-search-protocol": "v2", ...(owner ? { authorization: `Bearer ${owner}` } : {}),
+  } });
+  const session = prepareOperationalSearchSession(request, issuedAt);
+  assert.ok(session);
+  return { request, session };
+}
+
+function click(platform: "ios" | "android", options: {
+  owner?: string; credential?: string; resultId?: string; reference?: string; proof?: string; selectedOffer?: string;
+} = {}) {
+  return new Request("https://staging.kurioticket.com/api/cars/handoff", { method: "POST", headers: {
+    "content-type": "application/json", "x-mobile-platform": platform,
+    ...(options.owner ? { authorization: `Bearer ${options.owner}` } : {}),
+    ...(options.credential ? { [operationalSessionHeaderName]: options.credential } : {}),
+  }, body: JSON.stringify({
+    resultId: options.resultId ?? firstResultId, offerId: options.selectedOffer ?? offerId, handoffId,
+    operationalRequestId: options.reference, correlationProof: options.proof,
+  }) });
+}
+
+const settings = { TRAVEL_PROVIDER_MODE: "staging", AUTH_SECRET: "synthetic-car-handoff-signing-key-for-fixtures" };
+function stagingFixture(t: TestContext) {
+  const before = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  Object.assign(process.env, settings);
+  t.after(() => {
+    for (const [key, previous] of Object.entries(before)) {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+}
+
+test("native Car handoff links the selected cached search after operational session expiry", async t => {
+  stagingFixture(t);
+  for (const platform of ["ios", "android"] as const) {
+    const { publish, post, recorded, analytics } = endpointFixture();
+    const { request, session } = nativeSearch(platform, "original-account", Date.now() - (operationalSessionTtlSeconds + 5) * 1000);
+    const binding = createHandoffSearchBinding({ requestId, originProduct: "car", identity: { userId: "original-account" }, session, request,
+      now: session.reference.expiresAt.getTime() - 5_000 });
+    assert.ok(binding);
+    publish(firstResultId, { handoffSearchBinding: binding });
+    const original = click(platform, { owner: "original-account", credential: session.credential });
+    assert.equal(readOperationalSearchSession(original), null);
+    const response = await post(original);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { accepted: true });
+    assert.deepEqual(recorded[0].verifiedSearch, { requestId, bindingId: binding.bindingId, owner: "registered" });
+    assert.equal(recorded[0].operationalSessionId, undefined);
+    assert.equal(recorded[0].requestId, undefined);
+    assert.equal(recorded[0].destinationUrl, "https://affiliates.kayak.com/sandbox-clickout");
+    assert.equal((await post(click(platform, { owner: "other-account", credential: session.credential }))).status, 409);
+    assert.equal(recorded.length, 1);
+    assert.equal(analytics(), 0);
+  }
+});
+
+test("Car handoff proof cannot be reused for an unrelated result or a different selected rate", async t => {
+  stagingFixture(t);
+  const { publish, post, recorded, analytics } = endpointFixture();
+  const { request, session } = nativeSearch("android");
+  const first = createHandoffSearchBinding({ requestId, originProduct: "car", identity: { userId: null }, session, request });
+  const second = createHandoffSearchBinding({ requestId: secondRequestId, originProduct: "car", identity: { userId: null }, session, request });
+  assert.ok(first && second);
+  publish(firstResultId, { handoffSearchBinding: first });
+  publish(secondResultId, { handoffSearchBinding: second });
+  const { correlationProof: proof } = handoffSearchProof(first);
+  assert.ok(proof);
+  assert.equal((await post(click("android", { proof, resultId: secondResultId }))).status, 409);
+  assert.equal((await post(click("android", { proof, selectedOffer: "other-rate" }))).status, 409);
+  assert.equal((await post(click("android", { proof, reference: secondRequestId }))).status, 409);
+  assert.equal(recorded.length, 0);
+  assert.equal((await post(click("android", { proof, reference: requestId }))).status, 200);
+  assert.deepEqual(recorded[0].verifiedSearch, { requestId, bindingId: first.bindingId, owner: "guest" });
+  assert.equal(analytics(), 0);
+});
+
+test("installed native Car clients can still use only their exact live legacy search binding", async t => {
+  stagingFixture(t);
+  const { publish, post, recorded } = endpointFixture();
+  const { session } = nativeSearch("android");
+  publish(firstResultId, { nativeHandoffSearch: { requestId, sessionId: session.reference.id, environment: "staging" } });
+  publish(secondResultId, { nativeHandoffSearch: { requestId, sessionId: session.reference.id, environment: "production" } });
+  assert.equal((await post(click("android", { reference: requestId }))).status, 403);
+  assert.equal((await post(click("android", { credential: session.credential, reference: secondRequestId }))).status, 409);
+  assert.equal((await post(click("android", { credential: session.credential, reference: requestId, resultId: secondResultId }))).status, 409);
+  assert.equal((await post(click("ios", { credential: session.credential, reference: requestId }))).status, 403);
+  assert.equal(recorded.length, 0);
+  assert.equal((await post(click("android", { credential: session.credential, reference: requestId }))).status, 200);
+  assert.equal(recorded[0].operationalRequestId, requestId);
+  assert.equal(recorded[0].operationalSessionId, session.reference.id);
+});
+
+test("browser Car clicks retain the existing live offer fallback without inventing a search binding", async t => {
+  stagingFixture(t);
+  const { publish, post, recorded, analytics } = endpointFixture();
+  publish(firstResultId, null, true);
+  const request = new Request("https://staging.kurioticket.com/api/cars/handoff", { method: "POST", headers: {
+    origin: "https://staging.kurioticket.com", "sec-fetch-site": "same-origin", "content-type": "application/json",
+  }, body: JSON.stringify({ resultId: firstResultId, offerId, handoffId, operationalRequestId: requestId }) });
+  assert.equal((await post(request)).status, 204);
+  assert.equal(recorded[0].resultId, firstResultId);
+  assert.equal(recorded[0].verifiedSearch, undefined);
+  assert.equal(recorded[0].operationalRequestId, undefined);
+  assert.equal(analytics(), 0);
 });

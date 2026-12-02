@@ -4,6 +4,7 @@ import { useSandboxResultState } from "./useSandboxResults";
 import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import { boundedJourneyFilterSelections, normalizeJourneySortMode, normalizeJourneySortChoice, sameFilterSelections, type JourneyFilterGroup, type JourneyFilterSelectionGroup } from "@/lib/search-journey";
 import { displayedJourneyRequest, journeyRequestId } from "@/lib/journeyEventClient";
 import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
@@ -951,6 +952,7 @@ const searchInputToParams = (input: FlightResultsSearchInput) => {
 
 export function FlightResultsClient({ presentationMode = "standalone", searchInput, buildDetailsHref, actionLabel, actionAriaLabel, onSelectFlight, externalResultsHeader = false }: FlightResultsClientProps = {}) {
   const journeyEvents = useJourneyEvents();
+  const { captureProof } = useOperationalHandoff();
   const [journeyResponse, setJourneyResponse] = useState<{ searchKey: string; requestId: string | null } | null>(null);
   const { t: dictionary, locale } = useLocale();
   const t = useCallback(
@@ -2730,6 +2732,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       controller = new AbortController();
       requestDeadline=searchRequestDeadline(controller.signal,35_000);
       const fareScope = currentNearbyFareScope();
+      const rememberProof = captureProof();
       fetch("/api/flights/search", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-sandbox-results-policy": "1" },
@@ -2743,7 +2746,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
             throw new Error("Flight search unavailable");
           }
 
-          return data as { results: PublicFlightResult[]; resultsCacheValidUntil?: number; requestId?: string };
+          return data as { results: PublicFlightResult[]; resultsCacheValidUntil?: number; requestId?: string; correlationProof?: string; correlationProofExpiresAt?: number };
         })
         .then((data) => {
           if (!active || activeFlightSearchKeyRef.current !== searchKey) return;
@@ -2752,6 +2755,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
             data.results,
             body.departureDate,
           );
+          rememberProof("flight", filteredResults, data);
           if (typeof data.resultsCacheValidUntil === "number") {
             writeFlightResultsSessionSnapshot(
               searchKey,
@@ -2794,7 +2798,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       controller?.abort();
       requestDeadline?.dispose();
     };
-  }, [body, dictionary.unableToSearchFlights, guidedMode, mainInventoryRetryGeneration]);
+  }, [body, captureProof, dictionary.unableToSearchFlights, guidedMode, mainInventoryRetryGeneration]);
 
   const retryMainInventorySearch = useCallback(() => {
     userInitiatedRetryRef.current = true;

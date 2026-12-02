@@ -2,6 +2,7 @@
 import { useSandboxResultState } from "./useSandboxResults";
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import { normalizeJourneySortMode, normalizeJourneySortChoice, boundedJourneyFilterSelections, sameFilterSelections, type JourneyFilterGroup, type JourneyFilterSelectionGroup } from "@/lib/search-journey";
 import { displayedJourneyRequest, journeyRequestId } from "@/lib/journeyEventClient";
 import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
@@ -277,6 +278,7 @@ export function HotelResultsClient() {
 }
 export function HotelResultsExperience({ searchInput, guided = false, buildDetailsHref }: { searchInput: HotelResultsSearchInput; guided?: boolean; buildDetailsHref?: (hotelId: string) => string | null }) {
   const journeyEvents = useJourneyEvents();
+  const { captureProof } = useOperationalHandoff();
   const [journeyResponse, setJourneyResponse] = useState<{ searchKey: string; requestId: string | null } | null>(null);
   const { locale, t: dictionary } = useLocale();
   const { selectedOption } = useRegion();
@@ -619,6 +621,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
     }
     let timedOut = false;
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 60_000);
+    const rememberProof = captureProof();
     const request = snapshot ? Promise.resolve(snapshot) : fetch("/api/hotels/search", {
       method: "POST",
       headers: {
@@ -631,7 +634,10 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       .then((response) => readHotelSearchResponse(response, t("hotelResults.searchUnavailableDetailed"), (data) =>
         data.error === enTranslations["hotelResults.liveSearchUnavailable"] ? t("hotelResults.liveSearchUnavailable") : t("hotelResults.unableToSearchHotels"),
         t("hotelResults.unsupportedSearch"),
-      ));
+      )).then(data => {
+        if (active) rememberProof("hotel", data.results, data);
+        return data;
+      });
     request.then((data) => {
         if (!active) return;
         if (!snapshot) rememberHotelReturnSnapshot(bodySearchKey, data.results, undefined, journeyRequestId(data.requestId) ?? undefined);
@@ -699,7 +705,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [body, bodySearchKey, guided, petFriendlyOnly, providerMode, retryKey, t]);
+  }, [body, bodySearchKey, captureProof, guided, petFriendlyOnly, providerMode, retryKey, t]);
 
   useEffect(() => {
     if (loading || error || mobileReturnScrollRef.current === null) return;

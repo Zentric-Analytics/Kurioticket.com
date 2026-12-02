@@ -1,5 +1,6 @@
 import { applicationSources, type ApplicationSource } from "@/lib/application-source";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
+import type { HandoffCorrelationReason } from "./handoffSearchBinding";
 
 export type AdminOperationalKind = "searches" | "handoffs" | "support" | "deletions";
 export type AdminIdentityFilter = "all" | "guest" | "registered" | "unattributed";
@@ -10,6 +11,7 @@ export type AdminSupportStatus = "OPEN" | "WAITING_ON_USER" | "WAITING_ON_TEAM" 
 export type AdminSupportPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
 export type AdminDeletionStatus = "PENDING" | "CANCELLED" | "READY_FOR_REVIEW" | "COMPLETED";
 export type AdminHandoffCorrelation = "exact" | "unavailable";
+export type AdminHandoffCorrelationReason = HandoffCorrelationReason | "search_record_unavailable" | "unknown";
 
 export type AdminOperationalIssue = { field: string; message: string };
 export type AdminOperationalResult<T> =
@@ -182,10 +184,9 @@ export type AdminHandoffRead = {
   sourcePage: string | null;
   destinationDomain: string | null;
   environment: PublicEnvironment;
-  searchCorrelation: {
-    kind: AdminHandoffCorrelation;
-    searchHistoryId: string | null;
-  };
+  searchCorrelation:
+    | { kind: "exact"; searchHistoryId: string }
+    | { kind: "unavailable"; searchHistoryId: null; reason: AdminHandoffCorrelationReason };
   createdAt: string;
 };
 

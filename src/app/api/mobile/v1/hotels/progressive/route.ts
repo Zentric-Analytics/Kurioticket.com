@@ -21,7 +21,8 @@ import { isKayakSandboxEnabled, KayakError, type KayakHotelBatchCheckpoint } fro
 import { toPublicHotel } from "@/lib/searchCache";
 import { classifyHotels } from "@/lib/travel/searchContract";
 import type { HotelSearchParams } from "@/lib/types";
-import { rememberHotelOperationalBinding, resolveHotelOperationalBinding, returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
+import { rememberHotelOperationalBinding, resolveProgressiveHotelOperationalBinding, returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
 
 export const runtime = "nodejs";
 const MAX_CURSOR_BYTES = 16384;
@@ -93,16 +94,22 @@ export async function POST(request: Request) {
   const parsed = state ? { success: true as const, data: state.search } : hotelSearchSchema.safeParse(input.search);
   if (!parsed.success) return NextResponse.json({ error: "Invalid hotel search." }, { status: 400 });
   const search = parsed.data;
-  const operationalSession = prepareOperationalSearchSession(request);
-  const startedAt = state?.startedAt ?? Date.now();
+  const receivedAt = Date.now();
+  const operationalSession = prepareOperationalSearchSession(request, receivedAt);
+  const startedAt = state?.startedAt ?? receivedAt;
   const trackId = state?.trackId ?? randomUUID();
   const snapshot = state?.snapshot ?? randomUUID();
   let searchIdentity: ReturnType<typeof resolveRequestActivityIdentity> | undefined;
   const resolveSearchIdentity = () => searchIdentity ??= resolveRequestActivityIdentity(request, undefined, operationalSession);
   let operationalHotelSnapshotId: string | undefined;
+  let handoffSearchBinding: HandoffSearchBinding | undefined;
   if (state?.operationalBinding && operationalSession?.reference.environment === "staging") {
     const owner = await resolveSearchIdentity();
-    if (await resolveHotelOperationalBinding(snapshot, operationalSession.reference, owner.userId) === trackId) operationalHotelSnapshotId = snapshot;
+    const current = await resolveProgressiveHotelOperationalBinding(snapshot, operationalSession.reference, owner.userId);
+    if (current?.requestId === trackId) {
+      operationalHotelSnapshotId = snapshot;
+      handoffSearchBinding = current.handoffSearchBinding;
+    }
   }
   // Do not let a replay mutate the original snapshot or its history. Older
   // unbound cursors still follow the legacy path, without a new binding.
@@ -111,6 +118,7 @@ export async function POST(request: Request) {
   }
   const recordedSearch = (userId: string | null) => ({ ...search, ...searchNetworkObservation(request),
     ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+    ...handoffSearchHistoryMetadata(handoffSearchBinding),
     ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId, operationalHotelSnapshotOwner: userId ? "registered" : "guest" } : {}),
   });
   try {
@@ -146,7 +154,11 @@ export async function POST(request: Request) {
     if (!continued && operationalSession?.reference.environment === "staging" &&
         (returnedKayakHotelSnapshot(cumulative) === snapshot || (!cumulative.length && batch.checkpoint))) {
       const owner = await resolveSearchIdentity();
-      const bound = await rememberHotelOperationalBinding(snapshot, trackId, operationalSession.reference, owner.userId);
+      const candidate = createHandoffSearchBinding({ requestId: trackId, originProduct: "hotel", identity: owner,
+        session: operationalSession, request, now: receivedAt });
+      const bound = await rememberHotelOperationalBinding(snapshot, trackId, operationalSession.reference, owner.userId,
+        candidate, { progressive: Boolean(batch.checkpoint) });
+      if (bound) handoffSearchBinding = candidate;
       // A single batch needs no continuation authorization. It can preserve
       // the durable snapshot even when the temporary cache is unavailable.
       if (bound || !batch.checkpoint) operationalHotelSnapshotId = snapshot;
@@ -179,9 +191,11 @@ export async function POST(request: Request) {
         ]);
       }
     });
-    return attachOperationalSearchSession(diagnosticSearchResponse("hotel", trackId, { ...classified, nextCursor, progressive: true,
+    return attachOperationalSearchSession(diagnosticSearchResponse("hotel", trackId, { ...classified,
+      ...handoffSearchProof(handoffSearchBinding), nextCursor, progressive: true,
       completed: nextCursor === null, receivedCount: results.length,
-      providerRowsSeen: batch.providerRows, estimatedTotal: batch.checkpoint?.total ?? batch.providerRows }), operationalSession);
+      providerRowsSeen: batch.providerRows, estimatedTotal: batch.checkpoint?.total ?? batch.providerRows,
+    }, handoffSearchBinding ? { headers: { "Cache-Control": "private, no-store" } } : undefined), operationalSession);
   } catch (error) {
     const unavailable = error instanceof KayakError ? error.code : "unavailable";
     after(async () => {

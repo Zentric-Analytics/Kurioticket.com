@@ -11,8 +11,9 @@ import test from "node:test";
 import ts from "typescript";
 import { resolveSearchRequestId } from "@/lib/search-journey";
 import { hotelSearchRecordedStatus } from "@/lib/hotelSearchRecordedStatus";
-import { operationalSessionMetadata, type OperationalSessionReference } from "@/lib/operationalSearchSession";
+import { operationalSearchTransport, operationalSessionMetadata, type OperationalSessionReference } from "@/lib/operationalSearchSession";
 import { returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
+import * as handoffSearchBinding from "@/services/handoffSearchBinding";
 import { countHotelInventory, readHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 
 const providerDiagnostic = "KAYAK HTTP 403: synthetic provider authentication failure";
@@ -29,6 +30,7 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
   const errors: unknown[] = [];
   let identityLookups = 0;
   const providerCriteria: unknown[] = [];
+  const flightSearchOptions: Array<{ handoffSearchBinding?: handoffSearchBinding.HandoffSearchBinding }> = [];
   const bindingCalls: Array<{ snapshot: string; requestId: string; sessionId: string | undefined; userId: string | null }> = [];
   const aggregate = {
     results: options.scopedHotelOffers
@@ -63,11 +65,15 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
       logProviderCall: async (input: typeof providerCalls[number]) => { providerCalls.push(structuredClone(input)); },
     },
     "@/services/analyticsService": { trackAnalyticsEvent: async (input: unknown) => { analyticsEvents.push(input); } },
-    "@/services/travel/flightAggregator": { searchFlights: async () => aggregate },
+    "@/services/handoffSearchBinding": handoffSearchBinding,
+    "@/services/travel/flightAggregator": { searchFlights: async (_criteria: unknown, searchOptions: typeof flightSearchOptions[number]) => {
+      flightSearchOptions.push(searchOptions);
+      return aggregate;
+    } },
     "@/services/travel/hotelAggregator": { searchHotels: async (criteria: unknown) => { providerCriteria.push(criteria); return aggregate; }, searchHotelsByProvider: async (criteria: unknown) => { providerCriteria.push(criteria); return aggregate; } },
     "@/lib/feature-controls/service": { isFeatureEnabled: async () => true },
     "@/lib/operationalSearchSession": {
-      operationalSessionMetadata,
+      operationalSearchTransport, operationalSessionMetadata,
       prepareOperationalSearchSession: () => options.operationalGuest ? ({
         reference: { id: "38d77b62-f43d-40d5-9597-a6ff76f02c28",
           environment: "staging", expiresAt: new Date("2099-05-01") },
@@ -137,7 +143,7 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
     : { destination: "London", checkIn: "2099-05-01", checkOut: "2099-05-02", rooms: 1, guests: 1 };
   if (product === "hotel" && options.currency) Object.assign(criteria, { currency: options.currency });
   return {
-    deferred, histories, providerCalls, providerCriteria, errors, criteria, analyticsEvents, rates, bindingCalls,
+    deferred, histories, providerCalls, providerCriteria, flightSearchOptions, errors, criteria, analyticsEvents, rates, bindingCalls,
     lookups: () => identityLookups,
     post: (headers: Record<string, string> = {}) => exported.POST(new Request(`https://staging.kurioticket.com/api/${product}s/search`, {
       method: "POST", headers: { "content-type": "application/json", "x-search-request-id": requestId, ...headers }, body: JSON.stringify(criteria),
@@ -149,6 +155,37 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
     })),
   };
 }
+
+test("flight publishes exact result evidence and records the same binding with Analytics disabled", async t => {
+  const previousSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "synthetic-test-secret-for-search-correlation-only";
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previousSecret;
+  });
+  const fixture = routeFixture("flight", { available: true, withOffers: true, operationalGuest: true, anonymous: true });
+  const response = await fixture.post({ origin: "https://staging.kurioticket.com", "sec-fetch-site": "same-origin" });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const payload = await response.json();
+  assert.equal(payload.requestId, requestId);
+  assert.equal(payload.results.length, 1);
+  const binding = fixture.flightSearchOptions[0]?.handoffSearchBinding;
+  assert.ok(binding);
+  assert.equal(binding.requestId, requestId);
+  assert.equal(binding.userId, null);
+  assert.deepEqual({ correlationProof: payload.correlationProof, correlationProofExpiresAt: payload.correlationProofExpiresAt },
+    handoffSearchBinding.handoffSearchProof(binding));
+  assert.deepEqual(fixture.histories, []);
+  await fixture.deferred[0]();
+  const history = fixture.histories[0];
+  assert.equal(history.requestId, requestId);
+  assert.equal(history.visitorId, null);
+  assert.equal(history.resultCount, 1);
+  assert.equal((history.query as Record<string, unknown>).handoffBindingId, binding.bindingId);
+  assert.doesNotMatch(JSON.stringify(history), new RegExp(payload.correlationProof));
+  assert.deepEqual(fixture.analyticsEvents, []);
+});
 
 for (const product of ["flight", "hotel"] as const) {
   test(`${product} provider-unavailable response records FAILED history under its original request ID only after responding`, async () => {

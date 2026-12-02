@@ -770,12 +770,12 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
         if (query.sql.includes('SELECT r."id"')) {
           listQuery = query;
           return [
-            { id: redirectId, createdAt, searchHistoryId: searchId },
-            { id: "redirect_00000", createdAt: new Date(+createdAt - 1000), searchHistoryId: null },
+            { id: redirectId, createdAt, searchHistoryId: searchId, conflictingEvidence: false, verifiedGuest: false },
+            { id: "redirect_00000", createdAt: new Date(+createdAt - 1000), searchHistoryId: null, conflictingEvidence: false, verifiedGuest: false },
           ];
         }
         detailQuery = query;
-        return [{ searchHistoryId: searchId }];
+        return [{ searchHistoryId: searchId, conflictingEvidence: false, verifiedGuest: false }];
       },
       redirectLog: {
         findMany: async (options: { where: { id: { in: string[] }; metadata: unknown }; select: object }) => {
@@ -828,28 +828,55 @@ test("unverified and withdrawn handoff visitors never gain fabricated identities
     journeyEvents: [{ searchHistoryId: "rejected-raw-search" }],
   };
   const { handoffDto } = __adminOperationalReadCoreTest;
-  const unknown = handoffDto(row as never, "staging", null);
+  const unknown = handoffDto(row as never, "staging", undefined);
   assert.equal(unknown.identity.kind, "unattributed");
-  assert.deepEqual(unknown.searchCorrelation, { kind: "unavailable", searchHistoryId: null });
+  assert.deepEqual(unknown.searchCorrelation, { kind: "unavailable", searchHistoryId: null, reason: "missing_search_reference" });
   assert.equal(unknown.sourcePage, "/hotel_details");
   const realGuest = handoffDto({
     ...row, metadata: { environment: "staging", operationalSessionId: operationalSession },
-  } as never, "staging", null);
+  } as never, "staging", undefined);
   assert.equal(realGuest.identity.kind, "guest");
   assert.equal(realGuest.searchCorrelation.kind, "unavailable", "identity alone cannot prove a search link");
   const withdrawn = handoffDto({
     ...row, visitorId: "former-visitor", visitor: { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date() },
-  } as never, "staging", null);
+  } as never, "staging", undefined);
   assert.equal(withdrawn.identity.kind, "unattributed");
   assert.equal(withdrawn.identity.visitorId, null);
   const registered = handoffDto({ ...row, userId: "registered-account", sourcePage: "/hotels/details/private-reference?token=secret#account" } as never,
-    "staging", "search-verified");
+    "staging", { searchHistoryId: "search-verified", conflictingEvidence: false, verifiedGuest: false });
   assert.equal(registered.identity.kind, "registered");
   assert.equal(registered.sourcePage, "/hotels/details");
   assert.deepEqual(registered.searchCorrelation, { kind: "exact", searchHistoryId: "search-verified" });
-  const redacted = handoffDto({ ...row, sourcePage: "/account/private-reference" } as never, "staging", "search-verified");
+  const redacted = handoffDto({ ...row, sourcePage: "/account/private-reference" } as never, "staging",
+    { searchHistoryId: "search-verified", conflictingEvidence: false, verifiedGuest: false });
   assert.equal(redacted.sourcePage, null);
   assert.deepEqual(redacted.searchCorrelation, registered.searchCorrelation);
+});
+
+test("handoff diagnostics expose only evidence-backed reasons and suppress them when verified", () => {
+  const { handoffDto } = __adminOperationalReadCoreTest;
+  const row = {
+    id: "redirect-diagnostic", userId: null, visitorId: null, visitor: null,
+    type: "FLIGHT", provider: "Example provider", route: null, price: null, currency: "USD", sourcePage: "unknown",
+    destinationUrl: "https://partner.example?token=private-url", createdAt: new Date("2026-11-30T19:40:00.000Z"),
+  };
+  for (const [metadata, conflictingEvidence, reason] of [
+    [{ environment: "staging", correlationReason: "identity_mismatch" }, false, "identity_mismatch"],
+    [{ environment: "staging", correlationReason: "expired_result_reference" }, false, "expired_result_reference"],
+    [{ environment: "staging", correlationReason: "search_persistence_pending" }, false, "search_record_unavailable"],
+    [{ environment: "staging", correlationReason: "raw DB error private-data", requestId: "unrecognized" }, false, "unknown"],
+    [{ environment: "staging", verifiedSearchResult: { value: "private-data" }, correlationReason: "search_persistence_pending" }, true, "conflicting_evidence"],
+  ] as const) {
+    const result = handoffDto({ ...row, metadata } as never, "staging", { searchHistoryId: null, conflictingEvidence, verifiedGuest: false });
+    assert.deepEqual(result.searchCorrelation, { kind: "unavailable", searchHistoryId: null, reason });
+    assert.doesNotMatch(JSON.stringify(result), /private-data|private-url|unrecognized/);
+  }
+  const recent = handoffDto({ ...row, createdAt: new Date(), metadata: { correlationReason: "search_persistence_pending" } } as never,
+    "staging", { searchHistoryId: null, conflictingEvidence: false, verifiedGuest: false });
+  assert.deepEqual(recent.searchCorrelation, { kind: "unavailable", searchHistoryId: null, reason: "search_persistence_pending" });
+  const linked = handoffDto({ ...row, metadata: { correlationReason: "search_persistence_pending" } } as never,
+    "staging", { searchHistoryId: "verified-after-search-write", conflictingEvidence: false, verifiedGuest: false });
+  assert.deepEqual(linked.searchCorrelation, { kind: "exact", searchHistoryId: "verified-after-search-write" });
 });
 
 test("unfiltered Search Activity lists and totals exclude reconciled nearby-date child rows", () => {

@@ -34,6 +34,7 @@ export async function GET(request: Request) {
     cachedSelected: cached.flight,
     cachedAlternatives: cached.compatibleFlights,
     search,
+    handoffSearchBinding: cached.binding,
   });
   return NextResponse.json(details, {
     status: details.status === "available" ? 200 : 409,

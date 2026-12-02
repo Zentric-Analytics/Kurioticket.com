@@ -19,11 +19,12 @@ import {
 } from "@/services/travel/flightOfferInventory";
 import { type KayakRequestContext } from "./kayakMetasearchProvider";
 import { providerSearchWarnings } from "./providerSearchOutcome";
+import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 
 /** The sole production flight pipeline. Provider policy is deliberately not configurable. */
 export async function searchFlights(
   search: FlightSearchParams,
-  options: { signal?: AbortSignal; deadlineMs?: number; onProviderStart?: () => void; requestId?: string; kayak?: KayakRequestContext; fareOnly?: boolean; providers?: readonly ProviderRegistration<"flights">[] } = {},
+  options: { signal?: AbortSignal; deadlineMs?: number; onProviderStart?: () => void; requestId?: string; handoffSearchBinding?: HandoffSearchBinding; kayak?: KayakRequestContext; fareOnly?: boolean; providers?: readonly ProviderRegistration<"flights">[] } = {},
 ): Promise<AggregatedResult<NormalizedFlightResult> & {
   performance: {
     supplierMs: number;
@@ -64,7 +65,7 @@ export async function searchFlights(
   const groups=new Map<string,NormalizedFlightResult[]>();
   for(const row of liveResults) { const group=groups.get(row.provider);if(group)group.push(row);else groups.set(row.provider,[row]); }
   const certifications=await Promise.all((options.fareOnly?[]:[...groups.values()]).map(async rows=>{
-    try { return {rows,certificate:await rememberFlights(rows,now,search,options.requestId)}; }
+    try { return {rows,certificate:await rememberFlights(rows,now,search,options.requestId,options.handoffSearchBinding)}; }
     catch {return {rows,certificate:{persisted:false,validForMs:0}};}
   }));
   const certifiedIds=new Set(certifications.flatMap(item=>item.certificate.persisted?item.rows.map(row=>row.id):[]));
