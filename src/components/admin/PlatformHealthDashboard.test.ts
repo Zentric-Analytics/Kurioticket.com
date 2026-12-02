@@ -131,7 +131,8 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.equal((overview.match(/class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0\.5"/g) ?? []).length, 3);
     assert.equal((overview.match(/<hr\b/g) ?? []).length, 1);
     assert.equal((overview.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
-    assert.match(overview, /<hr class="border-0 border-t border-slate-200"\/>/);
+    assert.match(overview, /<hr class="-mx-1\.5 border-0 border-t border-\[#CBD5E1\] sm:-mx-2"\/>/);
+    assert.equal((overview.match(/<div class="mt-1 flex justify-end">/g) ?? []).length, 2);
     assert.ok(overview.indexOf(">By Platform</h3>") < overview.indexOf(">By Performance</h3>"));
     assert.ok(overview.indexOf(">By Performance</h3>") < overview.indexOf("<hr "));
     assert.ok(overview.indexOf("<hr ") < overview.indexOf(">Provider Handoffs</h3>"));
@@ -143,8 +144,9 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.ok(overview.indexOf(">Provider Handoffs</h3>") < overview.indexOf('aria-label="View Provider Handoffs details"'));
     assert.ok(overview.indexOf('aria-label="View provider handoffs: 9 recorded"') < overview.indexOf('aria-label="View Provider Handoffs details"'));
     assert.ok(overview.indexOf('aria-label="View search records by performance: 55 total"') < overview.indexOf('aria-label="View Search Activity details"'));
+    assert.ok(overview.indexOf('aria-label="Accumulated search activity:') < overview.indexOf('aria-label="View Search Activity details"'));
     assert.ok(overview.indexOf('aria-label="View Search Activity details"') < overview.indexOf("<hr "));
-    assert.equal((overview.match(/<div class="mt-1 flex justify-end">/g) ?? []).length, 2);
+    assert.ok(overview.indexOf('aria-label="Accumulated handoffs by product:') < overview.indexOf('aria-label="View Provider Handoffs details"'));
     assert.equal((overview.match(/lucide-chevron-right/g) ?? []).length, 2);
     assert.doesNotMatch(overview, /lucide-arrow-up-right/);
     assert.match(overview, /View details/);

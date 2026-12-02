@@ -567,7 +567,7 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("Search Activity pairs three left-aligned donuts with compact cumulative lines and one handoff separator", () => {
+test("Search Activity pairs three left-aligned donuts with two cumulative graphs and full-width details footers", () => {
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.equal((platformSummary.match(/grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]/g) ?? []).length, 2);
   assert.match(platformSummary, /const trendAxisWidth = overviewTrendAxisWidth\(\[chartSegments, performanceSegments, handoffSegments\]\)/);
@@ -586,7 +586,8 @@ test("Search Activity pairs three left-aligned donuts with compact cumulative li
   assert.equal((platformSummary.match(/legendPosition="below"/g) ?? []).length, 3);
   assert.doesNotMatch(display, /legendPosition=/);
   assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
-  assert.match(platformSummary, /<hr className="border-0 border-t border-slate-200" \/>\s*<div className="min-w-0">\s*<h3[^>]*>Provider Handoffs<\/h3>/);
+  assert.match(platformSummary, /<hr className="-mx-1\.5 border-0 border-t border-\[#CBD5E1\] sm:-mx-2" \/>\s*<div className="min-w-0">\s*<h3[^>]*>Provider Handoffs<\/h3>/);
+  assert.ok(platformSummary.indexOf('aria-label="View Search Activity details"') < platformSummary.indexOf("<hr "));
   assert.match(platformSummary, /comparison=\{\{ total: performance\.total, segments: performanceSegments, series: scopedTrends\?\.performance \?\? null \}\}/);
   assert.ok(platformSummary.indexOf('heading="Search activity trend"') < platformSummary.indexOf('aria-label="View Search Activity details"'));
   assert.ok(platformSummary.indexOf('heading="Handoff trend"') < platformSummary.indexOf('aria-label="View Provider Handoffs details"'));

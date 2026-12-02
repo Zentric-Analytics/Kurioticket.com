@@ -106,7 +106,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
           View details <ChevronRight size={14} aria-hidden="true" />
           </Link>
         </div>
-        <hr className="border-0 border-t border-slate-200" />
+        <hr className="-mx-1.5 border-0 border-t border-[#CBD5E1] sm:-mx-2" />
         <div className="min-w-0">
           <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Provider Handoffs</h3>
           <div className="grid min-w-0 items-center gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,8fr)_minmax(0,17fr)]">
