@@ -202,11 +202,11 @@
     },
     {
       "path": "SYNC-STATUS.json",
-      "sanitizedSha256": "1cacc17d0df3c0d9393e506a53907393e58546cad9772ae486fcee8d684d17ef",
-      "bytes": 2980,
+      "sanitizedSha256": "92aba2e7decd47bde2ddc1c93c97a2b7c3001931c078fcff471eae785ea63b96",
+      "bytes": 2967,
       "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
       "sourceRelativePath": "SYNC-STATUS.json",
-      "sourceSha256": "345b5f0a05c160aa36765d3af0bd9c98cad83c7fafdfbbaa83b5f6aba32fc2a3",
+      "sourceSha256": "92aba2e7decd47bde2ddc1c93c97a2b7c3001931c078fcff471eae785ea63b96",
       "sourceLastWriteUtc": "2026-12-02T17:46:57.899635+00:00"
     },
     {
