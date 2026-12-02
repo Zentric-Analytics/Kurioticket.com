@@ -103,7 +103,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const xs = times.map(time => (Date.parse(time) - start) / (end - start) * plotWidth);
   const max = Math.max(...lines.map(item => item.value));
   const { ceiling, ticks } = trendAxis(max);
-  const height = fullWidth ? (comparison ? 96 : 48) : (comparison ? 208 : plotHeight);
+  const height = fullWidth ? (comparison ? 144 : 96) : (comparison ? 208 : plotHeight);
   const y = (value: number) => height * (1 - value / ceiling);
   const id = "overview-trend-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const hour = trends.window.granularity === "hour";
