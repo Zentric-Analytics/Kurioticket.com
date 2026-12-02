@@ -39,6 +39,20 @@ not create an atomic or adversarial lease. Shared ancestors bind identity, mode
 and ownership; actual repository directories and nearest input parents retain
 full stability checks.
 
+The observed staging web checkout is shallow and omits its local `config` file.
+Complete metadata inventory must positively establish config absence before it
+becomes an empty layer; present directories, links, unreadable or changing files
+still reject. System/global configuration retains its existing precedence.
+A captured `shallow` file is copied verbatim into both private contexts before
+any Git startup. The supported subset is 1–1,024 unique nonzero lowercase SHA-1
+object names, each followed by LF (at most 41,984 bytes). Empty files and other
+formats reject; absence is distinct from presence. Original shallow bytes and
+metadata are rechecked, and private presence/content must match the captured
+manifest. No fetch, unshallow, graft or replacement override is performed.
+Cleanup permits a known partial shallow file within that bound only after its
+existing ownership/no-writer checks; successful comparison requires the exact
+captured file set. Existing work/command deadlines and aggregate budgets remain.
+
 The private index preserves its captured racy threshold conservatively and has
 an exclusive private lock. Both creator-tracked groups register before source
 writes. A responsive group leader runs task code in a non-detached executor; a

@@ -1,12 +1,13 @@
 import { constants, openSync, closeSync, fstatSync, lstatSync, readSync, opendirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { isAbsolute, normalize, join } from 'node:path';
+import {inspectPrivateGitShallow,privateGitShallowMaximumBytes} from './private-git-shallow.mjs';
 
 const fields = ['dev', 'ino', 'mode', 'uid', 'gid', 'nlink', 'size', 'mtimeNs', 'ctimeNs'];
 const locationFields = ['dev', 'ino', 'mode', 'uid', 'gid'];
-const forbidden = new Set(['index.lock', 'commondir', 'config.worktree', 'worktrees', 'shallow', 'info/grafts',
+const forbidden = new Set(['index.lock', 'commondir', 'config.worktree', 'worktrees', 'info/grafts',
   'info/attributes', 'objects/info/alternates', 'objects/info/http-alternates', 'refs/replace']);
-const selected = new Set(['HEAD', 'config', 'index', 'packed-refs']);
+const selected = new Set(['HEAD', 'config', 'index', 'packed-refs','shallow']);
 function reject() { throw new Error('SOURCE_GIT_METADATA_UNSUPPORTED'); }
 function equal(a, b, keys = fields) { return keys.every(key => a[key] === b[key]); }
 function record(stat) { return Object.freeze(Object.fromEntries(fields.map(key => [key, stat[key]]))); }
@@ -64,6 +65,10 @@ function capture(root, consume) {
     if (depth > 64 || forbidden.has(key) || (key.startsWith('objects/') && key.endsWith('.promisor'))) reject();
     const before = lstatSync(path, { bigint: true });
     if (before.uid !== BigInt(process.getuid())) reject();
+    // Optional means positively absent, never a present directory or other
+    // unsupported type silently omitted from the selected-file map.
+    if((key==='config'||key==='shallow')&&!before.isFile())reject();
+    if(key==='shallow'&&before.size>BigInt(privateGitShallowMaximumBytes))reject();
     if (before.isDirectory()) {
       const { fd, before: opened } = directory(path);
       emit(key, opened);
@@ -89,6 +94,7 @@ function capture(root, consume) {
       if (key.startsWith('objects/')) { objects++; emit(key, before); }
       else {
         const bytes = readFile(path, before), hash = createHash('sha256').update(bytes).digest('hex');
+        if(key==='shallow')inspectPrivateGitShallow(bytes);
         emit(key, before, hash);
         if (selected.has(key)||key.startsWith('refs/')) files[key] = Object.freeze({ bytes, digest: hash, identity: record(before) });
       }
@@ -114,7 +120,7 @@ function capture(root, consume) {
     const git = directory(anchor(current.fd, '.git'));
     const gitPath = anchor(git.fd, '.');
     walk(gitPath, '');
-    for (const key of ['HEAD', 'config', 'index']) if (!Object.hasOwn(files, key)) reject();
+    for (const key of ['HEAD', 'index']) if (!Object.hasOwn(files, key)) reject();
     for (const name of ['objects', 'refs']) if (!lstatSync(gitPath + '/' + name, { bigint: true }).isDirectory()) reject();
     for (const ancestor of ancestors) if (!equal(ancestor.identity, lstatSync(ancestor.path, { bigint: true }), locationFields)) reject();
     const snapshot = Object.freeze({ digest: digest.digest('hex'), entries, objects, hashedBytes, inventoryBytes,
