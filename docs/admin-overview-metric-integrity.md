@@ -301,3 +301,7 @@ Restore the original pre-#7068 full-width side legend (flex basis 8rem, availabl
 ### Full-width Search Activity and Provider Handoffs footer dividers
 
 Both bottom-right View details footers now have a subtle one-pixel top border in #CBD5E1. Their responsive negative horizontal margins cancel the parent card's 6px/8px padding, while matching horizontal footer padding preserves the link alignment. The old inset divider after the Search Activity link is removed; each divider is above its own link, spanning the card's inner border edges. No changes to chart geometry, counts, links, date handling, other Overview sections or shared components.
+
+### Restore original details link positions
+
+Restore both compact bottom-right View details wrappers to their exact pre-#7083 layout, removing the additional footer borders and padding. The Search Activity link is above the single divider between Search Activity and Provider Handoffs. Keep that divider visible at one pixel in #CBD5E1, with responsive negative horizontal margins matching the card's 6px/8px padding so it reaches both inner card edges. Provider Handoffs retains its original bottom-right link without an extra divider. All other markup, chart geometry, counts, and navigation destinations remain unchanged.
