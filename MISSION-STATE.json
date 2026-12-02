@@ -309,14 +309,14 @@
   },
   "sanitization": {
     "scope": "Explicit-field public oversight projection; unselected historical/raw fields are local-only",
-    "sourceSha256": "5b6db4abd2c98d7dd0b49af3fd05e629a0fa2293b1227f9d7c680b0659f87a4c",
-    "projectedAtUtc": "2026-12-02T18:08:05.509265+00:00",
+    "sourceSha256": "43dbc257e68de72e36bd5cdafd6e448e15c0a4ade734349e9716fb03324ed880",
+    "projectedAtUtc": "2026-12-02T18:36:28.974686+00:00",
     "historicalRecords": "PROGRESS.md, TASK-REGISTER.md, TEST-REGISTER.md and reports/INDEX.md",
-    "latestOperatorAcceptance": "Both d40 no-connect checks reject before DB access; no full catalog capture/historical report accepted"
+    "latestOperatorAcceptance": "Both6e no-connect checks report timeout beforeDB, indexes unchanged; full catalog/historical acceptance remains failed"
   },
   "latestR07PhaseCacheCorrection": {
     "at": "2026-12-02T18:07:43.619795+00:00",
-    "status": "DRAFT_PR7097_LOCAL_VALIDATION_PASS_CI_PENDING",
+    "status": "READY_PR7097_UPDATED_TO_CURRENT_DEV_CI_PENDING",
     "baseline": "d40f8bd92758b902c176949e8af8098e9a2705f9",
     "branch": "fix/hotel-option-cache-isolation-20261202",
     "sourceChanges": 6,
@@ -327,12 +327,89 @@
     "focusedValidation": "57/57 initial focused pass; independent final19/19 pass",
     "independentReview": "R01design/R02source no blockers",
     "broaderValidation": "2699/2699 native tests PASS; native typecheck/path PASS; secrets/diff PASS; root ESLint excludes native files",
-    "delivery": "DRAFT_PR_ONLY_NOT_MERGED_NOT_DEPLOYED",
+    "delivery": "READY_PR_ONLY_NOT_MERGED_NOT_DEPLOYED",
     "constraints": "H1/cooperative/private probe disabled; no supplier request or identity change; emulator untouched; main/production preserved",
     "pullRequest": 7097,
-    "remoteHead": "a037a710da070cee1226ee6320e1a17fc6f2b05e",
+    "remoteHead": "de9f13b1ec408e1ed483c7215902da3d9486159a",
     "localHead": "ccab60df132b686e8acde00dc7b3d161bb14a838",
-    "tree": "23c77c9d4ea2aeed6e6d79f94320d4f23b9bb6e8",
-    "correctedSynthetic": "10204 distinct areas:16323 lowerings vs322434; repeated11vs10; no measured Android improvement claim"
+    "tree": "09b03d501c4ff2430e9d77f6d3d370904327dae2",
+    "correctedSynthetic": "10204 distinct areas:16323 lowerings vs322434; repeated11vs10; no measured Android improvement claim",
+    "report": "reports/R07-FACET-CACHE-PHASE-ISOLATION.md",
+    "base": "6e7144710df0f74724f5b1adcee44383831df87d",
+    "originalTree": "23c77c9d4ea2aeed6e6d79f94320d4f23b9bb6e8",
+    "localTree": "23c77c9d4ea2aeed6e6d79f94320d4f23b9bb6e8",
+    "ci": "5workflowsSUCCESS; backend46938062417/required46938062129 initiallyCANCELLED; one bounded failed-job rerun each nowQUEUED on same exacthead"
+  },
+  "latestMF020CategoryLivePreflight": {
+    "observedAtUtc": "2026-12-02T18:26:23.261192+00:00",
+    "source": "6e7144710df0f74724f5b1adcee44383831df87d",
+    "tree": "0553bf1785c075f80e5fb2d0f361e4be9bad1f16",
+    "web": {
+      "node": "v24.14.1",
+      "deploy": "dep-dc8610e7bikc738i9ue0",
+      "elapsedMs": 2221.151883,
+      "category": "timeout",
+      "status": 1,
+      "indexUnchanged": true,
+      "flags": {
+        "h1": false,
+        "cooperative": false,
+        "privateProbe": false
+      },
+      "health": {
+        "at": "2026-12-02T18:25:11.855Z",
+        "ok": true,
+        "databaseConfigured": true,
+        "databaseConnected": true
+      }
+    },
+    "worker": {
+      "node": "v24.14.0",
+      "deploy": "dep-dc85ve6k1f9s739r6kr0",
+      "elapsedMs": 2217.346853,
+      "category": "timeout",
+      "status": 1,
+      "indexUnchanged": true,
+      "mode": "active"
+    },
+    "canonicalRelease": {
+      "state": "COMPLETE",
+      "at": "2026-12-02T18:25:00.95419633Z",
+      "following": "NO_CHANGE"
+    },
+    "databaseConnectionCreated": false,
+    "conclusion": "Both actual services reject because supervised source guard task exceeded fixed2000ms budget; exact internal stage/cost remains unknown",
+    "qualification": "Full wrapper wall time includes process startup/cleanup; timeout category is advisory failure only. No clean-source acceptance, database capture, historical report or raised-limit workaround. No unchanged repeat authorized by these results.",
+    "report": "reports/MF020-PR7096-STAGING-TIMEOUT-ACCEPTANCE.md"
+  },
+  "latestMF020PhaseDiagnosticDesign": {
+    "status": "INDEPENDENT_DESIGN_REVIEW_CLEAR_NOT_IMPLEMENTED",
+    "constraints": "Fixed-module-only ASCII closed enum; bounded partial line; count raw bytes first; freeze at terminal; advisory only; no timeout/cleanup/acceptance change",
+    "testsRequired": "All byte splits, arbitrary output, unknown/forged/overlong/truncated/late markers, generic isolation and cleanup regression"
+  },
+  "latestR11ExpectedArtifact": {
+    "at": "2026-12-02T18:15:14.926988+00:00",
+    "artifactId": 15633418056,
+    "runId": "46930834376",
+    "attempt": "1",
+    "archiveBytes": 97326,
+    "archiveSha256": "3038e15b62abf51827f445ba61d88c34aaa14de20a359de7a0d8ebf266626f86",
+    "officialArchiveDigestMatched": true,
+    "jsonBytes": 267326,
+    "jsonSha256": "d3f7ca5312d94ef9f2eab91149cbc84d1089fba5919fdce6d70bf8c579df0148",
+    "sourceSha": "ea0c3aa7965cd275ba4c4d54ba140f68665e111f",
+    "sourceTree": "0553bf1785c075f80e5fb2d0f361e4be9bad1f16",
+    "protectedMerge": "6e7144710df0f74724f5b1adcee44383831df87d",
+    "workflowSha": "ea0c3aa7965cd275ba4c4d54ba140f68665e111f",
+    "workflowRef": "Zentric-Analytics/Kurioticket.com/.github/workflows/hotel-search-resilience.yml@refs/pull/7096/merge",
+    "migrationCount": 84,
+    "migrationInventoryDigest": "4783980450120dfb1c995beaa082aa7467a6fb35cf2459e505261ee966071ddf",
+    "extractorDigest": "750142780119030b919d59612e9db9439706a52bd4e9abb068b83168aa9a4925",
+    "manifestDigest": "94c2e90b7d209a0657b588c8fcb773034feee63b0072b41b15eee4c48d74d65a",
+    "validation": "Single bounded ZIP member; unchanged strict canonical parser/internal digest PASS; immutable API checkout and protected merge tree equality; all84 immutable local Git migration blob hashes match inventory",
+    "workflowTerminal": "SUCCESS",
+    "liveCatalog": "NOT_RUN; source/runtime/no-connect/DB/quiescence gates remain",
+    "deploymentCorrespondence": "Protected merge tree exact; target serving source still being followed",
+    "externalReview": "R01_INDEPENDENT_PASS"
   }
 }

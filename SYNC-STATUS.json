@@ -2,15 +2,15 @@
   "missionId": "kurioticket-production-readiness",
   "missionCommencementDateLocal": "2026-11-30 America/Los_Angeles",
   "exactMissionCommencementUtc": "UNKNOWN",
-  "latestLocalDocumentationCheckpoint": "r07-cache-phase-pr7097-20261202T180805Z",
+  "latestLocalDocumentationCheckpoint": "pr7096-staging-timeout-20261202T183628Z",
   "latestSynchronizedDocumentationCheckpoint": "r07-cache-phase-pr7097-20261202T180805Z",
   "synchronizationTimestampUtc": "2026-12-02T18:09:50.434233+00:00",
-  "status": "R07_MILESTONE_REMOTE_VERIFIED",
+  "status": "NEW_MILESTONE_PREPARED_PENDING_REMOTE_VERIFICATION",
   "missionState": "ACTIVE",
-  "latestVerifiedDevCommit": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+  "latestVerifiedDevCommit": "6e7144710df0f74724f5b1adcee44383831df87d",
   "latestVerifiedMainCommit": "71a893bee24f53f2ab5c037f05e33f12f012becc",
   "implementationBranches": [
-    "fix/readonly-source-failure-categories-20261202"
+    "fix/hotel-option-cache-isolation-20261202"
   ],
   "activeCorrectionUnits": [
     "R01",
@@ -26,14 +26,14 @@
     "R11"
   ],
   "blockedWork": [
-    "PR7096 CI initiation during official GitHub incident",
+    "PR7097 exact-head CI during GitHub incident",
     "Unchanged Android flight/car denial experiments stopped",
-    "R10/R11 live source checks reject; full capture/report held"
+    "R10/R11 guard timeout; internal phase unknown; full capture/report held"
   ],
   "staging": {
-    "web": "dep-dc84idd9el5s739p9oqg",
-    "worker": "dep-dc84kpe8bjmc73debai0",
-    "source": "d40f8bd92758b902c176949e8af8098e9a2705f9"
+    "web": "dep-dc8610e7bikc738i9ue0",
+    "worker": "dep-dc85ve6k1f9s739r6kr0",
+    "source": "6e7144710df0f74724f5b1adcee44383831df87d"
   },
   "knownOmissions": [
     "Unsafe/raw evidence and executable/source/binary artifacts retained locally",
@@ -46,12 +46,13 @@
     "GitHub Actions/Webhooks incident limits event timing; source and actual deployment isolation were independently checked"
   ],
   "nextEligibleActions": [
-    "Follow exact-head CI for PR7096 and draftPR7097; no protection bypass or repeated lifecycle triggers",
-    "After protected delivery, reverify runtime/config and perform scoped changed-diagnostics/compatible mobile acceptance"
+    "Implement/review/test bounded latest-observed-phase diagnostics before any changed live source-guard trial. Keep2000ms budget/cleanup/security unchanged; no unchanged no-connect repeat.",
+    "PR7097 ready/current dev merged normally; exact headde9 CI required before protected staging integration and later compatible Preview acceptance.",
+    "Maintain separate R10/R11 DB/resource/artifact/quiescence gates; neither full operator report nor catalog capture is accepted."
   ],
   "initialDocumentationCommit": "2d324c489edc482a2eab8553ce2161628cee2e05",
   "verifiedRootFiles": 158,
-  "documentationFilesIncludingStatusVerification": 161,
+  "documentationFilesIncludingStatusVerification": 162,
   "verificationEvidence": "Every161 fetched Git blob SHA256 matched reviewed copy; expected parent a041e2fc61e35bf431acf0de9ea57b1f35aa9aa6 verified. Containing receipt commit is checked separately; not a self-reference.",
   "commitReferenceConvention": "The initial root is independently verified; the containing append-only status commit is resolved from branch history and verified externally, avoiding a fabricated self-reference.",
   "verifiedMilestoneCommit": "e6e5fc3ab27389593ea885c838219ecb7ecf6e55"

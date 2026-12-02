@@ -337,3 +337,7 @@ Oversight-copy note: bounded confidentiality/source-excerpt redactions and refer
 ## R07 draft PR7097 — 2026-12-02T18:08:05.509265+00:00
 
 Confirmed local cross-facet cache saturation; six-file correction independently reviewed. Native2699/2699/types/secrets/diff PASS. Synthetic10204 distinct-area lowerings322434 to16323; no measured device improvement inferred. DraftPR7097 head a037a710da070cee1226ee6320e1a17fc6f2b05e; CI not observed during GitHub incident; not merged/deployed. See reports/R07-FACET-CACHE-PHASE-ISOLATION.md. Original mission ACTIVE.
+
+## Protected staging diagnostic acceptance — 2026-12-02T18:36:28.974686+00:00
+
+PR7096 merged6e714471; both staging services LIVE/canonical COMPLETE/health healthy/feature flags false. One actual no-connect check each confirms timeout, noDB and unchanged indexes. Internal phase remains unknown; no raised limit or unchanged retry. Fresh expected catalog artifact independently verified. PR7097 ready/current-base headde9f13b1 remains CI-gated and unmerged. See reports/MF020-PR7096-STAGING-TIMEOUT-ACCEPTANCE.md.
