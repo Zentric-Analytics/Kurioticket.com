@@ -17,6 +17,7 @@ SELECT CASE WHEN manifest IS NULL THEN pg_catalog.jsonb_build_object('error', 'r
     'statementTimeout', pg_catalog.current_setting('statement_timeout'),
     'lockTimeout', pg_catalog.current_setting('lock_timeout')), 'manifest', manifest)
   END AS bounded_catalog FROM capture;`;
+export const boundedCatalogSelect = boundedCatalogBatch.slice(catalogBudgetCommands.length).trimStart();
 
 const keys = (value, expected) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).sort().join('|') === [...expected].sort().join('|');
