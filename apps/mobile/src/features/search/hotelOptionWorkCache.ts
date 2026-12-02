@@ -1,6 +1,7 @@
 type LabelScope = "label" | "facility-label" | "normalized" | "provider-room";
 type MaskScope = "propertyTypes" | "roomTypes" | "bedTypes" | "meals" | "cancellationPolicies" | "facility-exclusion";
 export type HotelOptionWorkCache = {
+  clear: () => void;
   string: (scope: LabelScope, value: string, compute: () => string) => string;
   mask: (scope: MaskScope, value: string, compute: () => number) => number;
 };
@@ -24,6 +25,7 @@ export function createHotelOptionWorkCache(): HotelOptionWorkCache {
     return result;
   }
   return {
+    clear: () => { entries.clear(); admittedCodeUnits = 0; },
     string: (scope, value, compute) => read(`string:${scope}`, value, compute),
     mask: (scope, value, compute) => read(`mask:${scope}`, value, compute),
   };

@@ -4,7 +4,7 @@ export type HotelFilterTextLookup = {
 };
 
 /** One options calculation only; never retain data between searches/renders. */
-export function createHotelFilterTextLookup(locale?: string): HotelFilterTextLookup {
+export function createHotelFilterTextLookup(locale?: string): HotelFilterTextLookup & { clear: () => void } {
   const lowered = new Map<string, string>();
   let admittedCodeUnits = 0;
   const lower = (value: string) => {
@@ -22,6 +22,7 @@ export function createHotelFilterTextLookup(locale?: string): HotelFilterTextLoo
     return result;
   };
   return {
+    clear: () => { lowered.clear(); admittedCodeUnits = 0; },
     normalize: value => lower(value.trim().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ")),
     includesTerms: (text, terms) => {
       if (!terms.length) return false;

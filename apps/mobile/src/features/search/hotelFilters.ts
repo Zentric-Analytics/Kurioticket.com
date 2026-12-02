@@ -139,6 +139,10 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
   const work = createHotelOptionWorkCache();
   const baseText = createHotelFilterTextLookup(locale);
   const text: HotelFilterTextLookup = { normalize: value => work.string("normalized", value, () => baseText.normalize(value)), includesTerms: baseText.includesTerms };
+  // Each facet consumes the same bounded scratch maps. High-cardinality areas
+  // must not prevent later facets from reusing their repeated text/masks.
+  // Clearing changes memoization only; no accumulated options are discarded.
+  const nextFacet = () => { work.clear(); baseText.clear(); };
   const compare: typeof optionSort = locale ? (a, b) => b.count - a.count || a.label.localeCompare(b.label, locale) : optionSort;
   const compareFacility: typeof facilitySort = (a, b) => {
     const ai = facilityPriority.indexOf(a.value), bi = facilityPriority.indexOf(b.value);
@@ -167,6 +171,7 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
     }
     if (cooperative) yield;
   }
+  nextFacet();
   const facilityMap: OptionMap = new Map();
   for (const hotel of hotels) {
     // Last label within a rate, first label across rates; aliases count once/rate.
@@ -192,6 +197,7 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
   const price: HotelPriceContext | null = priceMaximum === null ? null
     : { currency: "USD", minimum: 0, maximum: Math.max(300, Math.ceil(priceMaximum / 100) * 100), valueForResult };
   const areas = yield* sortedOptions(areasMap.values(), compare, cooperative);
+  nextFacet();
   const properties: OptionMap = new Map();
   for (const hotel of hotels) {
     const raw = structuredText(hotel, "propertyTypes");
@@ -205,6 +211,7 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
   }
   const propertyTypes = yield* sortedOptions(properties.values(), compare, cooperative);
   function* roomOrBed(group: "roomTypes" | "bedTypes"): Generator<void, HotelFilterOption[], void> {
+    nextFacet();
     const counts: HotelFilterOption[] = termGroups[group].map(([value, label]) => ({ value, label, count: 0 }));
     for (const hotel of hotels) {
       const mask = matchingOptionMask(group, roomOrBedText(hotel, group), text, work);
@@ -224,6 +231,7 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
   }
   const roomTypes = yield* roomOrBed("roomTypes"), bedTypes = yield* roomOrBed("bedTypes");
   function* legacyOptions(group: "meals" | "cancellationPolicies"): Generator<void, HotelFilterOption[], void> {
+    nextFacet();
     const counts: HotelFilterOption[] = termGroups[group].map(([value, label]) => ({ value, label, count: 0 }));
     for (const hotel of hotels) {
       // Build the exact join text incrementally so a large amenities list also yields.
@@ -248,6 +256,7 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
   const meals = yield* legacyOptions("meals"), cancellationPolicies = yield* legacyOptions("cancellationPolicies");
   const facilities = yield* sortedOptions(facilityMap.values(), compareFacility, cooperative);
   function* structured(getValues: (hotel: HotelResult) => readonly string[]): Generator<void, HotelFilterOption[], void> {
+    nextFacet();
     const found: OptionMap = new Map();
     for (const hotel of hotels) {
       const perRate = new Map<string, string>();
