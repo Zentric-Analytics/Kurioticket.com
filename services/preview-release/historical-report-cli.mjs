@@ -6,7 +6,7 @@ import { collectHistoricalReleases, historicalSources, projectHistoricalReleases
 import { validateCatalogDatabaseUrl } from '../../scripts/lib/staging-catalog-context.mjs';
 import { writeDiagnosticOutput } from '../../scripts/lib/diagnostic-output.mjs';
 import {verifyStagingDiagnosticSource} from '../../scripts/lib/private-git-staging-source.mjs';
-import {stagingSourceFailureCategory} from '../../scripts/lib/private-git-source-failure.mjs';
+import {stagingSourceFailureCategory,stagingSourceFailurePhase} from '../../scripts/lib/private-git-source-failure.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const historicalLedgerDatabase = Object.freeze({ resource: 'dpg-d9qifcbm8hqs738hg570-a',
@@ -96,6 +96,8 @@ export async function runHistoricalCli({ argv = process.argv.slice(2), env = pro
     stderr.write('Preview historical ledger report failed; no successful report was confirmed.\n');
     const category = contextLoaded ? undefined : stagingSourceFailureCategory(error);
     if (category !== undefined) stderr.write(`PREVIEW_SOURCE_GUARD_REASON ${category}\n`);
+    const phase=contextLoaded?undefined:stagingSourceFailurePhase(error);
+    if (phase !== undefined) stderr.write(`PREVIEW_SOURCE_GUARD_PHASE ${phase}\n`);
     return 1;
   }
 }

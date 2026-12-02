@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {allocatePrivateSourceScratch} from './private-source-scratch.mjs';
 import {registerCreatedSourceGroup,signalRegisteredSourceGroup} from './private-source-process.mjs';
+import {createPrivateSourcePhaseObserver} from './private-source-phase.mjs';
 
 const environment={PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'};
 const workerURL=new URL('./private-source-artifact-worker.mjs',import.meta.url);
@@ -20,7 +21,8 @@ const janitorPath=fileURLToPath(new URL('./private-source-cleanup-worker.mjs',im
  * This new integration is experimental until its fault matrix is reviewed.
  */
 export function runPrivateSourceArtifactTask(module,serialized,{timeoutMs=2000,signal}={}){
-  const rejected=reason=>Object.freeze({ok:false,reason});
+  let phases,terminalPhase,phaseEnabled=false;
+  const rejected=reason=>Object.freeze({ok:false,reason,...(terminalPhase===undefined?{}:{phase:terminalPhase})});
   try{
     if(process.platform!=='linux'||!(module instanceof URL)||module.protocol!=='file:'||module.search||module.hash||module.href.length>4096
       ||!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>2000||(signal!==undefined&&!(signal instanceof AbortSignal)))
@@ -28,7 +30,13 @@ export function runPrivateSourceArtifactTask(module,serialized,{timeoutMs=2000,s
     if(typeof serialized!=='string'||serialized.length>65536||!serialized.isWellFormed()||Buffer.byteLength(serialized)>65536)
       return Promise.resolve(rejected('input-bound'));
     if(signal?.aborted)return Promise.resolve(rejected('cancelled'));
+    phaseEnabled=module.href===new URL('./private-git-source-task.mjs',import.meta.url).href;
   }catch{return Promise.resolve(rejected('input-bound'));}
+  // Only this fixed trusted source task opts into advisory stdout parsing.
+  // Generic actors preserve their existing result shape and output behavior.
+  if(phaseEnabled){
+    phases=createPrivateSourcePhaseObserver();phases.mark('actor-start');
+  }
   return new Promise(resolve=>{
     const started=performance.now();let scratch,worker,supervisor,workerReceipt,supervisorReceipt,janitor;
     let reason,settled=false,stopping=false,registered=false,workerReady=false,supervisorReady=false,prepared=false,allocationPending=true;
@@ -52,6 +60,7 @@ export function runPrivateSourceArtifactTask(module,serialized,{timeoutMs=2000,s
     }
     function finish(value){
       if(settled)return;settled=true;clearTimeout(watchdog);clearTimeout(cleanupTimer);clearTimeout(killTimer);
+      terminalPhase??=phases?.freeze();
       signal?.removeEventListener('abort',abort);
       for(const child of [worker,supervisor,janitor]){
         child?.stdin?.destroy();child?.stdout?.destroy();child?.stderr?.destroy();child?.stdio?.[3]?.destroy?.();
@@ -87,6 +96,7 @@ export function runPrivateSourceArtifactTask(module,serialized,{timeoutMs=2000,s
     }
     function stop(cause){
       if(settled||stopping)return;stopping=true;reason??=cause;clearTimeout(watchdog);
+      terminalPhase=phases?.freeze();
       signalGroup(supervisor,'SIGTERM');
       killTimer=setTimeout(fallback,100);
       cleanupTimer=setTimeout(()=>{
@@ -123,6 +133,7 @@ export function runPrivateSourceArtifactTask(module,serialized,{timeoutMs=2000,s
           reason='cleanup-failed';if(!settled)finish();
         });return;
       }
+      phases?.mark('allocation-ready');
       try{
         worker=fork(workerURL,[String(process.pid)],{detached:true,execArgv:[],env:environment,stdio:['ignore','pipe','pipe','pipe','ipc']});
         worker.on('message',message=>{
@@ -134,7 +145,11 @@ export function runPrivateSourceArtifactTask(module,serialized,{timeoutMs=2000,s
             stop('worker-failed');
           }else stop('unexpected-ipc');
         });
-        worker.stdout.on('data',chunk=>{logs+=chunk.length;if(logs>65536)stop('output-bound');});
+        worker.stdout.on('data',chunk=>{
+          logs+=chunk.length;
+          if(logs>65536)stop('output-bound');
+          else if(!stopping&&!settled)phases?.accept(chunk);
+        });
         worker.stderr.on('data',chunk=>{errors+=chunk.length;if(errors>65536)stop('output-bound');});
         worker.stdio[3].on('data',chunk=>{bytes+=chunk.length;if(bytes>65536){chunks=[];stop('output-bound');}else chunks.push(chunk);});
         for(const stream of [worker.stdout,worker.stderr,worker.stdio[3]])stream.on('error',()=>stop('worker-failed'));
@@ -157,7 +172,7 @@ export function runPrivateSourceArtifactTask(module,serialized,{timeoutMs=2000,s
             // No independent creator deletion occurs between grant and ACK.
             send(supervisor,{type:'grant'});
           }else if(prepared&&!registered&&message?.type==='registered'&&Object.keys(message).length===1){
-            registered=true;send(worker,{type:'release',module:module.href,serialized,scratch});
+            registered=true;phases?.mark('task-released');send(worker,{type:'release',module:module.href,serialized,scratch});
           }else if(registered&&!completion&&message?.type==='complete'&&Object.keys(message).length===3
             &&Number.isInteger(message.bytes)&&message.bytes>=0&&message.bytes<=65536&&typeof message.digest==='string'
             &&/^[a-f0-9]{64}$/.test(message.digest)){

@@ -11,6 +11,7 @@ import {withPrivateGitContext} from './lib/private-git-context.mjs';
 import {createPrivateGitSourceGuard} from './lib/private-git-source-guard.mjs';
 import {runPrivateSourceArtifactTask} from './lib/private-source-artifact-task.mjs';
 import {allocatePrivateSourceScratch,removePrivateSourceScratch} from './lib/private-source-scratch.mjs';
+import privateGitSourceTask from './lib/private-git-source-task.mjs';
 
 const enabled=process.platform==='linux'&&!!process.env.KT_INDEX_TEST_GIT_SHA256;
 const oid=n=>n.toString(16).padStart(40,'0');
@@ -49,6 +50,24 @@ async function fixture(run){
     await run({root,origin,repo,env,git,head,tree,policy,context,scratch});
   }finally{if(scratch)removePrivateSourceScratch(scratch);rmSync(root,{recursive:true,force:true});}
 }
+for(const dirty of [false,true])test('actual source task ignores synchronous marker sink failures, dirty='+dirty,{skip:!enabled},()=>fixture(({repo,head,tree,policy,env,scratch})=>{
+  if(dirty)writeFileSync(join(repo,'sample'),'delta\n');
+  const index=join(repo,'.git','index'),before=readFileSync(index),identity=lstatSync(index,{bigint:true});
+  const original=process.stdout.write;let calls=0;
+  const patched=mock.method(process.stdout,'write',function(chunk,...args){
+    if(typeof chunk==='string'&&chunk.startsWith('KT_PRIVATE_SOURCE_STAGE_V1 ')){calls++;throw Error('synthetic sink failure');}
+    return original.call(this,chunk,...args);
+  });
+  try{
+    const result=privateGitSourceTask({root:repo,head,tree,environment:env,
+      git:{path:policy.executable,digest:policy.sha256},runtimePaths:policy.paths},{scratch});
+    assert.equal(result.clean,!dirty);assert.equal(result.head,head);assert.equal(result.tree,tree);assert.ok(calls>0);
+  }finally{patched.mock.restore();}
+  assert.deepEqual(readFileSync(index),before);const after=lstatSync(index,{bigint:true});
+  for(const key of ['dev','ino','size','mtimeNs','ctimeNs'])assert.equal(after[key],identity[key]);
+  assert.equal(existsSync(join(repo,'.git','index.lock')),false);
+}));
+
 for(const mode of ['config-present','config-absent','dirty','staged-cancellation','racy','global-precedence'])
   test('real depth-one Git checkout, missing parent, full guard: '+mode,{skip:!enabled,timeout:7000},()=>fixture(async({root,repo,env,git,head,tree,policy})=>{
     if(mode!=='config-present')rmSync(join(repo,'.git','config'));
