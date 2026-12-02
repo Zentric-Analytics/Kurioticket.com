@@ -220,7 +220,7 @@ test("all recorded searches are separate from consented search events in one Sea
   }
   assert.match(platformSummary, /searchInvestigationHref\(window, "ALL"\)/);
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
-  assert.match(platformSummary, /bg-white p-1\.5 sm:p-2/);
+  assert.match(platformSummary, /bg-white p-2 sm:p-3/);
   assert.equal((platformSummary.match(/data-testid="overview-(?:search|handoff)-footer"/g) ?? []).length, 2);
   assert.doesNotMatch(platformSummary, /Includes unattributed searches|success does not guarantee offers|partialWithResults|partialWithoutResults/);
   assert.match(readFileSync("src/app/admin/searches/activity/page.tsx", "utf8"), /AdminPageShell/);
@@ -576,6 +576,10 @@ test("Search Activity uses two full-width cumulative graphs with compact legends
   assert.equal((platformSummary.match(/axisWidth=\{trendAxisWidth\} fullWidth/g) ?? []).length, 2);
   assert.equal((platformSummary.match(/<OverviewCumulativeTrend /g) ?? []).length, 2);
   assert.equal((platformSummary.match(/<MetricLegend /g) ?? []).length, 3);
+  assert.match(platformSummary, /<MetricLegend label="By Platform" total=\{searches\.combined\.total\} segments=\{chartSegments\} showLabel/);
+  assert.match(platformSummary, /<MetricLegend label="By Performance" total=\{performance\.total\} segments=\{performanceSegments\} showLabel/);
+  assert.match(platformSummary, /showLabel && <span[^>]*>\{label\}<\/span>/);
+  assert.match(platformSummary, /text-base font-semibold leading-none tabular-nums/);
   for (const [name, heading, details] of [
     ["search", "Search activity trend", "View Search Activity details"],
     ["handoff", "Handoff trend", "View Provider Handoffs details"],
@@ -591,7 +595,7 @@ test("Search Activity uses two full-width cumulative graphs with compact legends
   assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
   assert.match(platformSummary, /comparison=\{\{ total: performance\.total, segments: performanceSegments, series: scopedTrends\?\.performance \?\? null \}\}/);
   assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
-  assert.match(platformSummary, /<hr className="-mx-1\.5 border-0 border-t border-\[#CBD5E1\] sm:-mx-2" \/>/);
+  assert.match(platformSummary, /<hr className="-mx-2 border-0 border-t border-\[#CBD5E1\] sm:-mx-3" \/>/);
   assert.ok(platformSummary.indexOf('aria-label="View Search Activity details"') < platformSummary.indexOf("<hr "));
   assert.ok(platformSummary.indexOf("<hr ") < platformSummary.indexOf(">Provider Handoffs</h3>"));
   assert.doesNotMatch(platformSummary, /ArrowUpRight/);

@@ -15,30 +15,33 @@ type HandoffBreakdown = Pick<OverviewData["journeys"]["operationalHandoffs"], "t
 type LegendMetric = { label: string; value: number; color: string; labelContent?: ReactNode };
 const numberFormat = new Intl.NumberFormat("en-US");
 
-function MetricLegend({ total, segments, label }: { total: number; segments: readonly LegendMetric[]; label: string }) {
+function MetricLegend({ total, segments, label, showLabel = false }: { total: number; segments: readonly LegendMetric[]; label: string; showLabel?: boolean }) {
   const valid = Number.isSafeInteger(total) && total >= 0
     && segments.every(item => Number.isSafeInteger(item.value) && item.value >= 0)
     && segments.reduce((sum, item) => sum + item.value, 0) === total;
   return (
     <div className="min-w-0 max-w-full">
-      <dl aria-label={label} className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-        {segments.map(item => (
-          <div key={item.label} data-legend-metric={item.label} className="flex min-w-0 items-baseline gap-1">
-            <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-slate-600">
-              <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: item.color }} />
-              <span className="min-w-0 break-words">{item.labelContent ?? item.label}</span>
-            </dt>
-            <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-slate-950"><span aria-hidden="true">= </span>{numberFormat.format(item.value)}</dd>
-          </div>
-        ))}
-      </dl>
+      <div data-legend-group={label} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        {showLabel && <span className="shrink-0 text-xs font-semibold text-slate-700">{label}</span>}
+        <dl aria-label={label} className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          {segments.map(item => (
+            <div key={item.label} data-legend-metric={item.label} className="flex min-w-0 items-baseline gap-1">
+              <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-slate-600">
+                <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: item.color }} />
+                <span className="min-w-0 break-words">{item.labelContent ?? item.label}</span>
+              </dt>
+              <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-slate-950"><span aria-hidden="true">= </span>{numberFormat.format(item.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
       {!valid && <p role="status" className="text-xs text-slate-600">Breakdown unavailable</p>}
     </div>
   );
 }
 
 function Total({ label, value }: { label: string; value: number }) {
-  return <span className="text-xs text-slate-600">{label}: <strong className="font-semibold tabular-nums text-slate-950">{numberFormat.format(value)}</strong></span>;
+  return <span className="text-xs text-slate-600">{label}: <strong className="text-base font-semibold leading-none tabular-nums text-slate-950">{numberFormat.format(value)}</strong></span>;
 }
 
 export function PlatformOverviewSummary({ data, performance, handoffs, trends = null }: {
@@ -81,8 +84,8 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
   const trendAxisWidth = overviewTrendAxisWidth([chartSegments, performanceSegments, handoffSegments]);
 
   return (
-    <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-1.5 sm:p-2">
-      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+    <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 sm:p-3">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <h2 id="platform-overview-title" className="text-[15px] font-semibold tracking-tight text-slate-950">Search Activity</h2>
         {searches && performance && searches.combined.total === performance.total ? (
           <Total label="Total searches" value={searches.combined.total} />
@@ -108,13 +111,13 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
           )}
         </div>
         <div data-testid="overview-search-footer" className="flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1">
-          <div className="flex min-w-0 max-w-full flex-[1_1_auto] flex-wrap items-baseline gap-x-4 gap-y-1">
+          <div className="flex min-w-0 max-w-full flex-[1_1_auto] flex-wrap items-baseline gap-x-5 gap-y-1.5">
             <div role="region" aria-label="Platform search activity by application" className="min-w-0 max-w-full">
-              {searches ? <MetricLegend label="By Platform" total={searches.combined.total} segments={chartSegments} /> : (
+              {searches ? <MetricLegend label="By Platform" total={searches.combined.total} segments={chartSegments} showLabel /> : (
                 <p role="status" className="text-xs text-slate-600">Platform activity monitoring is unavailable. No platform totals are shown.</p>
               )}
             </div>
-            {performance ? <MetricLegend label="By Performance" total={performance.total} segments={performanceSegments} /> : (
+            {performance ? <MetricLegend label="By Performance" total={performance.total} segments={performanceSegments} showLabel /> : (
               <p role="status" className="text-xs text-slate-600">Search performance is unavailable.</p>
             )}
           </div>
@@ -133,10 +136,10 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
             {" "}included in All Platforms, but not in Bots. Investigate missing source verification.
           </p>
         ) : null}
-        <hr className="-mx-1.5 border-0 border-t border-[#CBD5E1] sm:-mx-2" />
-        <div className="min-w-0 space-y-1">
+        <hr className="-mx-2 border-0 border-t border-[#CBD5E1] sm:-mx-3" />
+        <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-            <h3 className="text-xs font-semibold text-slate-700">Provider Handoffs</h3>
+            <h3 className="text-[15px] font-semibold tracking-tight text-slate-950">Provider Handoffs</h3>
             {handoffs && <Total label="Recorded" value={handoffs.total} />}
           </div>
           {handoffs && (

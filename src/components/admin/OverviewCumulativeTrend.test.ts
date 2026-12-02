@@ -29,8 +29,9 @@ test("cumulative chart uses short heading, color-matched active lines and comple
   assert.match(html, /<figcaption[^>]*>Platform trend<\/figcaption>/);
   assert.match(html, /data-testid="overview-trend-axis-gutter"[^>]*style="width:4ch;height:80px"/);
   assert.equal((html.match(/data-trend-marker="WEB"/g) ?? []).length, 1);
-  assert.equal((html.match(/data-trend-marker="IOS"/g) ?? []).length, 1);
-  assert.equal((html.match(/data-trend-marker="ANDROID"/g) ?? []).length, 1);
+  assert.equal((html.match(/data-trend-marker="IOS ANDROID"/g) ?? []).length, 1);
+  assert.match(html, /data-trend-marker="IOS ANDROID" data-trend-shared-endpoint="true"[^>]*conic-gradient\(#8B5CF6 0deg 180deg, #16A34A 180deg 360deg\)/);
+  assert.doesNotMatch(html, /data-trend-overlap=/);
   assert.doesNotMatch(html, /data-trend-label=|viewBox="0 0 12 80"/);
   assert.match(html, /grid-cols-\[auto_minmax\(0,1fr\)\]/);
   assert.match(html, /aria-label="Accumulated searches by platform: Website 13, iOS 3, Android 3, Bots 0; total 19"/);
@@ -39,7 +40,7 @@ test("cumulative chart uses short heading, color-matched active lines and comple
   assert.match(html, /title="[^"]*Bots: 0/);
   assert.match(html, /<linearGradient/);
   assert.match(html, /title="[^"]*Website: 4/);
-  assert.equal((html.match(/data-trend-marker="[^"]+"[^>]*style="left:100%;/g) ?? []).length, 3);
+  assert.equal((html.match(/data-trend-marker="[^"]+"[^>]*style="left:100%;/g) ?? []).length, 2);
   assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, trends.times.length);
   const accessibleData = html.match(/<div class="sr-only" data-testid="overview-trend-accessible-data">([\s\S]*?)<\/div>/);
   assert.ok(accessibleData);
@@ -159,7 +160,9 @@ test("the shared graph trims only the initial idle buckets and preserves the ful
   assert.match(html, /No recorded activity before/);
   const fullTable = html.match(/data-testid="overview-trend-accessible-data">([\s\S]*?)<\/div>/)?.[1] ?? "";
   assert.equal((fullTable.match(/<tr>/g) ?? []).length, partialTrends.times.length + 1);
-  assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 2);
+  assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 1);
+  assert.match(html, /data-trend-marker="WEB SUCCESS" data-trend-shared-endpoint="true"/);
+  assert.match(html, /data-trend-overlap="WEB SUCCESS" data-trend-overlap-category="WEB"/);
   assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 2);
   assert.match(html, /<linearGradient/);
   assert.match(html, /viewBox="0 0 1000 208"/);
@@ -196,4 +199,63 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
   assert.match(handoffs, /data-trend-end="2026-12-01T13:30:00.000Z"/);
   assert.equal((handoffs.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 6);
   assert.match(handoffs, /title="[^"]*Hotels: 1/);
+});
+
+test("coincident iOS and failed lines show both colors on their exact shared path", () => {
+  const selected = overviewTrendWindow(new Date("2026-12-02T08:00:00Z"), new Date("2026-12-02T11:24:00Z"), "America/Los_Angeles");
+  const data = buildOverviewSearchTrends("staging", selected, [
+    { bucket: 1, kind: "searches", source: "ANDROID", status: "SUCCESS", count: 2 },
+    { bucket: 1, kind: "searches", source: "ANDROID", status: "PARTIAL", count: 1 },
+    { bucket: 2, kind: "searches", source: "ANDROID", status: "PARTIAL", count: 1 },
+    { bucket: 3, kind: "searches", source: "ANDROID", status: "PARTIAL", count: 1 },
+    { bucket: 3, kind: "searches", source: "WEB", status: "SUCCESS", count: 2 },
+    { bucket: 3, kind: "searches", source: "IOS", status: "FAILED", count: 1 },
+  ]);
+  const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
+    total: 8, segments: segments.map(item => ({ ...item, value: { WEB: 2, IOS: 1, ANDROID: 5, BOT: 0 }[item.category as "WEB" | "IOS" | "ANDROID" | "BOT"] })),
+    trends: data, series: data.platforms, label: "Accumulated search activity", fullWidth: true,
+    comparison: { total: 8, segments: [
+      { category: "SUCCESS", label: "Successful", color: "#0891B2", value: 4 },
+      { category: "FAILED", label: "Failed", color: "#DC2626", value: 1 },
+      { category: "PARTIAL", label: "Partial", color: "#EAB308", value: 3 },
+    ], series: data.performance },
+  }));
+  const ios = html.match(/data-trend-category="IOS"[^>]* d="([^"]+)"[^>]*stroke="#8B5CF6"/)?.[1];
+  const failed = html.match(/data-trend-category="FAILED"[^>]* d="([^"]+)"[^>]*stroke="#DC2626"/)?.[1];
+  const overlap = html.match(/data-trend-overlap="IOS FAILED" data-trend-overlap-category="IOS" data-trend-overlap-from="3" data-trend-overlap-to="4" d="([^"]+)"[^>]*pathLength="100"[^>]*stroke="#8B5CF6"[^>]*stroke-dasharray="[^"]+"/)?.[1];
+  assert.ok(ios && failed && overlap);
+  assert.equal(ios, failed);
+  assert.equal(overlap, ios);
+  assert.doesNotMatch(ios, /^M 0 /);
+  assert.match(html, /data-trend-marker="IOS FAILED" data-trend-shared-endpoint="true"[^>]*conic-gradient\(#8B5CF6 0deg 180deg, #DC2626 180deg 360deg\)/);
+  assert.match(html, /title="[^"]*iOS: 1[^"]*Failed: 1/);
+  assert.match(html, /data-trend-start="2026-12-02T09:00:00.000Z"/);
+  assert.match(html, /data-trend-end="2026-12-02T11:24:00.000Z"/);
+  assert.match(html, /<td>2<\/td><td>1<\/td><td>5<\/td><td>0<\/td><td>4<\/td><td>1<\/td><td>3<\/td>/);
+  assert.doesNotMatch(html, /data-trend-category="BOT"|Trend unavailable/);
+});
+
+test("shared overlap treatment handles three categories, partial coincidence and rejoining", () => {
+  const selected = overviewTrendWindow(new Date("2026-12-02T08:00:00Z"), new Date("2026-12-02T12:00:00Z"), "America/Los_Angeles");
+  const data = buildOverviewSearchTrends("staging", selected, [
+    ...["FLIGHT", "HOTEL", "CAR"].map(source => ({ bucket: 0, kind: "handoffs", source, status: null, count: 1 })),
+    { bucket: 1, kind: "handoffs", source: "HOTEL", status: null, count: 1 },
+    { bucket: 2, kind: "handoffs", source: "CAR", status: null, count: 1 },
+  ]);
+  const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
+    total: 5, segments: [
+      { category: "FLIGHT", label: "Flights", color: "#2563EB", value: 1 },
+      { category: "HOTEL", label: "Hotels", color: "#8B5CF6", value: 2 },
+      { category: "CAR", label: "Cars", color: "#0891B2", value: 2 },
+    ], trends: data, series: data.handoffs, label: "Accumulated handoffs by product", fullWidth: true,
+  }));
+  const triple = Array.from(html.matchAll(/data-trend-overlap="HOTEL CAR FLIGHT" data-trend-overlap-category="([^"]+)" data-trend-overlap-from="0" data-trend-overlap-to="1"[^>]*stroke-dashoffset="([^"]+)"/g));
+  assert.deepEqual(triple.map(match => match[1]), ["HOTEL", "CAR"]);
+  assert.notEqual(triple[0][2], triple[1][2]);
+  assert.match(html, /data-trend-overlap="CAR FLIGHT" data-trend-overlap-category="CAR" data-trend-overlap-from="1" data-trend-overlap-to="2"/);
+  assert.match(html, /data-trend-overlap="HOTEL CAR" data-trend-overlap-category="HOTEL" data-trend-overlap-from="3" data-trend-overlap-to="4"/);
+  assert.match(html, /data-trend-marker="HOTEL CAR" data-trend-shared-endpoint="true"/);
+  assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 2);
+  assert.match(html, /<td>1<\/td><td>2<\/td><td>2<\/td>/);
+  assert.match(html, /viewBox="0 0 1000 96"/);
 });
