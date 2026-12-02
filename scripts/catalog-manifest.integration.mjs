@@ -6,6 +6,7 @@ import { recoveryTargets } from './full-schema-recovery.mjs';
 import { catalogQuery, catalogExtractorDigest } from './lib/catalog-query.mjs';
 import { compareCatalogManifests, validateCatalogManifest } from './lib/catalog-manifest.mjs';
 import { writeExpectedCatalogArtifact } from './catalog-artifact-output.mjs';
+import { boundedCatalogBatch, catalogBudgetCommands, catalogMaximumBytes, catalogMaximumEnvelopeBytes, parseBoundedCatalog } from './lib/catalog-query-bounds.mjs';
 
 export function catalogTargets(env) {
   const target = recoveryTargets(env); // Existing disposable CI guards, before any process.
@@ -22,9 +23,12 @@ export function verifyCatalogs(env = process.env, execute = execFileSync) {
   const capture = (database, mutation = '') => {
     // Writes are fixed synthetic CI mutations only, rolled back in this same
     // disposable connection. Ordinary capture explicitly uses READ ONLY.
-    const raw = sql(database, `BEGIN${mutation ? '' : ' READ ONLY'};\n${mutation}\n${catalogQuery}\nROLLBACK;`);
-    assert.ok(raw.length <= 2 * 1024 * 1024, 'Bounded manifest expected');
-    const value = JSON.parse(raw);
+    // Synthetic mutation captures are intentionally read-write and cannot attest
+    // read-only execution. Roll them back; ordinary source/restored capture uses
+    // the exact bounded read-only batch intended for future capability review.
+    const raw = sql(database, `BEGIN${mutation ? '' : ' READ ONLY'};\n${mutation}\n${mutation ? `${catalogBudgetCommands}\n${catalogQuery}` : boundedCatalogBatch}\nROLLBACK;`);
+    assert.ok(Buffer.byteLength(raw, 'utf8') <= (mutation ? catalogMaximumBytes : catalogMaximumEnvelopeBytes), 'Bounded manifest expected');
+    const value = mutation ? JSON.parse(raw) : parseBoundedCatalog(raw).manifest;
     assert.ok(validateCatalogManifest(value), 'Complete supported manifest required');
     assert.equal(value.extractorDigest, catalogExtractorDigest);
     assert.ok(!raw.includes('synthetic-catalog-private-sentinel'), 'No raw schema literal or name may leave collector');

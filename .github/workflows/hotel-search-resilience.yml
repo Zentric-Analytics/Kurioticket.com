@@ -37,7 +37,7 @@ jobs:
         env:
           POSTGRES_TEST_CONTAINER: ${{ job.services.postgres.id }}
         run: node scripts/full-schema-recovery.mjs
-      - run: node --test scripts/lib/catalog-manifest.test.mjs scripts/catalog-manifest-target.test.mjs scripts/catalog-artifact.test.mjs
+      - run: node --test scripts/lib/catalog-manifest.test.mjs scripts/catalog-manifest-target.test.mjs scripts/catalog-artifact.test.mjs scripts/catalog-bounds.test.mjs
       - name: Compare opaque catalog manifests and isolated mutation controls
         env:
           POSTGRES_TEST_CONTAINER: ${{ job.services.postgres.id }}
@@ -49,6 +49,10 @@ jobs:
           path: ${{ runner.temp }}/kurioticket-expected-catalog-v1.json
           if-no-files-found: error
           retention-days: 7
+      - name: Verify catalog execution budgets and overflow on isolated PostgreSQL
+        env:
+          POSTGRES_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: node scripts/catalog-bounds.integration.mjs
       - run: node --test scripts/flight-cache-batch-target.test.mjs
       - name: Compare bounded flight cache batches on restored isolated PostgreSQL
         env:
