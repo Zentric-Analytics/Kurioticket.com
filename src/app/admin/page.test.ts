@@ -220,7 +220,7 @@ test("all recorded searches are separate from consented search events in one Sea
   assert.match(platformSummary, /searchInvestigationHref\(window, "ALL"\)/);
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.match(platformSummary, /bg-white p-1\.5 sm:p-2/);
-  assert.equal((platformSummary.match(/data-testid="overview-details-footer"/g) ?? []).length, 2);
+  assert.equal((platformSummary.match(/className="mt-1 flex justify-end"/g) ?? []).length, 2);
   assert.doesNotMatch(platformSummary, /Includes unattributed searches|success does not guarantee offers|partialWithResults|partialWithoutResults/);
   assert.match(readFileSync("src/app/admin/searches/activity/page.tsx", "utf8"), /AdminPageShell/);
 });
@@ -585,21 +585,16 @@ test("Search Activity pairs three left-aligned donuts with two cumulative graphs
   assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
   assert.equal((platformSummary.match(/legendPosition="below"/g) ?? []).length, 3);
   assert.doesNotMatch(display, /legendPosition=/);
-  assert.doesNotMatch(platformSummary, /<hr\b/);
-  const footers = Array.from(platformSummary.matchAll(/<div data-testid="overview-details-footer" className="-mx-1\.5 mt-1 flex justify-end border-t border-\[#CBD5E1\] px-1\.5 pt-1 sm:-mx-2 sm:px-2">/g));
-  assert.equal(footers.length, 2);
-  assert.ok(platformSummary.indexOf('heading="Search activity trend"') < footers[0].index!);
-  assert.ok(footers[0].index! < platformSummary.indexOf('aria-label="View Search Activity details"'));
-  assert.ok(platformSummary.indexOf('aria-label="View Search Activity details"') < platformSummary.indexOf(">Provider Handoffs</h3>"));
-  assert.ok(platformSummary.indexOf('heading="Handoff trend"') < footers[1].index!);
-  assert.ok(footers[1].index! < platformSummary.indexOf('aria-label="View Provider Handoffs details"'));
+  assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
+  assert.match(platformSummary, /<hr className="-mx-1\.5 border-0 border-t border-\[#CBD5E1\] sm:-mx-2" \/>\s*<div className="min-w-0">\s*<h3[^>]*>Provider Handoffs<\/h3>/);
+  assert.ok(platformSummary.indexOf('aria-label="View Search Activity details"') < platformSummary.indexOf("<hr "));
   assert.match(platformSummary, /comparison=\{\{ total: performance\.total, segments: performanceSegments, series: scopedTrends\?\.performance \?\? null \}\}/);
   assert.ok(platformSummary.indexOf('heading="Search activity trend"') < platformSummary.indexOf('aria-label="View Search Activity details"'));
   assert.ok(platformSummary.indexOf('heading="Handoff trend"') < platformSummary.indexOf('aria-label="View Provider Handoffs details"'));
   assert.doesNotMatch(platformSummary, /ArrowUpRight/);
   assert.ok(platformSummary.indexOf(">By Platform</h3>") < platformSummary.indexOf(">By Performance</h3>"));
-  assert.ok(platformSummary.indexOf(">By Performance</h3>") < footers[0].index!);
-  assert.equal((platformSummary.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 2);
+  assert.ok(platformSummary.indexOf(">By Performance</h3>") < platformSummary.indexOf("<hr "));
+  assert.equal((platformSummary.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
   assert.equal((platformSummary.match(/<section\b/g) ?? []).length, 1);
 });
 
