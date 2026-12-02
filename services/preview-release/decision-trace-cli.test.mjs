@@ -116,8 +116,8 @@ test("watchdog covers a GitHub response body after headers resolve", async () =>
 });
 
 test("dedicated failure exit terminates only its diagnostic child despite lingering handles", () => {
-  const module=new URL("./decision-trace.mjs",import.meta.url).href;
-  const source=`import {runDecisionProcess} from ${JSON.stringify(module)};
+  const moduleUrl=new URL("./decision-trace.mjs",import.meta.url).href;
+  const source=`import {runDecisionProcess} from ${JSON.stringify(moduleUrl)};
     const status=await runDecisionProcess({run:async()=>{setInterval(()=>{},1000);await new Promise(()=>{});},
       schedule:callback=>{const timer=setTimeout(callback,15);return()=>clearTimeout(timer);}});
     if(status!==0)process.exit(1);`;
