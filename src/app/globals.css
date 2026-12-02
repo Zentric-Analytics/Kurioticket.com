@@ -2906,6 +2906,13 @@ textarea {
   }
 }
 
+/* Apply the edge-to-edge layout while the Overview content is visible. */
+.admin-overview-workspace:has(> div:not([hidden]) [data-admin-overview-controls]) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* Keep Provider Handoffs as a genuine ten-column table in the desktop
    workspace. In particular, never convert an 801-1050px panel to the
    three-column labeled-record layout: that made each record appear as a card.

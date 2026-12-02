@@ -243,7 +243,7 @@ export function AdminOverviewRangeSelect({
         <ChevronDown size={13} className={"ml-1 shrink-0 text-slate-500 transition-transform " + (open ? "rotate-180" : "")} aria-hidden="true" />
       </button>
 
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      <span className="sr-only left-0" role="status" aria-live="polite" aria-atomic="true">
         {pending && requestedRange ? "Updating to " + rangeLabels[requestedRange] + ". The previous reporting period is still shown." : ""}
       </span>
       {transition.error ? (
