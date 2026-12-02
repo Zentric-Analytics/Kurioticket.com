@@ -487,6 +487,9 @@
     "src/components/admin/AdminOverviewDashboard.tsx#38bba1b388835537": {
       "definition": "admin.navigation-proposed"
     },
+    "src/components/admin/AdminOverviewDashboard.tsx#d16df9cf3c90f2b8": {
+      "definition": "admin.navigation-proposed"
+    },
     "src/components/admin/OverviewDonut.tsx#2d56955ada49e100": {
       "definition": "admin.navigation-proposed"
     },

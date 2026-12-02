@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { buildOverviewSearchTrends, overviewTrendWindow, reconcileOverviewTrend, type TrendSegment } from "./overviewSearchTrends";
+import { buildOverviewSearchTrends, buildOverviewVisitorTrend, overviewTrendWindow, reconcileOverviewTrend, type TrendSegment } from "./overviewSearchTrends";
 
 test("hourly buckets cover exactly the selected window including its partial final hour", () => {
   const window = overviewTrendWindow(new Date("2026-11-30T08:00:00Z"), new Date("2026-11-30T10:35:00Z"), "America/Los_Angeles");
@@ -77,4 +77,38 @@ test("Overview-only SQL uses admin authorization and the existing canonical reco
   assert.match(source, /r\.metadata->>'environment' = \$\{environment\}/);
   assert.match(source, /statement_timeout = '4000ms'/);
   assert.doesNotMatch(source, /JourneyEvent|visitorId|userId|destinationUrl/);
+});
+
+test("visitor activity accumulates the same four eligible action-event counts across exact boundaries", () => {
+  const window = overviewTrendWindow(new Date("2026-12-01T08:00:00Z"), new Date("2026-12-01T10:35:00Z"), "America/Los_Angeles");
+  const rows = [
+    { bucket: 0, category: "SEARCH_COMPLETED", count: BigInt(4) },
+    { bucket: 1, category: "SEARCH_COMPLETED", count: 7 },
+    { bucket: 0, category: "RESULTS_VIEWED", count: 4 },
+    { bucket: 2, category: "RESULTS_VIEWED", count: 7 },
+    { bucket: 2, category: "PROVIDER_HANDOFF_STARTED", count: 7 },
+  ];
+  const trend = buildOverviewVisitorTrend("staging", window, rows);
+  assert.deepEqual(trend.series, {
+    SEARCH_COMPLETED: [0, 4, 11, 11], RESULTS_VIEWED: [0, 4, 4, 11],
+    OFFER_SELECTED: [0, 0, 0, 0], PROVIDER_HANDOFF_STARTED: [0, 0, 0, 7],
+  });
+  assert.equal(trend.times.at(-1), window.to);
+  const segments: TrendSegment[] = [
+    { category: "SEARCH_COMPLETED", label: "Search events", color: "#2563EB", value: 11 },
+    { category: "RESULTS_VIEWED", label: "Results views", color: "#8B5CF6", value: 11 },
+    { category: "OFFER_SELECTED", label: "Offer selections", color: "#16A34A", value: 0 },
+    { category: "PROVIDER_HANDOFF_STARTED", label: "Provider handoffs", color: "#0891B2", value: 7 },
+  ];
+  assert.ok(reconcileOverviewTrend(29, segments, trend.series, trend.times));
+  assert.equal(reconcileOverviewTrend(30, [{ ...segments[0], value: 12 }, ...segments.slice(1)], trend.series, trend.times), null);
+  assert.equal(reconcileOverviewTrend(29, segments, null, trend.times), null);
+  const zero = buildOverviewVisitorTrend("staging", window, []);
+  assert.ok(reconcileOverviewTrend(0, segments.map(item => ({ ...item, value: 0 })), zero.series, zero.times));
+  for (const row of [
+    { bucket: 3, category: "SEARCH_COMPLETED", count: 1 },
+    { bucket: 0, category: "FLIGHT_DETAILS_VIEWED", count: 1 },
+    { bucket: 0, category: "OFFER_SELECTED", count: -1 },
+    { bucket: 0, category: "RESULTS_VIEWED", count: 1.5 },
+  ]) assert.throws(() => buildOverviewVisitorTrend("staging", window, [row]));
 });

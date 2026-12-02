@@ -3,7 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
-import { buildOverviewSearchTrends, overviewTrendWindow, type TrendSegment } from "@/lib/overviewSearchTrends";
+import { buildOverviewSearchTrends, buildOverviewVisitorTrend, overviewTrendWindow, type TrendSegment } from "@/lib/overviewSearchTrends";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, fsCache: false });
 const { OverviewCumulativeTrend, overviewTrendAxisWidth, overviewTrendTimeIndices } = jiti("./OverviewCumulativeTrend") as typeof import("./OverviewCumulativeTrend");
@@ -154,4 +154,30 @@ test("the shared graph renders more actual time labels at wide sizes without ext
   assert.match(html, /<linearGradient/);
   assert.match(html, /viewBox="0 0 1000 208"/);
   assert.doesNotMatch(html, /Trend unavailable/);
+});
+
+test("compact visitor trend uses a 48px line-only plot with no redundant visible heading", () => {
+  const visitorTrend = buildOverviewVisitorTrend("staging", window, [
+    { bucket: 0, category: "SEARCH_COMPLETED", count: 11 },
+    { bucket: 1, category: "RESULTS_VIEWED", count: 11 },
+    { bucket: 1, category: "PROVIDER_HANDOFF_STARTED", count: 7 },
+  ]);
+  const visitorSegments: TrendSegment[] = [
+    { category: "SEARCH_COMPLETED", label: "Search events", color: "#2563EB", value: 11 },
+    { category: "RESULTS_VIEWED", label: "Results views", color: "#8B5CF6", value: 11 },
+    { category: "OFFER_SELECTED", label: "Offer selections", color: "#16A34A", value: 0 },
+    { category: "PROVIDER_HANDOFF_STARTED", label: "Provider handoffs", color: "#0891B2", value: 7 },
+  ];
+  const props = { total: 29, segments: visitorSegments, trends: visitorTrend, series: visitorTrend.series, label: "Accumulated visitor activity", compact: true };
+  const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, props));
+  assert.match(html, /viewBox="0 0 1000 48"/);
+  assert.match(html, /<figcaption class="sr-only">Accumulated visitor activity<\/figcaption>/);
+  assert.equal((html.match(/data-trend-category=/g) ?? []).length, 3);
+  assert.doesNotMatch(html, /<linearGradient|data-trend-category="OFFER_SELECTED"/);
+  assert.match(html, /aria-label="Accumulated visitor activity: Search events 11, Results views 11, Offer selections 0, Provider handoffs 7; total 29"/);
+  assert.match(html, /title="[^"]*Offer selections: 0/);
+  assert.match(html, /<td>11<\/td><td>11<\/td><td>0<\/td><td>7<\/td>/);
+  const missing = renderToStaticMarkup(createElement(OverviewCumulativeTrend, { ...props, series: null }));
+  assert.match(missing, /Trend unavailable/);
+  assert.doesNotMatch(missing, /<svg/);
 });
