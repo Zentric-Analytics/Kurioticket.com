@@ -118,7 +118,7 @@ test("Overview shared sections and metric cards are compact without sacrificing 
   assert.match(snapshot, /px-3 py-2 transition/);
   assert.match(snapshot, /text-\[22px\] font-semibold leading-\[26px\]/);
   assert.match(display, /className="min-w-0 space-y-3"/);
-  assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
+  assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-\[minmax\(0,3fr\)_minmax\(0,4fr\)\]/);
   assert.match(page, /<AdminSectionCard className="min-w-0 p-4 sm:p-5 lg:p-6">/);
 });
 
@@ -184,7 +184,7 @@ test("Attention Required separates actionable conditions from setup and waiting 
   assert.doesNotMatch(display, /deletionAttention = data\\.deletions\\.pending/);
 });
 
-test("Visitor Activity donut retains exactly four consented action-event counts and labels their sum as events", () => {
+test("Visitor Activity compact trend retains exactly four consented action-event counts and labels their sum as events", () => {
   const visitor = sectionSource("Visitor Activity");
   const segments = segmentSource("visitorSegments");
   for (const [label, stage] of [
@@ -196,12 +196,20 @@ test("Visitor Activity donut retains exactly four consented action-event counts 
     assert.ok(segments.includes('label: "' + label + '", value: stages.' + stage + ".events"), label);
   }
   assert.equal((segments.match(/\{ label:/g) ?? []).length, 4);
-  assert.match(visitor, /<OverviewDonut total=\{visitorSegments\.reduce\(\(sum, item\) => sum \+ item\.value, 0\)\} totalLabel="Events"/);
+  assert.match(display, /const visitorTotal = visitorSegments\.reduce\(\(sum, item\) => sum \+ item\.value, 0\)/);
+  assert.match(visitor, /\{count\(visitorTotal\)\}<\/strong> Events/);
+  assert.match(visitor, /<OverviewCumulativeTrend total=\{visitorTotal\} segments=\{visitorSegments\} trends=\{scopedVisitorTrend\}/);
+  assert.match(visitor, /series=\{scopedVisitorTrend\?\.series \?\? null\} label="Accumulated visitor activity" compact/);
+  assert.match(visitor, /visitorSegments\.map/);
+  assert.match(visitor, /gap-x-2 gap-y-0 sm:grid-cols-2/);
+  assert.doesNotMatch(visitor, /<OverviewDonut/);
+  assert.match(display, /visitorTrend\.environment === data\.scope\.environment/);
+  assert.match(display, /visitorTrend\.window\.from === data\.scope\.from && visitorTrend\.window\.to === data\.scope\.to/);
   assert.match(visitor, /segments=\{visitorSegments\}/);
-  assert.match(visitor, /href="\/admin\/journeys" fill compact>/);
+  assert.match(visitor, /href="\/admin\/journeys" fill compact action=/);
   assert.doesNotMatch(visitor, /iconOnly/);
   assert.match(dashboard, /View details <ChevronRight/);
-  assert.match(visitor, /chartLink=\{\{ href: "\/admin\/journeys", label: "View visitor activity" \}\}/);
+  assert.match(visitor, /<Link href="\/admin\/journeys" prefetch=\{false\} aria-label="View visitor activity"/);
   assert.doesNotMatch(visitor, /unique visitors|<MiniMetric /);
 });
 
@@ -282,10 +290,11 @@ test("Preview keeps Attention Required and account cards before a shared Visitor
   assert.match(attention, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
   assert.ok(attention.indexOf('aria-label="Attention Required"') < attention.indexOf('aria-label="Account snapshot"'));
   assert.equal((attention.match(/<SnapshotLink /g) ?? []).length, 3);
-  assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
-  assert.match(activity, /lg:col-span-2/);
+  assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-\[minmax\(0,3fr\)_minmax\(0,4fr\)\]/);
+  assert.doesNotMatch(activity, /lg:col-span-2/);
   assert.match(activity, /<Section title="Visitor Activity"[\s\S]*<Section title="Workload"/);
-  assert.equal((activity.match(/<OverviewDonut /g) ?? []).length, 3);
+  assert.equal((activity.match(/<OverviewDonut /g) ?? []).length, 2);
+  assert.equal((activity.match(/<OverviewCumulativeTrend /g) ?? []).length, 1);
   assert.equal((activity.match(/<Section title=/g) ?? []).length, 2);
   assert.equal((activity.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 1);
   assert.ok(activity.indexOf("</AdminOverviewRangeSensitive>") < activity.indexOf('<Section title="Workload"'));
@@ -408,9 +417,9 @@ test("the compact grid remains responsive without horizontal scrolling or crampe
   assert.match(display, /grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2/);
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.match(display, /<div className="grid gap-1\.5">/);
-  assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
-  assert.match(display, /lg:col-span-2/);
-  assert.match(display, /grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2/);
+  assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-\[minmax\(0,3fr\)_minmax\(0,4fr\)\]/);
+  assert.doesNotMatch(display, /lg:col-span-2/);
+  assert.match(display, /grid min-w-0 items-stretch gap-x-4 gap-y-3 sm:grid-cols-2/);
   assert.match(dashboard, /flex flex-wrap items-center justify-between gap-2/);
   assert.doesNotMatch(dashboard, /overflow-x-auto|overflow-x-scroll|whitespace-nowrap/);
 });
@@ -511,6 +520,8 @@ test("the Overview and platform report use the same bounds while live operationa
   assert.match(page, /const query = new URLSearchParams\(\{ from: reporting\.from\.toISOString\(\), to: reporting\.to\.toISOString\(\) \}\)/);
   assert.match(page, /readPlatformSearchActivity\(reporting\.from, reporting\.to\)/);
   assert.match(page, /readOverviewSearchTrends\(reporting\.from, reporting\.to, timeZone\)/);
+  assert.match(page, /readOverviewVisitorTrend\(reporting\.from, reporting\.to, timeZone\)/);
+  assert.match(page, /visitorTrend=\{visitorTrend\}/);
   assert.match(page, /trends=\{trends\}/);
   assert.match(controls, /role="listbox"/);
   assert.match(controls, /aria-haspopup="listbox"/);
@@ -580,7 +591,7 @@ test("Search Activity pairs three left-aligned donuts with two cumulative graphs
   for (const segments of ["chartSegments", "performanceSegments", "handoffSegments"]) {
     assert.equal((platformSummary.match(new RegExp("segments=\\{" + segments + "\\}", "g")) ?? []).length, segments === "performanceSegments" ? 1 : 2);
   }
-  assert.doesNotMatch(display, /OverviewCumulativeTrend/);
+  assert.equal((display.match(/<OverviewCumulativeTrend /g) ?? []).length, 1);
   assert.doesNotMatch(platformSummary, /OverviewCategoryBars/);
   assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
   assert.equal((platformSummary.match(/legendPosition="below"/g) ?? []).length, 3);
@@ -600,7 +611,7 @@ test("Search Activity pairs three left-aligned donuts with two cumulative graphs
 
 test("combined Workload chart groups still use whitespace only without internal dividers", () => {
   const workload = sectionSource("Workload");
-  assert.match(workload, /grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2/);
+  assert.match(workload, /grid min-w-0 items-stretch gap-x-4 gap-y-3 sm:grid-cols-2/);
   for (const title of ["Support", "Account Deletion"]) {
     assert.match(workload, new RegExp('className="min-w-0">\\s*<h3[^>]*>' + title + '</h3>'));
   }
@@ -631,7 +642,7 @@ test("trend time-label density uses actual chart container width rather than vie
   }
 });
 
-test("only the Support donut opts into a medium-width legend; Visitor Activity and Account Deletion retain the original default alignment", () => {
+test("only the Support donut opts into a medium-width legend; Account Deletion retains the original default alignment", () => {
   const visitor = sectionSource("Visitor Activity");
   const workload = sectionSource("Workload");
   assert.doesNotMatch(visitor, /sideLegendWidth=/);
@@ -639,4 +650,21 @@ test("only the Support donut opts into a medium-width legend; Visitor Activity a
   assert.match(workload, /segments=\{supportSegments\} chartLink=\{\{ href: "\/admin\/support", label: "View support workload" \}\} sideLegendWidth="medium"/);
   assert.match(workload, /segments=\{deletionSegments\} chartLink=\{\{ href: "\/admin\/account-deletions", label: "View account deletion workload" \}\} \/>/);
   assert.doesNotMatch(platformSummary, /sideLegendWidth=/);
+});
+
+test("Visitor trend is an independent bounded aggregate of the canonical eligible journey event cohort", () => {
+  const source = readFileSync("src/services/overviewVisitorTrendService.ts", "utf8");
+  const core = readFileSync("src/services/adminJourneyCore.ts", "utf8");
+  const sql = core.slice(core.indexOf("export function overviewVisitorTrendSql("), core.indexOf("function journeyRollups("));
+  assert.ok(sql.includes("scopedEvents(scope)"));
+  assert.ok(sql.includes('e."createdAt" >= b.starts_at AND e."createdAt" < b.ends_at'));
+  assert.ok(sql.includes("Prisma.join(overviewVisitorTrendCategories)"));
+  assert.ok(sql.includes('count(*) AS count'));
+  assert.match(source, /requireAdminApiSession/);
+  assert.match(source, /adminReportingWindowExceedsLimit/);
+  assert.match(source, /getPublicEnvironment/);
+  assert.match(source, /identity: "all"/);
+  assert.match(source, /statement_timeout = '4000ms'/);
+  assert.match(source, /isolationLevel: "RepeatableRead"/);
+  assert.match(source, /catch \{\s*return null/);
 });

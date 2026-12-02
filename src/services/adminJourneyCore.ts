@@ -9,6 +9,7 @@ import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { journeyActivityLabels, sharedJourneyActionLabels } from "@/lib/adminIdentityJourney";
 import { safeAdminJourneySearchDetails } from "./adminJourneySearchDetails";
 import { verifiedHandoffSearchJoin } from "./adminHandoffEvidence";
+import { overviewVisitorTrendCategories, type TrendWindow } from "@/lib/overviewSearchTrends";
 import {
   adminJourneyProducts,
   adminJourneyStages,
@@ -184,6 +185,18 @@ function scopedEvents(scope: AdminJourneyScope, journeyId?: string) {
     ), scoped_events AS (
       SELECT e.* FROM eligible_events e JOIN matching_journeys m ON m."journeyId" = e."journeyId"
     )`;
+}
+
+/** Overview Visitor Activity must reuse the exact cohort in summarySql.
+ * Return only bounded time-bucket counts, never visitor or journey identity. */
+export function overviewVisitorTrendSql(scope: AdminJourneyScope, window: TrendWindow) {
+  const intervals = Prisma.join(window.buckets.map((bucket, index) =>
+    Prisma.sql`(${index}::int, ${new Date(bucket.from)}::timestamp, ${new Date(bucket.to)}::timestamp)`));
+  return Prisma.sql`${scopedEvents(scope)}, buckets(bucket, starts_at, ends_at) AS (VALUES ${intervals})
+    SELECT b.bucket, e."type" AS category, count(*) AS count
+    FROM buckets b JOIN scoped_events e ON e."createdAt" >= b.starts_at AND e."createdAt" < b.ends_at
+    WHERE e."type" IN (${Prisma.join(overviewVisitorTrendCategories)})
+    GROUP BY 1, 2`;
 }
 
 function journeyRollups() {
