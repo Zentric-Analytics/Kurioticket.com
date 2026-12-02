@@ -13,8 +13,7 @@ function classification(value) {
   const targets = value.split('+');
   if (!targets.length || new Set(targets).size !== targets.length
     || targets.some(target => !['ANDROID_NATIVE', 'IOS_NATIVE', 'OTA', 'WEB'].includes(target))
-    || targets.join('+') !== [...targets].sort().join('+')
-    || (targets.includes('OTA') && targets.some(target => target.endsWith('_NATIVE')))) fail();
+    || targets.join('+') !== [...targets].sort().join('+')) fail();
   return value;
 }
 function timestamp(value, nullable = false) {

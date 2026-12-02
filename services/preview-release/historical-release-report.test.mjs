@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectHistoricalReleases, collectHistoricalReleases, historicalSources } from './historical-release-report.mjs';
+import { planPlatformOta } from './platform-ota.mjs';
 
 const old = 'b'.repeat(40), descendant = 'f'.repeat(40), time = '2026-12-02T00:00:00.000Z';
 const release = (source_sha = old, state = 'DELIVERING') => ({ source_sha, mode: 'active', state,
@@ -16,6 +17,17 @@ test('real classifier combinations remain readable without accepting arbitrary t
   }
   for (const classification of ['MOBILE_JS', 'WEB+PRIVATE', 'WEB+WEB', 'WEB+OTA', 'https://private.example']) {
     assert.throws(() => project({ releases: [{ ...release(), classification }] }));
+  }
+});
+test('actual platform OTA plans with one native target remain reportable', () => {
+  for (const changed of ['ios', 'android']) {
+    const fingerprints = { ios: '1'.repeat(40), android: '1'.repeat(40), [changed]: '2'.repeat(40) };
+    const plan = planPlatformOta({ classification: { classification: 'OTA+WEB', otaCandidates: ['apps/mobile/src/fixture.ts'] },
+      fingerprints, deliveredNative: { ios: { fingerprint: '1'.repeat(40) }, android: { fingerprint: '1'.repeat(40) } } });
+    assert.equal(plan.classification.classification, `${changed.toUpperCase()}_NATIVE+OTA+WEB`);
+    const result = project({ releases: [{ ...release(), classification: plan.classification.classification }] });
+    assert.equal(result.sources[0].recordedRelease.classification, plan.classification.classification);
+    assert.equal(result.sources[0].deliveryConclusion, 'UNKNOWN_REQUIRES_INDEPENDENT_EVIDENCE');
   }
 });
 
