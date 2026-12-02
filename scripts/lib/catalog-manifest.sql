@@ -74,7 +74,7 @@ WITH settings AS MATERIALIZED (
   SELECT kind,
     pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(identity, 'UTF8')), 'hex') AS identity,
     pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(definition, 'UTF8')), 'hex') AS definition
-  FROM definitions
+  FROM definitions LIMIT 20001
 ), kinds(kind) AS (
   VALUES ('columns'), ('constraints'), ('enums'), ('indexes'), ('relations'), ('sequences'), ('triggers')
 ), groups AS (
@@ -88,7 +88,10 @@ WITH settings AS MATERIALIZED (
       FROM records r WHERE r.kind = k.kind), '[]'::jsonb)) AS data
   FROM kinds k
 )
-SELECT pg_catalog.jsonb_build_object(
+-- Reject an oversized catalog before constructing class arrays. The extra row
+-- detects overflow; it is never accepted as a complete truncated inventory.
+SELECT CASE WHEN (SELECT pg_catalog.count(*) FROM records) > 20000 THEN NULL
+ELSE pg_catalog.jsonb_build_object(
   'version', 1,
   'postgresMajor', pg_catalog.current_setting('server_version_num')::integer / 10000,
   'capturedAt', pg_catalog.to_char(pg_catalog.statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -110,4 +113,4 @@ SELECT pg_catalog.jsonb_build_object(
       AND NOT (t.typtype = 'b' AND t.typelem <> 0)
       AND NOT (t.typtype = 'c' AND EXISTS (SELECT 1 FROM relations r WHERE r.oid = t.typrelid AND r.relkind IN ('r', 'p'))))
   )
-) AS manifest;
+) END AS manifest;
