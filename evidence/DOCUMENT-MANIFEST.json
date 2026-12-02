@@ -94,8 +94,8 @@
     },
     {
       "path": "MISSION-STATE.json",
-      "sanitizedSha256": "5b405030bf803beefd55664722452f370f5780bd2e30a28339ea1d00c58757ee",
-      "bytes": 15035,
+      "sanitizedSha256": "e1057ca584a21246836c6a6c04790144ad7bcd7c6be715f132f1ad25af7845ef",
+      "bytes": 14718,
       "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
       "sourceRelativePath": "MISSION-STATE.json",
       "sourceSha256": "ba8aa9d9dfadd5049b4f0f8ca2bfe2ba4cb8dcfd6c88e0a8b469e58afb15541b",
@@ -202,8 +202,8 @@
     },
     {
       "path": "SYNC-STATUS.json",
-      "sanitizedSha256": "ef485c05fc90c2714dfa991b7f50ef0e0613a0c6c667bb4ed106c59cb440a93a",
-      "bytes": 2555,
+      "sanitizedSha256": "3f252896a24f96e7bf70bf59811ab94aa2bdf0ecced8fc1f9868facd51a6e76e",
+      "bytes": 2498,
       "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
       "sourceRelativePath": "SYNC-STATUS.json",
       "sourceSha256": "123263a94f4f333ffdfe873480b8952d39a71980fd8491e484e26ea1a0a98f16",
@@ -238,8 +238,8 @@
     },
     {
       "path": "evidence/DOCUMENTATION-SYNC-VERIFICATION.json",
-      "sanitizedSha256": "044621a7b8643a3a9b2519a9d236f0e0744dfd5c77a62a6f06e8ebf0c72eb73b",
-      "bytes": 3309,
+      "sanitizedSha256": "ba47be2ef3fd502c5b774ec9d5a9275528b820766ff6f4bb774060f3dbc53c77",
+      "bytes": 3207,
       "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
       "sourceRelativePath": "evidence/DOCUMENTATION-SYNC-VERIFICATION.json",
       "sourceSha256": "ba47be2ef3fd502c5b774ec9d5a9275528b820766ff6f4bb774060f3dbc53c77",
