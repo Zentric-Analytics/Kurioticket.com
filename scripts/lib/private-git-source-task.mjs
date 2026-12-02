@@ -36,7 +36,9 @@ export default function privateGitSourceTask(input,{scratch}){
           const captured=external.files.find(entry=>entry.path===file.path);if(!captured)reject();
           if(captured.exists){const layer=view.parseConfig(captured.bytes);selected.push(layer.config);configRecords+=layer.records;}
         }
-        const local=view.parseConfig(metadata.files.config.bytes);selected.push(local.config);configRecords+=local.records;
+        if(metadata.files.config){
+          const local=view.parseConfig(metadata.files.config.bytes);selected.push(local.config);configRecords+=local.records;
+        }
         if(configRecords>1024)reject();
         const headEntries=view.entries();
         const attributes=planPrivateGitWorktreeAttributes(input.root,headEntries.map(entry=>entry.path),privateGitIndexPaths(metadata.files.index.bytes));
@@ -57,7 +59,7 @@ export default function privateGitSourceTask(input,{scratch}){
           if(view.head()!==input.head||view.tree()!==input.tree)reject();
           return {head:input.head,tree:input.tree,clean:view.compare(),diagnostics:view.diagnostics()};
         });
-        return Object.freeze({...result,summary:Object.freeze({configFiles:plan.config.length+1,configRecords:prepared.configRecords,
+        return Object.freeze({...result,summary:Object.freeze({configFiles:plan.config.length+(metadata.files.config?1:0),configRecords:prepared.configRecords,
           externalFiles:external.files.length,attributeFiles:worktree.files.length,headEntries:prepared.headEntries,
           capturedFileBytes:external.totalBytes+worktree.totalBytes,capturedMetadataBytes:external.metadataBytes+worktree.metadataBytes})});
       });

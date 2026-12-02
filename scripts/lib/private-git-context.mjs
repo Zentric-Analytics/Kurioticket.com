@@ -7,10 +7,11 @@ import {privateGitComparisonConfig} from './private-git-comparison-config.mjs';
 import {inspectPrivateGitIndexFormat} from './private-git-index-format.mjs';
 import {stampPrivateGitIndex} from './private-git-index-timestamp.mjs';
 import {inspectPrivateGitPackedRefs} from './private-git-packed-refs.mjs';
+import {inspectPrivateGitShallow,privateGitShallowMaximumBytes} from './private-git-shallow.mjs';
 
 const fields=['dev','ino','mode','uid','gid','nlink','size','mtimeNs','ctimeNs'];
 const directories=['home','xdg','git-helpers','objects','objects/info','refs'];
-const fileCaps=new Map([['HEAD',41],['config',66_048],['attributes',2_097_154],['objects/info/alternates',4096],['index',1_048_576],['index.lock',0]]);
+const fileCaps=new Map([['HEAD',41],['config',66_048],['attributes',2_097_154],['objects/info/alternates',4096],['index',1_048_576],['index.lock',0],['shallow',privateGitShallowMaximumBytes]]);
 function reject(){throw new Error('PRIVATE_GIT_CONTEXT_REJECTED');}
 function equal(a,b,keys=fields){return keys.every(key=>a[key]===b[key]);}
 function hash(bytes){return createHash('sha256').update(bytes).digest('hex');}
@@ -18,14 +19,14 @@ function anchor(path){
   if(typeof path!=='string'||path.length>128||!new RegExp(`^/proc/${process.pid}/fd/[0-9]+/\\.$`).test(path))reject();
   const stat=lstatSync(path,{bigint:true});if(!stat.isDirectory()||stat.uid!==BigInt(process.getuid()))reject();return path;
 }
-function boundedLayout(root,complete){
+function boundedLayout(root,complete,shallowExpected=false){
   const seen=new Set();let total=0;
   function walk(directory,prefix=''){
     let iterator;
     try{
       iterator=opendirSync(directory);let entry,count=0;
       while((entry=iterator.readSync())!==null){
-        if(++count>16||seen.size>=12)reject();const name=prefix+entry.name;
+        if(++count>16||seen.size>=13)reject();const name=prefix+entry.name;
         if(!directories.includes(name)&&!fileCaps.has(name))reject();seen.add(name);
         const path=join(root,name),stat=lstatSync(path,{bigint:true});if(stat.uid!==BigInt(process.getuid()))reject();
         if(directories.includes(name)){
@@ -38,7 +39,8 @@ function boundedLayout(root,complete){
     }finally{if(iterator){try{iterator.closeSync();}catch{reject();}}}
   }
   walk(root);
-  if(complete&&seen.size!==directories.length+fileCaps.size)reject();
+  if(complete&&(seen.has('shallow')!==shallowExpected
+    ||seen.size!==directories.length+fileCaps.size-(shallowExpected?0:1)))reject();
 }
 /** Internal cleanup-policy inspection; caller must establish ownership/no writers. */
 export function verifyPrivateGitContextLayout(root,complete=false){
@@ -103,6 +105,12 @@ export function withPrivateGitContext({git,lease,metadata,head,config,attributes
       ||index.identity?.uid!==BigInt(process.getuid())||index.identity?.nlink!==1n)reject();
     const indexBytes=Buffer.from(index.bytes);if(hash(indexBytes)!==index.digest)reject();
     inspectPrivateGitIndexFormat(indexBytes);config=generatedConfig(config);
+    const shallow=metadata?.files?.shallow;let shallowBytes=null;
+    if(shallow){
+      if(!Buffer.isBuffer(shallow.bytes)||hash(shallow.bytes)!==shallow.digest
+        ||shallow.identity?.uid!==BigInt(process.getuid())||shallow.identity?.nlink!==1n)reject();
+      inspectPrivateGitShallow(shallow.bytes);shallowBytes=Buffer.from(shallow.bytes);
+    }
     if(!Buffer.isBuffer(attributes)||attributes.length>2_097_154)reject();const attributeBytes=Buffer.from(attributes);
     const binaryBefore=lstatSync(git.path,{bigint:true});
     if(!binaryBefore.isFile()||![0n,BigInt(process.getuid())].includes(binaryBefore.uid)||!(binaryBefore.mode&0o111n)
@@ -143,6 +151,9 @@ export function withPrivateGitContext({git,lease,metadata,head,config,attributes
       }finally{if(fd!==undefined){try{closeSync(fd);}catch{reject();}}}
     }
     write('HEAD',Buffer.from(head+'\n'));
+    // Git must see the same captured shallow boundaries from its first startup,
+    // including bootstrap parsing. Never fetch or alter the original checkout.
+    if(shallowBytes)write('shallow',shallowBytes);
     write('config',Buffer.from('[core]\n\trepositoryformatversion = 0\n\tbare = false\n'+config+'[core]\n\tattributesfile = '+join(root,'attributes')+'\n'));
     write('attributes',attributeBytes);write('objects/info/alternates',Buffer.from(objects+'\n'));
     write('index',indexBytes,index.identity.mtimeNs);write('index.lock',Buffer.alloc(0));
@@ -214,7 +225,8 @@ export function withPrivateGitContext({git,lease,metadata,head,config,attributes
     const value=consume(Object.freeze({head:()=>command(['rev-parse','--verify','HEAD']),tree:()=>command(['rev-parse','--verify','HEAD^{tree}']),
       entries,parseConfig,diagnostics:()=>Object.freeze([...diagnostics]),compare:()=>{entries();return command(['diff','--quiet','HEAD','--','.'],true);}}));
     if(value&&typeof value.then==='function'){try{Promise.prototype.then.call(value,undefined,()=>{});}catch{}reject();}
-    if(hash(index.bytes)!==index.digest||!equal(binaryBefore,fstatSync(binaryFd,{bigint:true})))reject();
+    if(hash(index.bytes)!==index.digest||(shallow&&hash(shallow.bytes)!==shallow.digest)
+      ||!equal(binaryBefore,fstatSync(binaryFd,{bigint:true})))reject();
     for(const [name,expected]of manifest){let fd;
       try{
         const path=join(root,name),stat=lstatSync(path,{bigint:true});if(!equal(stat,expected.stat))reject();
@@ -222,7 +234,7 @@ export function withPrivateGitContext({git,lease,metadata,head,config,attributes
         if(!equal(stat,fstatSync(fd,{bigint:true}))||readHash(fd,stat,2_097_154)!==expected.digest)reject();
       }finally{if(fd!==undefined){try{closeSync(fd);}catch{reject();}}}
     }
-    boundedLayout(root,true);return value;
+    boundedLayout(root,true,shallowBytes!==null);return value;
   }catch{reject();}
   finally{
     let failed=false;
