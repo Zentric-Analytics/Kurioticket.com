@@ -127,8 +127,16 @@ test('dedicated watchdog bounds stalls and suppresses late success', async () =>
   lateWrite(); finish(); await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(output, []); assert.equal(errors.length, 1); assert.equal(cancelled, true);
 });
-test('importing CLI has no environment, output or executable network side effect', () => {
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(new URL('./historical-report-cli.mjs', import.meta.url).href)});`],
+test('importing CLI and rejecting invalid arguments never load the database driver', () => {
+  const moduleUrl = JSON.stringify(new URL('./historical-report-cli.mjs', import.meta.url).href);
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict'; import {createRequire} from 'node:module';
+    const require=createRequire(${moduleUrl});
+    const {runHistoricalCli}=await import(${moduleUrl});
+    assert.equal(Boolean(require.cache[require.resolve('pg')]),false);
+    assert.equal(await runHistoricalCli({argv:['--invalid'],env:{},stderr:{write(){}}}),1);
+    assert.equal(Boolean(require.cache[require.resolve('pg')]),false);
+  `],
     { encoding: 'utf8', env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot } });
   assert.equal(result.status, 0, result.stderr); assert.equal(result.stdout, ''); assert.equal(result.stderr, '');
 });

@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { PREVIEW_IDENTITY } from './config.mjs';
-import { withReadOnlyLedgerSnapshot } from './read-only-decision-trace.mjs';
 import { collectHistoricalReleases, historicalSources, projectHistoricalReleases } from './historical-release-report.mjs';
 import { validateCatalogDatabaseUrl } from '../../scripts/lib/staging-catalog-context.mjs';
 import { writeDiagnosticOutput } from '../../scripts/lib/diagnostic-output.mjs';
@@ -49,6 +48,9 @@ async function closePool(pool, milliseconds) {
   })]); } finally { clearTimeout(timer); }
 }
 export async function readHistoricalLedgerReport(pool, sources, databaseDigest, snapshotOptions) {
+  // This shared snapshot module transitively imports pg. Keep it behind the
+  // actual CLI's context checks, just like the direct driver import below.
+  const { withReadOnlyLedgerSnapshot } = await import('./read-only-decision-trace.mjs');
   const captured = await withReadOnlyLedgerSnapshot(pool, async scope => {
     const identity = await scope.query(`SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.current_database(), 'UTF8')), 'hex') AS database_digest,
       pg_catalog.current_setting('transaction_read_only') AS read_only`);
