@@ -1,0 +1,13 @@
+# MF020 — configuration and packed-reference components
+
+Two additional validators and their tests are implemented on the existing isolated branch. Twelve source/test files are now untracked. Existing operator callers remain unchanged; no commit, push, PR or deployment occurred.
+
+The configuration validator consumes bounded records from a fixed Git `config --file <verified snapshot> --no-includes --null --list` command. It allows only enumerated comparison settings, rejects unknown/helper/include/partial-clone settings and duplicate functional keys, and emits safe private config syntax containing only enumerated values. Explicit remote URL/fetch and branch remote/merge metadata is inspected but omitted. Neither private values nor remote identifiers appear in the summary. This does not yet prove completeness or coherent capture of system/global/local/environment configuration layers.
+
+The packed-reference validator accepts an explicitly bounded sorted ASCII SHA-1 subset, validates record framing, ordering, names, peeled-record placement and header tokens, and rejects replacement refs and null object IDs. Output contains aggregate counts only. Loose replacements, alternate object stores, grafts, shallow/promisor state and coherent file snapshots remain adapter responsibilities. Recognized header/peel combinations are not a claim of exhaustive Git malformed-input validation.
+
+Linux Node 24.14.1 with the verified private Debian Git 2.39.5 completed 50 tests: 49 passed, zero failed, one intentional non-Linux skip. New real-Git cases verify framing, private-config roundtrip, disabled include traversal, non-execution of helper text, actual packed branch/annotated-tag records and packed replacement rejection. Earlier index/timestamp/snapshot regressions remain covered. These are isolated fixtures, not Render or Android acceptance.
+
+R01 reviewed the configuration subset and integration tests without a blocker. R02 reviewed the packed-ref subset without a blocker and requested explicit null-object and header-scope qualifications. Null IDs now reject; broader header semantics remain qualified. Neither review attests a complete adapter.
+
+Next is coherent bounded metadata and effective-configuration capture, parent confinement, exclusive private context and process supervision with parent-death/group cleanup under existing deadlines. Only after differential/race validation and full review may R10/R11 callers adopt it. Live catalog and historical CLI acceptance remain unfinished. No live application Git, database, supplier or emulator operations occurred in this implementation turn. Main and production remain untouched; the full mission is active.

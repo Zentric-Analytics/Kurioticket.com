@@ -1,0 +1,13 @@
+{
+  "event": "OFFLINE_PROBE_CAPTURE_FRESHNESS_CONTROL",
+  "capturedAt": "2026-12-02T03:57:01.181Z",
+  "failureExitStatus": 1,
+  "failedRunCannotClaimSuccess": true,
+  "retainedOldReportWasNotNewSuccess": true,
+  "validExitStatus": 0,
+  "currentRunId": "088a4f17-9feb-425a-832d-dba6e6ed9f38",
+  "reportDigestBound": true,
+  "passedCases": 12,
+  "productSourceModified": false,
+  "scope": "Offline synthetic policy probe artifact protocol only; no runtime/API/native/supplier performance claim"
+}

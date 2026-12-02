@@ -1,0 +1,11 @@
+# Hotel rate field provenance — MF009
+
+[Oversight redaction: Replace selected property and individual rate/breakdown amounts with an unresolved rate-consistency statement. Detailed contemporaneous evidence remains in the local authoritative record.]
+
+InkayakSandbox.ts thehotelnormalizationloop selectseachraw result.ratesoption; amountisoption.totalRate. Hotelattributesinthatiteration includeoption.roomName/hasFreeCancellation/canPayLater/isBundledRate/rateBreakdown/conditions. Priceamountandbreakdownoriginateinthe sameloopoptionratherthan aproperty-levelderivedsum.
+
+KayakcardmodelhotelAttributeFacts filters sanitizedattribute labels by rate Breakdownprefix andpreservestrimmedstringvalues; providerValue cleanslabelspacing/caseboundaries. kayakHotelProviderDetails assigns thosefacts to rate.rateBreakdown. hotelSupplierFacts emits ratebreakdownfacts. NativeHotelRatesSection builds rowsfromexactpropertyOffershotel/providerDetails pairs (orprimaryfallback), useshotel.totalPrice/currencyfortotalformatting, andpassesthetypedbreakdownfactsseparately. Noarithmeticreconciliationoccursinthistracedpresentationpath.
+
+ThisrulesoutanintentionalUIcalculationoftheobserved392/39/38inthesefunctions; itdoesnotproveoriginalupstreaminconsistency, completecache/enrichmentidentityassociation, breakdowncurrency/taxinclusion/basis orprovidercontractsemantics. Remainingevidencerequired: source-rate-level totalRate andbreakdownfromsameactualresponse/selectedimmutableoffer, documentedbasis/currency, andexactenrichment/cachedetailassociation. Retainprivacy/admin-onlydiagnosticrequirements; avoidrawsupplierpayload/tokenloggingornewdenialexperiments. No source/service/config/pricechanges orsuppliercalls performedinthistrace.
+
+Oversight-copy note: bounded confidentiality/source-excerpt redactions and reference aliases may apply. The local original remains authoritative; see [availability](../evidence/EVIDENCE-AVAILABILITY.md).

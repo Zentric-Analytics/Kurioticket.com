@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "runId": "088a4f17-9feb-425a-832d-dba6e6ed9f38",
+  "event": "OFFLINE_JSON_PUBLICATION_SEMANTICS",
+  "capturedAt": "2026-12-02T03:57:01.100Z",
+  "scope": "Actual source with synthetic objects and injected policy; no database/network/supplier/native runtime or performance evidence",
+  "sourceCheckout": "e030a155512c3c8340afe9e5875b1b5341410cb5",
+  "sources": [
+    {
+      "file": "src/shared/presentation/sandboxInventory.ts",
+      "blob": "9be745f2b58be8e27d9dd174a1759830f44187c7",
+      "fileSha256": "18588a9f17c9331816dcf139945ef6173edcc65408a037e8ec548e7b70f2f824"
+    },
+    {
+      "file": "src/lib/productionSandboxPolicy.ts",
+      "blob": "c111bf9919ed513a77d046c3d621c4a5c00eae5c",
+      "fileSha256": "ff529cb2fe0b1ca288823ce9f6e4936622407791bd9da86537ac9491934b3290"
+    }
+  ],
+  "cases": [
+    {
+      "name": "toJSON introduces a classified row that raw classification cannot see",
+      "passed": true
+    },
+    {
+      "name": "toJSON removes raw classification while published JSON remains independent live data",
+      "passed": true
+    },
+    {
+      "name": "producer mutation during final grant read cannot alter the serialized snapshot or history",
+      "passed": true
+    },
+    {
+      "name": "getters and toJSON execute once in the original serialization boundary",
+      "passed": true
+    },
+    {
+      "name": "JSON normalization of Dates optional values sparse arrays nonfinite numbers and negative zero is preserved",
+      "passed": true
+    },
+    {
+      "name": "shared references serialize independently without losing price or selection identity",
+      "passed": true
+    },
+    {
+      "name": "cycles and BigInt retain serialization failure rather than publishing a partial response",
+      "passed": true
+    },
+    {
+      "name": "nested projected accounting and status match the final remaining inventory",
+      "passed": true
+    },
+    {
+      "name": "concurrent grants remain request-scoped and never authorize another revision",
+      "passed": true
+    },
+    {
+      "name": "projection preserves status and headers while enforcing no-store and removing stale length",
+      "passed": true
+    },
+    {
+      "name": "non-JSON error responses remain unchanged",
+      "passed": true
+    },
+    {
+      "name": "malformed JSON fails while JSON-like error content types retain the established fallback",
+      "passed": true
+    }
+  ],
+  "passed": 12,
+  "failed": 0,
+  "productSourceModified": false,
+  "limitation": "This proves baseline semantics to preserve, not a new object publisher or universal object validator."
+}

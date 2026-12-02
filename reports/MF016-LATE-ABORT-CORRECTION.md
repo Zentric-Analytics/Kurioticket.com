@@ -1,0 +1,11 @@
+# MF016 narrow bootstrap abort correction
+
+Localcleancommitaecff0f626ab548fc0e96f9a33bc7e16f78cabb1 on fix/native-hotel-work-diagnostics-20261201/basec7ac. Notpushed/PRopened/deployed.
+
+ActualmodulereviewVM reproduction injectedoneabort-ignoringfetch, firedtheexistingtimeout, thenresolvedvalidJSON. Originalclientreturnedok:true/eventsstarted+success aftersignalaborted. Four actualhealth/config lateheaders/bodyregressiontestsfailedbeforecorrection. Sourcechecks signal.aborted immediatelyafterawaitingheaders andafterawaitingbody, beforeHTTP/bodyconsumption orschema success. Existinggenericerrorhandlerclassifies timeout anddoesnotprint response/errorcontents. Lateheaders are notconsumed; existingrequestsettlement/sharing is preserved. Usesalready-supportedAbortSignal.aborted, no newnativeAPI/dependency.
+
+PostcorrectionVM: abortedBeforeResponse=true, acceptedAfterAbort=false, eventsstarted+timeout, zeroactualnetworkcalls. Focused19PASS;fullnative2666PASS/0skip;typesPASS;secretsPASS. Independentreview14PASS/no blocker. A test-onlyResponsefixturetypingissue wascorrectedusingrealResponseobjects;focused19/typesrepassed;runtimeunchangedfromfullnativepass.
+
+This is not a hardwallclockdeadline or a fixforabort-ignoringtransportthatneversettles. Itdoesnotexplainliveconfigtimeouts orcooperativefacetstall. The rolloutobserveralreadyhasanindependentlogicaldeadline preventinglatepositiveactivation. A broaderPromise.raceinbootstrap mustnotallowaninvisiblehungtransporttoaccumulatebehindexpiredcoalescedrequests; no suchchangeis included. No supplieridentity/auth/cache/retry/protocol orworkingproductconfiguration ismodified.
+
+Evidence MF015-config-late-success-repro.mjs/json(original), MF016-config-late-success-corrected.json(uncommittedsourcehashbeforecommit), MF015-late-abort-regression-before/after.log, MF015-native-full.log, MF015-native-types.log, MF016-secrets.log. Boundednativework-observationdesign remainsseparateandnotimplemented; seeMF015-NATIVE-WORK-OBSERVABILITY-DESIGN.md.

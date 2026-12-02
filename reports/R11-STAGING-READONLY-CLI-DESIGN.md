@@ -1,0 +1,24 @@
+# Proposed staging read-only catalog CLI
+
+The Render connector's prepared-statement path rejects the required preceding SET LOCAL commands. Independent review supports a dedicated operator-invoked CLI in the existing staging application service as an alternative, with its own reviewed target and lifecycle boundary. No implementation or database execution has started for this CLI.
+
+Access was inspected in the already authenticated Render Dashboard, Staging Workspace, exact service [internal resource; role documented locally]. Its Shell page loaded a Web Shell input. No command, SSH key, credential, persistent access grant or service change was entered. The project environment's display label says Production, but the verified workspace/service ID, dev branch and staging domain identify the staging application; never select a resource by that label alone. Preserve this exact identity distinction.
+
+Approved database resource metadata is [internal resource; role documented locally], Oregon, PostgreSQL18, available. The SHA256 of its metadata database name is090486467bf64cd0b1a0766a12b9ed7c64841de9c2a762ebfbb201655cce8de0. A small read-only query hashing current_database() matches that value. No credentials or raw database name were recorded. The CLI must independently bind its selected connection URL to this resource and name; staging service/source environment values alone are insufficient to exclude a misconfigured production URL.
+
+Proposed requirements:
+
+- Ship the CLI and static query through protected dev and the existing web-only release workflow. Verify installed pg and deployed packaging before execution; do not paste a replacement implementation or install runtime packages.
+- Require explicit full expected source and query fingerprints. Confirm actual Git/runtime source, exact staging service ID, TRAVEL_PROVIDER_MODE=staging and canonical NEXT_PUBLIC_APP_URL/NEXTAUTH_URL. Environment guards prevent mistakes; operator authentication remains supplied by the existing authorized service Shell.
+- Reuse the application's database URL selection and TLS policy. Parse and validate the selected resource-specific host, port and database-name digest before connection creation. Reject malformed URLs, unexpected targets, conflicting aliases and missing required identity. Accept no arbitrary URL, SQL, repair mode or production override.
+- Own one connection. Bound connection establishment, each command, total operation and cleanup. Begin READ ONLY, establish local statement/lock budgets through separate commands, then run one reviewed bounded catalog SELECT with effective-budget attestation. Roll back and disconnect before emitting any success payload.
+- Handle timeouts, query errors, incomplete/overflow manifests, rollback failure, idle client error and disconnect failure with fixed codes. Never log raw errors, connection strings, query payloads or environment values. Close/destroy only the owned connection or dedicated CLI process on a terminal cleanup failure; never cancel unrelated sessions.
+- Preserve opaque metadata coverage and explicit unsupported classes. Source/tree/query/migration correspondence and deployment/migration quiescence remain external acceptance gates. Generate a fresh expected artifact for the CLI's changed source tree.
+
+Tests must prove preconnection target/source guards; command ordering; actual read-only enforcement and cancellation; output overflow/completeness; rollback/disconnect/total-deadline failures; no successful output on any failed boundary; and credential-free diagnostics. Exercise the same packaged core/entrypoint protocol against the fixed disposable PostgreSQL service through an explicitly isolated adapter/mode that cannot accept live credentials. Do not set CI=true to bypass existing live-target guards or weaken the existing CI executor.
+
+The source application passes its selected connectionString into the PostgreSQL adapter without a new SSL override. The new CLI must preserve that configured policy. Official references: [node-postgres client configuration and lifecycle](https://node-postgres.com/apis/client), [Render Postgres connection and TLS documentation](https://render.com/docs/postgresql-creating-connecting). No TLS, database role, network access or persistent configuration change is proposed.
+
+Before actual collection, independently verify exact deployed source/tree, current artifact/query/migration correspondence, approved database binding, stable deployment and no migration activity. Observe stability again after capture. A supported Shell and passing CI alone do not satisfy those final gates. Managed PITR, customer-data recovery, global roles and production capacity remain separate unfinished requirements.
+
+Oversight-copy note: bounded confidentiality/source-excerpt redactions and reference aliases may apply. The local original remains authoritative; see [availability](../evidence/EVIDENCE-AVAILABILITY.md).

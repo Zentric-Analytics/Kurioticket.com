@@ -1,0 +1,15 @@
+# PR7094 controlled delivery and acceptance plan
+
+Candidate head: 7c2f93304502de4151db822287745ca7f4c3185d. Candidate tree: 88fb5b2083add114e67ef527f3e0b10f994f72d2. Latest integrated dev parent: 1bd12ec556729fcc69f56a3142778814fffe9473. These are candidate pins, not a deployed-source claim.
+
+Before integration, require terminal final-head CI, unchanged or independently reconciled dev baseline, no unresolved review threads, active protected workflow, independent source review and exact expected head. No migration is included. The changed runtime consumers are operator-invoked catalog/summary/ledger scripts; no application route or mobile bundle is changed by this PR.
+
+After protected merge, verify official merge parents/tree and staging service deployment independently. Do not assume worker deployment follows web deployment. Verify each actual service source, Git descriptor digest, runtime policy, original PATH selection and environment eligibility. Recheck source stability and no operator/migration concurrency. Run only committed no-connect checks, once, with independently approved full deployed commit/tree and query digest where applicable. Reject timeout, failed cleanup, nonzero status, partial output or source mismatch; do not increase budgets or retry unchanged.
+
+Successful no-connect checks are prerequisites, not R10/R11 acceptance. Historical report requires the actual staging worker and distinct approved ledger database binding. Catalog requires a fresh authenticated expected artifact, exact query/migration/source-tree correspondence, approved application database, migration/deployment quiescence, complete private output and post-capture stability. Retain unsupported classes and evidence qualifications. Never retag old captures.
+
+Rollback: first stop invoking the affected operator diagnostics; this is reversible and requires no flags, database, provider or mobile changes. Preserve failed output and artifact ownership receipts. Do not fall back to the original application-index Git comparison. If a code rollback is needed, prepare a reviewed revert through protected dev and staging, preserving unrelated changes. Do not reset branches, rewrite history, remove private evidence recursively, or roll production/main back. If a service health regression appears, stop rollout and use the existing approved staging release recovery procedure with independently verified prior source; do not infer that failure of a diagnostic means application failure.
+
+Remaining limits: non-atomic filesystem observations, hostile detached descendants, external retained-leader destruction, joint creator/supervisor loss and uninterruptible I/O. Representative local capacity is not measured Render capacity. Live guard and R10/R11 acceptance remain unproven until executed after delivery. Android startup/admin/OTA evidence is independent of these source checks.
+
+Oversight-copy note: bounded confidentiality/source-excerpt redactions and reference aliases may apply. The local original remains authoritative; see [availability](../evidence/EVIDENCE-AVAILABILITY.md).

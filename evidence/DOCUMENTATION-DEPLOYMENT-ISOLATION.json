@@ -1,0 +1,25 @@
+{
+  "checkedAtUtc": "2026-12-02T17:33:09.1918583Z",
+  "repository": "Zentric-Analytics/Kurioticket.com",
+  "visibility": "public",
+  "defaultBranch": "dev",
+  "documentationBranch": "mission/kurioticket-production-readiness",
+  "workflowDefinitions": 18,
+  "source": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+  "renderSourceSelectors": "All Kurioticket services dev/main; no docs branch; web/worker previews disabled",
+  "workerSelector": "refs/heads/dev",
+  "repositoryWebhookRows": 0,
+  "organizationWebhookRows": 0,
+  "installedApps": [
+    "Render",
+    "Expo",
+    "ChatGPT Codex Connector"
+  ],
+  "rulesetScope": "Three repository rulesets dev/main, no inherited organization workflows",
+  "expo": "Configured workflow and PR-label paths; no legacy rules displayed; docs commit has no workflows/profile; no PR/label/dispatch",
+  "review": "R01 no specific essential known-mechanism gap",
+  "existingWorktreesVerifiedUnchanged": 39,
+  "newWorktreeOrphan": true,
+  "publicationPerformed": false,
+  "limitations": "Must verify exact remote history/tree/bytes and post-push operational observation window; source/settings drift requires recheck"
+}

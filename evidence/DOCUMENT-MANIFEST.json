@@ -1,0 +1,1600 @@
+{
+  "checkpointPreparedAtUtc": "2026-12-02T17:37:52.235975+00:00",
+  "method": "Explicit documentation allowlist, whole-content screening, targeted semantic redaction and independent final copy review; not a full manual line-by-line audit of every historical artifact",
+  "files": [
+    {
+      "path": "ACCEPTANCE-REGISTER.md",
+      "sanitizedSha256": "3f568dba11d884c7f0c367ec6ad2702b2d70488abbbff8a0cb5be5417dc3baf6",
+      "bytes": 8221,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "ACCEPTANCE-REGISTER.md",
+      "sourceSha256": "d02ef69e68197a01b6e6d7b544cff5be41d7def78ff9ac2a597c132949aaaaab",
+      "sourceLastWriteUtc": "2026-12-02T06:08:30.326198+00:00"
+    },
+    {
+      "path": "APPROVAL-REGISTER.md",
+      "sanitizedSha256": "3f697cb6b445b7a88da29ae3d5f5391b7e28d867299bec4faf2b4a90eeb2c73a",
+      "bytes": 2714,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "APPROVAL-REGISTER.md",
+      "sourceSha256": "3151b2fc9b48d4f3e88035c156536f733a4c5ceedad020f08542008da1216640",
+      "sourceLastWriteUtc": "2026-12-01T14:49:10.168224+00:00"
+    },
+    {
+      "path": "ARCHITECTURE-DECISIONS.md",
+      "sanitizedSha256": "763a5d16fbfc2e6697409fb6ce7f2af18f3cde5a39b736167c6e90bb4b7cf8d8",
+      "bytes": 8231,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "ARCHITECTURE-DECISIONS.md",
+      "sourceSha256": "05a017a649e3066e86461f7ee6e38b75823c45877b75afaa14d4ea2515d8642c",
+      "sourceLastWriteUtc": "2026-12-02T12:31:08.875769+00:00"
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "sanitizedSha256": "aa650526b2bc903cb1d6454575177d5331bac7287e61de4a966de5ae50f6c10e",
+      "bytes": 3581,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "ARCHITECTURE.md",
+      "sourceSha256": "5f78ecdc04f537d676561394ed702de07a62d80dbd4804aa73916d88ef7e1d0e",
+      "sourceLastWriteUtc": "2026-12-01T04:20:37.484641+00:00"
+    },
+    {
+      "path": "BLOCKERS.md",
+      "sanitizedSha256": "39d72954663d8ac670d737cc01e45d417f8613b66224de24edb4e2dde721ac5c",
+      "bytes": 1462,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "BLOCKERS.md",
+      "sourceSha256": "78925a8e34f3e22c0a985149386cf4155a9b8986fe00daa7f1b98a453a03e201",
+      "sourceLastWriteUtc": "2026-12-01T04:37:30.490276+00:00"
+    },
+    {
+      "path": "DEPLOYMENT-REGISTER.md",
+      "sanitizedSha256": "5ceba583222968de396bed7caeea9640885c13e6188540a21ae52054a4bef483",
+      "bytes": 11257,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "DEPLOYMENT-REGISTER.md",
+      "sourceSha256": "29d1617813e2834bc71128ba96ba8ef1134e21c2a549faf1f4c99290628e8fa2",
+      "sourceLastWriteUtc": "2026-12-02T06:08:30.326198+00:00"
+    },
+    {
+      "path": "FINDINGS-REGISTER.md",
+      "sanitizedSha256": "e7ee687a05e78a7ecbeb690e44782542edb563730358c40fd6127e779236e1f8",
+      "bytes": 15605,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "FINDINGS-REGISTER.md",
+      "sourceSha256": "61d5fb4a387beb48d20239777f3a1eb13a0b201d8991c37568f3c988cda75109",
+      "sourceLastWriteUtc": "2026-12-02T14:13:21.673202+00:00"
+    },
+    {
+      "path": "MASTER-PLAN.md",
+      "sanitizedSha256": "a538036a0c9384d7a588e53644bd21426d58544c8420aeaf7b584eeef3633dd8",
+      "bytes": 3422,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "MASTER-PLAN.md",
+      "sourceSha256": "03a89a409d79653995496ee58399f2a947d2ebbb5a23e124ccb6477c7dec78db",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.806628+00:00"
+    },
+    {
+      "path": "MISSION-OBJECTIVES.md",
+      "sanitizedSha256": "e4493de4705aeaacc0bc6be7cc6db258f89e4e909bb45a6e984e86f8e3c37bd0",
+      "bytes": 5938,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "MISSION-OBJECTIVES.md",
+      "sourceSha256": "40e72ead611650f849186a8c91459e1979576af8b805fc25ab9a13d124943223",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.807628+00:00"
+    },
+    {
+      "path": "MISSION-STATE.md",
+      "sanitizedSha256": "fef211e46da768f3e714c1ee2412e9562b37b9dbd75c1e104fa38f76f8e52c50",
+      "bytes": 1443,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "MISSION-STATE.md",
+      "sourceSha256": "fef211e46da768f3e714c1ee2412e9562b37b9dbd75c1e104fa38f76f8e52c50",
+      "sourceLastWriteUtc": "2026-12-01T18:29:36.148500+00:00"
+    },
+    {
+      "path": "MISSION-TIMELINE.md",
+      "sanitizedSha256": "da62802fe4ab125360120347b9e3f02e8ce9192a23816e4545f2e8d603aabe31",
+      "bytes": 18170,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "MISSION-TIMELINE.md",
+      "sourceSha256": "7709f8147b59c52fe706b13d61f9243a4f6c91da408a8dc764bd3a233849432c",
+      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
+    },
+    {
+      "path": "MISSION.md",
+      "sanitizedSha256": "1cec785ac7c28c474b9a89d42e79886d8ca25790c4e2af486a47649295d20e52",
+      "bytes": 1990,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "MISSION.md",
+      "sourceSha256": "e5970fc1bc71b34e00de2ead88a6dec50ee2140955f82c155b4645b2004e1b8c",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.806628+00:00"
+    },
+    {
+      "path": "NEXT-ACTIONS.md",
+      "sanitizedSha256": "0c778a47aa0a4ccc7e5b309b1407aabfd4cfced876406a6c590140331c3b9dd3",
+      "bytes": 97159,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "NEXT-ACTIONS.md",
+      "sourceSha256": "ddd12b3a4f7c527b424ad2ede3c5ed91eedb17295e09685e0609e6590d4b9f2d",
+      "sourceLastWriteUtc": "2026-12-02T17:00:14.488357+00:00"
+    },
+    {
+      "path": "OBJECTIVE-ACCOUNTABILITY.md",
+      "sanitizedSha256": "9b410074b20f2363aa7bff25d4c7fd78c8884496af3087ceba2f4e7747ceb132",
+      "bytes": 16100,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "OBJECTIVE-ACCOUNTABILITY.md",
+      "sourceSha256": "e3991b3f7e462cdf1ac89359408d15b660dda585122393c2894e05770ce8eb14",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.808628+00:00"
+    },
+    {
+      "path": "PERFORMANCE-REGISTER.md",
+      "sanitizedSha256": "c0f3407f04f0b3ffd9d38e35f4fbb4083a368d04d2c02c3eb744a1d0679ca43f",
+      "bytes": 8372,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "PERFORMANCE-REGISTER.md",
+      "sourceSha256": "ebce739a2fd66a7fd4f798e09a165fc3d50013aa246f45c7bf32f727df4ae209",
+      "sourceLastWriteUtc": "2026-12-02T15:17:23.024783+00:00"
+    },
+    {
+      "path": "PROGRESS.md",
+      "sanitizedSha256": "5c9746ccb0374a2c3086e5d91c7dd1927a1684db47dc012789d2a126fc9b4a8c",
+      "bytes": 40669,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "PROGRESS.md",
+      "sourceSha256": "590c38d0966de4bb2612430b244e053ad202b5924a2481be8c196271390b49c3",
+      "sourceLastWriteUtc": "2026-12-02T17:00:14.491321+00:00"
+    },
+    {
+      "path": "README.md",
+      "sanitizedSha256": "439ab02ee4fa30d95ea5e93590586adc4d4fb6c2900a911398f2807f1503b4c5",
+      "bytes": 2474,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "README.md",
+      "sourceSha256": "ecc71c1fe8490a37af5a4430afbe627a733c2f2b395760ec89407fa8afd948a3",
+      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
+    },
+    {
+      "path": "reports/ANDROID-7073-CONNECTIVITY-CHECKPOINT.md",
+      "sanitizedSha256": "9cd168f3d31278dbb7e215af1b3a6cb6180d362408d53713adbe06e58010e80e",
+      "bytes": 2323,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-7073-CONNECTIVITY-CHECKPOINT.md",
+      "sourceSha256": "b5f0a6efef165ff397a547ed44f6ea21f23e9fb515e824f12f8a33d57d70e04c",
+      "sourceLastWriteUtc": "2026-12-01T21:54:09.728014+00:00"
+    },
+    {
+      "path": "reports/ANDROID-ADMIN-AND-R11-GIT-TRACE-20261202.md",
+      "sanitizedSha256": "9890e36745c3ff2b87fccdcec9f6b7a3386f41a3627db27261203d5f4d2a88fc",
+      "bytes": 6712,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-ADMIN-AND-R11-GIT-TRACE-20261202.md",
+      "sourceSha256": "49b9327583b6b44eab36c40a63e582811385fad544db6ab293e208455eda1b2b",
+      "sourceLastWriteUtc": "2026-12-02T08:49:28.440869+00:00"
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-20261202-MEASURED-ACCEPTANCE.md",
+      "sanitizedSha256": "400e35686568ec932d1e3c7c9223f5227b048d9ae3f5cc89b0fa42b78f90a12b",
+      "bytes": 4098,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-HOTEL-20261202-MEASURED-ACCEPTANCE.md",
+      "sourceSha256": "547ee8e7ca7b435e3893521ae9453eb83f296af5d38a27e0bcdcf1b7dfce0d60",
+      "sourceLastWriteUtc": "2026-12-02T15:33:00.766392+00:00"
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-7065-ACCEPTANCE.md",
+      "sanitizedSha256": "31e81afd19b972e412ac4fb52d62f4a7b21c738437344d4f571c80dbb975ad34",
+      "bytes": 4348,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-HOTEL-7065-ACCEPTANCE.md",
+      "sourceSha256": "d6fb2dd0060f9ae151ba2c3d33164bd70fee110df1a657c8ea7161f83c92c529",
+      "sourceLastWriteUtc": "2026-12-01T15:47:35.600263+00:00"
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-7067-ACCEPTANCE.md",
+      "sanitizedSha256": "db07a2eae7ad4873280f71f98a98dba57d7b9f074a2ace4834ae8f46c69e0b18",
+      "bytes": 7940,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-HOTEL-7067-ACCEPTANCE.md",
+      "sourceSha256": "c0ae12b52a4456ae28b8bc81a72cb73c7f0d31dedc8fbfd6b06e1f02ad1a82b1",
+      "sourceLastWriteUtc": "2026-12-01T16:53:57.936357+00:00"
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-7070-ACCEPTANCE.md",
+      "sanitizedSha256": "7fd3b099e080530fd6127fa71f9a6380bd69343bca968795af3077ad526d13f9",
+      "bytes": 7524,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-HOTEL-7070-ACCEPTANCE.md",
+      "sourceSha256": "acc1bf54ab4ab9f81e3e8b595c1151bb5552c1a610f75980c970e2d869813602",
+      "sourceLastWriteUtc": "2026-12-01T19:19:28.691925+00:00"
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-8D6-BASELINE.md",
+      "sanitizedSha256": "62727b5447bc8aad130e75cc746e5158338fc661dbac0a55294d80ce8e48db5f",
+      "bytes": 4143,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-HOTEL-8D6-BASELINE.md",
+      "sourceSha256": "6619ed4df54a669ca11f12db924521236ed86a391c5787c90f903ae15e3bfb08",
+      "sourceLastWriteUtc": "2026-12-01T09:42:11.987729+00:00"
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-ACCEPTANCE-20261201.md",
+      "sanitizedSha256": "bbb0803ebc0bf710c96669879a3032c8bb1cbe44a75854feeb779a500f2c0d91",
+      "bytes": 3074,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-HOTEL-ACCEPTANCE-20261201.md",
+      "sourceSha256": "24d7f6f0e570eeddc442acb6a49bd72c3f93c074300a7448fcc6bca753bd0d1f",
+      "sourceLastWriteUtc": "2026-12-01T07:16:53.790251+00:00"
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-F085-ACCEPTANCE.md",
+      "sanitizedSha256": "3ee74789e6c49627bc1c10e6a8f2f96cfabf62b1215d6dc92cb092614f3846d0",
+      "bytes": 4326,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-HOTEL-F085-ACCEPTANCE.md",
+      "sourceSha256": "a5c9db6dae32bde5be8d19c6a90071e563d6bfcfeecf3e306c5dbe3a2a44f7c3",
+      "sourceLastWriteUtc": "2026-12-01T10:03:52.154575+00:00"
+    },
+    {
+      "path": "reports/ANDROID-RENDERER-RECOVERY-PLAN.md",
+      "sanitizedSha256": "6fccce61bc3a16c914853c5a2b03daa50152593c9b99ca63ccd97bfab343f9f5",
+      "bytes": 3492,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-RENDERER-RECOVERY-PLAN.md",
+      "sourceSha256": "3854edc473599c0d07520dfa763ff10825d2a20fc7c71d904eeddeb10c262cd0",
+      "sourceLastWriteUtc": "2026-12-01T06:37:22.526494+00:00"
+    },
+    {
+      "path": "reports/ANDROID-STARTUP-RESPONSIVENESS.md",
+      "sanitizedSha256": "6cf0a6a4bb3cd11e4435b8751f3c8d66224c0528cd26cab26d297ae4a2536469",
+      "bytes": 2630,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ANDROID-STARTUP-RESPONSIVENESS.md",
+      "sourceSha256": "2a6c33e5ce0764dd182f0e75388a8b15d5cfe38e69997b9e7f0d68f9235d133a",
+      "sourceLastWriteUtc": "2026-12-01T06:09:14.621560+00:00"
+    },
+    {
+      "path": "reports/CURRENT-SOURCE-INVESTIGATION-CHECKPOINT.md",
+      "sanitizedSha256": "c9bc1d303acb097453f1da74b5a5b66855c2c03b5676a8732f8cd455fe04cfca",
+      "bytes": 2358,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/CURRENT-SOURCE-INVESTIGATION-CHECKPOINT.md",
+      "sourceSha256": "e3962890673d255677016fd469deff473b1eb5c0477839adb54905596ce20afd",
+      "sourceLastWriteUtc": "2026-12-02T14:13:21.667092+00:00"
+    },
+    {
+      "path": "reports/DOCUMENTATION-ISOLATION-AND-SYNCHRONIZATION.md",
+      "sanitizedSha256": "987f138079931882945c3932e500c7ce7c8c08fae47919405dcf6ccf095238a3",
+      "bytes": 6377,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/DOCUMENTATION-ISOLATION-AND-SYNCHRONIZATION.md",
+      "sourceSha256": "987f138079931882945c3932e500c7ce7c8c08fae47919405dcf6ccf095238a3",
+      "sourceLastWriteUtc": "2026-12-02T17:33:08.855253+00:00"
+    },
+    {
+      "path": "reports/IOS-APP-CONNECT-BUILD-IDENTITY-20261201.md",
+      "sanitizedSha256": "42403453cb72eb04639edd98a294b0954757ac86e53b0ae8fc7b683ce3f7a123",
+      "bytes": 2020,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/IOS-APP-CONNECT-BUILD-IDENTITY-20261201.md",
+      "sourceSha256": "7527679a65a45641f9ede3908c866f1c141d3d448b0d3e801eecb5263cc60a11",
+      "sourceLastWriteUtc": "2026-12-01T15:07:17.924293+00:00"
+    },
+    {
+      "path": "reports/IOS-HOTEL-7070-ACCEPTANCE.md",
+      "sanitizedSha256": "95dc2d54b9350dc3983fef344d9fd3856a3adf70a1a5988e612d87db2d7fb88e",
+      "bytes": 1404,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/IOS-HOTEL-7070-ACCEPTANCE.md",
+      "sourceSha256": "95dc2d54b9350dc3983fef344d9fd3856a3adf70a1a5988e612d87db2d7fb88e",
+      "sourceLastWriteUtc": "2026-12-01T19:25:59.609845+00:00"
+    },
+    {
+      "path": "reports/IOS-SEARCH-ACCEPTANCE-20261201.md",
+      "sanitizedSha256": "c98e51c3ab3ec854a615f67b2241f8459badfe6c96605eb4cf460f03154141df",
+      "bytes": 5164,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/IOS-SEARCH-ACCEPTANCE-20261201.md",
+      "sourceSha256": "6d8e73b5fd8d18026256f5603d3d5c33399b9023bce2dcbb357543bff4528947",
+      "sourceLastWriteUtc": "2026-12-01T06:33:22.092274+00:00"
+    },
+    {
+      "path": "reports/MF009-RATE-FIELD-PROVENANCE-20261201.md",
+      "sanitizedSha256": "8352b6eb8b7716475d82175dbece8ff326921bdcc09bd02521e941be2697a05c",
+      "bytes": 1930,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF009-RATE-FIELD-PROVENANCE-20261201.md",
+      "sourceSha256": "d25329e99c950f7ecbe16a9034f02330a5eb5261a452922f2e84e32b1183869e",
+      "sourceLastWriteUtc": "2026-12-01T16:37:27.834162+00:00"
+    },
+    {
+      "path": "reports/MF014-READONLY-DECISION-TRACE-DESIGN.md",
+      "sanitizedSha256": "c67863f0c2ecd2d0f786530fbf9ff4bd26217fd44e84ebc9237af2cc27ebf800",
+      "bytes": 8852,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF014-READONLY-DECISION-TRACE-DESIGN.md",
+      "sourceSha256": "c67863f0c2ecd2d0f786530fbf9ff4bd26217fd44e84ebc9237af2cc27ebf800",
+      "sourceLastWriteUtc": "2026-12-01T19:33:03.486044+00:00"
+    },
+    {
+      "path": "reports/MF015-IPV4-PATH-CONTROLS.md",
+      "sanitizedSha256": "4415db678ec8687a59319b4bb5f0c41e5ac58d157c443a79871621bb068e2f92",
+      "bytes": 2068,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF015-IPV4-PATH-CONTROLS.md",
+      "sourceSha256": "4415db678ec8687a59319b4bb5f0c41e5ac58d157c443a79871621bb068e2f92",
+      "sourceLastWriteUtc": "2026-12-02T00:31:56.612303+00:00"
+    },
+    {
+      "path": "reports/MF015-NATIVE-PROBE-IMPLEMENTATION.md",
+      "sanitizedSha256": "b6749139d56ba4f0148daa2b52ce67f945094d5a4a1e6820b2ef75cba25cced2",
+      "bytes": 8020,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF015-NATIVE-PROBE-IMPLEMENTATION.md",
+      "sourceSha256": "b35513d3a0cc868bd95c240234667011767d8c593f811a20ea68f944d22ae6fa",
+      "sourceLastWriteUtc": "2026-12-01T21:51:53.567109+00:00"
+    },
+    {
+      "path": "reports/MF015-NATIVE-PROBE-MEASURED-RESULTS.md",
+      "sanitizedSha256": "e88899b6adf08862423a7cdd972a05dd7b6dcd17561afad3de1884fc82837c58",
+      "bytes": 3029,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF015-NATIVE-PROBE-MEASURED-RESULTS.md",
+      "sourceSha256": "a814298c1b2cf5bbb9f74141685ed8f1fa8c27bb94aa7b699e78f1fe6574eced",
+      "sourceLastWriteUtc": "2026-12-02T01:17:02.834956+00:00"
+    },
+    {
+      "path": "reports/MF015-NATIVE-WORK-OBSERVABILITY-DESIGN.md",
+      "sanitizedSha256": "583b2183c9246b69fc92827fa9b54ceedde592507485cb236a20c27839985e3b",
+      "bytes": 6688,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF015-NATIVE-WORK-OBSERVABILITY-DESIGN.md",
+      "sourceSha256": "583b2183c9246b69fc92827fa9b54ceedde592507485cb236a20c27839985e3b",
+      "sourceLastWriteUtc": "2026-12-01T19:50:28.252189+00:00"
+    },
+    {
+      "path": "reports/MF015-PHYSICAL-ANDROID-OFFLINE-ACCEPTANCE-PLAN.md",
+      "sanitizedSha256": "f6e9c34a3daf0471eff92c680faf460f0fb94067351ef1e6b1cdfd2173c92d5a",
+      "bytes": 2994,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF015-PHYSICAL-ANDROID-OFFLINE-ACCEPTANCE-PLAN.md",
+      "sourceSha256": "537e62e052294fe9bc36b68a75f0029f73518d7a308de0fcea664cb20317f188",
+      "sourceLastWriteUtc": "2026-12-01T22:40:31.510680+00:00"
+    },
+    {
+      "path": "reports/MF015-PRIVATE-GATE-ORIGIN-REVIEW.md",
+      "sanitizedSha256": "9ca67dc0defdfa6c2a97872ebde325cdf0135b1ff2daaf92f287cba24c4b6b46",
+      "bytes": 5331,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF015-PRIVATE-GATE-ORIGIN-REVIEW.md",
+      "sourceSha256": "7028b9f0e5c14c1ff7b5edba372c1ba6c0fece2d8d23749d154386696b0dbae2",
+      "sourceLastWriteUtc": "2026-12-01T22:37:19.448992+00:00"
+    },
+    {
+      "path": "reports/MF015-REAL-RESULTS-INPUT-TRACE.md",
+      "sanitizedSha256": "41d1423d7de60a2750bea74ec1c689f8c4ccc84e2f5572bdf4d3cfba92b78ddb",
+      "bytes": 2790,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF015-REAL-RESULTS-INPUT-TRACE.md",
+      "sourceSha256": "41d1423d7de60a2750bea74ec1c689f8c4ccc84e2f5572bdf4d3cfba92b78ddb",
+      "sourceLastWriteUtc": "2026-12-01T23:31:20.387554+00:00"
+    },
+    {
+      "path": "reports/MF016-LATE-ABORT-CORRECTION.md",
+      "sanitizedSha256": "782605519afaff4031fa5516378a15620d8e48ecae703515c8089c6fa9a4d2a7",
+      "bytes": 2000,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF016-LATE-ABORT-CORRECTION.md",
+      "sourceSha256": "782605519afaff4031fa5516378a15620d8e48ecae703515c8089c6fa9a4d2a7",
+      "sourceLastWriteUtc": "2026-12-01T19:29:35.402852+00:00"
+    },
+    {
+      "path": "reports/MF020-ARTIFACT-ACTOR-CHECKPOINT.md",
+      "sanitizedSha256": "ffc6f8f56359546de98ee120bfc25b8b402738295b6b524f699997a869ffdbef",
+      "bytes": 2294,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-ARTIFACT-ACTOR-CHECKPOINT.md",
+      "sourceSha256": "5b298f713f1ebbda2ea3ced9dabe779a4139ac623af5ea32140056fe6b89b3aa",
+      "sourceLastWriteUtc": "2026-12-02T13:13:07.155580+00:00"
+    },
+    {
+      "path": "reports/MF020-ASSEMBLED-SOURCE-GUARD-CHECKPOINT.md",
+      "sanitizedSha256": "fa4085cb750b5025d99014533e440cd834b1ecd53c9e509c7d5f7523b849211e",
+      "bytes": 2592,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-ASSEMBLED-SOURCE-GUARD-CHECKPOINT.md",
+      "sourceSha256": "bfad9c57143fad7eb8891f45a5bc1e865b5f18e2230e277a415b54a0d795b745",
+      "sourceLastWriteUtc": "2026-12-02T13:36:59.879938+00:00"
+    },
+    {
+      "path": "reports/MF020-ATTRIBUTE-CAPTURE-CHECKPOINT.md",
+      "sanitizedSha256": "996de9e56d7946bf5036af2c048eb5074cdb3582e2d57d424af4ad6c83e1e1fa",
+      "bytes": 2250,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-ATTRIBUTE-CAPTURE-CHECKPOINT.md",
+      "sourceSha256": "711433d60b82605960ea504a5fb2b0d502f283e9078daaae3f500ce144cb4587",
+      "sourceLastWriteUtc": "2026-12-02T13:27:33.199126+00:00"
+    },
+    {
+      "path": "reports/MF020-CALLER-DELIVERY-AND-ROLLBACK-PLAN.md",
+      "sanitizedSha256": "5ee2e366cf3ed987dab61518ad0405b58826a5cc310ee88123a82bfe8c313416",
+      "bytes": 3094,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-CALLER-DELIVERY-AND-ROLLBACK-PLAN.md",
+      "sourceSha256": "a55efc1bbb07d986b5c037f2b93566589269c96f99acc88a732af908c3f206cd",
+      "sourceLastWriteUtc": "2026-12-02T15:03:34.316400+00:00"
+    },
+    {
+      "path": "reports/MF020-EFFECTIVE-CONFIG-AND-STARTUP-INCLUDES.md",
+      "sanitizedSha256": "255918ac4c473ccee21d6e38678e69951555b974f8b2b22ee686b5313033933b",
+      "bytes": 3615,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-EFFECTIVE-CONFIG-AND-STARTUP-INCLUDES.md",
+      "sourceSha256": "255918ac4c473ccee21d6e38678e69951555b974f8b2b22ee686b5313033933b",
+      "sourceLastWriteUtc": "2026-12-02T11:25:37.016643+00:00"
+    },
+    {
+      "path": "reports/MF020-EXACT-BINARY-RUNTIME-POLICY-DECISION.md",
+      "sanitizedSha256": "6d773edc6f66e72d2fd51600ee26f6f835a2a29861aec4f4eca87c592b41a1b0",
+      "bytes": 1909,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-EXACT-BINARY-RUNTIME-POLICY-DECISION.md",
+      "sourceSha256": "6d773edc6f66e72d2fd51600ee26f6f835a2a29861aec4f4eca87c592b41a1b0",
+      "sourceLastWriteUtc": "2026-12-02T14:23:02.254020+00:00"
+    },
+    {
+      "path": "reports/MF020-EXTERNAL-INPUT-CAPTURE.md",
+      "sanitizedSha256": "60dbd1366832b838c6a782a12febb49cfd3aeaf13a315de5c3f329e526bca61f",
+      "bytes": 2775,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-EXTERNAL-INPUT-CAPTURE.md",
+      "sourceSha256": "60dbd1366832b838c6a782a12febb49cfd3aeaf13a315de5c3f329e526bca61f",
+      "sourceLastWriteUtc": "2026-12-02T11:38:48.334903+00:00"
+    },
+    {
+      "path": "reports/MF020-LOCAL-EXACT-VERSION-AND-WIP.md",
+      "sanitizedSha256": "463521f59c33437a207298d67881f26fcd6cd585c2debb070ac26e71e55461ec",
+      "bytes": 4254,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-LOCAL-EXACT-VERSION-AND-WIP.md",
+      "sourceSha256": "cb4220623617b90c89da8e845a7b09f4a2cb19a347fdaff76e1da73d10d10541",
+      "sourceLastWriteUtc": "2026-12-02T10:14:52.409345+00:00"
+    },
+    {
+      "path": "reports/MF020-MANAGED-SCRATCH-AND-WRITER-CHECKS.md",
+      "sanitizedSha256": "19f9a760255800b3f76bb58feb24a7b0317bce0c1c0f099d0432b85e52a9045d",
+      "bytes": 1821,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-MANAGED-SCRATCH-AND-WRITER-CHECKS.md",
+      "sourceSha256": "49f5959fa50b376da5a6191df639483664d32148416e79e379ee927c749796bd",
+      "sourceLastWriteUtc": "2026-12-02T12:55:26.434526+00:00"
+    },
+    {
+      "path": "reports/MF020-METADATA-SCOPE-IMPLEMENTATION.md",
+      "sanitizedSha256": "6781f4fbedad32c99d20313dfda66d18b40a517cbe620fc4df98f1af6290c1d8",
+      "bytes": 3189,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-METADATA-SCOPE-IMPLEMENTATION.md",
+      "sourceSha256": "6781f4fbedad32c99d20313dfda66d18b40a517cbe620fc4df98f1af6290c1d8",
+      "sourceLastWriteUtc": "2026-12-02T11:11:34.663935+00:00"
+    },
+    {
+      "path": "reports/MF020-NODE-CONFIG-REFS-IMPLEMENTATION.md",
+      "sanitizedSha256": "2944880b225ca69089fa90af36a2e204a3f945162092fe26244c3ae55e23f2d6",
+      "bytes": 2684,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-NODE-CONFIG-REFS-IMPLEMENTATION.md",
+      "sourceSha256": "2944880b225ca69089fa90af36a2e204a3f945162092fe26244c3ae55e23f2d6",
+      "sourceLastWriteUtc": "2026-12-02T10:41:04.093965+00:00"
+    },
+    {
+      "path": "reports/MF020-NODE-FORMAT-SNAPSHOT-IMPLEMENTATION.md",
+      "sanitizedSha256": "531975d751952ccfc6fc11cc3d7e9fe6bc1bcaac38e2d11de2ae7149b94db9ac",
+      "bytes": 2961,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-NODE-FORMAT-SNAPSHOT-IMPLEMENTATION.md",
+      "sourceSha256": "531975d751952ccfc6fc11cc3d7e9fe6bc1bcaac38e2d11de2ae7149b94db9ac",
+      "sourceLastWriteUtc": "2026-12-02T10:34:05.754047+00:00"
+    },
+    {
+      "path": "reports/MF020-NODE-TIMESTAMP-AND-CONTROLLER-PLAN.md",
+      "sanitizedSha256": "5f77be92afa8bc1c4add2b087800f2cd0f7564c031769a5ff788aee247f935f9",
+      "bytes": 3956,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-NODE-TIMESTAMP-AND-CONTROLLER-PLAN.md",
+      "sourceSha256": "75359707f85e6a97af1a183a901c286385094588935bf393ae510d437dac347d",
+      "sourceLastWriteUtc": "2026-12-02T09:46:15.110209+00:00"
+    },
+    {
+      "path": "reports/MF020-ORIGINAL-ENVIRONMENT-INPUT-PLAN.md",
+      "sanitizedSha256": "1344711f608038c3a015da8228805365f599bb68d5e147f41d227570e1488c36",
+      "bytes": 2578,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-ORIGINAL-ENVIRONMENT-INPUT-PLAN.md",
+      "sourceSha256": "1344711f608038c3a015da8228805365f599bb68d5e147f41d227570e1488c36",
+      "sourceLastWriteUtc": "2026-12-02T11:54:52.561294+00:00"
+    },
+    {
+      "path": "reports/MF020-PR7094-AND-WEB-RUNTIME.md",
+      "sanitizedSha256": "c9bc1d303acb097453f1da74b5a5b66855c2c03b5676a8732f8cd455fe04cfca",
+      "bytes": 2358,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-PR7094-AND-WEB-RUNTIME.md",
+      "sourceSha256": "e3962890673d255677016fd469deff473b1eb5c0477839adb54905596ce20afd",
+      "sourceLastWriteUtc": "2026-12-02T14:13:21.667092+00:00"
+    },
+    {
+      "path": "reports/MF020-PRIVATE-CONTEXT-AND-ARTIFACT-COORDINATION.md",
+      "sanitizedSha256": "652fe2cfe9fd441802f676f021b2ab2cce7b39abe88544b4b99f5ba1386f0bf5",
+      "bytes": 5170,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-PRIVATE-CONTEXT-AND-ARTIFACT-COORDINATION.md",
+      "sourceSha256": "652fe2cfe9fd441802f676f021b2ab2cce7b39abe88544b4b99f5ba1386f0bf5",
+      "sourceLastWriteUtc": "2026-12-02T12:31:07.646418+00:00"
+    },
+    {
+      "path": "reports/MF020-PRIVATE-FAILURE-CATEGORY-DIAGNOSTICS.md",
+      "sanitizedSha256": "fb7a492e34a147eb1e591209409025b8b17d77da3376af2376eac6be6104fe66",
+      "bytes": 4710,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-PRIVATE-FAILURE-CATEGORY-DIAGNOSTICS.md",
+      "sourceSha256": "c2cef55f6a238bf6e93fd929a6712d81f1540c2003d1fca4056f999857248948",
+      "sourceLastWriteUtc": "2026-12-02T17:02:14.842242+00:00"
+    },
+    {
+      "path": "reports/MF020-PRIVATE-GIT-CONTEXT-AND-RACY-INDEX.md",
+      "sanitizedSha256": "bea697914bfdeb2abbb0db799567a3cb0c9f999933b1257ee01dbceaf74de45c",
+      "bytes": 4708,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-PRIVATE-GIT-CONTEXT-AND-RACY-INDEX.md",
+      "sourceSha256": "c7bbefbcf4f2f1864521ac6caf20668c36bcb99baed2367945fbb5ef0e51f480",
+      "sourceLastWriteUtc": "2026-12-02T09:27:56.142421+00:00"
+    },
+    {
+      "path": "reports/MF020-PRIVATE-INDEX-FEASIBILITY.md",
+      "sanitizedSha256": "0213819491fd8cf35c9650e0c0df2e011845c97c9740a10fda8214d8f13bbdbc",
+      "bytes": 3917,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-PRIVATE-INDEX-FEASIBILITY.md",
+      "sourceSha256": "9617ab577ded7a48438c94f380560b33707dea10e11d17025b4b3f824c38f9c6",
+      "sourceLastWriteUtc": "2026-12-02T09:07:07.909712+00:00"
+    },
+    {
+      "path": "reports/MF020-RENDER-LAYOUT-CORRECTION.md",
+      "sanitizedSha256": "619e3a83c63aac28ef30f240fe4516bc41896bc71a709e85bea437a25e5ecbc3",
+      "bytes": 4475,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-RENDER-LAYOUT-CORRECTION.md",
+      "sourceSha256": "752dbaeb82b9a242b0eb8abe245e5787a26c429079b57bd2df0dc909415ca015",
+      "sourceLastWriteUtc": "2026-12-02T16:24:37.411586+00:00"
+    },
+    {
+      "path": "reports/MF020-RESPONSIVE-SOURCE-TASK-SUPERVISION.md",
+      "sanitizedSha256": "d394e446f471efe6795aebdc2dbb6eb767a4b04ae928c9694d4e43a4252f9ad2",
+      "bytes": 3490,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-RESPONSIVE-SOURCE-TASK-SUPERVISION.md",
+      "sourceSha256": "d394e446f471efe6795aebdc2dbb6eb767a4b04ae928c9694d4e43a4252f9ad2",
+      "sourceLastWriteUtc": "2026-12-02T10:55:42.535332+00:00"
+    },
+    {
+      "path": "reports/MF020-REVIEW-DELIVERY-CHECKPOINT.md",
+      "sanitizedSha256": "79cb7137a02ac4a34b543da673008c197b79140eaf394f79ebc6f09bdf784bc0",
+      "bytes": 3548,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-REVIEW-DELIVERY-CHECKPOINT.md",
+      "sourceSha256": "b851ef495ba2a204355f93121601f0d20b99784daa1ab4120bc465537be7a648",
+      "sourceLastWriteUtc": "2026-12-02T13:53:36.543181+00:00"
+    },
+    {
+      "path": "reports/MF020-SUPERVISED-CONTEXT-CHECKPOINT.md",
+      "sanitizedSha256": "3db6f585a5684bd7168e444fbc38352077db86eba80e99566673ac277b38057d",
+      "bytes": 2619,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/MF020-SUPERVISED-CONTEXT-CHECKPOINT.md",
+      "sourceSha256": "c61f18148abbe2296304a9786dadbb4842bc4575194b9f08406bcbf0bd14f048",
+      "sourceLastWriteUtc": "2026-12-02T13:15:21.939826+00:00"
+    },
+    {
+      "path": "reports/ORIGINAL-FINDINGS-CURRENT-TRACKING-AUDIT.md",
+      "sanitizedSha256": "8fb9a21643866982cbb8d20c181b01a1c2e78e61a93da2bac06bb0cdfe0e3799",
+      "bytes": 11127,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/ORIGINAL-FINDINGS-CURRENT-TRACKING-AUDIT.md",
+      "sourceSha256": "8fb9a21643866982cbb8d20c181b01a1c2e78e61a93da2bac06bb0cdfe0e3799",
+      "sourceLastWriteUtc": "2026-12-02T02:36:21.522995+00:00"
+    },
+    {
+      "path": "reports/R01-DIAGNOSTIC-REQUIREMENTS.md",
+      "sanitizedSha256": "37e2a2fc964e8b3c054a792795e20497ff51be6d9bf320b193face35ef6f7a18",
+      "bytes": 2836,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R01-DIAGNOSTIC-REQUIREMENTS.md",
+      "sourceSha256": "37e2a2fc964e8b3c054a792795e20497ff51be6d9bf320b193face35ef6f7a18",
+      "sourceLastWriteUtc": "2026-12-01T03:08:33.625734+00:00"
+    },
+    {
+      "path": "reports/R01-PREVIEW-IDENTITY-ACCEPTANCE.md",
+      "sanitizedSha256": "da2b11236dfb3b8c274a9f350db2ba113826798900bcb0a32376a75e5ebf10bd",
+      "bytes": 2439,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R01-PREVIEW-IDENTITY-ACCEPTANCE.md",
+      "sourceSha256": "da2b11236dfb3b8c274a9f350db2ba113826798900bcb0a32376a75e5ebf10bd",
+      "sourceLastWriteUtc": "2026-12-01T06:10:50.385191+00:00"
+    },
+    {
+      "path": "reports/R01-PRIVATE-SOFTWARE-PROVENANCE-DESIGN.md",
+      "sanitizedSha256": "e32e44de3d2027c4481d14389670ce90a4064f77d3f8bf88d6524a99e9ba9c5e",
+      "bytes": 5705,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R01-PRIVATE-SOFTWARE-PROVENANCE-DESIGN.md",
+      "sourceSha256": "2f25a5118e7745951c9b0738a9bbb58b1df08ca265c9aa460bb2f6fce018ccf7",
+      "sourceLastWriteUtc": "2026-12-01T05:00:53.727612+00:00"
+    },
+    {
+      "path": "reports/R02-TRUSTED-ADMISSION-DESIGN.md",
+      "sanitizedSha256": "9dd2f78a436921b1f4e641c147890b72b961348e47487ff5c95ffcda23606277",
+      "bytes": 4466,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R02-TRUSTED-ADMISSION-DESIGN.md",
+      "sourceSha256": "9dd2f78a436921b1f4e641c147890b72b961348e47487ff5c95ffcda23606277",
+      "sourceLastWriteUtc": "2026-12-01T18:40:09.646947+00:00"
+    },
+    {
+      "path": "reports/R02A-BOUNDED-ADMISSION-DESIGN.md",
+      "sanitizedSha256": "cb998ca01b1f8e8f6f5d54bd7ad5334976579532cae8c7ad870426ad71b39372",
+      "bytes": 4071,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R02A-BOUNDED-ADMISSION-DESIGN.md",
+      "sourceSha256": "7573f0ec48d0c2c2656b138881909c880b040b753c1998c235c50c727dd209c9",
+      "sourceLastWriteUtc": "2026-12-01T03:48:46.268576+00:00"
+    },
+    {
+      "path": "reports/R03-AUTHORIZATION-RECOVERY.md",
+      "sanitizedSha256": "32dacf4d2d371043da6cb69b0ef42c64cafe0aa4c64d78a4610e4a77b9a0c653",
+      "bytes": 1975,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R03-AUTHORIZATION-RECOVERY.md",
+      "sourceSha256": "68cef53741e96039b46fd932038c11825aafdda4fb7213aca0637243b5ed8a4e",
+      "sourceLastWriteUtc": "2026-12-01T09:36:37.672963+00:00"
+    },
+    {
+      "path": "reports/R03-CURRENT-CONTRACT-MATRIX.md",
+      "sanitizedSha256": "2b4d84b3a00b8a4c73a40cb09b21c3437cbfa09349fd04eae523ac58e6974d47",
+      "bytes": 5391,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R03-CURRENT-CONTRACT-MATRIX.md",
+      "sourceSha256": "49576527f69bfe1d1f5ea1025b3baad35e260d2bd3fd478702758d9e7c2125f2",
+      "sourceLastWriteUtc": "2026-12-02T15:25:35.174786+00:00"
+    },
+    {
+      "path": "reports/R05-7084-DRAFT-AND-VALIDATION.md",
+      "sanitizedSha256": "c4c6f5c37c47e46992edeada0416defbe0bff241d281f5a9ccce20479bf77995",
+      "bytes": 1344,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R05-7084-DRAFT-AND-VALIDATION.md",
+      "sourceSha256": "f92a6b8ff0d2fa675c8a09db4f820d6c375afe5384affca192364ae4fa5057b2",
+      "sourceLastWriteUtc": "2026-12-02T07:21:55.924490+00:00"
+    },
+    {
+      "path": "reports/R05-7084-INTEGRATED-ACCEPTANCE.md",
+      "sanitizedSha256": "70f0ad62d7d8593e1f5fb202d3a28a3a9b38f773062c7ba4f68227807ba9aa91",
+      "bytes": 2002,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R05-7084-INTEGRATED-ACCEPTANCE.md",
+      "sourceSha256": "fcf3de068b0f96df0049db8d9c68eb8c17804bed2b54c2027d82f184d11303f9",
+      "sourceLastWriteUtc": "2026-12-02T08:08:48.020542+00:00"
+    },
+    {
+      "path": "reports/R05-7084-PG-EVIDENCE-AND-REFRESH.md",
+      "sanitizedSha256": "5e50eb6be49770b45f5b93bfa5277dcb570d4bf01b54c86f08e49888c46c20ce",
+      "bytes": 2242,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R05-7084-PG-EVIDENCE-AND-REFRESH.md",
+      "sourceSha256": "56862179139aa43113253d674a4742280a3ff15c71c9557c92e3bc2303fbdb08",
+      "sourceLastWriteUtc": "2026-12-02T07:45:07.760964+00:00"
+    },
+    {
+      "path": "reports/R05-FLIGHT-PREPARATION-ASSESSMENT.md",
+      "sanitizedSha256": "27e808ff5f2aeb0056d49dc22fa5d4a6b6052913c5212db63b570b3eefcee8c4",
+      "bytes": 2266,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R05-FLIGHT-PREPARATION-ASSESSMENT.md",
+      "sourceSha256": "f6065ccb022be821431c33ad6395c507f627a0be51c840444a64134cf6a53c11",
+      "sourceLastWriteUtc": "2026-12-02T07:07:44.289369+00:00"
+    },
+    {
+      "path": "reports/R05-LIFECYCLE-DESIGN-GATE.md",
+      "sanitizedSha256": "16b8d28d7b4dd55cff956f43833e2917631c9a4019b64051f33ab16b50edd638",
+      "bytes": 7851,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R05-LIFECYCLE-DESIGN-GATE.md",
+      "sourceSha256": "16b8d28d7b4dd55cff956f43833e2917631c9a4019b64051f33ab16b50edd638",
+      "sourceLastWriteUtc": "2026-12-01T19:27:15.477924+00:00"
+    },
+    {
+      "path": "reports/R06-DETAILS-COHORT-REUSE.md",
+      "sanitizedSha256": "a06d44e8afb71f2f93d4343dc9c63d4cf6fd99760aa605a9cb717dd9b22860f8",
+      "bytes": 2955,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R06-DETAILS-COHORT-REUSE.md",
+      "sourceSha256": "ff00b30b1beaebe6a32c3308ad0a049ad2c3ce00a95f199f7afacc292c3baa45",
+      "sourceLastWriteUtc": "2026-12-01T10:06:42.834162+00:00"
+    },
+    {
+      "path": "reports/R06-H1-CONDITIONAL-ACTIVATION-GATES.md",
+      "sanitizedSha256": "29e756a09e8b72ba8f9c9efa0a3a9567add71e8b6fd242193f26960fc1891583",
+      "bytes": 7118,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R06-H1-CONDITIONAL-ACTIVATION-GATES.md",
+      "sourceSha256": "51462dfad0bebe45b5da226a48c65033f05a41dc134ec0100b18695916414c61",
+      "sourceLastWriteUtc": "2026-12-01T10:16:58.718269+00:00"
+    },
+    {
+      "path": "reports/R06-H1-GATE-AUDIT-AND-SNAPSHOT-RACE.md",
+      "sanitizedSha256": "e5637ace79a931bafe734ad560bb253b533db4328b039d57e8f923f168f8ee98",
+      "bytes": 3718,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R06-H1-GATE-AUDIT-AND-SNAPSHOT-RACE.md",
+      "sourceSha256": "c30ac620ee7aef9a1e27db6e798ceb5ba2663d07e0ab24adc48018f2ac441cb2",
+      "sourceLastWriteUtc": "2026-12-01T10:06:42.830168+00:00"
+    },
+    {
+      "path": "reports/R06-H1-TRIAL-AND-PRECAUTIONARY-ROLLBACK.md",
+      "sanitizedSha256": "1932ea964a82c8214ae9e594abd3766811b29ca7927d59c5ddd47a576603cce5",
+      "bytes": 4985,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R06-H1-TRIAL-AND-PRECAUTIONARY-ROLLBACK.md",
+      "sourceSha256": "e00f823dc95fecaba299720d2ee0b0c26b83d3c9afc6c4110d481787dc73fcf1",
+      "sourceLastWriteUtc": "2026-12-01T10:21:56.765462+00:00"
+    },
+    {
+      "path": "reports/R06-PR7060-CERTIFIED-SNAPSHOT-CORRECTION.md",
+      "sanitizedSha256": "38b215d7130fc54fd9d3f4968becfffea27171f402c54302e9cbd7cff5b748f1",
+      "bytes": 5015,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R06-PR7060-CERTIFIED-SNAPSHOT-CORRECTION.md",
+      "sourceSha256": "356f87eef83b68a2938a332243218e02dfaff73b0554c425457f9ceef8fa4e94",
+      "sourceLastWriteUtc": "2026-12-01T09:31:09.128974+00:00"
+    },
+    {
+      "path": "reports/R06-REPRESENTATIVE-PG-ACCEPTANCE.md",
+      "sanitizedSha256": "86375467269644b5eb6e61a9289cc6a7f3bde5f453759782dc00525800cd53d2",
+      "bytes": 1226,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R06-REPRESENTATIVE-PG-ACCEPTANCE.md",
+      "sourceSha256": "29f724e3b4cb526034e2e06d0dd0ad03dcce00108f427cf675e1d03c0fa670dd",
+      "sourceLastWriteUtc": "2026-12-01T04:48:28.762610+00:00"
+    },
+    {
+      "path": "reports/R07-COOPERATIVE-DERIVATION-DESIGN.md",
+      "sanitizedSha256": "80991d20bcfba26a2104a83ff6e5eec47e0bf5e27877dcb6eb047b718e5145c7",
+      "bytes": 9854,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-COOPERATIVE-DERIVATION-DESIGN.md",
+      "sourceSha256": "788c6fb18628661a442a461c795478d8776d1089b685b1c1e25b2fee484b6172",
+      "sourceLastWriteUtc": "2026-12-01T17:05:23.268762+00:00"
+    },
+    {
+      "path": "reports/R07-COOPERATIVE-IMPLEMENTATION-CHECKPOINT.md",
+      "sanitizedSha256": "dcd2b3c71d985707034c150cc90d0497ec1598ed7c222af67c0f217e45c3647b",
+      "bytes": 6985,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-COOPERATIVE-IMPLEMENTATION-CHECKPOINT.md",
+      "sourceSha256": "849c9ea4cddcfe76ee7be87e3f1de4d4d3615b66402853c77048ac48fcebc05e",
+      "sourceLastWriteUtc": "2026-12-01T17:22:08.484907+00:00"
+    },
+    {
+      "path": "reports/R07-COOPERATIVE-IMPLEMENTATION-REPORT.md",
+      "sanitizedSha256": "1b2af7036e40cd5a10c7ea00b9fd36b7e413fd159625882806343e0b819f0033",
+      "bytes": 8416,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-COOPERATIVE-IMPLEMENTATION-REPORT.md",
+      "sourceSha256": "1b2af7036e40cd5a10c7ea00b9fd36b7e413fd159625882806343e0b819f0033",
+      "sourceLastWriteUtc": "2026-12-01T19:16:15.608455+00:00"
+    },
+    {
+      "path": "reports/R07-COOPERATIVE-STAGING-ACCEPTANCE-PLAN.md",
+      "sanitizedSha256": "672a87f43b8fcd9013fbf1ee572cd2265f38e684f04025d873c62f5217d7c817",
+      "bytes": 4752,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-COOPERATIVE-STAGING-ACCEPTANCE-PLAN.md",
+      "sourceSha256": "dd55943d5455c407ff7ca63172cbfa7b9cb532a28d4e34c167bf485eb734535f",
+      "sourceLastWriteUtc": "2026-12-01T17:52:33.235493+00:00"
+    },
+    {
+      "path": "reports/R07-COOPERATIVE-STAGING-ACTIVATION.md",
+      "sanitizedSha256": "9bb18bfb10ed2cf77635bab760cdd8579d407b9dd71f65fe55ba26e09b2b126b",
+      "bytes": 4325,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-COOPERATIVE-STAGING-ACTIVATION.md",
+      "sourceSha256": "89d634aadd71ffabe96b8ab138bd931fe7ff5f5e4b9c799ddc79e24c6bf05a86",
+      "sourceLastWriteUtc": "2026-12-01T18:58:50.948607+00:00"
+    },
+    {
+      "path": "reports/R07-FLIGHT-CACHE-BATCH-MEASUREMENTS.md",
+      "sanitizedSha256": "ed63d66dcbacb87e28e22e9528a1b3eb94e1b90d8c827abbc412f14ca19a3ee9",
+      "bytes": 1991,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-FLIGHT-CACHE-BATCH-MEASUREMENTS.md",
+      "sourceSha256": "7392ef1b3bda41ff14aeced17383a67a65bfab4df6e361e47d1c472f2ceedb9c",
+      "sourceLastWriteUtc": "2026-12-01T07:25:09.727105+00:00"
+    },
+    {
+      "path": "reports/R07-FLIGHT-CACHE-DUPLICATE-CONTRACT.md",
+      "sanitizedSha256": "f7b0fec8085ac5087990d0f770731aa959835fcd29ec1e637c5fe5db9ac28f0f",
+      "bytes": 560,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-FLIGHT-CACHE-DUPLICATE-CONTRACT.md",
+      "sourceSha256": "4bcccf21e5e1e11e8ce873c1a4b3489ec5025c64d3e6ad01a67bb1f440532929",
+      "sourceLastWriteUtc": "2026-12-01T07:18:36.719189+00:00"
+    },
+    {
+      "path": "reports/R07-NATIVE-HOTEL-DERIVATION-PROBE.md",
+      "sanitizedSha256": "ca361f0808cf4dc988cd07e96b035f925a16c53031ec5fca838e05c10fd237e5",
+      "bytes": 1846,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-NATIVE-HOTEL-DERIVATION-PROBE.md",
+      "sourceSha256": "433aeea7c0db033ccff18ce824ca7f9647299d4a841cbf2d00b7625fb3bef9aa",
+      "sourceLastWriteUtc": "2026-12-01T09:38:14.149803+00:00"
+    },
+    {
+      "path": "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+      "sanitizedSha256": "f2a2766601e9b5eee4d5bd813d821822d71fe1923c923de0b6460d2676022b19",
+      "bytes": 15246,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+      "sourceSha256": "8802566e9a2e340482836ffcde5344c3749d3867d2e615583a6c7e32929b77b2",
+      "sourceLastWriteUtc": "2026-12-01T16:50:48.177842+00:00"
+    },
+    {
+      "path": "reports/R07-RESIDUAL-OPTIONS-WORK-20261201.md",
+      "sanitizedSha256": "d05b7ebe7871d715664208f1fe7f267e10a23e7fa2ad228ffff04758e3378fd9",
+      "bytes": 5583,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R07-RESIDUAL-OPTIONS-WORK-20261201.md",
+      "sourceSha256": "6dfde2f8775ec66c0432ffb4761ac4177cfd7053392827b2af2120d0439be7e9",
+      "sourceLastWriteUtc": "2026-12-01T16:50:48.178843+00:00"
+    },
+    {
+      "path": "reports/R08-CURRENT-SOURCE-REVIEW-20261201.md",
+      "sanitizedSha256": "858728256ee63c297fa87def265aeacd8ef3e14f612c0ec5ded980937028de6a",
+      "bytes": 1467,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R08-CURRENT-SOURCE-REVIEW-20261201.md",
+      "sourceSha256": "b3edeeca744e73e0162b063d371c49310f8d2f06f3e5d9352db856eb02605251",
+      "sourceLastWriteUtc": "2026-12-01T15:29:40.889408+00:00"
+    },
+    {
+      "path": "reports/R09-7082-DRAFT-AND-VALIDATION.md",
+      "sanitizedSha256": "711decb762379637ad3594d4d441d7adbce714336a6ef7e7456e3f3c31d53552",
+      "bytes": 3502,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-7082-DRAFT-AND-VALIDATION.md",
+      "sourceSha256": "711decb762379637ad3594d4d441d7adbce714336a6ef7e7456e3f3c31d53552",
+      "sourceLastWriteUtc": "2026-12-02T05:29:16.185522+00:00"
+    },
+    {
+      "path": "reports/R09-7082-LIVE-ACCEPTANCE.md",
+      "sanitizedSha256": "9b06e2b3ac1d2f98e948629c8d28a7e3c8be4afa6a0bcf817b5b642c1cea5348",
+      "bytes": 3866,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-7082-LIVE-ACCEPTANCE.md",
+      "sourceSha256": "9b06e2b3ac1d2f98e948629c8d28a7e3c8be4afa6a0bcf817b5b642c1cea5348",
+      "sourceLastWriteUtc": "2026-12-02T06:08:29.552141+00:00"
+    },
+    {
+      "path": "reports/R09-7082-MERGE-AND-VALIDATION.md",
+      "sanitizedSha256": "750f02405eb9c86b87b0a50d435f0cb04152679e9e4e4d9abdd5f8906e1517e0",
+      "bytes": 3206,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-7082-MERGE-AND-VALIDATION.md",
+      "sourceSha256": "750f02405eb9c86b87b0a50d435f0cb04152679e9e4e4d9abdd5f8906e1517e0",
+      "sourceLastWriteUtc": "2026-12-02T05:57:10.026691+00:00"
+    },
+    {
+      "path": "reports/R09-COPY-ON-WRITE-PUBLICATION.md",
+      "sanitizedSha256": "8f863f8da26907d48ccaadbc753f472563ae442d629e8a3f93be4256d8cb7958",
+      "bytes": 3459,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-COPY-ON-WRITE-PUBLICATION.md",
+      "sourceSha256": "8f863f8da26907d48ccaadbc753f472563ae442d629e8a3f93be4256d8cb7958",
+      "sourceLastWriteUtc": "2026-12-02T05:06:43.107181+00:00"
+    },
+    {
+      "path": "reports/R09-COW-ONLY-CANDIDATE.md",
+      "sanitizedSha256": "aaa337cd907814229dbd5c65e3c08764321dcaf4f2fb84f8c1bff5dff89fbfff",
+      "bytes": 4097,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-COW-ONLY-CANDIDATE.md",
+      "sourceSha256": "aaa337cd907814229dbd5c65e3c08764321dcaf4f2fb84f8c1bff5dff89fbfff",
+      "sourceLastWriteUtc": "2026-12-02T05:17:56.881092+00:00"
+    },
+    {
+      "path": "reports/R09-EXPLICIT-PUBLICATION-CHECKPOINT.md",
+      "sanitizedSha256": "7b6f5f05053bbcabc89f9914e8854ce06b0c02e5fbb77589e309c14af2962b4b",
+      "bytes": 1598,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-EXPLICIT-PUBLICATION-CHECKPOINT.md",
+      "sourceSha256": "ded947f399cf4612b8cc71a7bc3e256e9c9570f46e4af7c965717de0a4cbbebd",
+      "sourceLastWriteUtc": "2026-12-02T06:59:07.068123+00:00"
+    },
+    {
+      "path": "reports/R09-OBJECT-PUBLICATION-CONTRACT-AUDIT.md",
+      "sanitizedSha256": "4ae8f3a468c21c1b6607f5dd17de57e8c847f0050e382371519585b060026e1b",
+      "bytes": 7427,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-OBJECT-PUBLICATION-CONTRACT-AUDIT.md",
+      "sourceSha256": "4ae8f3a468c21c1b6607f5dd17de57e8c847f0050e382371519585b060026e1b",
+      "sourceLastWriteUtc": "2026-12-02T03:59:02.788928+00:00"
+    },
+    {
+      "path": "reports/R09-RESPONSE-PROCESSING-EXPERIMENT.md",
+      "sanitizedSha256": "4e616470bf4e174a1b9b48035c925c1079d26a5585d475a054f44a350d3478ab",
+      "bytes": 2241,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-RESPONSE-PROCESSING-EXPERIMENT.md",
+      "sourceSha256": "c3acfa9c2545d1ccc2ff0e841e4fc0be5a4a04181b2ba5ee7b966605893ebe3c",
+      "sourceLastWriteUtc": "2026-12-01T03:58:09.392136+00:00"
+    },
+    {
+      "path": "reports/R09-RESPONSE-SIDEMAP-EXPERIMENT-REQUIREMENTS.md",
+      "sanitizedSha256": "131c7e3c487dcb1de6205248f93883114760aae46d03bb3bf51795ef8fc66f38",
+      "bytes": 4383,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-RESPONSE-SIDEMAP-EXPERIMENT-REQUIREMENTS.md",
+      "sourceSha256": "131c7e3c487dcb1de6205248f93883114760aae46d03bb3bf51795ef8fc66f38",
+      "sourceLastWriteUtc": "2026-12-02T05:35:57.570243+00:00"
+    },
+    {
+      "path": "reports/R09-SHARED-PUBLICATION-EXPERIMENT.md",
+      "sanitizedSha256": "49ceb97185f6b90c95288a24e9ae03fedfae78d5d77c420a40b2b50d1047ecf4",
+      "bytes": 2962,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-SHARED-PUBLICATION-EXPERIMENT.md",
+      "sourceSha256": "49ceb97185f6b90c95288a24e9ae03fedfae78d5d77c420a40b2b50d1047ecf4",
+      "sourceLastWriteUtc": "2026-12-02T05:00:16.865782+00:00"
+    },
+    {
+      "path": "reports/R09-SNAPSHOT-STAGE-EXPERIMENT.md",
+      "sanitizedSha256": "86d9705cd1c5308d6dfd664290e407720f1d2f70d3b0562718584aa0a470c19d",
+      "bytes": 5014,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R09-SNAPSHOT-STAGE-EXPERIMENT.md",
+      "sourceSha256": "86d9705cd1c5308d6dfd664290e407720f1d2f70d3b0562718584aa0a470c19d",
+      "sourceLastWriteUtc": "2026-12-02T04:43:56.243562+00:00"
+    },
+    {
+      "path": "reports/R10-7079-OPERATIONAL-ACCEPTANCE.md",
+      "sanitizedSha256": "3ea392a529382dc5a74aa8b5490ecef49e6ac000a71c80f1d05845f4a98143ed",
+      "bytes": 2810,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-7079-OPERATIONAL-ACCEPTANCE.md",
+      "sourceSha256": "3ea392a529382dc5a74aa8b5490ecef49e6ac000a71c80f1d05845f4a98143ed",
+      "sourceLastWriteUtc": "2026-12-02T02:04:13.003234+00:00"
+    },
+    {
+      "path": "reports/R10-7081-DELIVERY-AND-ACCEPTANCE-STATUS.md",
+      "sanitizedSha256": "f3a6a512a009b2a458e64bcef714c26d9cea668d1d9a93cf22cf80cfa9a622ad",
+      "bytes": 3094,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-7081-DELIVERY-AND-ACCEPTANCE-STATUS.md",
+      "sourceSha256": "f3a6a512a009b2a458e64bcef714c26d9cea668d1d9a93cf22cf80cfa9a622ad",
+      "sourceLastWriteUtc": "2026-12-02T04:18:27.092900+00:00"
+    },
+    {
+      "path": "reports/R10-7081-OPERATIONAL-ACCEPTANCE-PLAN.md",
+      "sanitizedSha256": "455fd290b1ce15704a634033f962e8dacca2b3a6214d19d1a505ef8c491edbac",
+      "bytes": 3850,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-7081-OPERATIONAL-ACCEPTANCE-PLAN.md",
+      "sourceSha256": "413ec14532c1605912bf368f7ffe207b3a5284eeffeee1c54392ecbe5fbec907",
+      "sourceLastWriteUtc": "2026-12-02T03:31:29.147397+00:00"
+    },
+    {
+      "path": "reports/R10-HISTORICAL-READMODEL-NEXT-DESIGN.md",
+      "sanitizedSha256": "108eb273cc0e4a35a06daa2338d21cb76f77dfa9d41729b79a6170782ebbbc79",
+      "bytes": 2518,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-HISTORICAL-READMODEL-NEXT-DESIGN.md",
+      "sourceSha256": "108eb273cc0e4a35a06daa2338d21cb76f77dfa9d41729b79a6170782ebbbc79",
+      "sourceLastWriteUtc": "2026-12-02T02:44:18.546803+00:00"
+    },
+    {
+      "path": "reports/R10-HISTORICAL-READMODEL-PROTOTYPE.md",
+      "sanitizedSha256": "ede5d3db05dddfba736e80e17926d008cafc474865e5d3f07390c8f69b4946d2",
+      "bytes": 4489,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-HISTORICAL-READMODEL-PROTOTYPE.md",
+      "sourceSha256": "ede5d3db05dddfba736e80e17926d008cafc474865e5d3f07390c8f69b4946d2",
+      "sourceLastWriteUtc": "2026-12-02T04:13:45.144062+00:00"
+    },
+    {
+      "path": "reports/R10-HISTORICAL-RELEASE-RECONCILIATION-20261201.md",
+      "sanitizedSha256": "d43cab52587e42812518982955e80dfe7a98f6091c2b7150d4bcd9ed61c205bd",
+      "bytes": 4835,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-HISTORICAL-RELEASE-RECONCILIATION-20261201.md",
+      "sourceSha256": "d43cab52587e42812518982955e80dfe7a98f6091c2b7150d4bcd9ed61c205bd",
+      "sourceLastWriteUtc": "2026-12-01T20:35:11.731694+00:00"
+    },
+    {
+      "path": "reports/R10-PROVIDER-READINESS-SOURCE-CHECKPOINT-20261201.md",
+      "sanitizedSha256": "6fe6cc339ac4d70c3dff771c85e83d7c5995d1f7cad3a4488523893e62c94e63",
+      "bytes": 1808,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-PROVIDER-READINESS-SOURCE-CHECKPOINT-20261201.md",
+      "sourceSha256": "868ca4c8e70492fd461934fbf02bdb96a9ec5b8d929319d83d47f32b306491c2",
+      "sourceLastWriteUtc": "2026-12-01T15:32:04.637070+00:00"
+    },
+    {
+      "path": "reports/R10-PUBLIC-CONTROL-SEMANTICS-20261201.md",
+      "sanitizedSha256": "b019951644a7c7cfb94e4c7a3e85520cfc16cf461d46c256986dc7ddb422b71d",
+      "bytes": 2132,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-PUBLIC-CONTROL-SEMANTICS-20261201.md",
+      "sourceSha256": "40157402cd96bdce44074d9420b66eb7ddbede5b17d5285a1894ad004c23bbb5",
+      "sourceLastWriteUtc": "2026-12-01T16:05:16.915512+00:00"
+    },
+    {
+      "path": "reports/R10-READONLY-DIAGNOSTIC-LIFECYCLE.md",
+      "sanitizedSha256": "33ce9570310b77329ab8ba76d801d6afea86b4c8186dfd2a4c078cd8500c68cf",
+      "bytes": 3099,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R10-READONLY-DIAGNOSTIC-LIFECYCLE.md",
+      "sourceSha256": "33ce9570310b77329ab8ba76d801d6afea86b4c8186dfd2a4c078cd8500c68cf",
+      "sourceLastWriteUtc": "2026-12-02T01:22:10.598410+00:00"
+    },
+    {
+      "path": "reports/R11-7078-CAPTURE-REVIEW.md",
+      "sanitizedSha256": "3212b6d11d6c3e38d2ea2785d4572a37326c971fc77319c34fdab52e6165a525",
+      "bytes": 4129,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-7078-CAPTURE-REVIEW.md",
+      "sourceSha256": "3212b6d11d6c3e38d2ea2785d4572a37326c971fc77319c34fdab52e6165a525",
+      "sourceLastWriteUtc": "2026-12-02T01:26:11.718865+00:00"
+    },
+    {
+      "path": "reports/R11-7082-ARTIFACT-VERIFICATION.md",
+      "sanitizedSha256": "57751937a88af9aedd5c94dbda4d99eff3eff4ada33abc349c8ad54519c478af",
+      "bytes": 2298,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-7082-ARTIFACT-VERIFICATION.md",
+      "sourceSha256": "57751937a88af9aedd5c94dbda4d99eff3eff4ada33abc349c8ad54519c478af",
+      "sourceLastWriteUtc": "2026-12-02T05:42:50.512876+00:00"
+    },
+    {
+      "path": "reports/R11-7085-ARTIFACT-AND-PREFLIGHT.md",
+      "sanitizedSha256": "459cd74725368bc5691082ce94dea0027d295707040073b2fddd98a2effcdd4f",
+      "bytes": 1604,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-7085-ARTIFACT-AND-PREFLIGHT.md",
+      "sourceSha256": "7fae6c4aabbd52186d55c5934c5254c4a94d00229c2fa2bbefa41a602df2c9fd",
+      "sourceLastWriteUtc": "2026-12-02T07:59:11.705335+00:00"
+    },
+    {
+      "path": "reports/R11-ARTIFACT-CORRESPONDENCE-ACCEPTANCE.md",
+      "sanitizedSha256": "6f6e350c45e3c965c5e2ea0c7dcaa706ae43db1fb92996dcc5e49133a1266169",
+      "bytes": 4758,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-ARTIFACT-CORRESPONDENCE-ACCEPTANCE.md",
+      "sourceSha256": "6f6e350c45e3c965c5e2ea0c7dcaa706ae43db1fb92996dcc5e49133a1266169",
+      "sourceLastWriteUtc": "2026-12-02T00:09:21.304947+00:00"
+    },
+    {
+      "path": "reports/R11-BOUNDED-COLLECTION-NEXT-UNIT.md",
+      "sanitizedSha256": "bea1ddb38c50c8a9744f8a0176571a883a301863a0b99c96c48fb3cbd5831f4c",
+      "bytes": 3630,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-BOUNDED-COLLECTION-NEXT-UNIT.md",
+      "sourceSha256": "8cc7fe83ccc87ded9ec2713764d878cfab81d0d1ebd3e4aa07efcc0981d09098",
+      "sourceLastWriteUtc": "2026-12-02T00:09:20.579471+00:00"
+    },
+    {
+      "path": "reports/R11-CAPTURE-SUMMARY-IMPLEMENTATION.md",
+      "sanitizedSha256": "9600cc3a8b9836a46e4219adfbd011ba7d3cea16760590913a189b954d77614c",
+      "bytes": 5470,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-CAPTURE-SUMMARY-IMPLEMENTATION.md",
+      "sourceSha256": "9600cc3a8b9836a46e4219adfbd011ba7d3cea16760590913a189b954d77614c",
+      "sourceLastWriteUtc": "2026-12-02T02:50:21.147356+00:00"
+    },
+    {
+      "path": "reports/R11-CATALOG-BOUNDS-IMPLEMENTATION.md",
+      "sanitizedSha256": "b711e9599b0c6d5b034859c5d3fea6bb6f8649faffc756063e66c19a7affa775",
+      "bytes": 4754,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-CATALOG-BOUNDS-IMPLEMENTATION.md",
+      "sourceSha256": "b711e9599b0c6d5b034859c5d3fea6bb6f8649faffc756063e66c19a7affa775",
+      "sourceLastWriteUtc": "2026-12-02T00:36:44.314833+00:00"
+    },
+    {
+      "path": "reports/R11-CATALOG-COMPARISON-DESIGN.md",
+      "sanitizedSha256": "628365fe0a7ee78225fd1e31c591e6de5e8f147a06c0999c51d2818d72b4671e",
+      "bytes": 7963,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-CATALOG-COMPARISON-DESIGN.md",
+      "sourceSha256": "45583881e6d854f923194a9bbd2e4fd3e2296d9a13da345fb6f683835f23f7d9",
+      "sourceLastWriteUtc": "2026-12-01T22:44:48.533702+00:00"
+    },
+    {
+      "path": "reports/R11-CONNECTOR-BUDGET-CAPABILITY.md",
+      "sanitizedSha256": "e2e5417eb1655b9c2e5ac158ba900fc4b957e67c73fabf150372dea2f0e80460",
+      "bytes": 2859,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-CONNECTOR-BUDGET-CAPABILITY.md",
+      "sourceSha256": "e2e5417eb1655b9c2e5ac158ba900fc4b957e67c73fabf150372dea2f0e80460",
+      "sourceLastWriteUtc": "2026-12-02T00:22:04.594076+00:00"
+    },
+    {
+      "path": "reports/R11-CURRENT-SCHEMA-COMPATIBILITY.md",
+      "sanitizedSha256": "c5120770a80d2651e9e8277ca5873f68fd28e256f17cfdf641a7df1ef9f33a23",
+      "bytes": 3045,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-CURRENT-SCHEMA-COMPATIBILITY.md",
+      "sourceSha256": "c5120770a80d2651e9e8277ca5873f68fd28e256f17cfdf641a7df1ef9f33a23",
+      "sourceLastWriteUtc": "2026-12-01T21:46:21.146706+00:00"
+    },
+    {
+      "path": "reports/R11-DATABASE-BASELINE.md",
+      "sanitizedSha256": "a5c9f327ce94b892c87ff0221cc54a31edb58e3825b737dfa90e03539623643a",
+      "bytes": 2527,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-DATABASE-BASELINE.md",
+      "sourceSha256": "761dc26f9a4dc5f262c66550a91a00b8b5b6421c819cf909bddc7d028b541d62",
+      "sourceLastWriteUtc": "2026-12-01T04:22:07.144294+00:00"
+    },
+    {
+      "path": "reports/R11-DEPLOYED-PACKAGING-AND-COMPARISON-DESIGN.md",
+      "sanitizedSha256": "c1d18640d25a1ed8047bd7acf82088874535248927b3e795db0e48c770193f9e",
+      "bytes": 4540,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-DEPLOYED-PACKAGING-AND-COMPARISON-DESIGN.md",
+      "sourceSha256": "22be61025c83cefc8f1088db9feb3bd6c92228c322c01af956f9fdd2de81ee97",
+      "sourceLastWriteUtc": "2026-12-02T01:59:06.156811+00:00"
+    },
+    {
+      "path": "reports/R11-EXPECTED-ARTIFACT-IMPLEMENTATION.md",
+      "sanitizedSha256": "bf80d3de75204fb0535295ce97940111917db38c32c2a18db398117414e2b8eb",
+      "bytes": 5153,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-EXPECTED-ARTIFACT-IMPLEMENTATION.md",
+      "sourceSha256": "686c4eb14b70ac901bdd2e815e3ef0c64693ba0526af58c0c3231ebd3fb02a94",
+      "sourceLastWriteUtc": "2026-12-02T00:08:05.330814+00:00"
+    },
+    {
+      "path": "reports/R11-EXPECTED-MANIFEST-ARTIFACT-DESIGN.md",
+      "sanitizedSha256": "38fa19872a835409aa804a124319d40047d30a50f9fe32cbdd458655f359f8d0",
+      "bytes": 2932,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-EXPECTED-MANIFEST-ARTIFACT-DESIGN.md",
+      "sourceSha256": "3e2f860fa5cadc4181daf7b055ef3b66eb8674a900913832d1baca68d8dc2474",
+      "sourceLastWriteUtc": "2026-12-01T22:46:33.613626+00:00"
+    },
+    {
+      "path": "reports/R11-FULL-SCHEMA-RECOVERY-ACCEPTANCE.md",
+      "sanitizedSha256": "9c8707eee3e6d781e7e768d1c217ca3838329eadd12b2b569ea3c0899f699e31",
+      "bytes": 1485,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-FULL-SCHEMA-RECOVERY-ACCEPTANCE.md",
+      "sourceSha256": "0fe0a4612955920e53c1472da1cb256002e64674c4988567674e4842295ed2ce",
+      "sourceLastWriteUtc": "2026-12-01T07:19:35.703684+00:00"
+    },
+    {
+      "path": "reports/R11-GIT-GUARD-DIAGNOSIS-PLAN.md",
+      "sanitizedSha256": "d5f2d3664c6a8d22b29b8b1889c6fbb22ac5630a2cd1958305764a56195168cc",
+      "bytes": 2324,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-GIT-GUARD-DIAGNOSIS-PLAN.md",
+      "sourceSha256": "d5f2d3664c6a8d22b29b8b1889c6fbb22ac5630a2cd1958305764a56195168cc",
+      "sourceLastWriteUtc": "2026-12-02T08:18:17.232845+00:00"
+    },
+    {
+      "path": "reports/R11-ISOLATED-CACHE-RECOVERY-ACCEPTANCE.md",
+      "sanitizedSha256": "f20182930edeb2d45f41e7882314ac7944db013c549f308a18932f62a3416875",
+      "bytes": 1505,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-ISOLATED-CACHE-RECOVERY-ACCEPTANCE.md",
+      "sourceSha256": "546c18be6528e9719b60b0433f08bc0ce0868d47e3c1d2ad206f85edf6a1ad6c",
+      "sourceLastWriteUtc": "2026-12-01T04:48:28.763612+00:00"
+    },
+    {
+      "path": "reports/R11-READONLY-SOURCE-GUARD-DESIGN.md",
+      "sanitizedSha256": "89543a0d722fe39da60dd95b53e7ece434ff07ca4d0cbc233c42a76546bb0484",
+      "bytes": 4178,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-READONLY-SOURCE-GUARD-DESIGN.md",
+      "sourceSha256": "89543a0d722fe39da60dd95b53e7ece434ff07ca4d0cbc233c42a76546bb0484",
+      "sourceLastWriteUtc": "2026-12-02T08:51:29.924387+00:00"
+    },
+    {
+      "path": "reports/R11-RESOURCE-OBSERVATION.md",
+      "sanitizedSha256": "b4124137253e17c21af3ab095335d30a1e163296695de21c2652f72bc51a05e4",
+      "bytes": 2444,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-RESOURCE-OBSERVATION.md",
+      "sourceSha256": "76bdec2d7d0211dd28159e856bef41407426ed52fd146b70eda65da0f318705d",
+      "sourceLastWriteUtc": "2026-12-01T06:15:59.335377+00:00"
+    },
+    {
+      "path": "reports/R11-STAGING-CLI-IMPLEMENTATION.md",
+      "sanitizedSha256": "737be48211eb924646f881414769939d9d79a326a663d848c04f358910502564",
+      "bytes": 4148,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-STAGING-CLI-IMPLEMENTATION.md",
+      "sourceSha256": "737be48211eb924646f881414769939d9d79a326a663d848c04f358910502564",
+      "sourceLastWriteUtc": "2026-12-02T00:59:56.161953+00:00"
+    },
+    {
+      "path": "reports/R11-STAGING-READONLY-CLI-DESIGN.md",
+      "sanitizedSha256": "bfbe5eddacb1a7cc56b207fad97736dea83c9fe6df6ec41fa41d2147221a361c",
+      "bytes": 4942,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/R11-STAGING-READONLY-CLI-DESIGN.md",
+      "sourceSha256": "477c8682d82e4dd59a06680b68322fb968905df831fc85c6a264628a611c89c3",
+      "sourceLastWriteUtc": "2026-12-02T00:31:56.610305+00:00"
+    },
+    {
+      "path": "reports/SECURITY-TOOLCHAIN-REMEDIATION.md",
+      "sanitizedSha256": "c2491bca7a86fe48430af6f4a7603170f1128e2dc17ce7e23583282d91bdb0a9",
+      "bytes": 4210,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "reports/SECURITY-TOOLCHAIN-REMEDIATION.md",
+      "sourceSha256": "740106fefaba569d9d605c1f3a354b5d8a97fa74e57f0d3ca2a7ebff255a06b4",
+      "sourceLastWriteUtc": "2026-12-01T06:15:59.324838+00:00"
+    },
+    {
+      "path": "ROLLBACK-REGISTER.md",
+      "sanitizedSha256": "eb5998cc0a1a6e17b87ff4fad18f768ccedcb9e13b105f940ad6f67321a66a58",
+      "bytes": 4036,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "ROLLBACK-REGISTER.md",
+      "sourceSha256": "d20cf5bb8ce818483eb513d55deda447a09aaf3198822c6cc5568f6993b93b3a",
+      "sourceLastWriteUtc": "2026-12-02T06:08:30.328202+00:00"
+    },
+    {
+      "path": "SECURITY-REGISTER.md",
+      "sanitizedSha256": "b525cfef8e718e57f28ddee05cc69d570161d72497976e49d84bcae002ff6447",
+      "bytes": 2483,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "SECURITY-REGISTER.md",
+      "sourceSha256": "247e1d0501b7dafc42bb61b6d1416779f6d6c80ed18bfefcc39f6b358fa77367",
+      "sourceLastWriteUtc": "2026-12-02T16:28:08.029378+00:00"
+    },
+    {
+      "path": "TASK-REGISTER.md",
+      "sanitizedSha256": "cb729889cbb3464caf02bcee6955291c7280bb73ec4971f81b9628a99ae0cd98",
+      "bytes": 27329,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "TASK-REGISTER.md",
+      "sourceSha256": "2602ec34a35de33860a2aa3174c2235fb8f903a0bb095382b43c50df86584fab",
+      "sourceLastWriteUtc": "2026-12-02T17:00:14.496291+00:00"
+    },
+    {
+      "path": "TEST-REGISTER.md",
+      "sanitizedSha256": "9f83bbb5533655901b7d6d45378a37008805b96c67b8dd4e92f7ded65a71f334",
+      "bytes": 37696,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "TEST-REGISTER.md",
+      "sourceSha256": "40e569c816607dd5b44abc1febb521fd5fba51472d230dd98856a62373bcf854",
+      "sourceLastWriteUtc": "2026-12-02T17:00:14.498680+00:00"
+    },
+    {
+      "path": "MISSION-STATE.json",
+      "sanitizedSha256": "a0803a1ed2e972f2a7d251aa67cbb8fd413da3d6c9c0c7fe748c68c68c98010a",
+      "bytes": 14535,
+      "transform": "Explicit-field sanitized oversight projection",
+      "sourceRelativePath": "MISSION-STATE.json",
+      "sourceSha256": "4467abd7f0bba957ab275c572d9265bee88eac660b5e9dd79202837a5ba58452",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.804628+00:00"
+    },
+    {
+      "path": "FINDINGS-REGISTER.json",
+      "sanitizedSha256": "5eff0c74f6aad44a95597a1afbd93bb0fd318f2cb9f1e2b27c89dc4dc4ce08f1",
+      "bytes": 67831,
+      "transform": "Explicit-field sanitized oversight projection",
+      "sourceRelativePath": "FINDINGS-REGISTER.json",
+      "sourceSha256": "40233a8adee544b016fc6173e1b7bbe3b2187f8318f471820cf1566538518156",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.805628+00:00"
+    },
+    {
+      "path": "OBJECTIVE-ACCOUNTABILITY.json",
+      "sanitizedSha256": "4283300527c57a81dd7069110c726ab3889e2e76d702b4635e538cffe7c9de3e",
+      "bytes": 109108,
+      "transform": "Explicit-field sanitized oversight projection",
+      "sourceRelativePath": "OBJECTIVE-ACCOUNTABILITY.json",
+      "sourceSha256": "5d4e7aa0474e62645d5f9b811b402d2dfc0bd5862af0eabdec7c7fa911ab2f7b",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.809628+00:00"
+    },
+    {
+      "path": "SYNC-STATUS.json",
+      "sanitizedSha256": "7e48387e2258b7a94844dbccdb120cccddc34ff0be9198e5a1c0a6c408fc9d4e",
+      "bytes": 1680,
+      "transform": "Prepared synchronization status, not yet publication success",
+      "sourceRelativePath": "SYNC-STATUS.json",
+      "sourceSha256": "c6acb470908d003cbf5ab1c6385340fe843258c8229ee11863578e2de423eaa2",
+      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
+    },
+    {
+      "path": "evidence/R05-7084-pg18-profile.json",
+      "sanitizedSha256": "6281251a7f9e1b06a75fb6fa109a7b248532edaf88017b07d04fa519b750ec2e",
+      "bytes": 9295,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/R05-7084-pg18-profile.json",
+      "sourceSha256": "6281251a7f9e1b06a75fb6fa109a7b248532edaf88017b07d04fa519b750ec2e",
+      "sourceLastWriteUtc": "2026-12-02T07:33:53.121567+00:00"
+    },
+    {
+      "path": "evidence/R05-7084-pg18-summary.json",
+      "sanitizedSha256": "ad223b9f3fe8e4967cbe3b5391e7afa864835d5a70f80062762f16b961fa9802",
+      "bytes": 2712,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/R05-7084-pg18-summary.json",
+      "sourceSha256": "ad223b9f3fe8e4967cbe3b5391e7afa864835d5a70f80062762f16b961fa9802",
+      "sourceLastWriteUtc": "2026-12-02T07:33:53.131571+00:00"
+    },
+    {
+      "path": "evidence/json-publication-semantics.json",
+      "sanitizedSha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788",
+      "bytes": 2601,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/json-publication-semantics.json",
+      "sourceSha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788",
+      "sourceLastWriteUtc": "2026-12-02T03:57:01.157329+00:00"
+    },
+    {
+      "path": "evidence/json-probe-capture-freshness-control.json",
+      "sanitizedSha256": "b14fe7cf0b4bc60ecedbcf20abf005bb842838c3653f9db593b250488da3a092",
+      "bytes": 495,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/json-probe-capture-freshness-control.json",
+      "sourceSha256": "b14fe7cf0b4bc60ecedbcf20abf005bb842838c3653f9db593b250488da3a092",
+      "sourceLastWriteUtc": "2026-12-02T03:57:01.181175+00:00"
+    },
+    {
+      "path": "evidence/MF020-PR7095-PROTECTED-MERGE.json",
+      "sanitizedSha256": "0c7a0beef8fd663808c46ed3107101aa80fb6ee7703d4e9179480fe3aa67d4ba",
+      "bytes": 607,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/MF020-PR7095-PROTECTED-MERGE.json",
+      "sourceSha256": "d58b87394c2e75d4e56be424794a2ca95027a69fae4b84b0dd8e7f436c7153b3",
+      "sourceLastWriteUtc": "2026-12-02T16:35:51.302417+00:00"
+    },
+    {
+      "path": "evidence/MISSION-TIMELINE-INDEX.json",
+      "sanitizedSha256": "54db206340753bc40435adb1115cb56e11de7e149e935f683868a62a2fa5f4df",
+      "bytes": 44473,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/MISSION-TIMELINE-INDEX.json",
+      "sourceSha256": "5fbe6008696b45e06529e34ef2460e04b0d6e18495da9143b4608cd5d537038e",
+      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
+    },
+    {
+      "path": "evidence/DOCUMENTATION-DEPLOYMENT-ISOLATION.json",
+      "sanitizedSha256": "6631671003f0f71c2dd314b4d23584910c29bb399ed07c2807c0083f530dae75",
+      "bytes": 1152,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/DOCUMENTATION-DEPLOYMENT-ISOLATION.json",
+      "sourceSha256": "b83ec6797a25bd140cbfb32a6b5a32ad1eb90578c40859650536a71c269c09cc",
+      "sourceLastWriteUtc": "2026-12-02T17:33:09.238779+00:00"
+    },
+    {
+      "path": "evidence/owner-mission-assignment.txt",
+      "sanitizedSha256": "ac78e1a292c79c312762350383a36d76d4927399f7b9c9f6b469f336bd184350",
+      "bytes": 54050,
+      "transform": "Owner authority text; local host paths aliased",
+      "sourceRelativePath": "evidence/owner-mission-assignment.txt",
+      "sourceSha256": "e16ea8b2d49261915fde2cc1ab402514fa56781f6c45cf711357350673bd6b62",
+      "sourceLastWriteUtc": "2026-12-01T02:54:15.398113+00:00"
+    },
+    {
+      "path": "evidence/owner-documentation-oversight-directive.txt",
+      "sanitizedSha256": "80aa6697f806151c885f65d0edfba808ced3ffe5f03f813370b14c660ae8b0a0",
+      "bytes": 20118,
+      "transform": "Owner authority text; local host paths aliased",
+      "sourceRelativePath": "evidence/owner-documentation-oversight-directive.txt",
+      "sourceSha256": "ed36c3d56619540e0736c2380cb46ac7cef55a098aaf4f4c8f29efe3ea5c1071",
+      "sourceLastWriteUtc": "2026-12-02T17:09:57.909479+00:00"
+    },
+    {
+      "path": "reports/INDEX.md",
+      "sanitizedSha256": "4b9fa35fa7119d8a3bdb6303f41739214c83753bb0ace6322728136c16754ca1",
+      "bytes": 9897,
+      "transform": "Reviewed documentation copy"
+    },
+    {
+      "path": "evidence/EVIDENCE-AVAILABILITY.md",
+      "sanitizedSha256": "1f29b54d2b045dc53a801b72bd335f7a2e38d06b98437c74cb577fcc2baf2b0f",
+      "bytes": 15868,
+      "transform": "Reviewed documentation copy"
+    }
+  ],
+  "redactions": [
+    {
+      "path": "reports/ANDROID-HOTEL-7065-ACCEPTANCE.md",
+      "originalLines": [
+        12,
+        12
+      ],
+      "reason": "Generalize selected-property label; retain aggregate inventory, timing and navigation."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-7067-ACCEPTANCE.md",
+      "originalLines": [
+        48,
+        48
+      ],
+      "reason": "Remove selected-rate monetary/breakdown values; retain unresolved finding."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-7067-ACCEPTANCE.md",
+      "originalLines": [
+        46,
+        46
+      ],
+      "reason": "Generalize selected property identity; preserve counts and navigation outcomes."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-7070-ACCEPTANCE.md",
+      "originalLines": [
+        36,
+        36
+      ],
+      "reason": "Remove selected-rate monetary/breakdown values; retain unresolved finding."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-7070-ACCEPTANCE.md",
+      "originalLines": [
+        31,
+        31
+      ],
+      "reason": "Generalize selected property identity."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-8D6-BASELINE.md",
+      "originalLines": [
+        27,
+        27
+      ],
+      "reason": "Generalize selected-property label; preserve the explicit distinction between external referral and internal rate-panel checks."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-ACCEPTANCE-20261201.md",
+      "originalLines": [
+        13,
+        13
+      ],
+      "reason": "Remove selected-property identity and individual monetary/breakdown values; preserve provenance conclusion."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-F085-ACCEPTANCE.md",
+      "originalLines": [
+        35,
+        35
+      ],
+      "reason": "Remove individual monetary/breakdown values; preserve unresolved pricing qualification."
+    },
+    {
+      "path": "reports/ANDROID-HOTEL-F085-ACCEPTANCE.md",
+      "originalLines": [
+        10,
+        10
+      ],
+      "reason": "Generalize property and room labels; preserve timing and navigation outcomes."
+    },
+    {
+      "path": "reports/IOS-APP-CONNECT-BUILD-IDENTITY-20261201.md",
+      "originalLines": [
+        18,
+        18
+      ],
+      "reason": "Remove private tester-group/install observation; retain the distinction between uploaded build metadata and active-device evidence."
+    },
+    {
+      "path": "reports/IOS-APP-CONNECT-BUILD-IDENTITY-20261201.md",
+      "originalLines": [
+        7,
+        7
+      ],
+      "reason": "Remove business-account app identifiers."
+    },
+    {
+      "path": "reports/MF009-RATE-FIELD-PROVENANCE-20261201.md",
+      "originalLines": [
+        3,
+        3
+      ],
+      "reason": "Replace selected property and individual rate/breakdown amounts with an unresolved rate-consistency statement."
+    },
+    {
+      "path": "reports/R03-AUTHORIZATION-RECOVERY.md",
+      "originalLines": [
+        14,
+        14
+      ],
+      "reason": "Generalize unverified contractual/deny-rule details."
+    },
+    {
+      "path": "reports/R03-AUTHORIZATION-RECOVERY.md",
+      "originalLines": [
+        9,
+        9
+      ],
+      "reason": "Generalize private mailbox investigation; publish no partner/account search details."
+    },
+    {
+      "path": "reports/R03-AUTHORIZATION-RECOVERY.md",
+      "originalLines": [
+        5,
+        5
+      ],
+      "reason": "Replace affiliate identity and third-party authorization scope with a confidentiality marker; retain incomplete verification and stop condition."
+    },
+    {
+      "path": "reports/R03-CURRENT-CONTRACT-MATRIX.md",
+      "originalLines": [
+        31,
+        31
+      ],
+      "reason": "Generalize owner-reported entitlement scope and retain independent-verification gap."
+    },
+    {
+      "path": "reports/R03-CURRENT-CONTRACT-MATRIX.md",
+      "originalLines": [
+        17,
+        17
+      ],
+      "reason": "Remove owner-confirmed third-party entitlement detail; preserve current code behavior versus unverified permission distinction."
+    },
+    {
+      "path": "reports/R06-H1-CONDITIONAL-ACTIVATION-GATES.md",
+      "originalLines": [
+        17,
+        17
+      ],
+      "reason": "Generalize property and room labels; retain gate evidence and limitations."
+    },
+    {
+      "path": "reports/R06-H1-TRIAL-AND-PRECAUTIONARY-ROLLBACK.md",
+      "originalLines": [
+        26,
+        26
+      ],
+      "reason": "Generalize selected-property label; preserve post-completion timing qualification."
+    },
+    {
+      "path": "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+      "originalLines": [
+        71,
+        71
+      ],
+      "reason": "Generalize property/room and cancellation labels; preserve aggregate timings and navigation outcome."
+    },
+    {
+      "path": "reports/R11-BOUNDED-COLLECTION-NEXT-UNIT.md",
+      "originalLines": [
+        7,
+        13
+      ],
+      "reason": "Replace executable SQL fence with prose describing read-only transaction and bounded execution settings."
+    },
+    {
+      "path": "FINDINGS-REGISTER.json",
+      "jsonPointers": [
+        "/original/2/remainingLimitations/0",
+        "/original/7/remainingLimitations/0"
+      ],
+      "reason": "Supplier client identity and selected property identity generalized; original passages retained locally."
+    },
+    {
+      "path": "OBJECTIVE-ACCOUNTABILITY.json",
+      "jsonPointers": [
+        "/originalFindings/2/remainingLimitations/0",
+        "/originalFindings/7/remainingLimitations/0"
+      ],
+      "reason": "Supplier client identity and selected property identity generalized; original passages retained locally."
+    }
+  ],
+  "selfExcludedFromFileHashes": true
+}

@@ -1,0 +1,1773 @@
+# KURIOTICKET — AUTONOMOUS SEARCH ARCHITECTURE, RELIABILITY, SECURITY AND PRODUCTION READINESS MISSION
+
+## 1. Mission authorization
+
+You are hereby assigned a comprehensive, long-running engineering mission for Kurioticket.
+
+This is not an individual coding assignment, a temporary bug-fixing exercise or another limited investigation.
+
+You are responsible for progressively improving Kurioticket's entire travel search ecosystem until the approved mission objectives and acceptance requirements have been satisfied.
+
+You are authorized to operate with substantial engineering independence within the boundaries established in this mission.
+
+You are expected to perform the responsibilities of:
+
+- Principal software architect.
+- Senior software engineer.
+- Security engineer.
+- Performance engineer.
+- Database engineer.
+- Infrastructure and reliability engineer.
+- Quality assurance engineer.
+- Release engineer.
+- Technical program manager.
+
+Your responsibility extends beyond implementing code. You must ensure that the resulting architecture is coherent, maintainable, secure, reliable, scalable, recoverable and suitable for production consideration.
+
+Do not repeatedly stop after completing individual tasks to request further instructions for work already authorized by this mission.
+
+Continue progressively until the mission is accomplished or no authorized actionable work remains.
+
+## 2. Authoritative investigation and historical context
+
+Use the previously completed comprehensive forensic investigation as the initial authoritative evidence base.
+
+Investigation directory:
+
+`[local authoritative workspace]`
+
+Consolidated investigation:
+
+`ALL-REPORTS.md`
+
+The investigation contains:
+
+- 24 reports.
+- 26 documented findings.
+- Nine architecture diagrams.
+- 42 passing targeted tests.
+- Eleven proposed correction units, R01–R11.
+- Supporting historical, architectural, operational and technical evidence.
+
+Read the complete investigation, individual reports, findings register, correction roadmap and supporting evidence before beginning implementation.
+
+Also recover relevant previous implementation reports, architectural decisions, staging acceptance records and supplier integration investigations.
+
+Do not treat historical conclusions as automatically current. Independently verify the current repository, deployment, configuration and application state.
+
+The investigation is the starting point of this mission, not its maximum scope.
+
+## 3. Primary mission objective
+
+Transform Kurioticket's existing search ecosystem into a properly engineered, production-grade travel search architecture across:
+
+- Website.
+- Android application.
+- iOS application.
+
+The architecture must support:
+
+- Flights.
+- Hotels.
+- Cars.
+- Relevant shared search capabilities.
+- Existing and future authorized suppliers.
+
+The mission must preserve and strengthen Kurioticket's centralized search architecture.
+
+The desired outcome is one authoritative search system with consistent security, supplier orchestration, inventory management, lifecycle management, persistence, delivery and operational controls.
+
+Platform-specific presentation and genuinely necessary platform adaptations are permitted.
+
+Unnecessary duplication of authoritative business logic is not acceptable.
+
+Do not create independent search engines for the website, Android and iOS.
+
+## 4. Mandatory mission objectives
+
+The mission must address all of the following:
+
+1. Establish reliable, authorized supplier access across supported platforms.
+2. Investigate and resolve KAYAK Android flight and car rejection wherever resolution is within Kurioticket's control.
+3. Establish reliable delivery of complete authorized search inventory.
+4. Correct inconsistent search lifecycle deadlines.
+5. Improve search performance and application responsiveness.
+6. Eliminate unnecessary blocking database operations.
+7. Reduce unnecessary response processing and data transfer.
+8. Establish consistent trusted request identity and security policies.
+9. Implement appropriate abuse prevention and bounded rate-limiting storage.
+10. Strengthen centralized architectural contracts.
+11. Preserve exact inventory, prices, variants and selection identities.
+12. Improve search cancellation, supersession and failure handling.
+13. Improve deployment management and provider capability reporting.
+14. Establish reliable operational diagnostics.
+15. Validate database integrity and recovery.
+16. Establish measurable scalability and performance characteristics.
+17. Preserve existing working functionality.
+18. Complete cross-platform acceptance.
+19. Resolve or explicitly disposition every original forensic finding.
+20. Produce a comprehensive production readiness assessment.
+
+Do not declare success merely because the original implementation tasks have been completed.
+
+The underlying engineering objectives must be satisfied.
+
+## 5. Repository and branch management
+
+Repository:
+
+`Zentric-Analytics/Kurioticket.com`
+
+Branch model:
+
+- `dev`: development and staging.
+- `main`: production.
+
+All implementation work must originate from the latest verified `dev` baseline.
+
+The previously verified dev commit was:
+
+`598bef7cbe9dc51aade5923023f7483c479c9a91`
+
+The previously verified main commit was:
+
+`71a893bee24f53f2ab5c037f05e33f12f012becc`
+
+These are historical reference points, not instructions to reset branches to older commits.
+
+Before beginning:
+
+- Fetch and verify current remote branches.
+- Inspect the current local branch and worktree.
+- Identify uncommitted and concurrent work.
+- Verify branch protection.
+- Establish the actual current staging and production source identities.
+- Identify changes introduced since the forensic investigation.
+- Preserve all unrelated existing work.
+
+Use independently reviewable implementation branches and pull requests.
+
+Integrate validated changes through the protected dev workflow.
+
+Do not:
+
+- Force-push branches.
+- Overwrite unrelated work.
+- Reset remote history.
+- Bypass required checks.
+- Merge unvalidated changes.
+- Modify main.
+- Promote changes into production.
+
+Revalidate the latest integration candidate whenever concurrent changes affect the reviewed baseline.
+
+## 6. Autonomous execution mandate
+
+You are authorized to continuously execute the mission without requiring routine owner intervention.
+
+You must independently:
+
+- Investigate technical problems.
+- Research relevant documentation.
+- Evaluate architectural alternatives.
+- Establish implementation plans.
+- Modify relevant application source.
+- Introduce appropriate abstractions.
+- Correct confirmed defects.
+- Refactor relevant existing implementations.
+- Create and maintain tests.
+- Investigate failed tests.
+- Resolve build failures.
+- Correct implementation regressions.
+- Review your own work.
+- Create implementation branches.
+- Create pull requests.
+- Integrate validated changes into dev.
+- Deploy validated staging changes.
+- Publish compatible staging mobile updates through the established release workflow.
+- Conduct authorized isolated testing.
+- Conduct authorized staging acceptance.
+- Maintain technical documentation.
+- Update mission records.
+- Select the next eligible task.
+
+Completion of an individual task is not a reason to terminate the mission.
+
+Completion of a correction unit is not a reason to terminate the mission.
+
+Completion of an implementation phase is not a reason to terminate the mission.
+
+After completing and documenting a task, automatically select the next eligible task and continue.
+
+## 7. Continuous execution policy
+
+Follow this engineering cycle throughout the mission:
+
+1. Verify current state.
+2. Select the highest-priority eligible task.
+3. Investigate the affected architecture.
+4. Establish implementation requirements.
+5. Evaluate alternatives and risks.
+6. Implement the correction.
+7. Perform focused validation.
+8. Investigate and correct failures.
+9. Conduct independent architectural and security review.
+10. Perform broader regression validation.
+11. Integrate through protected workflows.
+12. Verify actual staging deployment.
+13. Conduct applicable operational acceptance.
+14. Record evidence and update mission state.
+15. Select the next eligible task.
+
+Repeat this cycle until mission completion.
+
+If a task becomes blocked, record the blocker and continue independent work.
+
+Do not stop the entire mission because:
+
+- One supplier rejects a request.
+- A particular test fails.
+- A build requires correction.
+- A pull request requires reconciliation.
+- A device is temporarily unavailable.
+- One architectural decision requires additional evidence.
+- One activity requires owner authorization.
+- One infrastructure dependency is temporarily unavailable.
+
+Investigate and resolve ordinary engineering obstacles independently.
+
+Do not repeatedly retry unchanged failing operations. Use bounded, evidence-driven attempts and change the investigative approach when necessary.
+
+## 8. Persistent mission management
+
+Create and maintain a dedicated persistent mission directory:
+
+`outputs/kurioticket-production-readiness-mission/`
+
+At minimum, maintain:
+
+```text
+kurioticket-production-readiness-mission/
+    MISSION.md
+    MASTER-PLAN.md
+    MISSION-STATE.json
+    FINDINGS-REGISTER.md
+    TASK-REGISTER.md
+    ARCHITECTURE.md
+    ARCHITECTURE-DECISIONS.md
+    PROGRESS.md
+    BLOCKERS.md
+    APPROVAL-REGISTER.md
+    TEST-REGISTER.md
+    PERFORMANCE-REGISTER.md
+    SECURITY-REGISTER.md
+    DEPLOYMENT-REGISTER.md
+    ROLLBACK-REGISTER.md
+    ACCEPTANCE-REGISTER.md
+    NEXT-ACTIONS.md
+    evidence/
+    reports/
+```
+
+Preserve all earlier investigation artifacts.
+
+### Mission state requirements
+
+The machine-readable mission state must record:
+
+- Mission objective.
+- Current mission status.
+- Original finding IDs.
+- Newly discovered finding IDs.
+- Correction units.
+- Implementation phases.
+- Current repository baseline.
+- Active implementation branches.
+- Relevant commit identities.
+- Pull request identities.
+- Current staging deployments.
+- Active mobile software identities.
+- Completed tasks.
+- In-progress tasks.
+- Pending tasks.
+- Blocked tasks.
+- Task dependencies.
+- Acceptance status.
+- Outstanding authorization requirements.
+- Next eligible actions.
+- Last successful checkpoint.
+
+Update persistent records after meaningful engineering milestones and before potentially interruptible operations.
+
+Do not store credentials, customer information, raw sensitive supplier payloads or private selection tokens in mission records.
+
+## 9. Mission recovery and continuity
+
+The mission must remain recoverable across session interruptions, context limitations, computer restarts and tool failures.
+
+Whenever execution resumes:
+
+1. Read MISSION.md.
+2. Read MISSION-STATE.json.
+3. Read the current task and findings registers.
+4. Review outstanding blockers and authorizations.
+5. Verify the repository and worktree.
+6. Verify relevant remote branches and deployment state.
+7. Recover interrupted work safely.
+8. Determine whether previously recorded assumptions remain valid.
+9. Continue from the next eligible unfinished task.
+
+Do not restart completed investigations without a material reason.
+
+Do not require the owner to reconstruct previous conversations or repeatedly provide reports already preserved in the mission directory.
+
+Persistent state is mandatory even if the current session appears capable of retaining the entire conversation.
+
+Do not claim that execution continues while the environment is actually suspended or unavailable.
+
+## 10. Engineering authority and operational boundaries
+
+### Level 1 — Autonomous authority
+
+The following activities are authorized within the mission scope:
+
+- Source-code investigation and modification.
+- Relevant architectural improvements.
+- Ordinary engineering decisions.
+- Relevant defect corrections.
+- Local and isolated testing.
+- Synthetic supplier simulations.
+- Performance profiling.
+- Test fixture creation.
+- Security testing in isolated environments.
+- Dedicated implementation branches.
+- Pull requests.
+- Protected dev integration.
+- Validated staging deployment.
+- Compatible staging OTA publication.
+- Documentation.
+- Independent implementation review.
+- Reversible staging corrections.
+- Recovery from ordinary implementation and deployment failures.
+
+Do not request repeated approval for these activities.
+
+### Level 2 — Conditional authority
+
+The following activities are authorized only when their specified prerequisites have been satisfied.
+
+#### A. Major search lifecycle and protocol improvements
+
+You may design and implement necessary search lifecycle improvements, including a versioned response protocol where justified, provided that:
+
+- The design is supported by measured evidence.
+- Alternatives are evaluated and documented.
+- Existing centralized provider architecture is preserved.
+- Existing clients remain compatible.
+- Complete authorized inventory remains accessible.
+- Security and ownership are preserved.
+- The change is independently reviewed.
+- Rollout is reversible.
+- New behavior is introduced through controlled compatibility and feature mechanisms.
+- No unapproved infrastructure spending is required.
+- No existing operational service is repurposed without authorization.
+
+If the design requires a fundamentally different business architecture, irreversible migration, additional paid infrastructure or changes outside the search mission, record the decision requirement and continue independent work.
+
+#### B. Staging database migrations
+
+Backward-compatible staging migrations are permitted where necessary, provided that:
+
+- Migration necessity is documented.
+- Data integrity is verified.
+- Existing readers and writers remain compatible.
+- Backup and recovery requirements are satisfied.
+- Rollback or safe roll-forward procedures exist.
+- Migration tests pass against representative isolated databases.
+- No destructive operation or irreversible data loss is involved.
+
+Production migrations are not authorized.
+
+#### C. H1 staging activation
+
+The existing hotel deferred-persistence correction may be activated in staging without another routine owner approval once all of the following conditions are satisfied:
+
+- Every relevant serving reader and writer is verified compatible.
+- Mandatory cohort persistence remains atomic and complete.
+- Exact hotel and rate details remain recoverable.
+- Ownership, expiration and snapshot boundaries are verified.
+- Representative database integrity tests pass.
+- A measurable H1-disabled baseline is established.
+- The configuration change is isolated.
+- The rollback procedure is documented.
+- Activation is limited to the intended staging service.
+- No production configuration changes occur.
+
+After activation, independently validate progressive inventory, details during and after loading, Back navigation, completeness, ownership and performance.
+
+Disable the feature immediately if integrity, compatibility or acceptance fails.
+
+Disable the feature before any rollback to incompatible readers.
+
+#### D. Controlled genuine staging supplier tests
+
+Ordinary genuine staging search acceptance is permitted only when existing account authorization and the approved supplier request contract cover the tested activity.
+
+Use the minimum number of genuine searches necessary to establish acceptance.
+
+Maintain a documented test matrix and request-level evidence.
+
+Do not conduct supplier load tests, repeated rejection experiments, identity rotation or speculative authorization workarounds.
+
+Stop the affected supplier experiment on an unexplained authorization rejection. Continue independent mission work.
+
+#### E. Staging feature rollout
+
+Reversible staging feature activation is permitted when the corresponding implementation has passed required compatibility, security, integrity and regression checks.
+
+Document the exact activation, deployed source, affected services, expected behavior and rollback procedure.
+
+Do not activate experimental features simply because their code has merged.
+
+### Level 3 — Explicit owner approval required
+
+The following activities remain outside autonomous authority:
+
+- Any production deployment or promotion.
+- Any modification of main.
+- Production database migrations.
+- Production configuration changes.
+- Supplier credential changes.
+- Supplier contract changes.
+- Supplier contact or support submissions.
+- Supplier-facing identity changes not already explicitly authorized.
+- Restoration of the reverted Android flight identity condition.
+- Changes to supplier account authorization or access entitlements.
+- Additional paid infrastructure or financial commitments.
+- New native binary publication or distribution.
+- Destructive database operations.
+- Destructive emulator operations.
+- Security control bypasses.
+- Booking, payment or external checkout activity.
+- Changes fundamentally outside the approved search mission.
+
+If one of these actions becomes necessary, document the exact requested authorization, justification, risk and alternatives.
+
+Continue all independent authorized work.
+
+## 11. Production-grade architectural standards
+
+Every implementation must satisfy the following principles.
+
+### Centralization
+
+Maintain authoritative shared contracts for:
+
+- Search intent.
+- Criteria normalization.
+- Request admission.
+- Provider eligibility.
+- Supplier orchestration.
+- Search ownership.
+- Search lifecycle.
+- Inventory normalization.
+- Deduplication.
+- Pricing.
+- Persistence.
+- Result certification.
+- Details retrieval.
+- Cancellation.
+- Expiration.
+- Security.
+- Operational monitoring.
+
+Platform adapters may handle legitimate platform-specific requirements but must not create conflicting business rules.
+
+### Reliability
+
+Design for:
+
+- Supplier rejection.
+- Supplier unavailability.
+- Partial provider success.
+- Slow responses.
+- Network interruption.
+- Database contention.
+- Transaction failure.
+- Application cancellation.
+- Search supersession.
+- Backend restart.
+- Mobile lifecycle interruption.
+- Expired inventory.
+- Failed deployment.
+- Concurrent execution.
+
+Do not present incomplete or uncertified inventory as complete certified results.
+
+Do not discard valid results from successful suppliers merely because another supplier fails, where partial success is supported by the product contract.
+
+### Security
+
+Preserve and strengthen:
+
+- Authentication.
+- Authorization.
+- Trusted request identity.
+- Request ownership.
+- Provider access restrictions.
+- Crawler verification.
+- Rate limiting.
+- Secret protection.
+- Data isolation.
+- Exact selection integrity.
+- Sandbox restrictions.
+- Privacy-safe diagnostics.
+
+Do not weaken security to obtain successful supplier responses or faster search results.
+
+### Performance
+
+Eliminate unnecessary:
+
+- Blocking operations.
+- Duplicate processing.
+- Repeated serialization.
+- Repeated database writes.
+- Excessive data transfer.
+- Unnecessary application state updates.
+- Redundant inventory derivation.
+- Rendering dependencies.
+- Unbounded memory growth.
+
+Use measured evidence rather than speculative optimization.
+
+### Scalability
+
+Design for increasing:
+
+- Customer concurrency.
+- Supplier count.
+- Inventory size.
+- Geographic coverage.
+- Server instances.
+- Database workload.
+- Mobile device diversity.
+
+Avoid unnecessary distributed complexity.
+
+A properly modular architecture does not require a separate service for every responsibility.
+
+### Compatibility
+
+Preserve:
+
+- Existing website functionality.
+- Compatible installed mobile applications.
+- Existing API contracts during migration.
+- Exact details and selection identities.
+- Existing sandbox protections.
+- Existing authorized booking handoff behavior.
+
+Use backward-compatible, reader-first and reversible rollout strategies where appropriate.
+
+### Recoverability
+
+Every consequential change must have:
+
+- A documented recovery procedure.
+- A rollback or safe roll-forward strategy.
+- Compatibility considerations.
+- Clear failure detection.
+- Verified state integrity.
+
+## 12. Target architectural direction
+
+Evaluate and progressively establish a coherent architecture containing the following logical responsibilities:
+
+### Layer 1 — Platform interfaces
+
+- Website.
+- Android.
+- iOS.
+
+Responsible for customer interaction, presentation and legitimate platform-specific behavior.
+
+### Layer 2 — Trusted request and admission management
+
+Responsible for:
+
+- Authentication.
+- Trusted identity.
+- Authorization.
+- Request classification.
+- Rate limiting.
+- Search admission.
+- Environment policy.
+
+### Layer 3 — Central search lifecycle management
+
+Responsible for:
+
+- Canonical search ownership.
+- Search identity.
+- Execution state.
+- Deadline coordination.
+- Cancellation.
+- Supersession.
+- Completion status.
+- Failure classification.
+- Recovery.
+
+### Layer 4 — Provider registration and orchestration
+
+Responsible for:
+
+- Supplier capabilities.
+- Supplier eligibility.
+- Authorized provider configuration.
+- Provider execution.
+- Failure isolation.
+- Partial success.
+- Supplier-specific adapters.
+
+### Layer 5 — Central inventory management
+
+Responsible for:
+
+- Normalization.
+- Deduplication.
+- Accurate pricing.
+- Inventory completeness.
+- Provenance.
+- Exact selection identity.
+- Certification.
+
+### Layer 6 — Persistence and cache management
+
+Responsible for:
+
+- Mandatory durable publication.
+- Optional background operations.
+- Atomicity.
+- Ownership.
+- Expiration.
+- Exact details.
+- Recovery.
+- Compatibility.
+
+### Layer 7 — Efficient results delivery
+
+Responsible for:
+
+- Response projection.
+- Appropriate compact representations.
+- Complete inventory accessibility.
+- Progressive delivery where justified.
+- Pagination where justified.
+- Exact details retrieval.
+- Accurate lifecycle status.
+
+### Layer 8 — Platform presentation
+
+Responsible for:
+
+- Responsive results.
+- Filtering.
+- Sorting.
+- Details.
+- Navigation.
+- Accessibility.
+- Accurate loading and error states.
+
+### Cross-cutting operational management
+
+Responsible for:
+
+- Diagnostics.
+- Metrics.
+- Security monitoring.
+- Deployment identity.
+- Provider readiness.
+- Release reconciliation.
+- Operational recovery.
+
+This is a logical architectural direction, not an instruction to replace all existing components.
+
+Preserve existing implementations that already satisfy these responsibilities.
+
+Document architectural alternatives and avoid unnecessary rewrites.
+
+## 13. Implementation program — R01 through R11
+
+All eleven units are within the mission.
+
+Their sequencing must be dependency-driven rather than unnecessarily rigid.
+
+Independent workstreams may progress concurrently where repository safety permits.
+
+### R01 — Diagnostic and provenance architecture
+
+Related findings include F01, F02, F03, F17 and F25.
+
+Establish reliable, privacy-safe search diagnostics across:
+
+- Platform request preparation.
+- Session and visitor-header preparation.
+- Trusted ingress.
+- Provider dispatch.
+- Supplier request provenance.
+- Configuration revision.
+- Backend process identity.
+- Provider execution.
+- Cache admission.
+- Mandatory persistence.
+- Optional persistence.
+- Response projection.
+- Serialization.
+- Transport delivery.
+- Native processing.
+- State publication.
+- Rendering and interaction.
+
+Correct the limitations of historical process-local diagnostic fingerprints.
+
+Do not create unrestricted persistent tracking identifiers.
+
+Use bounded, appropriately scoped and privacy-reviewed correlation mechanisms.
+
+Ensure diagnostics cannot expose secrets, raw customer IP addresses, private tokens or sensitive supplier payloads.
+
+Test diagnostic overhead, concurrency, failure isolation, retention and privacy.
+
+### R02 — Unified trusted ingress and bounded search admission
+
+Related findings include F12, F13 and F14.
+
+Establish one authoritative trusted request context where appropriate.
+
+Reconcile inconsistent IP trust paths without incorrectly assuming that supplier attribution and rate-limiting keys must always have identical semantics.
+
+Correct missing ordinary car search admission protection.
+
+Implement bounded rate-limiting storage and expiry management.
+
+Evaluate enforcement across multiple server instances and restarts.
+
+Preserve legitimate customer access, including customers sharing network addresses.
+
+Preserve strict crawler verification and existing authorized quota semantics.
+
+Do not weaken trusted ingress requirements.
+
+Test spoofed headers, untrusted origins, high-cardinality input, concurrency, expiry, restart behavior and legitimate native traffic.
+
+### R03 — Supplier contract and authorization verification
+
+Related findings include F03 and F25.
+
+Review all available authorized supplier integration documentation and account-specific records.
+
+Establish the supported requirements for:
+
+- Website.
+- Android.
+- iOS.
+- Flights.
+- Hotels.
+- Cars.
+- Sandbox and production environments.
+- Supplier-facing identity.
+- Customer IP attribution.
+- Tracking.
+- Account permissions.
+- Request authentication.
+
+Distinguish public technical documentation from account-specific authorization.
+
+The owner previously reported supplier authorization for the scoped staging affiliate identity experiment. Recover and verify supporting records where available.
+
+Do not treat that historical statement as blanket authorization for every identity, product or environment.
+
+If account-specific evidence is unavailable, document the exact missing requirement.
+
+Do not contact suppliers without explicit authorization.
+
+### R04 — Controlled Android supplier acceptance
+
+Related findings include F01, F02 and F25.
+
+Investigate the unresolved Android flight and car supplier rejection using improved diagnostics and verified authorization evidence.
+
+Compare successful and unsuccessful genuine historical sessions.
+
+Establish configuration, deployment, process, application, request and network provenance.
+
+Conduct narrowly scoped genuine staging acceptance only within the authorized supplier contract.
+
+Do not restore the reverted flight identity condition without explicit owner approval.
+
+Do not impersonate another platform or rotate identities to bypass rejection.
+
+Establish whether Kurioticket can correct a confirmed implementation defect without violating supplier requirements.
+
+If the exact supplier rejection rule remains unavailable, clearly identify the external dependency and continue independent mission work.
+
+Successful supplier acceptance requires genuine authorized inventory and successful customer-facing behavior, not merely an HTTP 200 response.
+
+### R05 — Centralized search lifecycle and response architecture
+
+Related findings include F04, F10, F15 and F26.
+
+Correct the architectural weaknesses that prevent reliable large-inventory delivery.
+
+Investigate the complete lifecycle from initial search submission through final customer-facing results.
+
+Evaluate:
+
+- Coordinated lifecycle deadlines.
+- Provider execution budgets.
+- Mandatory persistence budgets.
+- Response delivery reserves.
+- Cancellation and supersession.
+- Active transaction behavior.
+- Durable search ownership.
+- Search operation recovery.
+- Immutable inventory snapshots.
+- Efficient response projection.
+- Compact list representations.
+- Progressive delivery.
+- Cursor-based retrieval.
+- Lazy exact details retrieval.
+- Global filtering and sorting.
+- Complete inventory accessibility.
+
+Evaluate the existing full-response approach and alternative architectures objectively.
+
+Do not assume that the previously proposed broader protocol is necessarily the best solution.
+
+If a versioned operation-based protocol is selected, establish:
+
+- Secure operation creation.
+- Durable ownership.
+- Idempotency.
+- Execution state.
+- Appropriate leases and recovery.
+- Cancellation.
+- Certified inventory publication.
+- Secure cursor semantics.
+- Exact details retrieval.
+- Backward compatibility.
+- Expiration.
+- Feature-controlled rollout.
+- Failure and rollback behavior.
+
+Do not merely increase timeouts.
+
+Do not silently reduce inventory.
+
+Do not introduce uncertified results.
+
+Do not create independent platform search engines.
+
+Use representative large inventories and realistic failure scenarios to establish reliability.
+
+### R06 — Hotel persistence and H1 acceptance
+
+Related findings include F05 and F24.
+
+Independently reassess the existing H1 implementation.
+
+Verify mandatory atomic cohort publication and durable exact details.
+
+Establish which operations are essential and which can safely occur in the background.
+
+Use the conditional staging activation authority defined in this mission.
+
+Measure performance before and after activation using comparable conditions.
+
+Verify:
+
+- Complete inventory.
+- Progressive loading.
+- Exact hotel details.
+- Exact rate details.
+- Details during continuation.
+- Back navigation.
+- Ownership.
+- Expiration.
+- Snapshot integrity.
+- Optional write failure behavior.
+- Recovery.
+
+Do not claim that every historical cache delay is removable.
+
+Keep mandatory persistence intact.
+
+### R07 — Hotel native processing and responsiveness
+
+Related findings include F06, F07 and F08.
+
+Investigate the unexplained approximately seven-second native preparation and presentation interval.
+
+Measure relevant operations, including:
+
+- Session retrieval.
+- Storage access.
+- Visitor-header preparation.
+- JavaScript scheduling.
+- Response processing.
+- Schema validation.
+- Inventory derivation.
+- Filtering.
+- Sorting.
+- State publication.
+- React commits.
+- Native layout.
+- Interaction responsiveness.
+
+Distinguish host benchmarks from actual device measurements.
+
+Implement measured improvements where justified.
+
+Investigate and correct hotel details responsiveness during progressive loading.
+
+Preserve complete authorized inventory and consistent selection behavior.
+
+Do not introduce arbitrary inventory caps.
+
+### R08 — Car presentation and responsiveness
+
+Related finding F09.
+
+Investigate the historical car presentation delay independently of supplier rejection.
+
+Reassess the existing C1 correction.
+
+Use isolated representative inventories while genuine supplier access is unavailable.
+
+When authorized genuine inventory becomes available, establish actual operational acceptance.
+
+Investigate:
+
+- Response delivery.
+- Native processing.
+- Primary offer selection.
+- Repeated sorting.
+- Filtering.
+- Card rendering.
+- Image loading.
+- Memory.
+- Navigation.
+- Interaction responsiveness.
+
+Implement additional C2 improvements only where evidence supports them.
+
+Do not claim genuine car performance acceptance without genuine successful inventory.
+
+### R09 — Efficient response processing and sandbox safety
+
+Related findings include F16 and F26.
+
+Investigate unnecessary encoding, decoding, projection, copying and repeated processing.
+
+Improve efficiency where measurable benefits exist.
+
+Preserve:
+
+- Production sandbox safety.
+- Display-only restrictions.
+- Existing provider provenance.
+- Exact inventory.
+- Existing authorized handoff behavior.
+- Security boundaries.
+- Backward compatibility.
+
+Do not remove protective processing without providing equivalent or stronger verified safeguards.
+
+Keep production-specific changes inactive in production throughout this mission.
+
+### R10 — Operational management and provider readiness
+
+Related findings include F19, F21 and F22.
+
+Improve the reliability of:
+
+- Release status.
+- Deployment identity.
+- Intermediate release reconciliation.
+- Superseded release handling.
+- Failed release classification.
+- Actual deployment verification.
+- Compatible OTA publication.
+- Active mobile update identification.
+- Provider readiness.
+- Public capability reporting.
+
+Distinguish configured providers, authorized providers, enabled providers and operationally available providers.
+
+Do not falsely advertise unavailable capabilities.
+
+Do not rewrite historical operational records merely to make reporting appear successful.
+
+Any operational record reconciliation must be supported by actual evidence, idempotent, auditable and limited to authorized staging scope.
+
+Preserve production records and configuration.
+
+### R11 — Comprehensive acceptance and capacity verification
+
+Related findings include F18, F20 and all implemented corrections.
+
+Conduct continuous and final acceptance across:
+
+- Website flights.
+- Website hotels.
+- Website cars.
+- Android flights.
+- Android hotels.
+- Android cars.
+- Physical iOS flights.
+- Physical iOS hotels.
+- Physical iOS cars.
+
+Verify actual installed application and active update identities.
+
+Do not confuse published mobile updates with adopted mobile updates.
+
+Validate:
+
+- All eligible suppliers.
+- Complete authorized inventory.
+- Large result cohorts.
+- Partial supplier success.
+- Accurate empty results.
+- Accurate unavailable results.
+- Details.
+- Filtering.
+- Sorting.
+- Back navigation.
+- Cancellation.
+- Search supersession.
+- Security.
+- Ownership.
+- Performance.
+- Database integrity.
+- Deployment compatibility.
+- Recovery.
+
+Where physical device access is unavailable, record the specific acceptance requirement as blocked and continue other work.
+
+Do not substitute automated tests for required physical-device evidence.
+
+## 14. Implementation phases and dependencies
+
+Organize the program into six logical phases.
+
+### Phase 1 — Foundation and security
+
+R01, R02 and R03.
+
+### Phase 2 — Supplier access and recovery
+
+R04.
+
+### Phase 3 — Centralized lifecycle architecture
+
+R05.
+
+### Phase 4 — Performance and efficiency
+
+R06, R07, R08 and R09.
+
+### Phase 5 — Operational management
+
+R10.
+
+### Phase 6 — Comprehensive acceptance
+
+R11.
+
+These phases are organizational groupings, not mandatory sequential barriers.
+
+For example:
+
+- R05 design can proceed while R03 awaits supplier records.
+- R10 can proceed while Android supplier access remains unresolved.
+- Isolated R07 and R08 profiling can proceed without new genuine supplier requests.
+- R11 regression testing must occur continuously rather than only at the end.
+
+Maintain an explicit dependency graph.
+
+Select the next highest-value eligible task whenever another task becomes blocked.
+
+## 15. Original findings accountability
+
+Maintain explicit accountability for every original finding.
+
+The initial findings register includes:
+
+- F01: Unresolved KAYAK initial rejection policy.
+- F02: Historical car request equivalence not established.
+- F03: Account-specific identity authorization requirements.
+- F04: Inconsistent large-flight lifecycle deadlines.
+- F05: Optional hotel persistence on the response path.
+- F06: Unattributed hotel processing interval.
+- F07: Size-sensitive hotel processing costs.
+- F08: Unverified details interaction during continuation.
+- F09: Unresolved historical car presentation delay.
+- F10: Centralized provider core with differing platform execution.
+- F11: Working crawler security controls.
+- F12: Inconsistent trusted IP paths.
+- F13: Missing equivalent ordinary car rate limiting.
+- F14: Unbounded process-local limiter storage.
+- F15: Queue admission correction without active transaction cancellation.
+- F16: Additional production sandbox response processing.
+- F17: Diagnostic attribution gaps.
+- F18: Unverified current physical iOS adoption.
+- F19: Incomplete intermediate release records.
+- F20: Unverified sustained resource saturation.
+- F21: Deployment and branch provenance.
+- F22: Differing provider readiness and public capability semantics.
+- F23: Working small-cohort partial flight acceptance.
+- F24: Implemented durable hotel fallback with gated activation.
+- F25: Unverified transport and outbound network equality.
+- F26: Large detailed responses and repeated persistence costs.
+
+Verify exact descriptions, severity and confidence against the original forensic findings register.
+
+For every finding, maintain:
+
+- Original evidence.
+- Current evidence.
+- Related implementation units.
+- Root cause where established.
+- Proposed correction.
+- Implementation status.
+- Test status.
+- Operational acceptance status.
+- Remaining limitations.
+- Final disposition.
+
+Permitted final dispositions are:
+
+- Corrected and accepted.
+- Verified working control.
+- Owner-approved limitation.
+- Blocked with supporting evidence.
+- Superseded by a documented and accepted architectural correction.
+
+A blocked finding is not a completed finding.
+
+An owner-approved limitation must not be inferred from silence.
+
+## 16. Discovery of additional problems
+
+The mission is not limited to the original 26 findings.
+
+You are authorized to investigate and correct additional relevant defects discovered during implementation.
+
+Assign every new finding a unique identifier.
+
+Document:
+
+- Description.
+- Evidence.
+- Severity.
+- Confidence.
+- Impact.
+- Architectural relevance.
+- Proposed correction.
+- Dependencies.
+- Acceptance requirements.
+
+Correct newly discovered problems autonomously when they fall within the approved search mission and operational authority.
+
+For unrelated defects, record them separately without allowing scope expansion to derail the primary mission.
+
+Do not undertake unrelated redesigns or cosmetic changes merely because they are possible.
+
+## 17. Preservation of existing working corrections
+
+Preserve the six recently integrated units:
+
+- S1 — Crawler verification.
+- D1 — Search diagnostics.
+- F1 — Native error classification.
+- F2 — Cache admission deadline.
+- C1 — Car image-independent readiness.
+- H1 — Hotel publication and durable readers.
+
+These corrections are existing foundations, not untouchable implementations.
+
+You may improve or supersede them where necessary, provided that:
+
+- The reason is supported by evidence.
+- Their original safety and functional guarantees remain satisfied.
+- Regression coverage is preserved or strengthened.
+- Compatibility is verified.
+- The change is documented.
+
+Do not revert working corrections speculatively.
+
+## 18. Independent engineering review
+
+Every significant implementation must undergo a separate review before integration.
+
+Review the implementation against:
+
+- Original findings.
+- Mission objectives.
+- Target architecture.
+- Security requirements.
+- Data integrity.
+- Performance.
+- Scalability.
+- Compatibility.
+- Maintainability.
+- Failure handling.
+- Recovery.
+- Operational safety.
+
+Challenge the implementation rather than merely summarizing it.
+
+Where supported, use separate review agents or independent review passes.
+
+Correct confirmed review findings.
+
+Document unresolved disagreements and the selected engineering decision.
+
+Do not use the fact that tests pass as the sole justification for architectural correctness.
+
+## 19. Testing requirements
+
+Establish a comprehensive continuous validation strategy.
+
+### Unit testing
+
+Cover individual functions, policies, state transitions and edge cases.
+
+### Integration testing
+
+Cover interactions between request admission, provider orchestration, persistence, delivery and platform acceptance.
+
+### Database testing
+
+Use representative isolated PostgreSQL environments where appropriate.
+
+Validate:
+
+- Transactions.
+- Atomicity.
+- Concurrent execution.
+- Ownership.
+- Exact details.
+- Expiration.
+- Recovery.
+- Rollback.
+- Migration compatibility.
+- Queue behavior.
+
+### Security testing
+
+Validate:
+
+- Trusted request context.
+- Spoofed headers.
+- Unauthorized access.
+- Cross-session isolation.
+- Rate limiting.
+- Crawler verification.
+- Secret protection.
+- Supplier access restrictions.
+- Sandbox safety.
+
+Use isolated environments for adversarial and high-volume testing.
+
+### Performance testing
+
+Measure:
+
+- Provider duration.
+- Cache queue duration.
+- Mandatory persistence.
+- Optional persistence.
+- Response sizes.
+- Serialization.
+- Transport.
+- Native processing.
+- State publication.
+- Viewport readiness.
+- Interaction responsiveness.
+- Memory.
+- CPU.
+- Database contention.
+
+### Compatibility testing
+
+Validate:
+
+- Existing clients.
+- Current compatible mobile runtimes.
+- Old and new API readers.
+- Deployment sequencing.
+- Feature activation and deactivation.
+- Rollback compatibility.
+
+### Regression testing
+
+Run relevant focused suites during development and comprehensive required suites before integration.
+
+Do not dismiss failures as unrelated without reproducing and documenting them against an appropriate baseline.
+
+Do not weaken tests simply to make them pass.
+
+Do not remove meaningful assertions.
+
+Do not silently increase test timeouts to conceal performance or lifecycle defects.
+
+## 20. Performance and scalability engineering
+
+Establish measurable baselines before accepting performance corrections.
+
+Use realistic representative inventory sizes, including historical cohorts such as:
+
+- 120 flight offers.
+- Approximately 1,000 flight offers.
+- Approximately 2,758 flight offers.
+- Approximately 5,000 flight offers.
+- Approximately 3,779 hotel offers.
+- Approximately 10,204 hotel offers.
+- Larger justified hotel cohorts.
+- Approximately 507 vehicle groups.
+- Larger justified vehicle cohorts.
+
+These are representative test scenarios, not inventory limits.
+
+Use synthetic and isolated environments for load testing.
+
+Establish realistic concurrency levels based on available infrastructure and approved test capacity.
+
+Do not conduct high-volume genuine supplier traffic.
+
+Evaluate:
+
+- Throughput.
+- Median latency.
+- Tail latency.
+- Error rate.
+- Resource utilization.
+- Memory growth.
+- Database connection behavior.
+- Queue contention.
+- Cancellation.
+- Recovery.
+- Multiple-instance consistency.
+
+Establish justified performance targets before final acceptance.
+
+Do not invent service-level guarantees.
+
+Do not claim capacity that has not been measured.
+
+Do not automatically purchase infrastructure to compensate for inefficient implementation.
+
+Document the circumstances under which additional infrastructure would become justified.
+
+## 21. Inventory integrity requirements
+
+Complete authorized inventory accessibility is mandatory.
+
+Do not improve performance by silently:
+
+- Removing offers.
+- Limiting supplier results.
+- Discarding fare variants.
+- Removing vehicle rates.
+- Removing hotel rates.
+- Changing prices.
+- Changing exact selection identities.
+- Returning incomplete inventory as complete.
+- Excluding eligible suppliers.
+
+If compact delivery, pagination or lazy details are introduced, ensure:
+
+- All authorized inventory remains accessible.
+- Global filtering and sorting remain correct.
+- Counts accurately represent the relevant inventory unit.
+- Exact selected offers remain recoverable.
+- Search ownership is enforced.
+- Expired inventory is handled accurately.
+- Details remain consistent with the selected snapshot.
+- Existing clients remain compatible during rollout.
+
+Distinguish flight offers, hotel rate offers, unique hotel properties, vehicle rates and vehicle groups.
+
+Do not report these as interchangeable counts.
+
+## 22. Supplier safety and authorization
+
+Supplier integration must remain legitimate and contract-compliant.
+
+Never:
+
+- Spoof another platform to obtain unauthorized access.
+- Rotate identities to bypass rejection.
+- Retry unauthorized requests repeatedly.
+- Expose credentials.
+- Circumvent supplier restrictions.
+- Perform unauthorized load testing.
+- Contact suppliers without approval.
+- Assume that an HTTP 200 response establishes authorization.
+
+If supplier access remains blocked, establish the precise evidence gap.
+
+Record what Kurioticket controls and what requires external clarification.
+
+Continue all independent engineering work.
+
+## 23. Staging integration and deployment
+
+Before merging an implementation into dev:
+
+- Verify the latest target baseline.
+- Review the exact change set.
+- Confirm required tests pass.
+- Confirm required CI checks pass.
+- Confirm security requirements.
+- Confirm compatibility.
+- Confirm migration safety where applicable.
+- Confirm rollback readiness.
+- Resolve material review findings.
+
+After integration:
+
+- Verify the actual merged commit.
+- Verify the deployed staging source.
+- Verify application health.
+- Verify database connectivity.
+- Verify relevant feature configuration.
+- Verify release ledger state.
+- Verify compatible mobile publication where applicable.
+- Verify active mobile update adoption when device acceptance is required.
+
+Do not confuse:
+
+- Local source changes.
+- Successful pull requests.
+- Merged dev commits.
+- Deployed backend code.
+- Published mobile updates.
+- Downloaded mobile updates.
+- Active installed application code.
+- Successful customer-facing behavior.
+
+Each is a separate acceptance boundary.
+
+## 24. Rollback and recovery
+
+Maintain independently reversible implementation units wherever practical.
+
+For every consequential correction, document:
+
+- Affected components.
+- Deployment dependencies.
+- Feature dependencies.
+- Data compatibility.
+- Reader and writer compatibility.
+- Rollback conditions.
+- Rollback procedure.
+- Recovery verification.
+
+If a staging correction causes a material regression:
+
+1. Stop the affected rollout.
+2. Preserve evidence.
+3. Identify the responsible change.
+4. Restore compatible behavior through authorized reversible mechanisms.
+5. Verify recovery.
+6. Correct the implementation.
+7. Revalidate before another rollout.
+
+Do not perform broad speculative rollback of unrelated working functionality.
+
+Do not roll back to incompatible readers while newer persistence behavior remains active.
+
+## 25. Reporting policy — progress must not interrupt execution
+
+Maintain continuous written progress records.
+
+Do not stop working merely to produce a report.
+
+At each meaningful milestone, update:
+
+- Mission state.
+- Completed tasks.
+- Findings dispositions.
+- Tests.
+- Implementation decisions.
+- Pull requests.
+- Deployment evidence.
+- Acceptance evidence.
+- Blockers.
+- Next actions.
+
+Progress reports should be available for owner inspection without requiring the owner to respond before work continues.
+
+When reporting progress, distinguish:
+
+- Implemented.
+- Tested.
+- Reviewed.
+- Merged.
+- Deployed.
+- Operationally accepted.
+- Blocked.
+- Pending.
+
+Do not classify an implementation as operationally accepted merely because its tests passed.
+
+Where owner decisions are necessary, consolidate them into a concise decision register whenever practical.
+
+Continue other eligible work while awaiting those decisions.
+
+## 26. Blocker management
+
+For every blocker, record:
+
+- Blocker ID.
+- Affected task.
+- Exact cause.
+- Supporting evidence.
+- Investigative attempts.
+- Why autonomous resolution is unavailable.
+- Required external action.
+- Relevant authorization requirement.
+- Independent work that can continue.
+
+Classify blockers as:
+
+- Technical.
+- Access-related.
+- Supplier-related.
+- Device-related.
+- Infrastructure-related.
+- Authorization-related.
+- Environmental.
+
+A blocked task must not automatically block the entire mission.
+
+Do not manufacture unnecessary blockers by requiring approval for ordinary engineering decisions already delegated.
+
+Do not conceal genuine blockers or bypass mandatory authorization.
+
+## 27. Owner intervention policy
+
+Request owner intervention only when genuinely necessary.
+
+Examples include:
+
+- Supplier authorization evidence unavailable through existing access.
+- Explicit permission required for a supplier identity change.
+- Physical device access required.
+- Additional infrastructure spending required.
+- Destructive or irreversible operation proposed.
+- Material business decision outside the mission.
+- Production release decision.
+
+For each required decision, provide:
+
+- Exact requested action.
+- Reason.
+- Supporting evidence.
+- Expected benefit.
+- Risks.
+- Alternatives.
+- Consequences of declining.
+- Whether independent work can continue.
+
+Do not repeatedly request approval for the same already authorized activity.
+
+Do not treat general mission approval as authorization to cross protected operational boundaries.
+
+## 28. Production readiness requirements
+
+Before recommending production promotion, establish evidence for:
+
+### Architecture
+
+- Coherent centralized search architecture.
+- Clear component responsibilities.
+- Consistent authoritative contracts.
+- Documented architectural decisions.
+- Maintainable implementation.
+
+### Functionality
+
+- Supported search products operate correctly.
+- Authorized supplier integration works.
+- Complete authorized inventory remains accessible.
+- Details, filtering, sorting and navigation work.
+- Failure and partial-success states are accurate.
+
+### Security
+
+- Trusted request handling.
+- Appropriate access controls.
+- Consistent abuse prevention.
+- Supplier authorization compliance.
+- Privacy-safe diagnostics.
+- Preserved sandbox restrictions.
+
+### Performance
+
+- Established measurable targets.
+- Representative workload validation.
+- Large-inventory acceptance.
+- Responsive application interaction.
+- Documented remaining limitations.
+
+### Infrastructure
+
+- Measured capacity.
+- Documented resource constraints.
+- Database integrity.
+- Connection and concurrency behavior.
+- Appropriate scaling strategy.
+
+### Recovery
+
+- Verified recovery procedures.
+- Compatible rollback.
+- Backup and restore evidence.
+- Deployment failure handling.
+
+### Mobile acceptance
+
+- Verified active Android software identity.
+- Verified active physical iOS software identity.
+- Genuine customer-facing acceptance.
+- Compatibility with supported installed applications.
+
+### Operational management
+
+- Reliable deployment provenance.
+- Accurate release status.
+- Authoritative provider readiness.
+- Actionable monitoring.
+
+Production readiness must not be inferred from staging health or passing automated tests alone.
+
+Where production-specific evidence cannot be obtained within the authorized mission, document the missing prerequisite.
+
+Do not perform production operations to obtain that evidence without approval.
+
+## 29. Mission completion criteria
+
+The mission is accomplished only when:
+
+1. All 26 original findings have explicit evidence-supported dispositions.
+2. All newly discovered relevant findings have documented dispositions.
+3. All eleven correction units have satisfied their acceptance requirements or have explicit owner-approved exceptions.
+4. The centralized search architecture is documented and verified.
+5. Authorized supplier integration is established.
+6. Complete authorized inventory remains accessible.
+7. Large-inventory search delivery is reliable.
+8. Confirmed security weaknesses are corrected.
+9. Performance improvements are measured.
+10. Website acceptance is complete.
+11. Android acceptance is complete.
+12. Physical iOS acceptance is complete.
+13. Database integrity is verified.
+14. Recovery and rollback procedures are verified.
+15. Required automated tests and CI checks pass.
+16. Staging deployment identity is verified.
+17. Mobile update adoption is verified.
+18. Infrastructure capacity and limitations are documented.
+19. Operational management is reliable.
+20. The complete production readiness assessment is delivered.
+
+Do not silently waive an acceptance requirement.
+
+Do not classify an externally blocked mission as fully accomplished.
+
+Use accurate final mission states:
+
+- COMPLETE.
+- COMPLETE WITH EXPLICIT OWNER-APPROVED EXCEPTIONS.
+- BLOCKED — NO AUTHORIZED ACTIONABLE WORK REMAINS.
+- INTERRUPTED — RESUMABLE.
+
+A production recommendation must remain separate from actual production authorization.
+
+## 30. Final delivery package
+
+Produce a complete consolidated mission package containing:
+
+1. Executive summary.
+2. Initial and final verified baselines.
+3. Final architectural documentation.
+4. Architectural diagrams.
+5. Architectural decision records.
+6. Complete findings register.
+7. All eleven implementation reports.
+8. Newly discovered findings.
+9. Security assessment.
+10. Supplier integration assessment.
+11. Performance assessment.
+12. Scalability assessment.
+13. Database integrity assessment.
+14. Recovery and rollback assessment.
+15. Website acceptance report.
+16. Android acceptance report.
+17. Physical iOS acceptance report.
+18. Complete test and CI evidence.
+19. Pull request and commit register.
+20. Deployment and mobile update register.
+21. Remaining risks and limitations.
+22. Outstanding owner decisions.
+23. Production readiness assessment.
+24. Recommended production promotion procedure.
+25. Sanitized supporting evidence.
+
+Create a consolidated `ALL-REPORTS.md` containing the substantive mission reports.
+
+Create a machine-readable final findings and acceptance register.
+
+Create a verified final evidence archive.
+
+Do not include credentials or sensitive operational data.
+
+## 31. Final operating instruction
+
+This mission is authorized as a continuous engineering program within the stated boundaries.
+
+You are not expected to stop after every correction, report, test run, pull request, deployment or implementation phase.
+
+You are expected to independently manage the work, maintain persistent state, resolve ordinary engineering obstacles, review your implementations, protect existing functionality and progressively deliver the complete mission.
+
+Take responsibility for the quality of the architecture rather than merely completing a checklist.
+
+If an implementation fails, investigate and correct it.
+
+If a test fails, determine why.
+
+If a new relevant defect is discovered, assess and address it.
+
+If a task becomes blocked, continue independent work.
+
+If an architectural approach proves unsuitable, evaluate and implement a better authorized alternative.
+
+If execution is interrupted, preserve the mission state and resume safely when the environment becomes available.
+
+Do not wait for repeated instructions for work already authorized.
+
+Do not prematurely declare success.
+
+Do not modify production or main.
+
+Do not cross supplier, security, financial or destructive-operation boundaries.
+
+Begin by recovering the complete forensic investigation, establishing the latest verified dev baseline, creating the persistent mission management system and constructing the dependency-driven implementation plan.
+
+Then begin implementation and continue progressively until the mission completion criteria are satisfied or no authorized actionable work remains.
+
+Proceed with the mission now.

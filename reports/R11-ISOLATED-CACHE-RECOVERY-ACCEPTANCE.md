@@ -1,0 +1,7 @@
+# R11 isolated cache recovery acceptance
+
+PR7049, head21c614bc651854ab219faf078f1a1e87e9849ef3, passed all applicable CI before protected merge. Existing PostgreSQL18 service was used without new infrastructure. A source expectation was captured independently, the synthetic cache database was exported, a distinct empty database was created, and pg_restore completed with exit-on-error and no clean/drop flags. A fresh Node application process then verified complete10205hotel rows and selected durable fallback/context/criteria/expiry behavior, plus exact103flight records and stored expiry values against source digests. Seven local/independent fail-closed target tests passed. The full CI job also passed website return-navigation and existing integration checks.
+
+This is synthetic cache recovery, not full application-schema/migration recovery or a live managed backup/PITR drill. Flight service expiry behavior is not exercised. No live database restore, private backup download, paid recovery instance, credentials or production configuration change occurred.
+
+Authorized dashboard inspection additionally confirmed staging's available seven-day PITR window with enabled restore/export controls. No restore/export was initiated. The database permits external0.0.0.0/0 access under its current authentication; this is not proof of unauthorized access. Inventory legitimate external operators before any network restriction so existing clients are preserved. Connection credentials remained masked.

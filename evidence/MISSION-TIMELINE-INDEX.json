@@ -1,0 +1,887 @@
+{
+  "generatedAtUtc": "2026-12-02T17:26:51.796658+00:00",
+  "startDateLocal": "2026-11-30 America/Los_Angeles",
+  "exactMissionStartUtc": "UNKNOWN",
+  "events": [
+    {
+      "atUtc": "2026-12-01T04:10:57.942031+00:00",
+      "record": "evidence/R01a-worker-delivery-complete.json",
+      "timestampField": "completedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "c4648331ef387c74b0627de2d20362481ed448f08023b436f700feb228246364"
+    },
+    {
+      "atUtc": "2026-12-01T05:46:27.951902+00:00",
+      "record": "evidence/R01c-release-delivery.json",
+      "timestampField": "completedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "750cddb8bfe99e36adb6f699fa859fe7a723250651ffcc586e5f79b3b2d4924a"
+    },
+    {
+      "atUtc": "2026-12-01T20:22:00+00:00",
+      "record": "evidence/MF015-emulator-preservation-preflight.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "8751cceab653dc6bd41c8ac2c1a3ff5c28f64186463c3419c0b27316b1251cbc"
+    },
+    {
+      "atUtc": "2026-12-01T20:26:40.443000+00:00",
+      "record": "evidence/R10-F19-HISTORICAL-PURE-PROJECTION.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "e4f0eaa752645787d0cebc50028c85a56c8d13aadeb2cc473fc545ca4d00da64"
+    },
+    {
+      "atUtc": "2026-12-01T21:33:27.152309+00:00",
+      "record": "evidence/android-7073-post-reconnect-tcp.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "94f8abe2d6d2e41a77fc4a92803ca1edbe479cb153d38212d373c5e6f4fd0b4d"
+    },
+    {
+      "atUtc": "2026-12-01T21:34:47.373377+00:00",
+      "record": "evidence/android-7073-address-family-comparison.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "43b162e7387a44346a52f32df3341d6b4be77e95aa836e04cce51f101a6b2fd6"
+    },
+    {
+      "atUtc": "2026-12-01T21:40:13.410409+00:00",
+      "record": "evidence/android-7073-owner-network-recovery.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "1076f32fdf2a16cb9a772f690a147e7c8e0975b7e0d8691ef192dbe5fd3a4fe2"
+    },
+    {
+      "atUtc": "2026-12-01T21:52:35.394460+00:00",
+      "record": "evidence/android-7073-restored-network-family-control.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "fc1be17580688e310ae439392528e051f122a89ce82708ed7d96894169307551"
+    },
+    {
+      "atUtc": "2026-12-01T21:53:30.746127+00:00",
+      "record": "evidence/host-7073-restored-network-https.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "6b70c8659090cae7ee7921cd13badf80dc77e92e44f45daa2980db0d0371f99e"
+    },
+    {
+      "atUtc": "2026-12-01T22:27:23.641463+00:00",
+      "record": "evidence/android-7074-network-recheck.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "88fd0568c52b1b7a7ab42de398f0ef9a1d43cf28bdadb6f3e328f9a83611a774"
+    },
+    {
+      "atUtc": "2026-12-01T22:49:08.863522+00:00",
+      "record": "evidence/android-7075-owner-second-network-recovery.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f3736567bc3f22351418b82c9a2a4a82b730c47335a7fe0c22bf477dc73c0078"
+    },
+    {
+      "atUtc": "2026-12-01T23:05:02.604055+00:00",
+      "record": "evidence/android-7075-native-path-family-controls.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "172f3ea17146358a9ced8aedb6b1aa393f6957649dea98acfd5e8236816300b8"
+    },
+    {
+      "atUtc": "2026-12-01T23:22:11.507118+00:00",
+      "record": "evidence/MF015-cancel-prework-network-control.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "c52157297e19c754605a85dc979e311313cef6c2332a0fe1db6f51112b55c91a"
+    },
+    {
+      "atUtc": "2026-12-01T23:31:20.947021+00:00",
+      "record": "evidence/MF015-private-probe-close-live.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ac79cffd083e7825d80badab2c0d7f34566319a4c19d5b712e7870d668bbd01e"
+    },
+    {
+      "atUtc": "2026-12-01T23:38:09.527996+00:00",
+      "record": "evidence/R11-expected-artifact-7076.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "5fd3bd9792a27e86dd34de35fa8598c9da04a0ec55055a4c933a780935a8a534"
+    },
+    {
+      "atUtc": "2026-12-02T00:00:48.291133+00:00",
+      "record": "evidence/R11-7076-canonical-complete.json",
+      "timestampField": "completedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "e1dcef6499cb8e6620126bfe242077afb31bede270a69deaa45c22b7639fc4ae"
+    },
+    {
+      "atUtc": "2026-12-02T00:06:37.261102+00:00",
+      "record": "evidence/MF015-post-7076-network-control.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "fc0b15cdb9520714b0ad428d3cac682c5401583ffdb54ab8303d2316db972e8d"
+    },
+    {
+      "atUtc": "2026-12-02T00:17:08.850105+00:00",
+      "record": "evidence/R11-catalog-bounds-draft.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "6b73555fda70cf8fd8267c7ae89f48113f90552b54d0c1d36b2a649bf9385883"
+    },
+    {
+      "atUtc": "2026-12-02T00:23:28.253931+00:00",
+      "record": "evidence/MF015-neutral-network-control.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "7d4cfa0f431dfd77fa4216a739b355a24557614573981f9b1966ffa1237b106a"
+    },
+    {
+      "atUtc": "2026-12-02T00:24:31.818009+00:00",
+      "record": "evidence/MF015-resolver-address-classification.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "2d0d11d28255e792336d82e16a0e237f57bd2a86af9912af3e8a3c3d3f384d46"
+    },
+    {
+      "atUtc": "2026-12-02T00:26:32.980089+00:00",
+      "record": "evidence/R11-connector-budget-capability.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "efdc44be9c40f4f0268fed76d6463176df8cd9aed6484a356b90d9fcc0012c43"
+    },
+    {
+      "atUtc": "2026-12-02T00:34:44.119156+00:00",
+      "record": "evidence/R11-7077-canonical-complete.json",
+      "timestampField": "completedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f06043839913414d2cb404864c876612eced6c8fe19b6d3e57541b070dca8189"
+    },
+    {
+      "atUtc": "2026-12-02T01:48:11.856924+00:00",
+      "record": "evidence/R11-7078-delivered.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "81e43cf742567d62c8a28e383c27f6ca243211b039e358c033806e2c7ac1dd7d"
+    },
+    {
+      "atUtc": "2026-12-02T01:48:11.856924+00:00",
+      "record": "evidence/R11-staging-cli-draft.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "7c496b904a39650f52265a49603e0412744bfd7ac3d9cdb93dfd5392211468fa"
+    },
+    {
+      "atUtc": "2026-12-02T02:04:14.567091+00:00",
+      "record": "evidence/R10-7079-operational-acceptance.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "acf8b7bfe2e82478085e1ba3573fb4d9663c7af476c1b60cb822a7462372a462"
+    },
+    {
+      "atUtc": "2026-12-02T02:04:14.567091+00:00",
+      "record": "evidence/R10-decision-lifecycle-draft.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "acf8b7bfe2e82478085e1ba3573fb4d9663c7af476c1b60cb822a7462372a462"
+    },
+    {
+      "atUtc": "2026-12-02T02:36:21.514514+00:00",
+      "record": "evidence/original-findings-current-source-audit.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "51a0e4b4653346f5fa928082156d1fab7e326d24edd836648f16fc9461c0903c"
+    },
+    {
+      "atUtc": "2026-12-02T02:50:21.141838+00:00",
+      "record": "evidence/R11-7080-merged.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f34996d9c7e4edc52f5669a483ae1a7f9fe868413c779d1029bef6051728d2f2"
+    },
+    {
+      "atUtc": "2026-12-02T02:50:21.141838+00:00",
+      "record": "evidence/R11-capture-summary-draft.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f34996d9c7e4edc52f5669a483ae1a7f9fe868413c779d1029bef6051728d2f2"
+    },
+    {
+      "atUtc": "2026-12-02T03:12:56.409274+00:00",
+      "record": "evidence/R11-7080-live-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "1b1a97c51007c6e96f00004d2bf9954deedc8f1af95945d9a28b6e393559d0df"
+    },
+    {
+      "atUtc": "2026-12-02T03:24:24.776383+00:00",
+      "record": "evidence/R10-7081-draft.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "5efdcb36ac85f776721e658116a0d5a91462d0df95d08866e0036a8c4a113a06"
+    },
+    {
+      "atUtc": "2026-12-02T03:57:01.100000+00:00",
+      "record": "evidence/json-publication-semantics-088a4f17-9feb-425a-832d-dba6e6ed9f38.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788"
+    },
+    {
+      "atUtc": "2026-12-02T03:57:01.100000+00:00",
+      "record": "evidence/json-publication-semantics-status.json",
+      "timestampField": "completedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "25e57731562cff90577fbfb242e220e90a85ea08e8da20630957171d8d248461"
+    },
+    {
+      "atUtc": "2026-12-02T03:57:01.100000+00:00",
+      "record": "evidence/json-publication-semantics.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788"
+    },
+    {
+      "atUtc": "2026-12-02T03:57:01.181000+00:00",
+      "record": "evidence/json-probe-capture-freshness-control.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "b14fe7cf0b4bc60ecedbcf20abf005bb842838c3653f9db593b250488da3a092"
+    },
+    {
+      "atUtc": "2026-12-02T03:59:02.848000+00:00",
+      "record": "evidence/R10-7081-current-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "9f4ba098c96f60a562136b535d1dd95df3ac398e187304947bfc2f5e0ecc4222"
+    },
+    {
+      "atUtc": "2026-12-02T04:13:45.146191+00:00",
+      "record": "evidence/R10-7081-merged.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f0f0f567b4927d269fc2d1a43083bca74ddc15088c14afc51fd7cf2b0e47786c"
+    },
+    {
+      "atUtc": "2026-12-02T04:18:27.509769+00:00",
+      "record": "evidence/R10-7081-delivery.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "a4a49f6d377f7a360b8b0315916f4173fd79172e18a4de5ad55a495a96d6e607"
+    },
+    {
+      "atUtc": "2026-12-02T04:20:52.627516+00:00",
+      "record": "evidence/R09-prototype-baseline.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "49813c90e0b4ed33a3eb6dcbec93f1422a51c99f8a4c55db6cb97c8651f51e25"
+    },
+    {
+      "atUtc": "2026-12-02T04:29:34.680000+00:00",
+      "record": "evidence/R09-snapshot-stage-benchmark-01.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "d2075bacfcd76ac734858ef65c9771cbec3d83e1c9793d52eaeb75dd4b08a8c3"
+    },
+    {
+      "atUtc": "2026-12-02T04:31:56.644000+00:00",
+      "record": "evidence/R09-snapshot-stage-benchmark-02.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "c1495574086f10f0ff124f0272cf6af4b852fa9ace6ce557c036227204648eb3"
+    },
+    {
+      "atUtc": "2026-12-02T04:35:36.145000+00:00",
+      "record": "evidence/R09-snapshot-stage-benchmark-03.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "5592f3cceb59407a2c1bc23aec75b4df1625d363abca86f9e5d406a3e6972a1a"
+    },
+    {
+      "atUtc": "2026-12-02T04:38:45.726000+00:00",
+      "record": "evidence/R09-snapshot-stage-benchmark-04-mixed.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "31563bf4a81387d0b66cf378742ae51b025a6701d4041a240cffbb0b0419b1a8"
+    },
+    {
+      "atUtc": "2026-12-02T04:39:31.989000+00:00",
+      "record": "evidence/R09-snapshot-stage-benchmark-05-mixed.json",
+      "timestampField": "capturedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "64febb33540ec2467da34ac2f832c232fb5ce584a9ac352b519e4e802467d3b4"
+    },
+    {
+      "atUtc": "2026-12-02T04:43:56.814852+00:00",
+      "record": "evidence/R09-snapshot-stage-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "95e6314a27f041397d7211f0e0930c31156ee10c632f77cf49425f41420044bd"
+    },
+    {
+      "atUtc": "2026-12-02T05:00:17.326377+00:00",
+      "record": "evidence/R09-shared-publication-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ed6a395871532b01e562c2f509463b6088f1605e66b9bce52ac4c9143dacbed7"
+    },
+    {
+      "atUtc": "2026-12-02T05:07:11.723932+00:00",
+      "record": "evidence/R09-copy-on-write-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "4ed40afbdfc15cfbf4c9631c01fc0041ba35ff74c8a106349dd4aeeec61f7ee4"
+    },
+    {
+      "atUtc": "2026-12-02T05:17:57.508788+00:00",
+      "record": "evidence/R09-cow-only-candidate-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "d197e3ef0650f0c5b33a3dd5764b2428fb489a8427e4f9227f329da92627b75c"
+    },
+    {
+      "atUtc": "2026-12-02T05:29:17.507913+00:00",
+      "record": "evidence/7082-draft-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ad10b748c63cebf43c8544edc692c1b4e67abf98d733d1f4395ed0a32f4f760a"
+    },
+    {
+      "atUtc": "2026-12-02T05:37:07.856078+00:00",
+      "record": "evidence/7082-ready-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f6d3c89d027c9ac9c6f9cc0aceb291dd4f8f40ad50fa0ce388ae4c6d516391c9"
+    },
+    {
+      "atUtc": "2026-12-02T05:44:59.185146+00:00",
+      "record": "evidence/R11-7082-artifact-proof.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "865491774d52cf77e3c565ec2fc5d002f5ffecf0678c748fde0a287e35f2a82c"
+    },
+    {
+      "atUtc": "2026-12-02T05:50:47.003000+00:00",
+      "record": "evidence/7082-premerge-audit.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "582d5a3fe16b497e22a3d6a7bb1041d79c7641f9d831e0e1f76ca2a9da36669e"
+    },
+    {
+      "atUtc": "2026-12-02T05:57:10.469064+00:00",
+      "record": "evidence/7082-merged-validating-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ac7cc24f4e80d0b9a7eb787dbdbec5c7e2d48ec463d53cd724be62ab566ced75"
+    },
+    {
+      "atUtc": "2026-12-02T05:58:39.440045+00:00",
+      "record": "evidence/7082-delivering-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f64a2cdf66b306fb5246e32de47a10610409784737a47fbb772478399c308702"
+    },
+    {
+      "atUtc": "2026-12-02T06:08:30.320999+00:00",
+      "record": "evidence/7082-delivered-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ceccf59b6da9bb9f7d9dd63def0e3852ed7e7713277f51ea378ca68e01dab4d0"
+    },
+    {
+      "atUtc": "2026-12-02T07:05:12.188000+00:00",
+      "record": "evidence/R05-flight-preparation-01.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "e1e7ca90c05931ef78f86e28c3f40e5bc295fb1db9ebda5e34f2a14d73f9718e"
+    },
+    {
+      "atUtc": "2026-12-02T07:05:47.108000+00:00",
+      "record": "evidence/R05-flight-preparation-02.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "0529f62b43a3c5b00cf71728725f73bb57ac5c8a993f942865c33be9ce867274"
+    },
+    {
+      "atUtc": "2026-12-02T07:59:11.703286+00:00",
+      "record": "evidence/R11-a7-operator-preflight.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "1c3813ddd3079164ab95b98b09f150061097a8e20dd479b0ead7a96342075ae4"
+    },
+    {
+      "atUtc": "2026-12-02T08:32:52.067847+00:00",
+      "record": "evidence/android-admin-return-0834.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "fb47b3571dd069b1286e380aeeb40ee86600b9c94fbc6cec042aa9e79f65b9ce"
+    },
+    {
+      "atUtc": "2026-12-02T08:40:46.375201+00:00",
+      "record": "evidence/R11-a7-git-trace-0839.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "450fd3fd628c531369cd9eadd1445e65b93a26751c00e1f2ba281f3a82fced92"
+    },
+    {
+      "atUtc": "2026-12-02T09:07:07.907869+00:00",
+      "record": "evidence/MF020-current-source-deploy-read.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ea38c13ffdc97e23fb1a4ae6cb2b74ddce941a81e0f72bf820bc88f6de255919"
+    },
+    {
+      "atUtc": "2026-12-02T09:27:56.139690+00:00",
+      "record": "evidence/MF020-v12-current-source-deploy-read.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "d57d6ffd2945d1c89efc0a2b707b57f0eb8485c4415246ec9c182c276008faac"
+    },
+    {
+      "atUtc": "2026-12-02T09:46:15.100645+00:00",
+      "record": "evidence/MF020-node-current-source-deploy-read.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "402d5ce8cff912b373607c28457320bea443c5a1704b3ae0ebccc4455b8ffce5"
+    },
+    {
+      "atUtc": "2026-12-02T09:46:15.100645+00:00",
+      "record": "evidence/MF020-node-timestamp-results.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "97e78d4688ce0ec4251e4c913a21f3cb12c73f7b708c3d3000d795d6e7e59ee2"
+    },
+    {
+      "atUtc": "2026-12-02T10:14:52.405883+00:00",
+      "record": "evidence/MF020-local-exact-current-source-deploy.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "8a664dde6413e9b69a43f2c78e6a5ce909bf1b5097541b66c3d56886335876c3"
+    },
+    {
+      "atUtc": "2026-12-02T10:14:52.405883+00:00",
+      "record": "evidence/MF020-local-exact-version-and-wip.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "bce14e6c65dd300b62aaf08d5a122f51f3eabfb520a8027d233df9de135f2597"
+    },
+    {
+      "atUtc": "2026-12-02T10:17:44.258468+00:00",
+      "record": "evidence/Android-post-local-toolchain-connectivity.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f9219ee3e76353ada9a4cb86927a6179f77eba7f57f7ef11e84afe6922da7946"
+    },
+    {
+      "atUtc": "2026-12-02T10:27:37.387324+00:00",
+      "record": "evidence/android-admin-return-1027.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "836b363a5fe537e4079480d4d08b381f822c708a7ce514995c8e1d8eb9f703a3"
+    },
+    {
+      "atUtc": "2026-12-02T10:34:43.495258+00:00",
+      "record": "evidence/MF020-node-format-snapshot-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "a4de8b4f6dd5683de7ba844c68cfccb2477944c46a501717633eb1322dd69299"
+    },
+    {
+      "atUtc": "2026-12-02T10:41:04.619027+00:00",
+      "record": "evidence/MF020-node-config-refs-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "a8885d376e9c8254c9802d0b0bd4dd88133a318d68a5bfbdd12c0999ec8b3841"
+    },
+    {
+      "atUtc": "2026-12-02T10:55:59.557648+00:00",
+      "record": "evidence/MF020-source-task-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ffc499e061ff33727287d0d9dff1790ee7bfc958cb85184844295ec81f39b1f9"
+    },
+    {
+      "atUtc": "2026-12-02T11:11:35.136266+00:00",
+      "record": "evidence/MF020-metadata-scope-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "da9f4fc4483b0ec4385dce7e938bb7934e44e7672075e2edcdabfd94e0f4f35e"
+    },
+    {
+      "atUtc": "2026-12-02T11:25:37.464472+00:00",
+      "record": "evidence/MF020-effective-config-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "4f4cfc0726394ceb4c1f25acd66763c8d81c9a989da6518aed33f10e62df5ca8"
+    },
+    {
+      "atUtc": "2026-12-02T11:38:49.135664+00:00",
+      "record": "evidence/MF020-external-inputs-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "9d836d8b2e978888bc270d63610edbd09768c5df863d996e992ea09da69d6904"
+    },
+    {
+      "atUtc": "2026-12-02T11:54:53.338418+00:00",
+      "record": "evidence/MF020-input-plan-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "db1367a909ee33af92af55f21849097d7b38b9131e257146515a79b75fa4e3bc"
+    },
+    {
+      "atUtc": "2026-12-02T12:31:08.865347+00:00",
+      "record": "evidence/MF020-private-context-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "380c44cc759bd96ce7d221232cdf4ac6317b741d28afb2f13fd9af80fb6d36f7"
+    },
+    {
+      "atUtc": "2026-12-02T12:55:26.430165+00:00",
+      "record": "evidence/MF020-managed-scratch-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "e9351b6f1a9086790a5849d621d9de00c4c22c31cf6a86f75e81f0616339d9df"
+    },
+    {
+      "atUtc": "2026-12-02T13:13:07.150994+00:00",
+      "record": "evidence/MF020-artifact-actor-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "40b1b78b8101f13bc5bc9220536edd18ed4ef3facf2dd60f74e3eb91d0edb5ff"
+    },
+    {
+      "atUtc": "2026-12-02T13:15:21.934848+00:00",
+      "record": "evidence/MF020-supervised-context-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "3c033faac3ab0d7f0e8f4a9007f8d82309e895bfd7cea0e3b6d92e76dd0db960"
+    },
+    {
+      "atUtc": "2026-12-02T13:27:33.194975+00:00",
+      "record": "evidence/MF020-attribute-capture-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f917af4088e1d8c93f556ddedbe87df4421429c6f2cb06a8548b2b033fe37ad6"
+    },
+    {
+      "atUtc": "2026-12-02T13:36:59.874573+00:00",
+      "record": "evidence/MF020-assembled-source-guard-implementation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "08f3ceea6373c47dcbd686cf096c47927aa3d7dd3088812aa409509b3cef6658"
+    },
+    {
+      "atUtc": "2026-12-02T13:42:34.138000+00:00",
+      "record": "evidence/MF020-protected-delivery-observation.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "efd22ecd276d815d37764fda3efae43c43d1a76f0bdf11cda8634dbb76b39d3e"
+    },
+    {
+      "atUtc": "2026-12-02T13:53:36.535236+00:00",
+      "record": "evidence/MF020-review-delivery-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "047d0b35a78c72e04b522e60f8b6b84cb5e0176ced2ddd880a11c5f4e1dd60a5"
+    },
+    {
+      "atUtc": "2026-12-02T14:03:24.871000+00:00",
+      "record": "evidence/MF020-PR7094-publication.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "fb10e8dc244408a54bd7b446c6ef830454e308ce2e8a3f60f84966ea1a77b9f9"
+    },
+    {
+      "atUtc": "2026-12-02T14:11:30.078000+00:00",
+      "record": "evidence/MF020-web-runtime-fingerprint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "9ba5e239cf1a9eb026a7f335e584984ad7b0a4b82b80a0b324ecd44a5c948b14"
+    },
+    {
+      "atUtc": "2026-12-02T14:13:21.144000+00:00",
+      "record": "evidence/MF020-PR7094-CI-current.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "88551967d02f8bce23b97f39808dd3c942402bfa0171fc3915943e3efb2504e0"
+    },
+    {
+      "atUtc": "2026-12-02T14:13:21.662321+00:00",
+      "record": "evidence/MF020-PR7094-checkpoint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "47a6ba2c91f75c41047e1e6d8faa3da8837f7118f599fb1fb585ef0a504af274"
+    },
+    {
+      "atUtc": "2026-12-02T14:23:02.227000+00:00",
+      "record": "evidence/MF020-worker-runtime-fingerprint.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "095cb9fd94078391d1da5ae76da38dd6b0d4bab29a80f94414789cabae8eb1bb"
+    },
+    {
+      "atUtc": "2026-12-02T14:23:02.228000+00:00",
+      "record": "evidence/MF020-PR7094-CI-terminal.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "7e1b0d007beea530cd6cb028600f554b430cfac46ea28936e420ae187bd5803e"
+    },
+    {
+      "atUtc": "2026-12-02T14:58:24.514579+00:00",
+      "record": "evidence/ANDROID-ADMIN-AND-MF020-CALLER-CHECKPOINT-20261202.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "6aecab4d13dd067edaa559b3504a6955bea985ecc252e4c8db0b02063dbdeea0"
+    },
+    {
+      "atUtc": "2026-12-02T14:58:42.020655+00:00",
+      "record": "evidence/MF020-CALLER-DELTA-STAGED-20261202.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "fd76f91085d2fbfc918243373a4dfcfb03d135d77b7dbb294568b378578eb493"
+    },
+    {
+      "atUtc": "2026-12-02T15:00:41.018382+00:00",
+      "record": "evidence/MF020-CALLER-PUBLISHED-20261202.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "342c652f15ff26933faa5bec45a6e232aafc67c31bca22d6dede3facee60f843"
+    },
+    {
+      "atUtc": "2026-12-02T15:02:00.709050+00:00",
+      "record": "evidence/MF020-PATH-ELIGIBILITY-20261202.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "17a4fa3cac9baa407e130c8401c5a17bc81432fe3fc3df17447ff98718122cf5"
+    },
+    {
+      "atUtc": "2026-12-02T15:16:05.357796+00:00",
+      "record": "evidence/ANDROID-HOTEL-20261202-151312-NATIVE.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "b7f5d6ee4011ca38532f8e9d35c18bff85ccb4c2c3d7f63cc0cf02129d45f59d"
+    },
+    {
+      "atUtc": "2026-12-02T15:17:23.019110+00:00",
+      "record": "evidence/ANDROID-HOTEL-20261202-151312-ACCEPTANCE.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "595a8883c62330192ea43caf2d2217426a3fc78b68c853e35d139a741dbaa3ef"
+    },
+    {
+      "atUtc": "2026-12-02T15:24:29.689659+00:00",
+      "record": "evidence/MF020-CALLER-PUBLISHED-02-20261202.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "f4a906f9d18b194b34d8cb55ec2610f2d84f273d741c2ca96705b9420cd1a2d7"
+    },
+    {
+      "atUtc": "2026-12-02T15:45:31.002438+00:00",
+      "record": "evidence/MF020-PR7094-PROTECTED-DELIVERY.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "17d816633245374666f1b29abe5bb6b5391f7c69a444d209275574cb3eb3cf14"
+    },
+    {
+      "atUtc": "2026-12-02T15:47:36.757975+00:00",
+      "record": "evidence/MF020-POSTDELIVERY-RUNTIME.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "3db109405497c478bd69a34bce84b40297e0b0cecdff4ed3d4c32624a7b5263b"
+    },
+    {
+      "atUtc": "2026-12-02T15:52:14.258693+00:00",
+      "record": "evidence/MF020-FIRST-LIVE-CATALOG-PREFLIGHT-REJECTION.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "86ef38829add10c7cbb2e273803761f726c146368b4936755d273292b3d3cae2"
+    },
+    {
+      "atUtc": "2026-12-02T16:08:01.896775+00:00",
+      "record": "evidence/MF020-SHALLOW-STAGED-SOURCE.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "ab79d48c5347258b35fd41d54a4ac7e05f82070ac32b5758226cbafdd90d97f5"
+    },
+    {
+      "atUtc": "2026-12-02T16:09:54.541073+00:00",
+      "record": "evidence/MF020-SHALLOW-PR7095-CHECKPOINT.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "6f14a3b7fac0f1a0d6de288b79d25a9525cf6100d9cc4425f6b1a0a89c2cfee3"
+    },
+    {
+      "atUtc": "2026-12-02T16:19:00.183617+00:00",
+      "record": "evidence/MF020-PR7095-CI-OBSERVABILITY-CORRECTION.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "15ff501e8443762f68845d0d23bd0a879110d7e20c24c0a7f81eca709780c926"
+    },
+    {
+      "atUtc": "2026-12-02T16:26:59.796021+00:00",
+      "record": "evidence/STAGING-FEATURE-CONTROLS-POST7094.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "e772a8c36623cb98be6a7480f854210671b53ec007f626177eacf8d7fe6663cf"
+    },
+    {
+      "atUtc": "2026-12-02T16:28:08.030231+00:00",
+      "record": "evidence/SECURITY-GITHUB-UI-COVERAGE-20261202.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "492b6fb698a7c9410a96b9f1aff066e9e40ed325547923b49c5cb7d477c5427a"
+    },
+    {
+      "atUtc": "2026-12-02T16:31:30.707905+00:00",
+      "record": "evidence/MF020-POSITIVE-CONFIG-ABSENCE.json",
+      "timestampField": "observedAt",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "b4ef7afff454cd3905d096c707157a8150f349f707077a1cf6207e3da65ec333"
+    },
+    {
+      "atUtc": "2026-12-02T16:44:14.977218+00:00",
+      "record": "evidence/MF020-PR7095-LIVE-CATALOG-REJECTION.json",
+      "timestampField": "observedAtUtc",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "258bd18d44147c830a7f5637243998e666a50d06708993bbda5cfe28d9d6365f"
+    },
+    {
+      "atUtc": "2026-12-02T16:49:26.746018+00:00",
+      "record": "evidence/MF020-PR7095-DELIVERY-AND-COMPONENT-CLASSIFICATION.json",
+      "timestampField": "observedAtUtc",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "4db489ecefbfd670c0c756f0062a416f03c2b0f9325c21c038e9c883bf3ea048"
+    },
+    {
+      "atUtc": "2026-12-02T17:04:33.349234+00:00",
+      "record": "evidence/MF020-D40-FIXED-FILESYSTEM-PREDICATES.json",
+      "timestampField": "observedAtUtc",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "64bbfb6734cf87e60cd2171de174f9195b5000004eba2a4221e589850d5e26ab"
+    },
+    {
+      "atUtc": "2026-12-02T17:14:21.537131+00:00",
+      "record": "evidence/R02-DOCUMENTATION-PUBLICATION-SCREENING-20261202.json",
+      "timestampField": "capturedAtUtc",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "412bf4a3df085ea004f664b87c26f32f88ea4688ca9aec2e04cd3243c1f7a7fd"
+    },
+    {
+      "atUtc": "2026-12-02T17:22:31.949593+00:00",
+      "record": "evidence/R02-DOCUMENTATION-PUBLICATION-DECISIONS-20261202.json",
+      "timestampField": "capturedAtUtc",
+      "classification": "Evidence checkpoint, not a completion or active-effort claim",
+      "availability": "LOCAL_ONLY_UNLESS_EXPLICITLY_SANITIZED",
+      "sha256": "3b7f7c9291d5b4692eaecec15e9e1710b3f1cf4b17d95523b7449ac6775ad560"
+    }
+  ]
+}

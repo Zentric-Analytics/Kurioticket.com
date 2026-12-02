@@ -1,0 +1,11 @@
+# Candidate 7082 catalog artifact
+
+Artifact15572189633 belongs to successful hotel workflow46816876763 attempt1, workflow380771794, repository Zentric-Analytics/Kurioticket.com, path `.github/workflows/hotel-search-resilience.yml`, pull-request head `4b0a6de22d48283a0a8779708336d74cbea86909`. Authenticated GitHub run/artifact metadata and Git objects were inspected separately from internal parsing.
+
+The97,323-byte ZIP matches official SHA256 `f9043f83b42ce572e13af0a248b1678d0e4a0ca8c1d32594b816da4fd53a5603`. It contains exactly one267,326-byte JSON member, no BOM, accepted by the actual committed strict canonical parser. Synthetic CI checkout/workflow SHA `e458f51a33cfd1dd161836a4d7273628ba07d5c7` has exact candidate tree `f79ef85da905297b0a7c35905fc092cefedc3777` and parents dev2c plus PRhead4b.84 migrations/digest4783980450120dfb1c995beaa082aa7467a6fb35cf2459e505261ee966071ddf and query750142780119030b919d59612e9db9439706a52bd4e9abb068b83168aa9a4925 match the current candidate sources. Independent ZIP/member/parser consistency review found no issue.
+
+The whole manifest digest differs from the prior7080 artifact. Field-by-field comparison of both validated manifests establishes that only `capturedAt` differs. All seven covered classes, including every full opaque identity/definition record, and unsupported-class counts are identical. No artifact was normalized or rewritten to obtain that result. This compares disposable CI expectations; it does not establish a live schema match.
+
+Keep the existing7080 artifact as the binding for the last verified web09 source. The7082 artifact is a candidate expectation until protected integration, actual WEB delivery and deployed tree correspondence are verified. Before live capture, repeat source/query/migration/runtime/safety/approved-DB/no-unfinished-migration/quiescence checks and the committed no-connect preflight. Preserve actual process status/private-file/complete-summary/post-stability requirements. No roles/ACL/customer-data/history/PITR/capacity or unsupported semantic equality claims follow from these digests.
+
+No deployment or live catalog capture occurred. PR7082 readiness-transition required checks passed; backend46818108999/job143244735180 was last confirmed live in full tests. Full mission remains ACTIVE.

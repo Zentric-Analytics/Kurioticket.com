@@ -1,0 +1,16 @@
+{
+  "status": "PR7095_PROTECTED_MERGE_VERIFIED_AWAITING_STAGING_DELIVERY",
+  "pr": 7095,
+  "head": "f2c05c85330e09501996169783833714fcc440d6",
+  "merge": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+  "tree": "a9a328fd801760c093c462a52bff76713d96c852",
+  "parents": [
+    "df906fd01fc5495e9e5237727838e2c44bae2402",
+    "f2c05c85330e09501996169783833714fcc440d6"
+  ],
+  "workflows": "7 completed success; exact latest generation verified",
+  "unresolvedReviewThreads": 0,
+  "main": "71a893bee24f53f2ab5c037f05e33f12f012becc",
+  "productionModified": false,
+  "checkedAtUtc": "2026-12-02T16:35:51.2316803Z"
+}

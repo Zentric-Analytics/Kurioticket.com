@@ -1,0 +1,15 @@
+# Read-only operator diagnostic lifecycle correction
+
+Draft PR7079 targets dev from freshly verified78798. Locald6f81cbc976b9ff740f67c0f245cf187251f7d5f and remote9aeac4f5f3c32815983a3b2c3d4fc0914f2ef3d8 share treef8e477575137f220c0bf884b2c6682ee4ea63dea. Two files change: decision-trace entrypoint and its CLI tests. Existing branches/worktrees remain preserved; API publication used immutable Git objects and an expected-head fast-forward without reset/force.
+
+Independent source review established two defects. runDecisionTrace wrote stdout and returned0 without callback completion; a regression reproduced premature success before correction. GitHubClient's header deadline ends before response.json() completes, so a stalled body can hold the read-only trace open. Cleanup bounds alone do not cover that wait or lingering process handles. This unit leaves the shared worker client unchanged.
+
+The correction waits for callback-complete output with a3-second deadline and a stream-error listener retained through the normal callback-followed-by-error turn. A dedicated60-second watchdog covers configuration, remote reads/body, read-only snapshot, cleanup and output. Expiry suppresses subsequent output; fatal explicit-CLI failure exits only that diagnostic process. Side-effect-free imports, cleanup before output, read-only policy readers and separate database/GitHub-read capabilities remain intact. A failed output attempt may already contain partial bytes; consumers require exit0 and complete validated JSON. The diagnostic remains separate from publication or ledger repair.
+
+Validation:25targeted tests pass, including delayed/error/hung output, real Writable callback/error events, an actual GitHubClient with synthetic headers and a stalled JSON body, late-output suppression, and child-process termination despite lingering handles. The release suite has286tests:280pass and6database-environment skips. Secrets/diff checks pass. Two independent reviewers found no blocker. No network or database call was used for the synthetic controls. Linux/actual PostgreSQL CI remains mandatory.
+
+PR7079 is draft, not merged/deployed. Obtain current CI results and revalidate actual dev before integration, especially if7078 lands first. No operational decision-trace CLI acceptance or F19 historical ledger disposition has been performed. Main/production, emulator, supplier identities, mobile publication, service settings and ledger records remain unchanged.
+
+The same real Writable error-event issue was subsequently reproduced in7078's callback-only output wrapper. That separately corrected tree2bf52117/currenthead4578523d requires new CI/artifacts. Previously green1f8 checks and its retained catalog artifact are historical evidence only.
+
+Current head qualification: initial9ae/f8e PostgreSQL CI286PASS0skip; backend build/types passed then lint rejected reservedNext test variable module. RenamedmoduleUrl; local20c74b2a/tree86e0d5aa matches remote6f4a364d. Targetedlint/16CLItestsPASS. Fresh currentheadCI mandatory; initial green checks do not certify this tree. No merge/deploy.

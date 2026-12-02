@@ -1,0 +1,50 @@
+{
+  "missionId": "kurioticket-production-readiness",
+  "missionCommencementDateLocal": "2026-11-30 America/Los_Angeles",
+  "exactMissionCommencementUtc": "UNKNOWN",
+  "latestLocalDocumentationCheckpoint": "2026-12-02T17:26:51.796658+00:00",
+  "latestSynchronizedDocumentationCheckpoint": null,
+  "synchronizationTimestampUtc": null,
+  "status": "PREPARING_INITIAL_HISTORICAL_COPY",
+  "missionState": "ACTIVE",
+  "latestVerifiedDevCommit": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+  "latestVerifiedMainCommit": "71a893bee24f53f2ab5c037f05e33f12f012becc",
+  "implementationBranches": [
+    "fix/readonly-source-failure-categories-20261202"
+  ],
+  "activeCorrectionUnits": [
+    "R01",
+    "R02",
+    "R03",
+    "R04",
+    "R05",
+    "R06",
+    "R07",
+    "R08",
+    "R09",
+    "R10",
+    "R11"
+  ],
+  "blockedWork": [
+    "PR7096 CI initiation during official GitHub incident",
+    "Unchanged Android flight/car denial experiments stopped",
+    "R10/R11 live source checks reject; full capture/report held"
+  ],
+  "staging": {
+    "web": "dep-dc84idd9el5s739p9oqg",
+    "worker": "dep-dc84kpe8bjmc73debai0",
+    "source": "d40f8bd92758b902c176949e8af8098e9a2705f9"
+  },
+  "knownOmissions": [
+    "Unsafe/raw evidence and executable/source/binary artifacts retained locally",
+    "Precise mission start and active-effort allocation unknown"
+  ],
+  "limitations": [
+    "Remote copy is sanitized and not authoritative",
+    "No synchronization success until remote contents/history and side effects are verified"
+  ],
+  "nextEligibleActions": [
+    "Complete sanitized initial publication and remote verification",
+    "Resume original mission while CI recovery is followed"
+  ]
+}

@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "objective": "Production-grade centralized website/Android/iOS flight, hotel and car search within the owner mission boundaries.",
+  "status": "ACTIVE",
+  "startedDate": "2026-11-30 America/Los_Angeles",
+  "originalFindingIds": [
+    "F01",
+    "F02",
+    "F03",
+    "F04",
+    "F05",
+    "F06",
+    "F07",
+    "F08",
+    "F09",
+    "F10",
+    "F11",
+    "F12",
+    "F13",
+    "F14",
+    "F15",
+    "F16",
+    "F17",
+    "F18",
+    "F19",
+    "F20",
+    "F21",
+    "F22",
+    "F23",
+    "F24",
+    "F25",
+    "F26"
+  ],
+  "newFindingIds": [
+    "MF001",
+    "MF002",
+    "MF003",
+    "MF004",
+    "MF005",
+    "MF006",
+    "MF007",
+    "MF008",
+    "MF009",
+    "MF010",
+    "MF011",
+    "MF012",
+    "MF013",
+    "MF014",
+    "MF015",
+    "MF016",
+    "MF017",
+    "MF018",
+    "MF019",
+    "MF020"
+  ],
+  "currentCheckpoint": {
+    "observedAtUtc": "2026-12-02T17:00:14.4294041Z",
+    "dev": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+    "stagingWeb": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+    "stagingWorker": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+    "activePr": 7096,
+    "activePrHead": "bbb2e306a72e866ba9bd5c0eb592bd4a7f8bda3a",
+    "summary": "PR7095 protected merge d40f8bd/treea9a, both staging LIVE, health200/canonical COMPLETE. Fresh runtime profiles and false H1/cooperative/private-probe verified. Corrected no-connect checks still reject safely on both services, original indexes unchanged/noDB. Narrow web metadata/external/format/early predicates PASS; remaining actor/privatecontext cause unestablished. PR7096 bbb2e306/tree0553bf opens diagnostic-only fixed actor categories; dualLinux66PASS each/reviews/lint/diff/secrets PASS; exact-head CI not yet observed. Android hotel90a71bc7 functionalPASS/performanceOPEN; no denial retries.",
+    "next": "Verify actual PR7096 check links/direct run records after one CLI reopen; no further lifecycle retries based on empty filtered listings. Require exact-head CI/protected integration/fresh staging runtime before one changed-diagnostics no-connect check. Preserve full R01-R11 scope and all main/production/supplier/mobile/feature/emulator boundaries.",
+    "report": "reports/MF020-PRIVATE-FAILURE-CATEGORY-DIAGNOSTICS.md"
+  },
+  "activeWork": "PR7095 protected merge d40f8bd/treea9a, both staging LIVE, health200/canonical COMPLETE. Fresh runtime profiles and false H1/cooperative/private-probe verified. Corrected no-connect checks still reject safely on both services, original indexes unchanged/noDB. Narrow web metadata/external/format/early predicates PASS; remaining actor/privatecontext cause unestablished. PR7096 bbb2e306/tree0553bf opens diagnostic-only fixed actor categories; dualLinux66PASS each/reviews/lint/diff/secrets PASS; exact-head CI not yet observed. Android hotel90a71bc7 functionalPASS/performanceOPEN; no denial retries.",
+  "validationInFlight": {
+    "7082": "SourceintegrationandWEBdeliveryverified. No COWstagingtimingclaim (productionhostonly). Actualsupplier/native/operator/fullcatalogacceptance notestablished.",
+    "R10": "Actual worker d40f8bd LIVE tjksg; exact Node24.14.0/Git profile verified. First committed historical no-connect check exit1/generic rejection, index unchanged/no lock/noDB. Full historical CLI NOT_RUN; no ledger repair or inference of missing delivery.",
+    "MF015": "Androidadmin/OTA01a2371c/build53 independently correlated; one genuine hotel journey90a71bc7 functionalPASS/performanceOPEN. H1/cooperative/privateprobe all freshly false on d40/r45n2; no syntheticprobeRun. Emulator preserved.",
+    "iOS": "Last01a23364 adoptionowner-reopen/servercorrelated; earlier8421hotels~16s/details-rate-popupBackcriteriaownerPASS iscohortqualifiedhistoricalevidence, notacceptanceofnewsource.",
+    "R11": "Actual web d40f8bd LIVE r45n2/health200/canonicalCOMPLETE;7095 artifact exact mergedtree correspondence/all7CI PASS. First corrected committed no-connectcheck fails CATALOG_GUARD_FAILED, index unchanged/noDB. Earlypredicates/metadata/external/formats isolated checksPASS. Remaining source actor/privatecontext stage unknown; no unchanged retry. Fullcapture/summary NOT_RUN.",
+    "7084": "Complete scoped QA-only integration; no delivered runtime source/native change. Measurement establishes isolated current-pathSQL/PG timing and atomicity only."
+  },
+  "missionId": "kurioticket-production-readiness",
+  "units": [
+    {
+      "id": "R01",
+      "title": "Diagnostic and provenance architecture",
+      "findings": [
+        "F01",
+        "F02",
+        "F03",
+        "F17",
+        "F25"
+      ],
+      "dependencies": [],
+      "phase": 1,
+      "status": "IN_PROGRESS",
+      "implementation": "PRIVATE_PROVENANCE_AND_BOUNDED_DIAGNOSTICS_DELIVERED_THROUGH7064",
+      "tests": "AllapplicableCIthrough7064/root6344/native2609/types/build/independentreviewPASS",
+      "review": "Independent final review passed:12 root and7 native tests, no blocking issue",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "CurrentAndroidsoftware/timings/suppliercorrelationverified; physicalframe/native-storagechildren notproven; latestiOSpending.",
+      "exceptions": []
+    },
+    {
+      "id": "R02",
+      "title": "Trusted ingress and bounded admission",
+      "findings": [
+        "F12",
+        "F13",
+        "F14"
+      ],
+      "dependencies": [],
+      "phase": 1,
+      "status": "IN_PROGRESS",
+      "implementation": "R02a merged/staging-smoke-verified; trusted ingress and ordinary car admission pending",
+      "tests": "R02a6274pass/0fail/21DBskips;53 focused;build/types/lint/secrets pass",
+      "review": "RV001 capacity and RV002 alias policy coverage corrected; final29 independently pass",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "R02a source/health smoke verified; fullR02 ingress/car/durable-capacity work pending",
+      "exceptions": []
+    },
+    {
+      "id": "R03",
+      "title": "Supplier authorization verification",
+      "findings": [
+        "F03",
+        "F25"
+      ],
+      "dependencies": [],
+      "phase": 1,
+      "status": "IN_PROGRESS",
+      "implementation": "Account-specific supplier authorization evidence remains independently unverified; detailed account scope is retained locally.",
+      "tests": "New Android hotel nineobserved200phases/10204visible; unchanged flight/car403 experiments stopped",
+      "review": "NOT_STARTED",
+      "merged": false,
+      "deployed": false,
+      "acceptance": "reports/R03-CURRENT-CONTRACT-MATRIX.md; independently inspected supplier scope and denial rule remain unknown",
+      "exceptions": []
+    },
+    {
+      "id": "R04",
+      "title": "Controlled Android supplier acceptance",
+      "findings": [
+        "F01",
+        "F02",
+        "F25"
+      ],
+      "dependencies": [
+        "R01",
+        "R03"
+      ],
+      "phase": 2,
+      "status": "PENDING",
+      "implementation": "NOT_STARTED",
+      "tests": "NOT_STARTED",
+      "review": "NOT_STARTED",
+      "merged": false,
+      "deployed": false,
+      "acceptance": "PENDING",
+      "exceptions": []
+    },
+    {
+      "id": "R05",
+      "title": "Central lifecycle and delivery architecture",
+      "findings": [
+        "F04",
+        "F10",
+        "F15",
+        "F26"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 3,
+      "status": "IN_PROGRESS",
+      "implementation": "PR7050 cancellation correction merged and delivered; PR7084 actual PostgreSQL lifecycle instrumentation merged/test-only NO_DELIVERY. Broader total-lifecycle architecture remains design-gated.",
+      "tests": "Corrected actual harness settles before blocked storage release with zero fetch; focused22 and native2592 pass; mobile types/secrets pass",
+      "review": "Final independent29 tests passed; no blockers; full native2592, focused22 and all applicable PR7050 CI passed",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "Cancellation/lifecycle harness acceptance is scoped; complete response-budget and cross-platform supplier acceptance remain incomplete.",
+      "exceptions": []
+    },
+    {
+      "id": "R06",
+      "title": "Hotel persistence and H1 acceptance",
+      "findings": [
+        "F05",
+        "F24"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 4,
+      "status": "IN_PROGRESS",
+      "implementation": "PR7060_MONOTONIC_CERTIFICATES_AND7061_DETAILS_REUSE_DELIVERED",
+      "tests": "RealPGpublication/expiry/ownership/restore and allapplicableCIgreen",
+      "review": "Independent review clear after documented shared-circuit cooldown isolation and sequence proof",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "H1offdetails/rates/BackPASS; H1trialearlydetailsgateunmet, rollbackfalseverified; do notreactivate",
+      "exceptions": []
+    },
+    {
+      "id": "R07",
+      "title": "Hotel native responsiveness",
+      "findings": [
+        "F06",
+        "F07",
+        "F08"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 4,
+      "status": "IN_PROGRESS",
+      "implementation": "7070DELIVERED_EXPERIMENTFLAG_ROLLED_BACK_FALSE_MF015",
+      "tests": "Fresh6348root/2625native/types/build/secrets/allapplicableCI_PASS;independentreviewsPASS",
+      "review": "INDEPENDENT_REVIEWS_PASS",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "December2request90a71bc7:3710→10204/9KAYAKsandbox200/details/internalratepopup/Back/criteriapass;firstviewport31.128s/finalpublication54.621s/options8.335s; PERFORMANCE_OPEN. Cooperative/H1 unchangeddisabled;privateprobe notrun.",
+      "exceptions": []
+    },
+    {
+      "id": "R08",
+      "title": "Car presentation responsiveness",
+      "findings": [
+        "F09"
+      ],
+      "dependencies": [],
+      "phase": 4,
+      "status": "PENDING",
+      "implementation": "C1 background image prefetch already preserved; current source reviewed; no new defect established",
+      "tests": "NOT_STARTED",
+      "review": "NOT_STARTED",
+      "merged": false,
+      "deployed": false,
+      "acceptance": "Historical Android visibility delay remains unaccepted; unchanged403 runs stopped; reportR08 source checkpoint.",
+      "exceptions": []
+    },
+    {
+      "id": "R09",
+      "title": "Efficient response processing and sandbox safety",
+      "findings": [
+        "F16",
+        "F26"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 4,
+      "status": "IN_PROGRESS",
+      "implementation": "PR7082 final policy copy-on-write correction merged/deployed to staging; production-host-only optimization has no production deployment or speedup acceptance. Explicit-publication prototype remains local/unadopted.",
+      "tests": "PR7082 protected exact-head CI/reviews passed; prototype91 focused tests and18 exact synthetic cases remain separately qualified local evidence.",
+      "review": "PR7082 independent source reviews passed; broader response architecture is incomplete.",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "Staging source/health accepted within release scope; no production-host performance, physical-device or full mission acceptance inferred.",
+      "exceptions": []
+    },
+    {
+      "id": "R10",
+      "title": "Operational management and provider readiness",
+      "findings": [
+        "F19",
+        "F21",
+        "F22"
+      ],
+      "dependencies": [],
+      "phase": 5,
+      "status": "IN_PROGRESS",
+      "implementation": "Read-only release decision CLI delivered with scoped operational acceptance; PR7081 historical report merged and included in current worker d40. First current historical no-connect check rejects; no full historical report or ledger repair.",
+      "tests": "All6728CIpass inclactualPG; 10/10mergedpatchmatch; newworkernormalNO_CHANGEcycles",
+      "review": "Independentbf0e17focusedPASS/no blockers",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "MF014worker/source/read-onlyPGguardverified; reviewedF19pureprojectionnowindependentlyverifiesBBiOSpublicationdespitemissingOTAaction. OperationalCLI/idempotentdisposition/fullR10remainopen. No ledgerwrites.",
+      "exceptions": []
+    },
+    {
+      "id": "R11",
+      "title": "Cross-platform acceptance and capacity",
+      "findings": [
+        "F18",
+        "F20",
+        "F23"
+      ],
+      "dependencies": [],
+      "phase": 6,
+      "status": "IN_PROGRESS",
+      "implementation": "Expected catalog artifact, guarded collector, retained-capture summary/comparator and private source guard implemented/merged/staging-delivered. PR7095 fixes captured shallow/absent-config layouts; remaining live guard failure is unresolved; PR7096 categories await CI.",
+      "tests": "Current full-schema CI46736039407/job142960043805 passed84-migration source/restore equality; narrow live catalog/history checks passed with documented legacy exceptions.",
+      "review": "CATALOG_COMPARISON_DESIGN_REVIEW_COMPLETED_REQUIREMENTS_INCORPORATED",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "Synthetic cache and isolated schema/history recovery accepted within scope. Full live semantic comparison, managed PITR, roles/customer-data recovery, capacity and cross-platform acceptance incomplete.",
+      "exceptions": []
+    }
+  ],
+  "documentationSynchronization": {
+    "directive": "evidence/owner-documentation-oversight-directive.txt",
+    "branch": "mission/kurioticket-production-readiness",
+    "localAuthoritative": true,
+    "remoteCopy": "SANITIZED_PUBLIC_OVERSIGHT",
+    "status": "PREPARING_INITIAL_HISTORICAL_COPY",
+    "onResume": "Read SYNC-STATUS.json, verify remote checkpoint, synchronize outstanding safe changes after isolation/privacy checks.",
+    "cadence": "Meaningful milestones and approximately30minutes during lengthy work where practical; no empty commits, daemon or paid service.",
+    "boundaries": "Orphan documentation history only; never merge into dev/main, change default, add workflows/application code/config, PR/tag/dispatch or force-push."
+  },
+  "sanitization": {
+    "scope": "Explicit-field public oversight projection; unselected historical/raw fields are local-only",
+    "sourceSha256": "4467abd7f0bba957ab275c572d9265bee88eac660b5e9dd79202837a5ba58452",
+    "projectedAtUtc": "2026-12-02T17:37:52.235975+00:00",
+    "historicalRecords": "PROGRESS.md, TASK-REGISTER.md, TEST-REGISTER.md and reports/INDEX.md",
+    "latestOperatorAcceptance": "Both d40 no-connect checks reject before DB access; no full catalog capture/historical report accepted"
+  }
+}

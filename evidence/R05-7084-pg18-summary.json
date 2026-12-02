@@ -1,0 +1,79 @@
+{
+  "runId": 46831845692,
+  "jobId": 143290598100,
+  "jobStatus": "completed",
+  "jobConclusion": "success",
+  "measurementStep": 18,
+  "remoteHead": "3bdd2efafbb21719349e27a96871a5caeb448351",
+  "testedTree": "f6a2085d8f2c1e21cbed3420c1c708ae9557ccdf",
+  "checkoutSha": "98b4f3d1a5aae1082b7f97aaf6040c62c483f552",
+  "sourceSha256": "721dff97770945a36b51cabdcc67df2daade22355661923f6062d324684de8d2",
+  "summary": [
+    {
+      "count": 2758,
+      "workload": "insert",
+      "samples": 3,
+      "callerMs": 472.7318319999995,
+      "buildMs": 22.010227000007944,
+      "sqlRequestMs": 446.00914100000045,
+      "transactionEntryMs": 0.8332470000004832,
+      "callbackMs": 469.6120269999992,
+      "finalizationMs": 1.797749000001204,
+      "poolAcquireMs": 0.09743400000115798,
+      "poolAcquisitions": 1
+    },
+    {
+      "count": 2758,
+      "workload": "conflict-update",
+      "samples": 3,
+      "callerMs": 462.49709900000016,
+      "buildMs": 21.30002599999534,
+      "sqlRequestMs": 434.8002529999976,
+      "transactionEntryMs": 0.5444840000000113,
+      "callbackMs": 460.6207109999996,
+      "finalizationMs": 1.1144070000009378,
+      "poolAcquireMs": 0.08555100000012317,
+      "poolAcquisitions": 1
+    },
+    {
+      "count": 5000,
+      "workload": "insert",
+      "samples": 3,
+      "callerMs": 838.7956239999985,
+      "buildMs": 38.13286699998571,
+      "sqlRequestMs": 786.584626000018,
+      "transactionEntryMs": 6.175909000001411,
+      "callbackMs": 828.7598859999998,
+      "finalizationMs": 1.395663000002969,
+      "poolAcquireMs": 0.07705500000156462,
+      "poolAcquisitions": 1
+    },
+    {
+      "count": 5000,
+      "workload": "conflict-update",
+      "samples": 3,
+      "callerMs": 821.5628670000006,
+      "buildMs": 38.61671300000671,
+      "sqlRequestMs": 778.3569679999819,
+      "transactionEntryMs": 0.4593639999984589,
+      "callbackMs": 819.3077650000014,
+      "finalizationMs": 1.8653269999995246,
+      "poolAcquireMs": 0.08163400000194088,
+      "poolAcquisitions": 1
+    }
+  ],
+  "rollback": [
+    {
+      "workload": "insert",
+      "earlierStatementCompleted": true,
+      "atomicityVerified": true
+    },
+    {
+      "workload": "conflict-update",
+      "earlierStatementCompleted": true,
+      "atomicityVerified": true
+    }
+  ],
+  "browserPass": 44,
+  "qualification": "Loopback disposable PostgreSQL18. Entry includes pool/BEGIN/runtime overhead; finalization includes commit/rollback and runtime completion. Neither is pure SQL command timing. Pool metrics are nested in transaction entry; build/query are nested in callback; never add nested durations. Instrumentation/CI timings do not establish Render/mobile latency or total response budget."
+}

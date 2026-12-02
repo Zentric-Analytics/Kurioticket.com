@@ -1,0 +1,551 @@
+# KURIOTICKET — MISSION DOCUMENTATION SYNCHRONIZATION AND INDEPENDENT OVERSIGHT DIRECTIVE
+
+## 1. Relationship to the existing mission
+
+This directive supplements the ongoing Kurioticket Autonomous Search Architecture, Reliability, Security and Production Readiness Mission.
+
+The original mission remains fully active.
+
+Do not terminate, restart, replace or reduce the scope of the original mission.
+
+Do not abandon current implementation work or repeat completed investigations.
+
+Complete any sensitive operation currently underway, establish a safe execution checkpoint, implement this supplementary directive and immediately resume the original mission.
+
+This directive establishes a permanent mechanism through which the owner and ChatGPT can independently monitor your mission progress without repeatedly requesting reports or manually transferring documentation.
+
+## 2. Objective
+
+Establish a secure, remotely accessible, version-controlled copy of the persistent mission documentation maintained since the beginning of the original mission.
+
+The synchronized documentation must allow independent reviewers to determine:
+
+- Everything accomplished since mission commencement.
+- Everything investigated, implemented, tested, reviewed, merged and deployed.
+- Progress against every original mission objective.
+- Progress against all 26 original forensic findings.
+- Progress against all eleven correction units, R01–R11.
+- Progress against all six implementation phases.
+- Progress against every mission completion requirement.
+- Newly discovered findings and their dispositions.
+- Architectural decisions and their supporting evidence.
+- Outstanding blockers and dependencies.
+- Remaining engineering work.
+- Actual operational acceptance.
+- How mission effort has been allocated over time, where reliable evidence exists.
+
+The documentation must distinguish engineering activity from verified accomplishment.
+
+## 3. Repository and documentation branch
+
+Repository:
+
+`Zentric-Analytics/Kurioticket.com`
+
+Create the following dedicated documentation branch:
+
+`mission/kurioticket-production-readiness`
+
+This must be an independent orphan branch with its own Git history.
+
+Do not create it from dev, main or any existing implementation branch.
+
+The branch must contain mission documentation only.
+
+It must not inherit application source code, application configuration, deployment configuration, executable application components or existing application commit history.
+
+This branch is not an implementation branch.
+
+It must never be merged into dev or main.
+
+It must never become the repository's default branch.
+
+The existing development and production branch model remains unchanged.
+
+## 4. Mandatory deployment isolation verification
+
+Before publishing the documentation branch, inspect all relevant automation and deployment mechanisms.
+
+Verify that creating the branch and pushing documentation commits cannot trigger:
+
+- Render staging deployments.
+- Render production deployments.
+- Background worker deployments.
+- EAS builds.
+- Mobile OTA publication.
+- Native application distribution.
+- Database migrations.
+- Release promotion.
+- Application build pipelines.
+- Unintended GitHub Actions workflows.
+- Other deployment or operational automation.
+
+Inspect actual workflow trigger conditions, branch filters, deployment service configuration and relevant external integrations.
+
+Do not assume that an orphan branch automatically guarantees deployment isolation.
+
+Do not modify existing deployment workflows, production configuration or operational security settings merely to accommodate this documentation branch.
+
+If deployment isolation cannot be established, do not publish the branch.
+
+Record the specific blocker and the safest alternative, including the possibility of a separate private documentation repository.
+
+Continue the original mission independently while that blocker remains unresolved.
+
+## 5. Preserve the active engineering workspace
+
+Establish the documentation branch using a dedicated, isolated Git worktree or separate local clone.
+
+Do not switch the active implementation worktree to the documentation branch.
+
+Do not disturb:
+
+- Current implementation branches.
+- Uncommitted changes.
+- Staged changes.
+- Existing Git indexes.
+- Concurrent development.
+- Existing local worktrees.
+- Active test processes.
+- Ongoing deployment operations.
+- Existing mission artifacts.
+
+Verify the current repository and worktree state before and after establishing the documentation workspace.
+
+Do not use destructive Git operations, force pushes or history rewriting.
+
+The documentation synchronization mechanism must remain operationally independent of application implementation.
+
+## 6. Recover the complete historical mission documentation
+
+Locate the persistent mission directory established under the original mission.
+
+Expected directory:
+
+`outputs/kurioticket-production-readiness-mission/`
+
+Resolve its actual location from the existing workspace and mission records.
+
+Recover all existing mission documentation from the beginning of the original mission until the current synchronization checkpoint.
+
+Do not limit the initial synchronization to today's work.
+
+Do not replace the historical documentation with a newly written summary.
+
+Preserve existing chronological records, original timestamps, architectural decisions, implementation evidence, test results, deployment evidence and acceptance records.
+
+Where historical records are incomplete, identify the missing information explicitly.
+
+Do not fabricate historical records, timestamps, accomplishments or time allocations.
+
+Where reconstruction is necessary, use verifiable existing evidence and clearly distinguish reconstructed records from contemporaneous records.
+
+## 7. Documentation branch structure
+
+Establish a clear documentation structure containing the existing mission records and appropriate supporting indexes.
+
+The expected structure is:
+
+```text
+README.md
+MISSION.md
+MISSION-STATE.json
+MASTER-PLAN.md
+MISSION-OBJECTIVES.md
+OBJECTIVE-ACCOUNTABILITY.md
+FINDINGS-REGISTER.md
+TASK-REGISTER.md
+ARCHITECTURE.md
+ARCHITECTURE-DECISIONS.md
+PROGRESS.md
+MISSION-TIMELINE.md
+BLOCKERS.md
+APPROVAL-REGISTER.md
+TEST-REGISTER.md
+PERFORMANCE-REGISTER.md
+SECURITY-REGISTER.md
+DEPLOYMENT-REGISTER.md
+ROLLBACK-REGISTER.md
+ACCEPTANCE-REGISTER.md
+NEXT-ACTIONS.md
+SYNC-STATUS.json
+reports/
+evidence/
+```
+
+Preserve additional existing mission records that are relevant and safe to synchronize.
+
+Do not unnecessarily reorganize or rewrite working local mission documentation.
+
+Where an expected document does not exist, create a concise index or derived record using existing evidence rather than commissioning a new comprehensive investigation.
+
+## 8. Mission accountability requirements
+
+Maintain an explicit accountability matrix covering:
+
+- All original primary mission objectives.
+- All 26 original forensic findings.
+- All eleven correction units.
+- All six implementation phases.
+- All original mission completion criteria.
+- All relevant newly discovered findings.
+
+For each objective or finding, record where applicable:
+
+- Unique identifier.
+- Original requirement.
+- Original evidence.
+- Current status.
+- Root cause.
+- Architectural decision.
+- Implementation status.
+- Relevant implementation branch.
+- Relevant commits.
+- Pull requests.
+- Test evidence.
+- Review evidence.
+- Deployment evidence.
+- Operational acceptance evidence.
+- Outstanding limitations.
+- Blockers.
+- Dependencies.
+- Remaining actions.
+- Last verified timestamp.
+
+Use explicit status classifications that distinguish:
+
+- Not started.
+- Under investigation.
+- Root cause established.
+- Design established.
+- Implementation in progress.
+- Implemented.
+- Tested.
+- Reviewed.
+- Merged.
+- Deployed.
+- Operationally accepted.
+- Blocked.
+- Owner-approved exception.
+
+These classifications must reflect actual evidence.
+
+Do not classify an objective as accomplished merely because related code has been implemented or automated tests have passed.
+
+Do not report unsupported completion percentages.
+
+## 9. Historical timeline and effort accountability
+
+Maintain a chronological record of mission execution from its commencement.
+
+Where reliable evidence exists, distinguish:
+
+- Investigation.
+- Architecture and design.
+- Implementation.
+- Security review.
+- Performance profiling.
+- Testing.
+- CI waiting.
+- Deployment waiting.
+- Mobile update delivery.
+- Operational acceptance.
+- Regression correction.
+- Blocker investigation.
+- Session interruption and recovery.
+- Documentation.
+
+Associate significant activities with their corresponding mission objectives and correction units.
+
+Explain which primary objectives depended on supporting engineering activities.
+
+Where reliable timing information exists, record actual durations or clearly identified estimates.
+
+Distinguish elapsed mission time from active engineering time.
+
+Do not invent precise time allocations where execution records do not support them.
+
+Record unavailable timing information as unknown.
+
+The timeline must enable independent reviewers to understand what has been accomplished and why particular objectives remain incomplete.
+
+## 10. Security and confidentiality requirements
+
+The original local mission documentation remains the authoritative execution record.
+
+The remote documentation branch is a sanitized oversight copy.
+
+Before synchronizing any document or evidence artifact, inspect its contents for sensitive information.
+
+Never publish:
+
+- API keys.
+- Supplier credentials.
+- Access tokens.
+- Session tokens.
+- Authentication cookies.
+- Private keys.
+- Database connection strings.
+- Environment variable secrets.
+- Customer personal information.
+- Raw customer IP addresses.
+- Private selection tokens.
+- Sensitive supplier payloads.
+- Confidential supplier correspondence.
+- Unapproved contractual information.
+- Unnecessary internal infrastructure secrets.
+- Raw logs containing sensitive information.
+- Application source code.
+- Executable scripts or application binaries.
+
+Use sanitized evidence, redacted excerpts, aggregate measurements, commit references, pull request references and approved operational identifiers where appropriate.
+
+Do not copy entire evidence directories indiscriminately.
+
+Verify repository visibility and access permissions before publication.
+
+An independent orphan branch does not provide separate privacy or access permissions from the parent repository.
+
+Do not change repository visibility or grant additional access.
+
+If existing repository access is unsuitable for particular mission information, retain that information locally and publish only an appropriate sanitized reference.
+
+Perform a content and secret-safety review before every synchronization commit.
+
+Do not rely exclusively on GitHub secret scanning.
+
+## 11. Evidence and independent verification
+
+Every significant reported accomplishment must reference available supporting evidence.
+
+Where applicable, include:
+
+- GitHub commit SHA.
+- Pull request number and URL.
+- CI workflow identity.
+- Test suite and result.
+- Actual staging deployment identity.
+- Deployed source identity.
+- Relevant mobile update identity.
+- Active application identity.
+- Operational acceptance result.
+- Measurement conditions.
+- Evidence timestamp.
+- Sanitized report location.
+
+Distinguish between evidence that is independently accessible and evidence retained exclusively in the local workspace.
+
+Do not claim that a report has been independently verified merely because it has been synchronized.
+
+Do not claim that published mobile updates have been adopted unless actual adoption evidence exists.
+
+Do not claim genuine supplier acceptance from synthetic tests.
+
+## 12. Continuous synchronization policy
+
+After the initial historical synchronization, incorporate documentation synchronization into the existing mission execution cycle.
+
+Synchronize meaningful documentation changes:
+
+- After completing a significant engineering task.
+- After resolving a forensic finding.
+- After making a consequential architectural decision.
+- After completing significant validation.
+- After merging an implementation pull request.
+- After verifying a staging deployment.
+- After completing operational acceptance.
+- After discovering a significant blocker.
+- After resolving a significant blocker.
+- Before ending or suspending a session, where possible.
+
+During lengthy active tasks, aim to synchronize meaningful progress approximately every 30 minutes where practical.
+
+This interval is a progress checkpoint, not a requirement to interrupt sensitive operations or create empty commits.
+
+Do not generate unnecessary synchronization commits when documentation has not changed.
+
+Do not introduce a paid service, persistent background daemon, new infrastructure dependency or additional deployment workflow for synchronization.
+
+Use a lightweight mechanism integrated into the existing mission workflow.
+
+Documentation synchronization must not become a separate prolonged engineering project.
+
+## 13. Synchronization status
+
+Maintain `SYNC-STATUS.json` containing:
+
+- Mission identifier.
+- Mission commencement timestamp, where verified.
+- Latest local documentation checkpoint.
+- Latest synchronized documentation checkpoint.
+- Synchronization timestamp.
+- Mission state at synchronization.
+- Latest verified dev commit.
+- Latest verified main commit.
+- Current implementation branches, where known.
+- Current active correction units.
+- Current blocked correction units.
+- Latest verified staging deployment.
+- Known documentation omissions.
+- Known synchronization limitations.
+- Next eligible mission actions.
+
+Do not expose sensitive local filesystem paths or operational information unnecessarily.
+
+Use UTC timestamps consistently.
+
+The synchronization status must allow independent reviewers to distinguish fresh information from stale information.
+
+Do not report synchronization success until the remote branch has been verified.
+
+## 14. Git history and documentation integrity
+
+Maintain a chronological, append-only Git commit history for the documentation branch.
+
+Use meaningful commit messages identifying the associated milestone.
+
+For example:
+
+- `docs(mission): establish historical mission baseline`
+- `docs(mission): synchronize R01 diagnostic acceptance`
+- `docs(mission): record R05 architectural decision`
+- `docs(mission): update R07 performance evidence`
+- `docs(mission): record supplier authorization blocker`
+
+Preserve historical accountability.
+
+Do not rewrite earlier documentation commits to conceal mistakes, failed experiments or previously reported limitations.
+
+Correct inaccurate records through subsequent documented corrections.
+
+Do not force-push the branch.
+
+Do not merge application branches into the documentation branch.
+
+Do not merge the documentation branch into application branches.
+
+If concurrent documentation changes occur, reconcile them safely without losing history.
+
+## 15. Independent oversight entry point
+
+Create a concise README.md that explains:
+
+- The purpose of the documentation branch.
+- The original mission objective.
+- How to locate the current mission state.
+- How to locate the objective accountability matrix.
+- How to review historical progress.
+- How to locate supporting evidence.
+- How to identify unresolved blockers.
+- How to determine documentation freshness.
+- How to distinguish implementation from operational acceptance.
+- The relationship between the local authoritative records and the synchronized oversight copy.
+
+Include direct relative links to the principal documentation files.
+
+The README must allow an independent reviewer to understand the current mission position without reading every historical report first.
+
+## 16. Initial synchronization acceptance requirements
+
+Before declaring this supplementary directive operational, verify:
+
+1. The documentation branch exists remotely.
+2. Its Git history is independent of application branches.
+3. Its tracked contents contain documentation only.
+4. Existing implementation worktrees remain undisturbed.
+5. Existing application branches have not been modified by synchronization operations.
+6. The branch is not configured as the default branch.
+7. Deployment isolation has been verified.
+8. No unintended deployment or release was triggered.
+9. Historical mission records have been synchronized to the extent safely available.
+10. Sensitive information has been excluded.
+11. The objective accountability matrix is accessible.
+12. The current mission state is accessible.
+13. The historical progress records are accessible.
+14. The remote synchronization checkpoint is verified.
+15. Continuous synchronization has been incorporated into the existing mission workflow.
+
+Verify the remote contents rather than relying solely on successful local Git commands.
+
+Record any incomplete acceptance requirement accurately.
+
+## 17. Initial completion notification
+
+Once the synchronization mechanism is operational, provide a concise notification containing:
+
+- Documentation branch name.
+- Direct GitHub branch URL.
+- Initial documentation commit SHA.
+- Historical coverage start date.
+- Latest synchronization timestamp.
+- Number of synchronized documents.
+- Known missing historical records.
+- Deployment isolation verification result.
+- Security review result.
+- Confirmation that the active engineering workspace was preserved.
+- Confirmation that the original mission remains active.
+
+Do not produce another unnecessarily lengthy standalone investigation report.
+
+Do not stop the original mission while waiting for the owner to acknowledge the notification.
+
+## 18. Permanent integration into the original mission
+
+Update the existing local mission instructions and persistent mission management records to incorporate this supplementary directive.
+
+Documentation synchronization is now an ongoing mission responsibility.
+
+It must survive session interruptions and context recovery.
+
+Whenever the original mission resumes, verify the latest synchronization checkpoint and safely synchronize any outstanding documentation changes.
+
+Preserve all original mission objectives, implementation authority, security requirements and production restrictions.
+
+This directive does not authorize:
+
+- Production changes.
+- Main branch changes.
+- Supplier identity changes.
+- Supplier contact.
+- Credential changes.
+- Additional infrastructure spending.
+- Destructive operations.
+- Changes to existing access permissions.
+- Expansion of the original engineering scope.
+
+## 19. Execution priority
+
+Implement this directive efficiently using existing documentation and standard Git capabilities.
+
+Do not allow the documentation mechanism to become another extensive supporting engineering workstream.
+
+If a straightforward, secure implementation is available, use it.
+
+If an essential prerequisite is blocked, document the blocker and continue the original engineering mission.
+
+The purpose of this directive is to improve transparency and accountability while preserving engineering momentum.
+
+## 20. Final instruction
+
+At the next safe execution checkpoint:
+
+1. Preserve the current engineering state.
+2. Locate the existing persistent mission documentation.
+3. Verify deployment isolation and repository access.
+4. Establish the independent documentation workspace.
+5. Create the orphan documentation branch.
+6. Sanitize and synchronize the complete available historical mission documentation.
+7. Verify remote accessibility and synchronization integrity.
+8. Incorporate continuous synchronization into the existing mission workflow.
+9. Provide the concise initial completion notification.
+10. Immediately resume the next eligible task in the original autonomous engineering mission.
+
+Do not wait for additional approval for the documentation branch and synchronization activities explicitly authorized by this directive.
+
+Do not restart the original mission.
+
+Do not terminate the original mission after establishing synchronization.
+
+Continue progressively until the original mission completion criteria are satisfied or no authorized actionable work remains.
+
+Proceed now.

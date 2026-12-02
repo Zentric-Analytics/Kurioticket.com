@@ -1,0 +1,2011 @@
+{
+  "derivedAtUtc": "2026-12-02T17:26:51.796658+00:00",
+  "qualification": "Conservative requirement accountability derived from existing records; implementation/test/deployment is not full acceptance. Original measurement timestamps and limitations remain in linked records.",
+  "objectives": [
+    {
+      "id": "O01",
+      "originalRequirement": "Establish reliable, authorized supplier access across supported platforms.",
+      "status": "Under investigation",
+      "units": [
+        "R03",
+        "R04"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O02",
+      "originalRequirement": "Investigate and resolve KAYAK Android flight and car rejection wherever resolution is within Kurioticket's control.",
+      "status": "Under investigation",
+      "units": [
+        "R03",
+        "R04"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O03",
+      "originalRequirement": "Establish reliable delivery of complete authorized search inventory.",
+      "status": "Under investigation",
+      "units": [
+        "R05",
+        "R06",
+        "R09"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O04",
+      "originalRequirement": "Correct inconsistent search lifecycle deadlines.",
+      "status": "Under investigation",
+      "units": [
+        "R05"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O05",
+      "originalRequirement": "Improve search performance and application responsiveness.",
+      "status": "Under investigation",
+      "units": [
+        "R07",
+        "R08",
+        "R09"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O06",
+      "originalRequirement": "Eliminate unnecessary blocking database operations.",
+      "status": "Under investigation",
+      "units": [
+        "R05",
+        "R06"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O07",
+      "originalRequirement": "Reduce unnecessary response processing and data transfer.",
+      "status": "Under investigation",
+      "units": [
+        "R09"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O08",
+      "originalRequirement": "Establish consistent trusted request identity and security policies.",
+      "status": "Under investigation",
+      "units": [
+        "R01",
+        "R02"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O09",
+      "originalRequirement": "Implement appropriate abuse prevention and bounded rate-limiting storage.",
+      "status": "Under investigation",
+      "units": [
+        "R02"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O10",
+      "originalRequirement": "Strengthen centralized architectural contracts.",
+      "status": "Under investigation",
+      "units": [
+        "R05"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O11",
+      "originalRequirement": "Preserve exact inventory, prices, variants and selection identities.",
+      "status": "Under investigation",
+      "units": [
+        "R05",
+        "R06",
+        "R09"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O12",
+      "originalRequirement": "Improve search cancellation, supersession and failure handling.",
+      "status": "Under investigation",
+      "units": [
+        "R05"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O13",
+      "originalRequirement": "Improve deployment management and provider capability reporting.",
+      "status": "Under investigation",
+      "units": [
+        "R10"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O14",
+      "originalRequirement": "Establish reliable operational diagnostics.",
+      "status": "Under investigation",
+      "units": [
+        "R01"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O15",
+      "originalRequirement": "Validate database integrity and recovery.",
+      "status": "Under investigation",
+      "units": [
+        "R11"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O16",
+      "originalRequirement": "Establish measurable scalability and performance characteristics.",
+      "status": "Under investigation",
+      "units": [
+        "R11"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O17",
+      "originalRequirement": "Preserve existing working functionality.",
+      "status": "Under investigation",
+      "units": [
+        "R11"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O18",
+      "originalRequirement": "Complete cross-platform acceptance.",
+      "status": "Under investigation",
+      "units": [
+        "R04",
+        "R11"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O19",
+      "originalRequirement": "Resolve or explicitly disposition every original forensic finding.",
+      "status": "Under investigation",
+      "units": [
+        "R01",
+        "R11"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    },
+    {
+      "id": "O20",
+      "originalRequirement": "Produce a comprehensive production readiness assessment.",
+      "status": "Under investigation",
+      "units": [
+        "R11"
+      ],
+      "rootCause": "See linked finding dispositions; no single universal root cause is asserted.",
+      "architecturalDecision": "ARCHITECTURE-DECISIONS.md",
+      "implementationEvidence": "MISSION-STATE.json units and reports index",
+      "testEvidence": "TEST-REGISTER.md",
+      "reviewEvidence": "Unit/report-specific independent reviews",
+      "deploymentEvidence": "DEPLOYMENT-REGISTER.md; current checkpoint source pins",
+      "operationalAcceptance": "Incomplete; see ACCEPTANCE-REGISTER.md and unit-specific limitations",
+      "remainingAction": "Satisfy the linked correction units and applicable original acceptance requirements",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00",
+      "lastOperationalEvidenceAtUtc": "See source-specific dated evidence; not retagged by this reconciliation"
+    }
+  ],
+  "completionCriteria": [
+    {
+      "id": "C01",
+      "originalRequirement": "All 26 original findings have explicit evidence-supported dispositions.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C02",
+      "originalRequirement": "All newly discovered relevant findings have documented dispositions.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C03",
+      "originalRequirement": "All eleven correction units have satisfied their acceptance requirements or have explicit owner-approved exceptions.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C04",
+      "originalRequirement": "The centralized search architecture is documented and verified.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C05",
+      "originalRequirement": "Authorized supplier integration is established.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C06",
+      "originalRequirement": "Complete authorized inventory remains accessible.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C07",
+      "originalRequirement": "Large-inventory search delivery is reliable.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C08",
+      "originalRequirement": "Confirmed security weaknesses are corrected.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C09",
+      "originalRequirement": "Performance improvements are measured.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C10",
+      "originalRequirement": "Website acceptance is complete.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C11",
+      "originalRequirement": "Android acceptance is complete.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C12",
+      "originalRequirement": "Physical iOS acceptance is complete.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C13",
+      "originalRequirement": "Database integrity is verified.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C14",
+      "originalRequirement": "Recovery and rollback procedures are verified.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C15",
+      "originalRequirement": "Required automated tests and CI checks pass.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C16",
+      "originalRequirement": "Staging deployment identity is verified.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C17",
+      "originalRequirement": "Mobile update adoption is verified.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C18",
+      "originalRequirement": "Infrastructure capacity and limitations are documented.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C19",
+      "originalRequirement": "Operational management is reliable.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "C20",
+      "originalRequirement": "The complete production readiness assessment is delivered.",
+      "status": "Under investigation",
+      "evidence": "Acceptance, tests, deployment, performance and security registers; detailed finding/unit records",
+      "limitation": "Full criterion not established. Explicit finding disposition is not necessarily finding resolution.",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    }
+  ],
+  "phases": [
+    {
+      "id": "PH01",
+      "requirement": "Foundation and security",
+      "units": [
+        "R01",
+        "R02",
+        "R03"
+      ],
+      "status": "Under investigation",
+      "acceptance": "Incomplete; component milestones do not close this phase",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "PH02",
+      "requirement": "Supplier access and recovery",
+      "units": [
+        "R04"
+      ],
+      "status": "Under investigation",
+      "acceptance": "Incomplete; component milestones do not close this phase",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "PH03",
+      "requirement": "Centralized lifecycle architecture",
+      "units": [
+        "R05"
+      ],
+      "status": "Under investigation",
+      "acceptance": "Incomplete; component milestones do not close this phase",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "PH04",
+      "requirement": "Performance and efficiency",
+      "units": [
+        "R06",
+        "R07",
+        "R08",
+        "R09"
+      ],
+      "status": "Under investigation",
+      "acceptance": "Incomplete; component milestones do not close this phase",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "PH05",
+      "requirement": "Operational management",
+      "units": [
+        "R10"
+      ],
+      "status": "Under investigation",
+      "acceptance": "Incomplete; component milestones do not close this phase",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    },
+    {
+      "id": "PH06",
+      "requirement": "Comprehensive acceptance",
+      "units": [
+        "R11"
+      ],
+      "status": "Under investigation",
+      "acceptance": "Incomplete; component milestones do not close this phase",
+      "lastStatusReconciledAtUtc": "2026-12-02T17:26:51.796658+00:00"
+    }
+  ],
+  "units": [
+    {
+      "id": "R01",
+      "title": "Diagnostic and provenance architecture",
+      "findings": [
+        "F01",
+        "F02",
+        "F03",
+        "F17",
+        "F25"
+      ],
+      "dependencies": [],
+      "phase": 1,
+      "status": "IN_PROGRESS",
+      "implementation": "PRIVATE_PROVENANCE_AND_BOUNDED_DIAGNOSTICS_DELIVERED_THROUGH7064",
+      "tests": "AllapplicableCIthrough7064/root6344/native2609/types/build/independentreviewPASS",
+      "review": "Independent final review passed:12 root and7 native tests, no blocking issue",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "CurrentAndroidsoftware/timings/suppliercorrelationverified; physicalframe/native-storagechildren notproven; latestiOSpending.",
+      "exceptions": []
+    },
+    {
+      "id": "R02",
+      "title": "Trusted ingress and bounded admission",
+      "findings": [
+        "F12",
+        "F13",
+        "F14"
+      ],
+      "dependencies": [],
+      "phase": 1,
+      "status": "IN_PROGRESS",
+      "implementation": "R02a merged/staging-smoke-verified; trusted ingress and ordinary car admission pending",
+      "tests": "R02a6274pass/0fail/21DBskips;53 focused;build/types/lint/secrets pass",
+      "review": "RV001 capacity and RV002 alias policy coverage corrected; final29 independently pass",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "R02a source/health smoke verified; fullR02 ingress/car/durable-capacity work pending",
+      "exceptions": []
+    },
+    {
+      "id": "R03",
+      "title": "Supplier authorization verification",
+      "findings": [
+        "F03",
+        "F25"
+      ],
+      "dependencies": [],
+      "phase": 1,
+      "status": "IN_PROGRESS",
+      "implementation": "Account-specific supplier authorization evidence remains independently unverified; detailed account scope is retained locally.",
+      "tests": "New Android hotel nineobserved200phases/10204visible; unchanged flight/car403 experiments stopped",
+      "review": "NOT_STARTED",
+      "merged": false,
+      "deployed": false,
+      "acceptance": "reports/R03-CURRENT-CONTRACT-MATRIX.md; independently inspected supplier scope and denial rule remain unknown",
+      "exceptions": []
+    },
+    {
+      "id": "R04",
+      "title": "Controlled Android supplier acceptance",
+      "findings": [
+        "F01",
+        "F02",
+        "F25"
+      ],
+      "dependencies": [
+        "R01",
+        "R03"
+      ],
+      "phase": 2,
+      "status": "PENDING",
+      "implementation": "NOT_STARTED",
+      "tests": "NOT_STARTED",
+      "review": "NOT_STARTED",
+      "merged": false,
+      "deployed": false,
+      "acceptance": "PENDING",
+      "exceptions": []
+    },
+    {
+      "id": "R05",
+      "title": "Central lifecycle and delivery architecture",
+      "findings": [
+        "F04",
+        "F10",
+        "F15",
+        "F26"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 3,
+      "status": "IN_PROGRESS",
+      "implementation": "PR7050 cancellation correction merged and delivered; PR7084 actual PostgreSQL lifecycle instrumentation merged/test-only NO_DELIVERY. Broader total-lifecycle architecture remains design-gated.",
+      "tests": "Corrected actual harness settles before blocked storage release with zero fetch; focused22 and native2592 pass; mobile types/secrets pass",
+      "review": "Final independent29 tests passed; no blockers; full native2592, focused22 and all applicable PR7050 CI passed",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "Cancellation/lifecycle harness acceptance is scoped; complete response-budget and cross-platform supplier acceptance remain incomplete.",
+      "exceptions": []
+    },
+    {
+      "id": "R06",
+      "title": "Hotel persistence and H1 acceptance",
+      "findings": [
+        "F05",
+        "F24"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 4,
+      "status": "IN_PROGRESS",
+      "implementation": "PR7060_MONOTONIC_CERTIFICATES_AND7061_DETAILS_REUSE_DELIVERED",
+      "tests": "RealPGpublication/expiry/ownership/restore and allapplicableCIgreen",
+      "review": "Independent review clear after documented shared-circuit cooldown isolation and sequence proof",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "H1offdetails/rates/BackPASS; H1trialearlydetailsgateunmet, rollbackfalseverified; do notreactivate",
+      "exceptions": []
+    },
+    {
+      "id": "R07",
+      "title": "Hotel native responsiveness",
+      "findings": [
+        "F06",
+        "F07",
+        "F08"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 4,
+      "status": "IN_PROGRESS",
+      "implementation": "7070DELIVERED_EXPERIMENTFLAG_ROLLED_BACK_FALSE_MF015",
+      "tests": "Fresh6348root/2625native/types/build/secrets/allapplicableCI_PASS;independentreviewsPASS",
+      "review": "INDEPENDENT_REVIEWS_PASS",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "December2request90a71bc7:3710→10204/9KAYAKsandbox200/details/internalratepopup/Back/criteriapass;firstviewport31.128s/finalpublication54.621s/options8.335s; PERFORMANCE_OPEN. Cooperative/H1 unchangeddisabled;privateprobe notrun.",
+      "exceptions": []
+    },
+    {
+      "id": "R08",
+      "title": "Car presentation responsiveness",
+      "findings": [
+        "F09"
+      ],
+      "dependencies": [],
+      "phase": 4,
+      "status": "PENDING",
+      "implementation": "C1 background image prefetch already preserved; current source reviewed; no new defect established",
+      "tests": "NOT_STARTED",
+      "review": "NOT_STARTED",
+      "merged": false,
+      "deployed": false,
+      "acceptance": "Historical Android visibility delay remains unaccepted; unchanged403 runs stopped; reportR08 source checkpoint.",
+      "exceptions": []
+    },
+    {
+      "id": "R09",
+      "title": "Efficient response processing and sandbox safety",
+      "findings": [
+        "F16",
+        "F26"
+      ],
+      "dependencies": [
+        "R01"
+      ],
+      "phase": 4,
+      "status": "IN_PROGRESS",
+      "implementation": "PR7082 final policy copy-on-write correction merged/deployed to staging; production-host-only optimization has no production deployment or speedup acceptance. Explicit-publication prototype remains local/unadopted.",
+      "tests": "PR7082 protected exact-head CI/reviews passed; prototype91 focused tests and18 exact synthetic cases remain separately qualified local evidence.",
+      "review": "PR7082 independent source reviews passed; broader response architecture is incomplete.",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "Staging source/health accepted within release scope; no production-host performance, physical-device or full mission acceptance inferred.",
+      "exceptions": []
+    },
+    {
+      "id": "R10",
+      "title": "Operational management and provider readiness",
+      "findings": [
+        "F19",
+        "F21",
+        "F22"
+      ],
+      "dependencies": [],
+      "phase": 5,
+      "status": "IN_PROGRESS",
+      "implementation": "Read-only release decision CLI delivered with scoped operational acceptance; PR7081 historical report merged and included in current worker d40. First current historical no-connect check rejects; no full historical report or ledger repair.",
+      "tests": "All6728CIpass inclactualPG; 10/10mergedpatchmatch; newworkernormalNO_CHANGEcycles",
+      "review": "Independentbf0e17focusedPASS/no blockers",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "MF014worker/source/read-onlyPGguardverified; reviewedF19pureprojectionnowindependentlyverifiesBBiOSpublicationdespitemissingOTAaction. OperationalCLI/idempotentdisposition/fullR10remainopen. No ledgerwrites.",
+      "exceptions": []
+    },
+    {
+      "id": "R11",
+      "title": "Cross-platform acceptance and capacity",
+      "findings": [
+        "F18",
+        "F20",
+        "F23"
+      ],
+      "dependencies": [],
+      "phase": 6,
+      "status": "IN_PROGRESS",
+      "implementation": "Expected catalog artifact, guarded collector, retained-capture summary/comparator and private source guard implemented/merged/staging-delivered. PR7095 fixes captured shallow/absent-config layouts; remaining live guard failure is unresolved; PR7096 categories await CI.",
+      "tests": "Current full-schema CI46736039407/job142960043805 passed84-migration source/restore equality; narrow live catalog/history checks passed with documented legacy exceptions.",
+      "review": "CATALOG_COMPARISON_DESIGN_REVIEW_COMPLETED_REQUIREMENTS_INCORPORATED",
+      "merged": true,
+      "deployed": true,
+      "acceptance": "Synthetic cache and isolated schema/history recovery accepted within scope. Full live semantic comparison, managed PITR, roles/customer-data recovery, capacity and cross-platform acceptance incomplete.",
+      "exceptions": []
+    }
+  ],
+  "originalFindings": [
+    {
+      "id": "F01",
+      "title": "KAYAK initial rejection is real; its policy cause remains unresolved",
+      "originalEvidence": [
+        "Latest flight/car request IDs in session matrix",
+        "S02–S03",
+        "evidence/android-server-correlated-evidence.json"
+      ],
+      "originalSeverity": {
+        "classification": "High",
+        "rationale": "Blocks a product or leaves a material reliability/security acceptance requirement unmet."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R03-CURRENT-CONTRACT-MATRIX.md"
+      ],
+      "units": [
+        "R01",
+        "R04"
+      ],
+      "implementation": "DIAGNOSTICS_DELIVERED_REJECTION_CAUSE_OPEN",
+      "tests": "Existing correlated upstream evidence and current unchanged supplier-helper source",
+      "acceptance": "OPEN_SUPPLIER_REJECTION_NO_RECOVERY_PROOF",
+      "disposition": "The initial KAYAK flight/car rejection remains real. No definite authorized Kurioticket correction or supplier deny-rule evidence is established. Experiments remain stopped; no identity fallback, credential rotation or contact.",
+      "remainingLimitations": [
+        "c252d28e and 0f7074ed include provider initial response 403 within ~350/355 ms and no continuation. Local API car 503 is a separate application classification. Supplier fixed evidence terms bot/required do not identify an explicit authorization rule."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F02",
+      "title": "The retained car source condition does not establish identical requests",
+      "originalEvidence": [
+        "S04",
+        "evidence/current-baseline.json",
+        "e4cd32c7;0f7074ed;8dd7496f"
+      ],
+      "originalSeverity": {
+        "classification": "High",
+        "rationale": "Blocks a product or leaves a material reliability/security acceptance requirement unmet."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R03-CURRENT-CONTRACT-MATRIX.md"
+      ],
+      "units": [
+        "R01",
+        "R04"
+      ],
+      "implementation": "REQUEST_CONTRACT_AND_PROVENANCE_ANALYSIS_DELIVERED",
+      "tests": "Same-instance versus cross-instance fingerprint limits retained",
+      "acceptance": "OPEN_FULL_REQUEST_AND_AUTHORIZATION_EVIDENCE",
+      "disposition": "Matching search payloads or retained source conditions do not establish identical native/browser/provider-bound requests. Preserve process-salt, credentials, tracker, generated-header and transport qualifications.",
+      "remainingLimitations": [
+        "e4cd32c7 was on 15335ed8/zk8d9; latest 0f7074ed on 598/hbzpf. Salt is random per process. Cross-instance unequal HMACs cannot prove payload/IP/UA differences. Later website/Android on hbzpf match payload HMAC while IP/agent HMAC differ. Query credentials/tracker and generated headers are outside that fingerprint."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F03",
+      "title": "Identity substitution requires account-specific authorization evidence",
+      "originalEvidence": [
+        "S01–S03",
+        "Official KAYAK Getting Started",
+        "P R6994/7014"
+      ],
+      "originalSeverity": {
+        "classification": "High",
+        "rationale": "Blocks a product or leaves a material reliability/security acceptance requirement unmet."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R03-CURRENT-CONTRACT-MATRIX.md",
+        "reports/R03-AUTHORIZATION-RECOVERY.md"
+      ],
+      "units": [
+        "R01",
+        "R03"
+      ],
+      "implementation": "CURRENT_IDENTITY_BRANCHES_AND_APPROVAL_BOUNDARIES_VERIFIED",
+      "tests": "Current source helper inspected; no supplier permission inferred",
+      "acceptance": "OPEN_ACCOUNT_SPECIFIC_PERMISSION_AND_REJECTION_CAUSE",
+      "disposition": "Staging product-scoped owner authorization is distinct from independently inspected supplier entitlement. Android flight identity stays reverted and flight/car experiments stopped. Production bypass behavior is preserved, not newly certified as a supplier contract.",
+      "remainingLimitations": [
+        "Current client identity implementation does not independently establish account-specific supplier permission. Private identity evidence is retained locally; the applicable denial rule remains unverified."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F04",
+      "title": "Independent flight deadlines do not guarantee delivery of large inventory",
+      "originalEvidence": [
+        "S01, S16, S25, S32",
+        "e920ef92; c252d28e"
+      ],
+      "originalSeverity": {
+        "classification": "High",
+        "rationale": "Blocks a product or leaves a material reliability/security acceptance requirement unmet."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R05-LIFECYCLE-DESIGN-GATE.md"
+      ],
+      "units": [
+        "R05"
+      ],
+      "implementation": "PREPARATION_CANCELLATION_DELIVERED_END_TO_END_LIFECYCLE_OPEN",
+      "tests": "Current35s native transport/37s flight UI/30s supplier boundaries and released cancellation regressions",
+      "acceptance": "OPEN_LARGE_FLIGHT_RESPONSE_AND_TOTAL_BUDGET_ACCEPTANCE",
+      "disposition": "Independent deadlines remain. Preparation cancellation and diagnostics do not guarantee delivery of large full bodies after atomic publication. Evaluate existing isolated fixtures and security/ownership/recovery contracts without arbitrary timeout increases.",
+      "remainingLimitations": [
+        "30s KAYAK provider budget, mandatory publication, serialization/transfer, 35s transport timer after preparation and 37s UI settlement are not one budget. Historical 34.292s request with 10.7MB leaves ~0.708s before transport deadline; exact historical exception unproved. Latest 120-offer success is smaller and bypasses successful KAYAK work."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F05",
+      "title": "Hotel optional row persistence remains on Android response path",
+      "originalEvidence": [
+        "S12, S14–S16, S31",
+        "17f3491c",
+        "15 local cache/hotel tests"
+      ],
+      "originalSeverity": {
+        "classification": "High",
+        "rationale": "Blocks a product or leaves a material reliability/security acceptance requirement unmet."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/ANDROID-HOTEL-ACCEPTANCE-20261201.md",
+        "evidence/android-hotel-cache-stage-summary.json",
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md"
+      ],
+      "units": [
+        "R06"
+      ],
+      "implementation": "CERTIFIED_SNAPSHOTS_DELIVERED_H1_FLAG_OFF",
+      "tests": "PR7060_7061_7064_LOCAL_AND_APPLICABLE_CI_PASS",
+      "acceptance": "H1_TRIAL_EARLY_DETAILS_GATE_NOT_PROVED_ROLLED_BACK",
+      "disposition": "Android progressive optional individual writes remain awaited while H1 is false; canonical web/iOS deferral is separate. No completed Android performance correction claimed.",
+      "remainingLimitations": [
+        "After complete cohort/aliases are published, persistHotelInventory awaits write Individual when defer is absent. Individual writes use sequential 50-row transactions under a 10s shared deadline. Both latest windows contain 82 cache completions and end in admission timeout; diagnostics do not label every cache stage, so full 10.233/10.950s cannot all be claimed removable."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F06",
+      "title": "Hotel seven-second interval is measured but not attributed",
+      "originalEvidence": [
+        "S01, S18, S21, S22",
+        "17f3491c",
+        "native lifecycle log"
+      ],
+      "originalSeverity": {
+        "classification": "High",
+        "rationale": "Blocks a product or leaves a material reliability/security acceptance requirement unmet."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "reports/MF015-NATIVE-PROBE-MEASURED-RESULTS.md",
+        "reports/MF015-REAL-RESULTS-INPUT-TRACE.md"
+      ],
+      "units": [
+        "R07"
+      ],
+      "implementation": "PR7067_DELIVERED_RETAINED_BOUNDED_WORK_REDUCTION",
+      "tests": "MEMO_SESSION_DETAILS_FAULT_ISOLATION_AND_LIFECYCLE_TESTS_PASS",
+      "acceptance": "ANDROID_01A23278_FUNCTIONAL_PASS_OPTIONS2302_6024MS_RESIDUAL_BLOCK_REMAINS",
+      "disposition": "Genuine10204/10supplier200/navigation/facetpass. First3710differsfromprior3805; sequentialcohortsnotbenchmark. Furtherresponsivenessworkrequired; no paint/native-storageclaim. Later cooperative real-results readiness failed and rolled off; successful synthetic slices do not resolve the real pending stall.",
+      "remainingLimitations": [
+        "First state 18.740s, viewport 25.735s; continuation preparation 6.981s overlaps. Request timer starts after session read and visitor headers. Visitor grant race 750 ms is not a hard bound on SecureStore/load or a JS-delayed timer. No React commit, native frame, GC or SecureStore child spans."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F07",
+      "title": "Large hotel bodies and cumulative derivation create size-sensitive costs",
+      "originalEvidence": [
+        "S18",
+        "evidence/h2-c2-profile.json",
+        "17f3491c;06240026"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "reports/MF015-NATIVE-PROBE-MEASURED-RESULTS.md",
+        "reports/MF015-REAL-RESULTS-INPUT-TRACE.md"
+      ],
+      "units": [
+        "R07"
+      ],
+      "implementation": "PR7067_DELIVERED_RETAINED_BOUNDED_WORK_REDUCTION",
+      "tests": "DERIVATION_AND_HTTP_CONTRACT_REGRESSIONS_PASS",
+      "acceptance": "ANDROID_01A23278_FUNCTIONAL_PASS_OPTIONS2302_6024MS_RESIDUAL_BLOCK_REMAINS",
+      "disposition": "Genuine10204/10supplier200/navigation/facetpass. First3710differsfromprior3805; sequentialcohortsnotbenchmark. Furtherresponsivenessworkrequired; no paint/native-storageclaim. Later cooperative real-results readiness failed and rolled off; successful synthetic slices do not resolve the real pending stall.",
+      "remainingLimitations": [
+        "3779 then 6425 rate rows yield 10204 cumulative rows; first/second bodies 11.36/18.27MB; JSON610.789/409.674 ms; schema 44.910/51.201 ms. Filters/facets/sort/cheapest scans run over cumulative results; visible price snapshots are already bounded by reveal limit. Current host helper medians 32.9 ms at 3779,88.2 ms at 10205,131.9 ms at 15000, not Hermes/React timings."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F08",
+      "title": "Immediate hotel details acceptance during continuation remains unproved",
+      "originalEvidence": [
+        "S18 HotelCard/open Hotel",
+        "17f3491c acceptance observations"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Unverified",
+      "currentEvidence": [
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "reports/ANDROID-HOTEL-F085-ACCEPTANCE.md",
+        "reports/R06-H1-TRIAL-AND-PRECAUTIONARY-ROLLBACK.md"
+      ],
+      "units": [
+        "R07"
+      ],
+      "implementation": "PR7061_REQUEST_LOCAL_VALIDATED_COHORT_REUSE_DELIVERED",
+      "tests": "DETAILS_GENERATION_REUSE_AND_RETURN_REGRESSIONS_PASS",
+      "acceptance": "ONE_H1_OFF_RUN_DETAILS_BEFORE_FINAL_AND_BACK_PASS",
+      "disposition": "Scoped positive evidence on f085; H1-on pre-final-details proof not met, so H1 trial was rolled back.",
+      "remainingLimitations": [
+        "Selected property and rate identifiers remain in the local authoritative evidence. Sanitized dated acceptance reports preserve aggregate outcomes, timings and remaining limitations."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F09",
+      "title": "Historical car visibility delay is unresolved after C1",
+      "originalEvidence": [
+        "S19, S20",
+        "e4cd32c7;0f7074ed",
+        "C1#7020; 9 native tests"
+      ],
+      "originalSeverity": {
+        "classification": "High",
+        "rationale": "Blocks a product or leaves a material reliability/security acceptance requirement unmet."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R08-CURRENT-SOURCE-REVIEW-20261201.md",
+        "reports/IOS-SEARCH-ACCEPTANCE-20261201.md"
+      ],
+      "units": [
+        "R08"
+      ],
+      "implementation": "C1_BACKGROUND_PREFETCH_PRESERVED_CAUSAL_CORRECTION_OPEN",
+      "tests": "Current car presentation review and historical owner-correlated iOS acceptance",
+      "acceptance": "OPEN_ANDROID_CAR_VISIBILITY_CAUSE",
+      "disposition": "Image prefetch is not awaited, but the historical Android visibility delay is unexplained. iOS551-group success is separately accepted. No fresh successful Android supplier cohort is available to close this finding.",
+      "remainingLimitations": [
+        "2079 rates/507 groups; backend 17.716s, still loading 59.6s, visible by 122.1s observation bound. C1 removes image await; helper test proves readiness independent of failures, but current 403 prevents genuine inventory acceptance. Host sort/badge 507 groups median 3.33 ms is not device render timing."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F10",
+      "title": "Centralized provider core exists; platform execution is not identical",
+      "originalEvidence": [
+        "S01, S12–S14, S18, S24–S27"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R05-LIFECYCLE-DESIGN-GATE.md"
+      ],
+      "units": [
+        "R05"
+      ],
+      "implementation": "SHARED_AUTHORITATIVE_CORE_VERIFIED_DELIVERY_UNIFICATION_OPEN",
+      "tests": "Shared provider registry/core plus current distinct native progressive and canonical route paths",
+      "acceptance": "OPEN_TOTAL_LIFECYCLE_AND_DELIVERY_ALIGNMENT",
+      "disposition": "One authoritative search core exists. Necessary platform delivery adaptations do not establish equal full requests or timing. Preserve central inventory/criteria/security and choose any versioned delivery change under the documented lifecycle gates.",
+      "remainingLimitations": [
+        "Shared registry/adapters/normalize rs, canonical criteria, inventory IDs and persistence. Android hotel uses progressive batch registry dispatch and cumulative rate state; web/iOS canonical full response and grouping; production progressive entry bridges to canonical. UI validation, identity preparation, timeout and list behavior differ."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F11",
+      "title": "Security quota recheck is sound and not the observed Android 403",
+      "originalEvidence": [
+        "S08, S09",
+        "S1#7022;f118cd88",
+        "latest supplier traces"
+      ],
+      "originalSeverity": {
+        "classification": "Informational",
+        "rationale": "Working behavior or a qualification needed to interpret the evidence."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "src/services/botActivityStore.ts",
+        "src/lib/botSearchAuthorization.test.ts"
+      ],
+      "units": [],
+      "implementation": "EXISTING_SECURITY_RECHECK_PRESERVED_NO_CAUSAL_DEFECT_FOUND",
+      "tests": "Current locked durable crawler verification/quota source; released root crawler-policy regressions",
+      "acceptance": "SCOPED_SECURITY_CONTRACT_PRESERVED",
+      "disposition": "No correction is warranted merely to explain Android upstream403. Ordinary native agents and verified crawler dispatch are separate paths. Preserve locked durable rechecks, reservation and quota accounting; no new live quota/flood test was run.",
+      "remainingLimitations": [
+        "S1 checks locked registry access and request-specific VERIFIED activity under stable quota advisory lock +row lock before dispatch, with durable consumed slots. Ordinary requests without automation signal bypass this bot branch. Observed KAYAK403 proves these samples were not locally blocked before dispatch."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F12",
+      "title": "KAYAK client IP and rate-limit IP rely on different trust paths",
+      "originalEvidence": [
+        "S05–S07, S10",
+        "botEdge trust-boundary comment"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R02-TRUSTED-ADMISSION-DESIGN.md",
+        "src/lib/rate-limit.ts",
+        "src/lib/kayak-client-ip.ts"
+      ],
+      "units": [
+        "R02"
+      ],
+      "implementation": "BOUNDED_ADMISSION_DELIVERED_TRUSTED_CALLER_IDENTITY_OPEN",
+      "tests": "Current getClientIp/getKayakClientIp code and prior workspace ingress inventory",
+      "acceptance": "OPEN_INGRESS_TRUST_AND_SHARED_QUOTAS",
+      "disposition": "Ordinary admission still selects caller forwarding tokens while supplier context has a separate IP helper. IP syntax, host or Render headers do not authenticate ingress. Keep verified operator boundaries; do not enable workspace trust or change supplier identity from this audit.",
+      "remainingLimitations": [
+        "KAYAK helper trusts valid CF-Connecting-IP whenever RENDER=true; ordinary limiter uses first XFF. botEdge has stronger signed assertion and explicitly scoped trusted-work space fallback. Repository records Render public header san it iz ation but private work space callers may set headers. Current exact edge/flag state not independently attested. No exploit tested or established."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F13",
+      "title": "Ordinary car route lacks the peer route limiter",
+      "originalEvidence": [
+        "S11, S09, S10; peer flight/hotel/progressive routes"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "PR7053 merge d3a28a082e5aeefa2acfb52bf0ab68d281af6795"
+      ],
+      "units": [
+        "R02"
+      ],
+      "implementation": "MERGED_STAGING_DELIVERED",
+      "tests": "FOCUSED_AND_FULL_CI_PASS",
+      "acceptance": "ORDINARY_CAR_ADMISSION_PARITY_VERIFIED",
+      "disposition": "35/min car partition added before body/session/provider. Full trusted caller identity remains open.",
+      "remainingLimitations": [
+        "Canonical car handler has feature/validation/session/bot reservation but no checkRateLimit. Bot quotas apply to classified automation only; KAYAK production process 250/h guard is separate. External edge limits may exist but are not attested as equivalent."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F14",
+      "title": "Process-local rate-limit map has no expiry eviction",
+      "originalEvidence": [
+        "S10"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "PR7046 merge 4377c4edaf9088b68eaee8cdafb768fe532c2b43"
+      ],
+      "units": [
+        "R02"
+      ],
+      "implementation": "MERGED_STAGING_DELIVERED",
+      "tests": "BOUNDED_EVICTION_REGRESSION_PASS",
+      "acceptance": "BOUNDED_PROCESS_LOCAL_STORAGE_VERIFIED",
+      "disposition": "Expired eviction/bounded buckets implemented; not distributed quota or trusted identity correction.",
+      "remainingLimitations": [
+        "Quotas remain process-local and reset on process restart.",
+        "Bounded isolated policy storage does not establish trusted ingress, car-route parity or distributed quotas."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F15",
+      "title": "F2 fixes queue admission without cancelling active transactions",
+      "originalEvidence": [
+        "S16",
+        "6 cache tests in this audit",
+        "F2#7023"
+      ],
+      "originalSeverity": {
+        "classification": "Informational",
+        "rationale": "Working behavior or a qualification needed to interpret the evidence."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "src/lib/search/cacheWriteGate.ts",
+        "reports/R05-LIFECYCLE-DESIGN-GATE.md"
+      ],
+      "units": [
+        "R05"
+      ],
+      "implementation": "EXISTING_ADMISSION_GATE_PRESERVED_ACTIVE_TRANSACTION_BUDGET_OPEN",
+      "tests": "Current queue gate bounds admission and preserves serialization after waiter expiry",
+      "acceptance": "OPEN_END_TO_END_PERSISTENCE_BUDGET",
+      "disposition": "The existing8-slot per-process gate bounds waiting, not an active atomic transaction. Preserve that explicit contract; do not cancel another transaction or publish uncertified partial state. Active persistence/body margins remain part of R05.",
+      "remainingLimitations": [
+        "Promise.race bounds predecessor wait; tail=previous.then(()=>slot) prevents expired waiter reopening active writer slot. queue cap 8/cooldown 5s remain process-local; transaction maxWait/timeout/statement limits independently bound active work. Global gate creates cross-product head-of-line pressure."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F16",
+      "title": "Production sandbox safety adds an extra JSON-processing boundary",
+      "originalEvidence": [
+        "S17, S29"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R09-RESPONSE-PROCESSING-EXPERIMENT.md",
+        "src/lib/productionSandboxPolicy.ts"
+      ],
+      "units": [
+        "R09"
+      ],
+      "implementation": "SECURE_RESPONSE_WRAPPER_PRESERVED_ISOLATED_COST_MEASURED",
+      "tests": "Actual wrapper source and isolated exact-inventory experiment",
+      "acceptance": "OPEN_SINGLE_PUBLICATION_BOUNDARY_DESIGN_AND_ACCEPTANCE",
+      "disposition": "The final fresh grant/revision check and recursive projection remain. The measured synthetic cost motivates a reviewed object-boundary prototype; it does not justify bypassing security or claim an Android/end-to-end latency gain.",
+      "remainingLimitations": [
+        "withProductionSandboxRequest clones/parses JSON even before discovering no sandbox values; recursively detects and projects gated inventory and may stringify again. D1 single serialization claim is local to route, not complete production pipeline. This protects revocation and display-only state; no measured production latency for extra work captured."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F17",
+      "title": "Diagnostics measure useful boundaries but leave attribution gaps",
+      "originalEvidence": [
+        "S01, S04, S29, S30",
+        "18 diagnostic tests",
+        "native lifecycle log"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "reports/MF015-NATIVE-PROBE-MEASURED-RESULTS.md",
+        "reports/MF015-REAL-RESULTS-INPUT-TRACE.md"
+      ],
+      "units": [
+        "R01"
+      ],
+      "implementation": "PRIVATE_SOFTWARE_AND_BOUNDED_PHASE_NATIVE_DIAGNOSTICS_DELIVERED",
+      "tests": "Released phase/software correlation, late-abort regressions and actual native synthetic timings",
+      "acceptance": "PARTIAL_ATTRIBUTION_NATIVE_FRAME_AND_REAL_STALL_GAPS",
+      "disposition": "Useful observability is delivered, including current emulator software and synthetic scheduling costs. Physical touch/native paint, real-result pending-stall cause and current failed-path localization remain unproved. Client metadata is not attestation.",
+      "remainingLimitations": [
+        "D1 allowlists phase/size/category, scopes concurrent cache traces, isolates sink failure and uses viewability IDs. Missing child spans for session/storage, wire headers vs full body, mandatory/optional cache type, React commit/native frames, press route, process salt epoch and credential revision. JS fetch resolution is not first byte because installed XHR polyfill buffers response."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F18",
+      "title": "Current Android identity and software-correlated physical iOS acceptance",
+      "originalEvidence": [
+        "evidence/current-baseline.json",
+        "evidence/eas-and-ledger-confirmation.json",
+        "native lifecycle startup"
+      ],
+      "originalSeverity": {
+        "classification": "Informational",
+        "rationale": "Working behavior or a qualification needed to interpret the evidence."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "evidence/ios-preview-bootstrap-adoption.json",
+        "reports/IOS-SEARCH-ACCEPTANCE-20261201.md",
+        "reports/ANDROID-HOTEL-ACCEPTANCE-20261201.md",
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "evidence/android-preview-01a23203-startup.log",
+        "evidence/android-01a23203-staging-provenance.json",
+        "reports/IOS-APP-CONNECT-BUILD-IDENTITY-20261201.md",
+        "evidence/ios-01a23201-hotel-provenance-and-supplier.json",
+        "evidence/emulator-7073-update-adoption-verified.json",
+        "evidence/ios-7073-reopen-adoption.json",
+        "reports/IOS-HOTEL-7070-ACCEPTANCE.md"
+      ],
+      "units": [
+        "R11"
+      ],
+      "implementation": "LATEST_COMPATIBLE_PREVIEW_SOFTWARE_CORRELATED",
+      "tests": "Actualemulator01a23366/PID6408/APK53 and owner/server-correlated iOS01a23364 adoption evidence",
+      "acceptance": "PARTIAL_CURRENT_SOFTWARE_PROVEN_LATEST_FULL_SEARCH_REGRESSION_OPEN",
+      "disposition": "Android current downloaded update is verified independently of the physical phone. iOS latest update adoption is correlated, not publication-only; last full three-product and later hotel regression remain source/update-scoped. Current Android supplier acceptance is not supplied by synthetic probes.",
+      "remainingLimitations": [
+        "Client reports and account build records are not cryptographic physical-device attestation.",
+        "Physical iOS native-console/per-frame timings unavailable."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F19",
+      "title": "Release ledger retains incomplete intermediate rows",
+      "originalEvidence": [
+        "evidence/eas-and-ledger-confirmation.json",
+        "Render worker dep-dc 506 ci 9 lscs 73 eusi 0g",
+        "evidence/feature-and-release-actions.json"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R10-HISTORICAL-RELEASE-RECONCILIATION-20261201.md",
+        "evidence/R10-F19-HISTORICAL-PURE-PROJECTION.json",
+        "evidence/R10-bb284-ios-publication.json",
+        "reports/R10-7079-OPERATIONAL-ACCEPTANCE.md",
+        "reports/R10-7081-DELIVERY-AND-ACCEPTANCE-STATUS.md",
+        "evidence/R10-7081-delivery.json"
+      ],
+      "units": [
+        "R10"
+      ],
+      "implementation": "READ_ONLY_CURRENT_DECISION_OPERATIONAL_PASS;HISTORICAL_LEDGER_FACTS_CLI_DELIVERED_7081;REMOTE_JOIN_AND_CONSUMERS_PENDING",
+      "tests": "Current-head308/308actualPostgreSQL0skip;33focusedPASSindependently; root6366PASS21DBskip/44navigation/all6CIpass. ActualhistoricalCLIexecution remainsunperformed.",
+      "acceptance": "Ledger reconciliation incomplete.7081operatorledgerfacts source delivered onworker2c/NO_DELIVERY/zeroactions; actualCLIacceptance network-gated. BB iOSpublication independently verified outsideCLI; otherplatform/adoptionunknown. No fabricatedCOMPLETE/republication.",
+      "disposition": "Preserve originalrecordedfacts andindependentlyobserveddelivery separately. MissingOTArows do notprove nonpublication; descendantcompletion doesnotcompleteancestor. CurrentdecisionCLIoperationallypasses; historicalCLIcodeisdelivered butnotoperationallyaccepted. Externalproofjoining/adminhealthconsumers andanyreviewed idempotentdisposition remainopen. Noledgerrepair performed.",
+      "remainingLimitations": [
+        "Fresh ledger 598 COMPLETE PASSED 22:41:18Z; bb 284 an dffb806 DELIVERING with null completion. Worker deploy changes occurred during sequence. Top-level Render columns null; independent Render/config proof establishes deployed source. Exact crash/recovery disposition requires action-level review. Action follow-up confirms final WEB LIVE and OTA PUBLISHED; intermediate bb284 WEB LIVE but release DELIVERING, and ffb806 action BUILD_IN_PROGRESS despite historical Render deploy live. This supports incomplete reconciliation; no duplicate publication is proved.",
+        "December1 follow-up: pinned EASupdate:view verifies BB iOS publication Nov27T22:27:38.068Z/fullsource/runtime27981. Publisher/cause, Android and physical adoption remain unverified; bounded100group message list is not exhaustive publication proof. See current pure projection. No ledger mutation."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T04:18:27.509769+00:00",
+        "source": "2c769947a85565156969be90b4f53537a04d8731",
+        "scope": "Tracking only: deployment is not operational CLI acceptance or fullF19/mission completion."
+      }
+    },
+    {
+      "id": "F20",
+      "title": "Current resources do not demonstrate sustained saturation",
+      "originalEvidence": [
+        "evidence/current-web-metrics.json",
+        "evidence/historical-web-metrics.json",
+        "evidence/current-db-metrics.json"
+      ],
+      "originalSeverity": {
+        "classification": "Informational",
+        "rationale": "Working behavior or a qualification needed to interpret the evidence."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "evidence/R07-recorded-search-resource-metrics.json"
+      ],
+      "units": [
+        "R11"
+      ],
+      "implementation": "NO_CONFIRMED_SATURATION_DEFECT",
+      "tests": "HISTORICAL_READ_ONLY_RESOURCE_METRICS",
+      "acceptance": "QUALIFIED_OBSERVATION_RETAINED",
+      "disposition": "09:57–10:15UTC sampled web CPU below20percent of limit and PG below61percent; no sustained exhaustion established. Short bursts and native scheduling remain unexcluded.",
+      "remainingLimitations": [
+        "One 1CPU/2GiB web; minute latest CPU peak.139CPU/memory 895.7MB; historical peak.240CPU/~1.002GB. DB.1CPU/256MiB latest max.03274CPU,132.3MB,1–2 connections. Idle device PSS454588KB is not search peak. Coarse samples cannot exclude JS pauses, transaction stalls or brief contention."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F21",
+      "title": "Production and main differ only by a later CI fix in inspected range",
+      "originalEvidence": [
+        "evidence/current-baseline.json",
+        "git fcb4131..71a893b"
+      ],
+      "originalSeverity": {
+        "classification": "Informational",
+        "rationale": "Working behavior or a qualification needed to interpret the evidence."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "evidence/original-findings-current-source-audit.json"
+      ],
+      "units": [
+        "R10"
+      ],
+      "implementation": "MAIN_PROTECTION_REVERIFIED_PRODUCTION_SOURCE_CLAIM_QUALIFIED",
+      "tests": "Main71a893 exactref protected; read-only public productionconfig has no release source field",
+      "acceptance": "HISTORICAL_RANGE_ONLY_CURRENT_RUNTIME_SOURCE_UNVERIFIED",
+      "disposition": "The original production/main difference describes its inspected historical range. Current public productionconfig reports production but no source SHA, so it cannot establish current source equality or CI-only difference. No production action is authorized or needed from this observation.",
+      "remainingLimitations": [
+        "Render liv efcb4131, main 71a893b; git ancestry succeeds and two commits are f61896ce1 CI shared renderer install and P R6924 merg e71a893bee. Public prod config has no commit, so running source is Render-reported. Staging config independently attests 598."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F22",
+      "title": "Provider readiness and legacy public booleans are different controls",
+      "originalEvidence": [
+        "S13, S24",
+        "Feature Flag read-only query",
+        "provider Operational Status.ts"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R10-PUBLIC-CONTROL-SEMANTICS-20261201.md"
+      ],
+      "units": [
+        "R10"
+      ],
+      "implementation": "CURRENT_CONSUMER_AND_CONTROL_SEMANTICS_TRACED",
+      "tests": "Current bootstrap publiccontract and feature-availability/provider taxonomy evidence",
+      "acceptance": "DISTINCT_CONTROLS_VERIFIED_PUBLIC_CONTRACT_UNIFICATION_OPEN",
+      "disposition": "Legacy v1bootstrap booleans, authoritative feature admission, provider capability and observed upstream health are different contracts. Do not reinterpret hotels/carsfalse as current search denial or convert Duffel capability mode to test. A compatibility-preserving unification remains open.",
+      "remainingLimitations": [
+        "Read-only Feature Flag rows CAR/HOTEL/FLIGHT_SEARCH_ENABLED true STAGING; public config legacy hotels/cars false. Registry readiness and route gates actually govern these searches. Admin reads integration readiness + operational snapshots, not proof each client succeeds. Static Duffel registry mode live does not express configured test-key mode; adapter enforces effective mode."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F23",
+      "title": "Partial flight success and canonical result acceptance work for latest small cohort",
+      "originalEvidence": [
+        "c252d28e",
+        "S01, S18, S32",
+        "9 native tests"
+      ],
+      "originalSeverity": {
+        "classification": "Informational",
+        "rationale": "Working behavior or a qualification needed to interpret the evidence."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/IOS-SEARCH-ACCEPTANCE-20261201.md",
+        "reports/R05-LIFECYCLE-DESIGN-GATE.md"
+      ],
+      "units": [
+        "R11"
+      ],
+      "implementation": "HISTORICAL_SMALL_ANDROID_AND_LARGER_IOS_ACCEPTANCE_PRESERVED",
+      "tests": "Owner/server-correlated1719iOS flight cohort and prior partial Android evidence",
+      "acceptance": "SCOPED_FUNCTIONAL_PASS_LARGE_ANDROID_KAYAK_DELIVERY_OPEN",
+      "disposition": "A successful small partial cohort proves that scope only. The larger iOS1719 cohort includes KAYAK and Duffel, with preserved criteria/navigation, but does not establish Android recovery or large-body acceptance under its unchanged identity.",
+      "remainingLimitations": [
+        "120s erver offers accepted 120, validation.910 ms, first viewport 3.164s; details/fastest/British Airways filter 1/Back passed. F1 tracks cancellation cause, avoids treating empty Abort Error as the only timeout signal and preserves safe messages. It does not extend deadlines or fix supplier admission."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F24",
+      "title": "Durable hotel fallback integrity is implemented but activation remains gated",
+      "originalEvidence": [
+        "S14, S15, S31",
+        "H1#7021; 15 cache/hotel tests"
+      ],
+      "originalSeverity": {
+        "classification": "Informational",
+        "rationale": "Working behavior or a qualification needed to interpret the evidence."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "reports/R06-H1-TRIAL-AND-PRECAUTIONARY-ROLLBACK.md"
+      ],
+      "units": [
+        "R06"
+      ],
+      "implementation": "PR7060_MONOTONIC_CERTIFIED_SNAPSHOTS_DELIVERED",
+      "tests": "ATOMIC_PUBLICATION_EXPIRY_OWNERSHIP_AND_POSTGRES_REGRESSIONS_PASS",
+      "acceptance": "H1_TRIAL_ROLLED_BACK_FALSE_EARLY_DETAILS_GATE_UNMET",
+      "disposition": "Retain compatible strict readers and monotonic writers. Source delivery is accepted separately from H1 activation.",
+      "remainingLimitations": [
+        "Complete cohort/aliases and snapshot-specific lookup must publish; readers validate TTL, format, criteria hash, exact selected ID, generation completeness and sandbox restrictions. Fallback only criteria cohort if contains exact selected ID. Fresh-worker isolated tests reject wrong/corrupt/expired snapshots."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F25",
+      "title": "Transport and outbound network equality are not established",
+      "originalEvidence": [
+        "S03",
+        "Render deploy docs",
+        "session matrix"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Unverified",
+      "currentEvidence": [
+        "reports/MF015-IPV4-PATH-CONTROLS.md",
+        "evidence/MF015-post-7079-foreground-observations.json"
+      ],
+      "units": [
+        "R01",
+        "R03",
+        "R04"
+      ],
+      "implementation": "IDENTITY_AND_ADDRESS_FAMILY_BOUNDARIES_DIAGNOSED_EQUALITY_OPEN",
+      "tests": "Prior paired IPv4/IPv6 controls; fresh actual foreground Expo timeout8060ms/no stagingprofilearrival",
+      "acceptance": "OPEN_NETWORK_TRANSPORT_AND_REQUEST_EQUALITY",
+      "disposition": "Browser/connector connectivity does not prove host or native connectivity. The current foreground update timeout is an Expo-path result; no profile request arrived in the focused staging window. No HTTP403 or exact network cause is inferred from this nonarrival.",
+      "remainingLimitations": [
+        "Node server constructs provider request, not device TLS. Source sets no-store/redirect error, UA/IP/key/tracker; does not forward native bearer/cookies/platform headers. Deploy replaces instance; exact egress IP, DNS/proxy/pool/TLS/HTTP version/secret revision and provider policy at historical moments absent. Absence of a cookie jar is not a demonstrated search defect: ads-specific cookie guidance cannot be generalized."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    },
+    {
+      "id": "F26",
+      "title": "Large responses retain full details and repeated persistence costs",
+      "originalEvidence": [
+        "S14, S25–S29",
+        "e920ef92;06240026;17f3491c"
+      ],
+      "originalSeverity": {
+        "classification": "Medium",
+        "rationale": "Material performance, consistency or operational exposure, without established compromise."
+      },
+      "confidence": "Confirmed",
+      "currentEvidence": [
+        "reports/R07-FLIGHT-CACHE-BATCH-MEASUREMENTS.md",
+        "reports/R09-RESPONSE-PROCESSING-EXPERIMENT.md"
+      ],
+      "units": [
+        "R05",
+        "R09"
+      ],
+      "implementation": "FULL_RESPONSE_CONTRACT_PRESERVED_BATCH_AND_PROCESSING_EXPERIMENTS_COMPLETE",
+      "tests": "IsolatedPG batch profiling/exact correctness and wrapper cost experiment",
+      "acceptance": "OPEN_REDUCED_DTO_AND_PERSISTENCE_ARCHITECTURE",
+      "disposition": "Full details/variants remain; runtime batch50 was retained because synthetic evidence did not establish a safe material end-to-end gain. Summary/detail or single-serialization architectures require versioned exact-identity/ownership/cold-process/revocation acceptance; no inventory truncation.",
+      "remainingLimitations": [
+        "Full normalized rows travel with rich metadata; cohort encoding/aliases plus individual JSONB rows duplicate representation, including search Context per row. Flight route mandatory publication follows supplier completion. Origin byte measurements exclude on-wire compression and bridge allocation. Cohort caches are not bookings or proof of live availability."
+      ],
+      "lastTrackingAudit": {
+        "observedAt": "2026-12-02T02:36:21.514514+00:00",
+        "source": "0fc1f03d120786f28a9f8147cf81698fe24d2d5e",
+        "scope": "Tracking disposition; not full mission completion. Relevant existing evidence remains source/time-qualified."
+      }
+    }
+  ],
+  "newFindings": [
+    {
+      "id": "MF001",
+      "title": "Historical report formatting damaged identifiers and numerical labels",
+      "confidence": "Confirmed",
+      "severity": "Medium",
+      "status": "OPEN",
+      "evidence": [
+        "Reports02/04/05/10 contain split deployment/runtime identifiers and merged benchmark labels; structured current-baseline.json/session-matrix.json/profile.json provide original values"
+      ],
+      "correction": "Preserve original audit; use structured source evidence and current service/commit verification. New mission reports must render identifiers verbatim and have identifier/integrity checks."
+    },
+    {
+      "id": "MF002",
+      "title": "Baseline consent error test used a different module identity from its handler",
+      "confidence": "Confirmed",
+      "severity": "Low",
+      "status": "MERGED_STAGING_SMOKE_VERIFIED",
+      "evidence": [
+        "Untouched ceff baseline503vs409; one-import controlled probe18/18; exact original bytes restored",
+        "Candidate canonical service-alias import53 focused and6274 full pass; all assertions retained"
+      ],
+      "correction": "One-line test import alias; no runtime auth behavior change"
+    },
+    {
+      "id": "MF003",
+      "title": "Default-branch dependency alerts differ from current dev audit",
+      "confidence": "Confirmed counts; exposure assessment pending",
+      "severity": "Informational pending alert reconciliation",
+      "status": "OPEN_CURRENT_SCANNER_AUDIT_SCOPE_RECONCILIATION",
+      "evidence": [
+        "2026-12-01 GitHub API: default branch dev;94 open Dependabot alerts,9critical32high48medium5low.",
+        "Current dev54a9bde npm auditroot6/mobile12; evidence/R07-dev-root-audit.json and R07-dev-native-audit.json.",
+        "Held draft7052 current candidate root/mobile audit0each; no merge/publication."
+      ],
+      "correction": "Earlier audit0 and version-comparison observations are historical and do not cover the refreshed toolchain advisories. Current affected cross-spawn versions confirmed; reconcile scanner/manifest scope and timestamps without dismissing alerts."
+    },
+    {
+      "id": "MF004",
+      "title": "Manual staging deploy raced the active release worker",
+      "confidence": "Confirmed",
+      "severity": "Medium",
+      "status": "OPEN",
+      "evidence": [
+        "Worker WEB action owns dep-dc73uk59el5s73carn00; manual request subsequently created dep-dc73umd4pups73ahuci0 for identical4377 source"
+      ],
+      "correction": "Use worker-coordinated delivery and verify action/deploy ownership before any future manual trigger; implement auditable R10 coordination if needed"
+    },
+    {
+      "id": "MF005",
+      "title": "Current Android Preview startup hits a graphics-path ANR before search",
+      "confidence": "Confirmed ANR and sampled wait; ultimate graphics cause unresolved",
+      "severity": "High for emulator acceptance",
+      "status": "CURRENT_EMULATOR_STARTUP_RECOVERED_SCOPE_LIMITED",
+      "evidence": [
+        "reports/ANDROID-STARTUP-RESPONSIVENESS.md",
+        "evidence/emulator-app-main-thread-stacks.log",
+        "evidence/emulator-app-render-js-stacks.log",
+        "evidence/android-preview-01a23203-startup.log",
+        "evidence/android-01a23203-staging-provenance.json"
+      ],
+      "correction": "Preserve running emulator; verify active update and recover responsiveness without reset/reinstall or speculative app/supplier changes. Continue independent engineering."
+    },
+    {
+      "id": "MF006",
+      "title": "Native search cancellation waited for shared preparation to settle",
+      "confidence": "Confirmed with actual native harness",
+      "severity": "Medium",
+      "status": "MERGED_STAGING_DELIVERED_DEVICE_ACCEPTANCE_PENDING",
+      "evidence": [
+        "evidence/native-preparation-cancellation-baseline.json",
+        "evidence/native-preparation-cancellation-corrected.json",
+        "PR7050 merge ab12361"
+      ],
+      "correction": "Request-local cancellation race on four operational search paths; shared storage preserved, late completion consumed, listener cleanup and ordinary fallback regression verified."
+    },
+    {
+      "id": "MF007",
+      "title": "Staging database external network ACL permits all IPv4 sources",
+      "confidence": "Confirmed dashboard ACL; no unauthorized access established",
+      "severity": "Exposure assessment pending",
+      "status": "OPEN",
+      "evidence": [
+        "reports/R11-RESOURCE-OBSERVATION.md"
+      ],
+      "correction": "Inventory legitimate external clients and recovery access before restricting; authentication and TLS remain required, no ACL changed."
+    },
+    {
+      "id": "MF008",
+      "title": "Refreshed dependency advisories affect current root and native toolchains",
+      "confidence": "Confirmed affected lock versions and fresh npm audit",
+      "severity": "Critical advisory; application exploitability not established",
+      "status": "REMEDIATION_DRAFT_7052_REFRESHED_NATIVE_RELEASE_HOLD",
+      "evidence": [
+        "reports/SECURITY-TOOLCHAIN-REMEDIATION.md",
+        "evidence/root-npm-audit-refreshed.json",
+        "evidence/mobile-npm-audit-current.json",
+        "evidence/safe-toolchain-spawning-712-versioned.json",
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md",
+        "evidence/security-7052-refreshed-root-audit.json",
+        "evidence/security-7052-refreshed-native-audit.json"
+      ],
+      "correction": "Unchanged glob14.0.6/cross-spawn7.1.2 four-file candidate refreshed to1b8af06d5. Fresh audits0each,22targettests and current-base applicableCI including6344root/2609native pass. RemainsDRAFT/HOLD/native-classified; no merge/publication/installed acceptance."
+    },
+    {
+      "id": "MF009",
+      "title": "Hotel stay total and supplier rate breakdown do not reconcile",
+      "confidence": "UI and persisted normalized row verified; original upstream response unavailable",
+      "severity": "Pricing accuracy investigation",
+      "status": "OPEN_CAUSE_PENDING",
+      "evidence": [
+        "reports/MF009-RATE-FIELD-PROVENANCE-20261201.md (sanitized); individual selected-rate data retained locally"
+      ],
+      "correction": "Same-loopoption.totalRate/rateBreakdown sourcetraced; UIformatsindependently. Originalrawresponse/basis/currency/exactdetailassociationstillneeded; do notinventreplacementprices."
+    },
+    {
+      "id": "MF010",
+      "title": "Overlapping same-snapshot hotel continuations can replace newer inventory with an older cohort",
+      "confidence": "Confirmed deterministic actual-cache fixture reproduction",
+      "severity": "High; exact-details completeness",
+      "status": "MERGED_STAGING_VERIFIED_PR7060",
+      "evidence": [
+        "evidence/R06-overlapping-publication-red.log",
+        "PR7060 head44a65ae2bdb5056693a9786e2f3e869c778f8e0d",
+        "docs/hotel-snapshot-publication-integrity.md",
+        "reports/ANDROID-HOTEL-8D6-BASELINE.md",
+        "PR7060 reviewedhead53666be4f2181a5b6911eef8ec343c764be75991 merge8d6c438"
+      ],
+      "correction": "Captured-generation immutable extension and atomic compare-and-publish; failed certificate cannot become individual-only success; H1false."
+    },
+    {
+      "id": "MF011",
+      "title": "Individual hotel rows can outlive or bypass complete snapshot cohorts",
+      "confidence": "Confirmed source review and isolated reader tests",
+      "severity": "P2 serving completeness and expiry",
+      "status": "MERGED_STAGING_VERIFIED_PR7060",
+      "evidence": [
+        "PR7060 head44a65ae2bdb5056693a9786e2f3e869c778f8e0d",
+        "evidence/R06-atomic-certification-focused.log",
+        "evidence/R06-malformed-certificate-upgrade.log",
+        "reports/ANDROID-HOTEL-8D6-BASELINE.md",
+        "PR7060 reviewedhead53666be4f2181a5b6911eef8ec343c764be75991 merge8d6c438"
+      ],
+      "correction": "Cohort-first reads; sticky server-owned certificate metadata stripped from business criteria; existing individuals upgraded atomically with publication. Only genuine unmarked legacy state retains fallback; old writers must drain."
+    },
+    {
+      "id": "MF012",
+      "title": "Hotel details reads and decodes the selected durable cohort twice",
+      "confidence": "Actual-module regression reproduced duplicate chunk reads; source inspection confirms",
+      "severity": "Performance inefficiency; causal latency fraction unmeasured",
+      "status": "MERGED_STAGING_FUNCTIONAL_PASS_PR7061",
+      "evidence": [
+        "evidence/R06-detail-reuse-red.log",
+        "reports/R06-DETAILS-COHORT-REUSE.md",
+        "reports/ANDROID-HOTEL-8D6-BASELINE.md"
+      ],
+      "correction": "Request-local reuse of the fully validated generation; no process cache or relaxed expiry/ownership/public projection"
+    },
+    {
+      "id": "MF013",
+      "title": "Expired retained location selection presents generic temporary search failure",
+      "confidence": "Observed local422 beforevendor;selectionolderthan15minttl;normalreselectionrestored200",
+      "severity": "Search recovery and product reliability",
+      "status": "ACTUAL_ANDROID_INITIAL_EXPIRED_SELECTION_RECOVERY_PASS",
+      "evidence": [
+        "reports/ANDROID-HOTEL-F085-ACCEPTANCE.md",
+        "evidence/android-f085-pre-supplier-422.json",
+        "reports/R07-RECOVERY-AND-STAGING-DIAGNOSTICS.md"
+      ],
+      "correction": "Ordinary expired selection produced safe422/Editsearch; ordinary reselection preserved dates/occupancy and returned genuine10204 hotels. Partial-continuation failure retention test-only. No authority/expiry bypass."
+    },
+    {
+      "id": "MF014",
+      "title": "Read-only release decision trace can repair progression",
+      "confidence": "Isolated defaultderivebothmodes reproduction andsourceSQLwriter verified; no live mutation claimed",
+      "severity": "Operational integrity",
+      "status": "DELIVERED_READONLY_CLI_OPERATIONAL_PASS_HISTORICAL_F19_SEPARATE",
+      "evidence": [
+        "reports/MF014-READONLY-DECISION-TRACE-DESIGN.md",
+        "evidence/MF014-postgres-ci-proof.log",
+        "reports/R10-7079-OPERATIONAL-ACCEPTANCE.md"
+      ],
+      "correction": "7071readonlyscope delivered;7079lifecycle correction0fc protectedmerged/allCIactualPG286PASS/workerLIVE/NO_DELIVERY_COMPLETE. ActualdeployedCLIexit0/empty stderr/NO_CHANGE/mutationfalse/ledgercurrenttimestampunchanged/no actions. F19historicaldisposition stillopen."
+    },
+    {
+      "id": "MF015",
+      "title": "Cooperative native hotel facets remain pending through acceptance window",
+      "confidence": "Actual01a232e8/runf7ca UIpendingminutes/no completion; laterready via synchronousfallback afterconfigtimeout, sourcecauseunestablished",
+      "severity": "Android presentation availability and observability",
+      "status": "CUSTOMER_COOPERATIVE_OFF_PROBE_GATE_CLOSED_SYNTHETIC_ACCEPTANCE_INCOMPLETE",
+      "evidence": [
+        "evidence/android-7070-hotel-run.json",
+        "reports/R07-COOPERATIVE-STAGING-ACTIVATION.md",
+        "reports/MF015-NATIVE-PROBE-IMPLEMENTATION.md",
+        "reports/ANDROID-7073-CONNECTIVITY-CHECKPOINT.md",
+        "evidence/MF015-private-probe-activation.json",
+        "reports/MF015-NATIVE-PROBE-MEASURED-RESULTS.md",
+        "reports/MF015-IPV4-PATH-CONTROLS.md",
+        "reports/MF015-REAL-RESULTS-INPUT-TRACE.md",
+        "evidence/MF015-current-session-observations.json"
+      ],
+      "correction": "Same emulator APK53/active01a23366 verified; synthetic3710 and10204 complete with timingValid, staged generation supersedes then completes. Compute elapsed2.58/6.92/6.37s and queuewait3.09/8.15/7.12s; no original real-results stall rootcause or manualCancel/background acceptance. Private gate closed/actual404; customercooperative and H1 remainfalse."
+    },
+    {
+      "id": "MF016",
+      "title": "Bootstrap client can accept success after request abort",
+      "confidence": "Actual-module VM proof and four failing health/config late-header/body regressions before correction",
+      "severity": "Native timeout contract and diagnostic integrity",
+      "status": "DELIVERED_IN_PR7073_REGRESSION_PASS",
+      "evidence": [
+        "evidence/MF015-config-late-success-repro.json",
+        "evidence/MF016-config-late-success-corrected.json",
+        "evidence/MF015-late-abort-regression-before.log",
+        "evidence/MF015-late-abort-regression-after.log"
+      ],
+      "correction": "Late-abort header/body checks delivered5ea through protected7073 with all applicable CI passed; four regression tests. Physical Android/iOS current OTA owner/server correlated, emulator acceptance remains open. Not claimed wall-clock/network/facet root cause."
+    },
+    {
+      "id": "MF017",
+      "title": "Private native diagnostic gate rejects Next internal bind URL before authentication",
+      "confidence": "Installed NextNodeServer/NextRequestAdapter reproduction and failing gate regression404 versus401; exact live rejecting guard not yet independently identified.",
+      "severity": "Staging admin diagnostic availability",
+      "status": "DELIVERED_NATIVE_ADMIN_PROBE_AUTHORIZED_THEN_GATE_CLOSED",
+      "evidence": [
+        "evidence/MF015-next-adapter-origin-repro.json",
+        "reports/MF015-PRIVATE-GATE-ORIGIN-REVIEW.md",
+        "evidence/MF015-private-gate-root-tests.log",
+        "evidence/MF015-private-gate-build.log",
+        "reports/MF015-NATIVE-PROBE-MEASURED-RESULTS.md",
+        "evidence/R11-7077-canonical-complete.json"
+      ],
+      "correction": "Protected7074 fixed internal-bind URL compatibility; three native admin synthetic probes passed gate200. Gate subsequentlydisabled;7077source78798 config/healthverified and actualHTTP40400:35:03UTC. Anonymous401 observed beforeclosure. Does not establish KAYAK403/network/originalfacetrootcause."
+    },
+    {
+      "id": "MF018",
+      "title": "Read-only operator diagnostics can confirm output prematurely or expose raw stream errors; release trace lacks whole-process bound",
+      "confidence": "Independent source review and failing stdout/realWritable regressions; isolated hungresponse-body andchildhandles controls",
+      "severity": "Operational diagnostic integrity, bounded execution and error redaction",
+      "status": "DELIVERED_CATALOG_STREAM_ERROR_REGRESSION_PASS_DECISION_CLI_OPERATIONAL_PASS",
+      "evidence": [
+        "reports/R10-READONLY-DIAGNOSTIC-LIFECYCLE.md",
+        "evidence/R10-decision-lifecycle-focused.log",
+        "evidence/R10-decision-lifecycle-tests.log",
+        "evidence/R11-staging-cli-local-tests.log",
+        "reports/R10-7079-OPERATIONAL-ACCEPTANCE.md"
+      ],
+      "correction": "7078protected75/allCI/Linux65/PGcontrols/navigation44/root6366PASS;realWritablefixed/redacted.7079protected0fc/allCI/PG286/workerLIVE/NO_DELIVERY/actualreadonlyCLIexit0/empty stderr/NO_CHANGE/mutationfalse. Catalogfullcapture/equalityremainseparatepending; initial--checktransientguardcauseunknown/laterREADY."
+    },
+    {
+      "id": "MF019",
+      "title": "Strict UTF8 transport parsers strip a leading BOM before canonical comparison",
+      "confidence": "Three failing capture/summary/artifact regressions reproduced before correction; no false metadata-equality claim or incident established",
+      "severity": "Diagnostic canonical-byte contract",
+      "status": "MERGED_DEPLOYED_STRICT_PARSER_REGRESSIONS_PASS_LIVE_CAPTURE_PENDING",
+      "evidence": [
+        "scripts/catalog-capture-summary.test.mjs",
+        "evidence/R11-capture-summary-local-tests.log"
+      ],
+      "correction": "Preserve BOM with TextDecoder ignoreBOM:true so JSON/canonical validation rejects it; freshartifact/currentheadCI required."
+    },
+    {
+      "id": "MF020",
+      "title": "Porcelain Git source guards perform optional index writes after their comparison result",
+      "confidence": "ActualGit2.39.5Trace2 timeout/indexrefresh/zero-lock evidence plus primary versioned source; localGit2.43 isolated counterexamples",
+      "units": [
+        "R10",
+        "R11"
+      ],
+      "remainingLimitations": [
+        "Fresh current combined-head CI and protected dev/staging delivery remain required; prior-head green does not certify a later combined tree.",
+        "Runtime fingerprints and PATH/identity observations are point-in-time; fresh post-delivery source/binary/environment/filesystem and separate R10/R11 artifact/database/quiescence gates remain.",
+        "Predicate is workingtree versus HEAD, not empty index or absence of untracked files. Captures are change detectors, not atomic leases.",
+        "Hostile detached descendants, external retained-leader destruction, joint creator/supervisor loss, uninterruptible I/O and full transition/capacity acceptance remain limits; no universal cleanup or Render capacity claim."
+      ],
+      "severity": "Staging operator diagnostic read-only integrity and availability",
+      "status": "PR7095_DELIVERED_LAYOUT_COMPONENTS_PASS_LIVE_PREFLIGHT_REJECTS_PR7096_CI_PENDING",
+      "evidence": [
+        "reports/ANDROID-ADMIN-AND-R11-GIT-TRACE-20261202.md",
+        "evidence/R11-a7-git-trace-0839.json",
+        "reports/R11-READONLY-SOURCE-GUARD-DESIGN.md",
+        "evidence/private-index-feasibility-04.json",
+        "evidence/fixture-owned-process-controls-03.json",
+        "evidence/private-index-feasibility-12.json",
+        "evidence/private-context-v12-source-proof.json",
+        "reports/MF020-PRIVATE-GIT-CONTEXT-AND-RACY-INDEX.md",
+        "evidence/MF020-local-exact-version-and-wip.json",
+        "reports/MF020-LOCAL-EXACT-VERSION-AND-WIP.md",
+        "evidence/MF020-node-format-snapshot-implementation.json",
+        "evidence/MF020-node-config-refs-implementation.json",
+        "reports/MF020-NODE-CONFIG-REFS-IMPLEMENTATION.md",
+        "evidence/MF020-source-task-implementation.json",
+        "reports/MF020-RESPONSIVE-SOURCE-TASK-SUPERVISION.md",
+        "evidence/MF020-metadata-scope-implementation.json",
+        "reports/MF020-METADATA-SCOPE-IMPLEMENTATION.md",
+        "evidence/MF020-effective-config-implementation.json",
+        "reports/MF020-EFFECTIVE-CONFIG-AND-STARTUP-INCLUDES.md",
+        "evidence/MF020-external-inputs-implementation.json",
+        "reports/MF020-EXTERNAL-INPUT-CAPTURE.md",
+        "evidence/MF020-input-plan-implementation.json",
+        "reports/MF020-ORIGINAL-ENVIRONMENT-INPUT-PLAN.md",
+        "evidence/MF020-private-context-implementation.json",
+        "reports/MF020-PRIVATE-CONTEXT-AND-ARTIFACT-COORDINATION.md",
+        "evidence/MF020-attribute-capture-implementation.json",
+        "reports/MF020-ATTRIBUTE-CAPTURE-CHECKPOINT.md",
+        "evidence/MF020-assembled-source-guard-implementation.json",
+        "reports/MF020-ASSEMBLED-SOURCE-GUARD-CHECKPOINT.md",
+        "evidence/MF020-PR7094-checkpoint.json",
+        "reports/MF020-PR7094-AND-WEB-RUNTIME.md",
+        "evidence/MF020-dual-node-caller-integration-validation.json",
+        "evidence/MF020-CALLER-PUBLISHED-20261202.json",
+        "evidence/MF020-PATH-ELIGIBILITY-20261202.json",
+        "reports/MF020-CALLER-DELIVERY-AND-ROLLBACK-PLAN.md",
+        "evidence/MF020-render-layout-full-validation.json",
+        "evidence/MF020-render-layout-targeted-validation.json",
+        "evidence/MF020-RENDER-SHALLOW-AND-ABSENT-CONFIG.json",
+        "evidence/MF020-FIRST-LIVE-CATALOG-PREFLIGHT-REJECTION.json"
+      ],
+      "correction": "PR7094 mergeddf906fd/bothstagingLIVE/health200/canonicalCOMPLETE/runtimeprofilesverified. Firstcatalog--checkrejects safely; originalindexunchanged/noPGconnection. Readonlyclassificationconfirmsshallowpresent/localconfigabsent;earlycontextgatesPASS. SixfilecorrectionPR7095/f2c05c8/treea9a328f ready/unmerged;bothNodefull317tests316PASS/0FAIL/1skip plusfinalfocused27PASS/lint/reviews. CIpending. Liveguardhelduntilcorrectedprotecteddelivery. Androidhotel90a71bc7 functionalPASS/performanceOPEN;main/production/identities/flags/emulatorpreserved."
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# Provider readiness source checkpoint
+
+Read-only review at9163fef/base54a9bde during7065 rollout. Active Providers page reads integration configuration separately from operational telemetry. providerOperationalStatusCore counts environment-scoped customer search services, excludes provider-health probes, separates disabled from attempted calls, groups product services and sanitizes error classifications. It does not establish platform-specific upstream authorization. Global/product readiness must not be cited as proof Android flights/cars are accepted.
+
+providerIntegrationStatus side-effect-free READY reflects local configuration/gates; existing KAYAK note says sandbox search/test handoffs ready. Registered additional-provider note explicitly distinguishes configuration from upstream acceptance. Current live Providers page displays readiness and health separately, so preserve that separation. Legacy ProviderHealthPanel contains Duffel-only copy but repository search finds only its own declaration; do not assert that unused component is the current portal.
+
+Next implementation candidate: make configuration wording explicit for all integrated providers and test active page/API presentation without changing readiness booleans, supplier calls or safety controls. Broader platform-attributed health requires independently verified telemetry dimensions and unknown handling; no invented status/data or acceptance inferred from unrelated product successes. Review actual metadata schema before proposing a query change. No source modifications or admin/supplier probes in this checkpoint.
+
+Oversight-copy note: bounded confidentiality/source-excerpt redactions and reference aliases may apply. The local original remains authoritative; see [availability](../evidence/EVIDENCE-AVAILABILITY.md).

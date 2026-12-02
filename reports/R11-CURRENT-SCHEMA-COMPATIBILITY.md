@@ -1,0 +1,15 @@
+# Current staging schema and recovery evidence
+
+Read-only audit at dev/source5ea57d5c7ebbc9421955950818a9ce490d0e392d. No schema, migration-history, parameter, data, access or backup operation was performed.
+
+Staging catalog: 50 foreign keys, 4 checks, 4 unique constraints, 59 primary keys and 446 not-null constraints; zero unvalidated constraints. All281 indexes are valid and ready. All200 constraint triggers use normal origin modeO; none is disabled. This is structural catalog evidence, not an exhaustive semantic data audit or proof of every application session's behavior.
+
+Migration history contains87 rows:85 finished and2 historical rolled-back attempts. All84 repository migration names are recorded; no unfinished non-rolled-back row or unrecorded source migration surfaced. Excluding rolled-back attempts, one checksum differs:20260628000000_add_user_profiles. Both source and ledger hashes exactly match the exception documented in docs/project-handoff/live-state-and-blockers.md. The additional successful support-index migration20261028182000_index_support_ticket_activity is also documented. Do not classify the known exceptions as a new failure, rewrite checksums/history or replay SQL. Historical owner acceptance was of non-destructive preservation, not full compatibility certification.
+
+Narrow live compatibility checks verify UserProfile phoneNumber/fullName are nullable text, old phone is absent, createdAt/userId are required, and its createdAt index exists. The SupportTicket btree(updatedAt,id) definition matches source. A read-only aggregate finds28 tickets with messages and zero parent updatedAt values behind the newest message timestamp. This supports the current backfill invariant; it does not prove the origin or historical execution of the extra migration.
+
+Current exact-reviewed-tree PostgreSQL18 CI46736039407/job142960043805 independently emits isolated-full-schema-recovery with84 migration rows, identical same-run source/restored schema digest8a8588b0a847104a4be795fc13f104c443cb84d53ef40d24c4b8cf3bb5979eba, migration digest069e78cf19ff32041b7e93f5b18fda4945be28b1a455ca66f57135756d8a6fc9, elapsed5006.45413ms. It covers the later84-migration composition, superseding the earlier82-count as current evidence while preserving the historical report. Sourcehead0ea and merged5ea have the exact same tree9b7b38e4efb2fe0616bfbc0953cdc21db9fb2121.
+
+Completed: isolated full migrated schema/history recovery and the separately verified synthetic hotel/flight cache exercise. Remaining: exhaustive live-to-source semantic schema comparison, managed backup/PITR recovery, owner/global roles, representative customer-data recovery and production RPO/RTO/capacity. No readiness claim is made for those missing items.
+
+Evidence: evidence/R11-current-schema-audit.json and R11-current-migration-comparison.json. The next safe independent unit is a privacy-safe catalog manifest comparator against the same-source isolated migration result, with reviewed legacy exception dispositions and no automatic repairs.
