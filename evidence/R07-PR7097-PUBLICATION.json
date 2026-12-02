@@ -1,0 +1,22 @@
+{
+  "at": "2026-12-02T18:07:43.619795+00:00",
+  "pr": 7097,
+  "remoteHead": "a037a710da070cee1226ee6320e1a17fc6f2b05e",
+  "localHead": "ccab60df132b686e8acde00dc7b3d161bb14a838",
+  "tree": "23c77c9d4ea2aeed6e6d79f94320d4f23b9bb6e8",
+  "parent": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+  "fullNative": {
+    "tests": 2699,
+    "pass": 2699,
+    "fail": 0,
+    "logSha256": "a64cd8ec870dc1f00556e255fece92476a205f1c4cee1e4ecccccc020713f3ae"
+  },
+  "nativeTypes": "PASS",
+  "secrets": "PASS",
+  "rootLint": "NATIVE_EXCLUDED_NOT_COVERAGE",
+  "review": "R01design/R02source clear; independent19PASS",
+  "ciRunsObserved": 0,
+  "merged": false,
+  "deployed": false,
+  "scope": "Local synthetic performance correction; no physical timing acceptance"
+}

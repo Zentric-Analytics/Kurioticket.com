@@ -215,7 +215,7 @@
       "review": "INDEPENDENT_REVIEWS_PASS",
       "merged": true,
       "deployed": true,
-      "acceptance": "December2request90a71bc7:3710→10204/9KAYAKsandbox200/details/internalratepopup/Back/criteriapass;firstviewport31.128s/finalpublication54.621s/options8.335s; PERFORMANCE_OPEN. Cooperative/H1 unchangeddisabled;privateprobe notrun.",
+      "acceptance": "December2request90a71bc7:3710\u219210204/9KAYAKsandbox200/details/internalratepopup/Back/criteriapass;firstviewport31.128s/finalpublication54.621s/options8.335s; PERFORMANCE_OPEN. Cooperative/H1 unchangeddisabled;privateprobe notrun.",
       "exceptions": []
     },
     {
@@ -309,9 +309,30 @@
   },
   "sanitization": {
     "scope": "Explicit-field public oversight projection; unselected historical/raw fields are local-only",
-    "sourceSha256": "ba8aa9d9dfadd5049b4f0f8ca2bfe2ba4cb8dcfd6c88e0a8b469e58afb15541b",
-    "projectedAtUtc": "2026-12-02T17:46:06.544Z",
+    "sourceSha256": "5b6db4abd2c98d7dd0b49af3fd05e629a0fa2293b1227f9d7c680b0659f87a4c",
+    "projectedAtUtc": "2026-12-02T18:08:05.509265+00:00",
     "historicalRecords": "PROGRESS.md, TASK-REGISTER.md, TEST-REGISTER.md and reports/INDEX.md",
     "latestOperatorAcceptance": "Both d40 no-connect checks reject before DB access; no full catalog capture/historical report accepted"
+  },
+  "latestR07PhaseCacheCorrection": {
+    "at": "2026-12-02T18:07:43.619795+00:00",
+    "status": "DRAFT_PR7097_LOCAL_VALIDATION_PASS_CI_PENDING",
+    "baseline": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+    "branch": "fix/hotel-option-cache-isolation-20261202",
+    "sourceChanges": 6,
+    "rootCause": "Distinct early area labels consume both invocation-local cache admission budgets; later repeated facets fall back uncached",
+    "scope": "Synthetic cross-facet computation reuse; no physical Android attribution or improvement acceptance",
+    "baselineEvidence": "evidence/R07-OPTION-CARDINALITY-20261202.json",
+    "redRegression": "5000 distinct areas:149656 lowerings; exact later facets preserved",
+    "focusedValidation": "57/57 initial focused pass; independent final19/19 pass",
+    "independentReview": "R01design/R02source no blockers",
+    "broaderValidation": "2699/2699 native tests PASS; native typecheck/path PASS; secrets/diff PASS; root ESLint excludes native files",
+    "delivery": "DRAFT_PR_ONLY_NOT_MERGED_NOT_DEPLOYED",
+    "constraints": "H1/cooperative/private probe disabled; no supplier request or identity change; emulator untouched; main/production preserved",
+    "pullRequest": 7097,
+    "remoteHead": "a037a710da070cee1226ee6320e1a17fc6f2b05e",
+    "localHead": "ccab60df132b686e8acde00dc7b3d161bb14a838",
+    "tree": "23c77c9d4ea2aeed6e6d79f94320d4f23b9bb6e8",
+    "correctedSynthetic": "10204 distinct areas:16323 lowerings vs322434; repeated11vs10; no measured Android improvement claim"
   }
 }

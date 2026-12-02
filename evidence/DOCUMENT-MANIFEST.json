@@ -94,8 +94,8 @@
     },
     {
       "path": "MISSION-STATE.json",
-      "sanitizedSha256": "e1057ca584a21246836c6a6c04790144ad7bcd7c6be715f132f1ad25af7845ef",
-      "bytes": 14718,
+      "sanitizedSha256": "7fa00a0811196904ac65a9c4de368519aa62b00d50018f77614e475e8c5a0422",
+      "bytes": 16264,
       "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
       "sourceRelativePath": "MISSION-STATE.json",
       "sourceSha256": "ba8aa9d9dfadd5049b4f0f8ca2bfe2ba4cb8dcfd6c88e0a8b469e58afb15541b",
@@ -166,8 +166,8 @@
     },
     {
       "path": "PROGRESS.md",
-      "sanitizedSha256": "5c9746ccb0374a2c3086e5d91c7dd1927a1684db47dc012789d2a126fc9b4a8c",
-      "bytes": 40669,
+      "sanitizedSha256": "8578906677e8a6ae55d9d8919e7a57d319d63493f0b577b50fd3dc8cca6b9cd6",
+      "bytes": 41147,
       "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
       "sourceRelativePath": "PROGRESS.md",
       "sourceSha256": "590c38d0966de4bb2612430b244e053ad202b5924a2481be8c196271390b49c3",
@@ -202,8 +202,8 @@
     },
     {
       "path": "SYNC-STATUS.json",
-      "sanitizedSha256": "3f252896a24f96e7bf70bf59811ab94aa2bdf0ecced8fc1f9868facd51a6e76e",
-      "bytes": 2498,
+      "sanitizedSha256": "06d466b900ed4af14d0608c78d9a8a291514c6a7cccd56f3b30ca8e1e03b30cc",
+      "bytes": 2580,
       "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
       "sourceRelativePath": "SYNC-STATUS.json",
       "sourceSha256": "123263a94f4f333ffdfe873480b8952d39a71980fd8491e484e26ea1a0a98f16",
@@ -286,6 +286,13 @@
       "sourceRelativePath": "evidence/R05-7084-pg18-summary.json",
       "sourceSha256": "ad223b9f3fe8e4967cbe3b5391e7afa864835d5a70f80062762f16b961fa9802",
       "sourceLastWriteUtc": "2026-12-02T07:33:53.131571+00:00"
+    },
+    {
+      "path": "evidence/R07-PR7097-PUBLICATION.json",
+      "transform": "Content-reviewed safe milestone record; no source/raw logs/credentials",
+      "sourceRelativePath": "evidence/R07-PR7097-PUBLICATION.json",
+      "sanitizedSha256": "c277142dd236bcab7c3a63b4cf07ef314cde159e3a3d4a721a0a0f60b257721c",
+      "bytes": 748
     },
     {
       "path": "evidence/json-probe-capture-freshness-control.json",
@@ -987,6 +994,13 @@
       "sourceLastWriteUtc": "2026-12-01T18:58:50.948607+00:00"
     },
     {
+      "path": "reports/R07-FACET-CACHE-PHASE-ISOLATION.md",
+      "transform": "Content-reviewed safe milestone record; no source/raw logs/credentials",
+      "sourceRelativePath": "reports/R07-FACET-CACHE-PHASE-ISOLATION.md",
+      "sanitizedSha256": "02498b80d0b0f8ae3772d8f79b05c2823a61ceb6b278dda74519f9e0ec959ee2",
+      "bytes": 4837
+    },
+    {
       "path": "reports/R07-FLIGHT-CACHE-BATCH-MEASUREMENTS.md",
       "sanitizedSha256": "ed63d66dcbacb87e28e22e9528a1b3eb94e1b90d8c827abbc412f14ca19a3ee9",
       "bytes": 1991,
@@ -1607,5 +1621,5 @@
   ],
   "selfExcludedFromFileHashes": true,
   "baselineRootCommit": "2d324c489edc482a2eab8553ce2161628cee2e05",
-  "verificationCheckpointAtUtc": "2026-12-02T17:46:06.544Z"
+  "verificationCheckpointAtUtc": "2026-12-02T18:08:05.509265+00:00"
 }
