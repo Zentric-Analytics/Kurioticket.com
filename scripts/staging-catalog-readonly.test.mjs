@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
-import { runCatalogCli, runCatalogProcess } from './staging-catalog-readonly.mjs';
+import { runCatalogCli, runCatalogProcess, catalogClientConfig } from './staging-catalog-readonly.mjs';
 import { parseCatalogArguments, validateCatalogDatabaseUrl, databaseNameDigest } from './lib/staging-catalog-context.mjs';
 import { catalogExtractorDigest } from './lib/catalog-query.mjs';
 import { catalogClasses, unsupportedClasses, classDigest } from './lib/catalog-manifest.mjs';
@@ -43,7 +43,7 @@ function fixture(changes={}) {
   };
   let constructions=0;
   return {calls,output,errors,get constructions(){return constructions;},
-    options:{argv,env,execute,createClient:config=>{constructions++;assert.equal(config.query_timeout,3000);assert.equal(config.port,5432);return client;},
+    options:{argv,env,execute,createClient:config=>{constructions++;assert.equal(config.query_timeout,3000);assert.equal(config.port,5432);assert.equal(new URL(config.connectionString).port,'5432');return client;},
       stdout:{write:(text,callback)=>{output.push(text);callback?.();}},stderr:{write:text=>errors.push(text)}}};
 }
 test('owned connection uses separate commands and closes before emitting complete opaque response',async()=>{
@@ -69,6 +69,12 @@ test('URL binding rejects query overrides, wrong database/resource and malformed
   for(const value of [good.replace('/fixture?','/production?'),good.replace('@dpg-fixture-a','@other'),good+'&host=production',
     good+'&sslmode=disable',good+'#fragment',good.replace(':5432',':6432'),good.replace('fixture:synthetic@','fixture@'),
     good+'&options=-c+role=other',good.replace('postgresql:','file:')])assert.throws(()=>validateCatalogDatabaseUrl(value,policy));
+});
+test('explicit URI port preserves encoded credentials and TLS parameters',()=>{
+  const original=new URL('postgresql://fixture%40name:synthetic%3Avalue@fixture.invalid/fixture?sslmode=require&schema=public');
+  const effective=new URL(catalogClientConfig({connectionString:original.href}).connectionString);
+  assert.equal(effective.port,'5432');assert.equal(effective.username,original.username);assert.equal(effective.password,original.password);
+  assert.equal(effective.search,original.search);assert.equal(effective.hostname,original.hostname);assert.equal(effective.pathname,original.pathname);
 });
 test('unsafe environment or source fails before a client is constructed',async()=>{
   for(const delta of [{CI:'false'},{GITHUB_ACTIONS:'false'},{GITHUB_SHA:'d'.repeat(40)},{RENDER:'true'},{PGPORT:'6432'},

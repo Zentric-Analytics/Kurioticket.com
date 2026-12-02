@@ -18,7 +18,11 @@ function oneRow(result) {
   return result.rows[0];
 }
 export function catalogClientConfig(context) {
-  return { connectionString: context.connectionString, port: 5432, connectionTimeoutMillis: 3000, query_timeout: 3000 };
+  // pg parses connectionString after ordinary options, including an undefined
+  // URL port. Make the already validated default explicit in that URL itself.
+  const url = new URL(context.connectionString);
+  url.port = '5432';
+  return { connectionString: url.href, port: 5432, connectionTimeoutMillis: 3000, query_timeout: 3000 };
 }
 /** No side effects on import; only explicit CLI invocation uses process exit. */
 export async function runCatalogCli({ argv = process.argv.slice(2), env = process.env,
