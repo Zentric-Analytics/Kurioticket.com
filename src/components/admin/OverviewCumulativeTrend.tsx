@@ -69,16 +69,15 @@ type TrendBreakdown = {
   series: TrendCounts | null;
 };
 
-export function OverviewCumulativeTrend({ total, segments, trends, series, label, heading = label, comparison, compact = false, axisWidth = overviewTrendAxisWidth([segments, comparison?.segments ?? []]) }: {
+export function OverviewCumulativeTrend({ total, segments, trends, series, label, heading = label, comparison, axisWidth = overviewTrendAxisWidth([segments, comparison?.segments ?? []]) }: {
   total: number;
   segments: readonly TrendSegment[];
-  trends: Pick<OverviewSearchTrends, "window" | "times"> | null;
+  trends: OverviewSearchTrends | null;
   series: TrendCounts | null;
   label: string;
   heading?: string;
   axisWidth?: number;
   comparison?: TrendBreakdown;
-  compact?: boolean;
 }) {
   const primary = trends && reconcileOverviewTrend(total, segments, series, trends.times);
   const secondary = trends && comparison && reconcileOverviewTrend(comparison.total, comparison.segments, comparison.series, trends.times);
@@ -97,7 +96,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const xs = times.map(time => (Date.parse(time) - start) / (end - start) * plotWidth);
   const max = Math.max(...lines.map(item => item.value));
   const { ceiling, ticks } = trendAxis(max);
-  const height = comparison ? 208 : compact ? 48 : plotHeight;
+  const height = comparison ? 208 : plotHeight;
   const y = (value: number) => height * (1 - value / ceiling);
   const id = "overview-trend-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const hour = trends.window.granularity === "hour";
@@ -133,7 +132,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const paintOrder = [...plotLines].sort((a, b) => b.value - a.value || a.index - b.index);
   return (
     <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
-      <figcaption className={compact ? "sr-only" : "mb-2 text-xs font-medium text-slate-600"}>{heading}</figcaption>
+      <figcaption className="mb-2 text-xs font-medium text-slate-600">{heading}</figcaption>
       <div role="img" aria-label={description} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
         <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative text-right text-[10px] leading-3 tabular-nums text-slate-500"
           style={{ width: axisWidth + "ch", height }}>
@@ -142,7 +141,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
         <div aria-hidden="true" className="relative min-w-0" style={{ height }}>
           <svg viewBox={"0 0 1000 " + height} preserveAspectRatio="none" className="h-full w-full overflow-visible">
             <defs>
-              {!compact && plotLines.map(item => (
+              {plotLines.map(item => (
                 <linearGradient key={item.category} id={id + "-" + item.index} x1="0" x2="0" y1="0" y2="1">
                   <stop offset="0%" stopColor={item.color} stopOpacity="0.16" />
                   <stop offset="100%" stopColor={item.color} stopOpacity="0.015" />
@@ -150,7 +149,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               ))}
             </defs>
             {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
-            {!compact && paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 " + height + " L 0 " + height + " Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
+            {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 " + height + " L 0 " + height + " Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
