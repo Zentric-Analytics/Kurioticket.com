@@ -57,6 +57,15 @@
       "sourceLastWriteUtc": "2026-12-02T06:08:30.326198+00:00"
     },
     {
+      "path": "FINDINGS-REGISTER.json",
+      "sanitizedSha256": "5eff0c74f6aad44a95597a1afbd93bb0fd318f2cb9f1e2b27c89dc4dc4ce08f1",
+      "bytes": 67831,
+      "transform": "Explicit-field sanitized oversight projection",
+      "sourceRelativePath": "FINDINGS-REGISTER.json",
+      "sourceSha256": "40233a8adee544b016fc6173e1b7bbe3b2187f8318f471820cf1566538518156",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.805628+00:00"
+    },
+    {
       "path": "FINDINGS-REGISTER.md",
       "sanitizedSha256": "e7ee687a05e78a7ecbeb690e44782542edb563730358c40fd6127e779236e1f8",
       "bytes": 15605,
@@ -82,6 +91,15 @@
       "sourceRelativePath": "MISSION-OBJECTIVES.md",
       "sourceSha256": "40e72ead611650f849186a8c91459e1979576af8b805fc25ab9a13d124943223",
       "sourceLastWriteUtc": "2026-12-02T17:26:51.807628+00:00"
+    },
+    {
+      "path": "MISSION-STATE.json",
+      "sanitizedSha256": "5b405030bf803beefd55664722452f370f5780bd2e30a28339ea1d00c58757ee",
+      "bytes": 15035,
+      "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
+      "sourceRelativePath": "MISSION-STATE.json",
+      "sourceSha256": "ba8aa9d9dfadd5049b4f0f8ca2bfe2ba4cb8dcfd6c88e0a8b469e58afb15541b",
+      "sourceLastWriteUtc": "2026-12-02T17:46:57.881613+00:00"
     },
     {
       "path": "MISSION-STATE.md",
@@ -120,6 +138,15 @@
       "sourceLastWriteUtc": "2026-12-02T17:00:14.488357+00:00"
     },
     {
+      "path": "OBJECTIVE-ACCOUNTABILITY.json",
+      "sanitizedSha256": "4283300527c57a81dd7069110c726ab3889e2e76d702b4635e538cffe7c9de3e",
+      "bytes": 109108,
+      "transform": "Explicit-field sanitized oversight projection",
+      "sourceRelativePath": "OBJECTIVE-ACCOUNTABILITY.json",
+      "sourceSha256": "5d4e7aa0474e62645d5f9b811b402d2dfc0bd5862af0eabdec7c7fa911ab2f7b",
+      "sourceLastWriteUtc": "2026-12-02T17:26:51.809628+00:00"
+    },
+    {
       "path": "OBJECTIVE-ACCOUNTABILITY.md",
       "sanitizedSha256": "9b410074b20f2363aa7bff25d4c7fd78c8884496af3087ceba2f4e7747ceb132",
       "bytes": 16100,
@@ -154,6 +181,147 @@
       "sourceRelativePath": "README.md",
       "sourceSha256": "ecc71c1fe8490a37af5a4430afbe627a733c2f2b395760ec89407fa8afd948a3",
       "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
+    },
+    {
+      "path": "ROLLBACK-REGISTER.md",
+      "sanitizedSha256": "eb5998cc0a1a6e17b87ff4fad18f768ccedcb9e13b105f940ad6f67321a66a58",
+      "bytes": 4036,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "ROLLBACK-REGISTER.md",
+      "sourceSha256": "d20cf5bb8ce818483eb513d55deda447a09aaf3198822c6cc5568f6993b93b3a",
+      "sourceLastWriteUtc": "2026-12-02T06:08:30.328202+00:00"
+    },
+    {
+      "path": "SECURITY-REGISTER.md",
+      "sanitizedSha256": "b525cfef8e718e57f28ddee05cc69d570161d72497976e49d84bcae002ff6447",
+      "bytes": 2483,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "SECURITY-REGISTER.md",
+      "sourceSha256": "247e1d0501b7dafc42bb61b6d1416779f6d6c80ed18bfefcc39f6b358fa77367",
+      "sourceLastWriteUtc": "2026-12-02T16:28:08.029378+00:00"
+    },
+    {
+      "path": "SYNC-STATUS.json",
+      "sanitizedSha256": "ef485c05fc90c2714dfa991b7f50ef0e0613a0c6c667bb4ed106c59cb440a93a",
+      "bytes": 2555,
+      "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
+      "sourceRelativePath": "SYNC-STATUS.json",
+      "sourceSha256": "123263a94f4f333ffdfe873480b8952d39a71980fd8491e484e26ea1a0a98f16",
+      "sourceLastWriteUtc": "2026-12-02T17:46:57.899635+00:00"
+    },
+    {
+      "path": "TASK-REGISTER.md",
+      "sanitizedSha256": "cb729889cbb3464caf02bcee6955291c7280bb73ec4971f81b9628a99ae0cd98",
+      "bytes": 27329,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "TASK-REGISTER.md",
+      "sourceSha256": "2602ec34a35de33860a2aa3174c2235fb8f903a0bb095382b43c50df86584fab",
+      "sourceLastWriteUtc": "2026-12-02T17:00:14.496291+00:00"
+    },
+    {
+      "path": "TEST-REGISTER.md",
+      "sanitizedSha256": "9f83bbb5533655901b7d6d45378a37008805b96c67b8dd4e92f7ded65a71f334",
+      "bytes": 37696,
+      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
+      "sourceRelativePath": "TEST-REGISTER.md",
+      "sourceSha256": "40e569c816607dd5b44abc1febb521fd5fba51472d230dd98856a62373bcf854",
+      "sourceLastWriteUtc": "2026-12-02T17:00:14.498680+00:00"
+    },
+    {
+      "path": "evidence/DOCUMENTATION-DEPLOYMENT-ISOLATION.json",
+      "sanitizedSha256": "6631671003f0f71c2dd314b4d23584910c29bb399ed07c2807c0083f530dae75",
+      "bytes": 1152,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/DOCUMENTATION-DEPLOYMENT-ISOLATION.json",
+      "sourceSha256": "b83ec6797a25bd140cbfb32a6b5a32ad1eb90578c40859650536a71c269c09cc",
+      "sourceLastWriteUtc": "2026-12-02T17:33:09.238779+00:00"
+    },
+    {
+      "path": "evidence/DOCUMENTATION-SYNC-VERIFICATION.json",
+      "sanitizedSha256": "044621a7b8643a3a9b2519a9d236f0e0744dfd5c77a62a6f06e8ebf0c72eb73b",
+      "bytes": 3309,
+      "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
+      "sourceRelativePath": "evidence/DOCUMENTATION-SYNC-VERIFICATION.json",
+      "sourceSha256": "ba47be2ef3fd502c5b774ec9d5a9275528b820766ff6f4bb774060f3dbc53c77",
+      "sourceLastWriteUtc": "2026-12-02T17:46:57.068021+00:00"
+    },
+    {
+      "path": "evidence/EVIDENCE-AVAILABILITY.md",
+      "sanitizedSha256": "1f29b54d2b045dc53a801b72bd335f7a2e38d06b98437c74cb577fcc2baf2b0f",
+      "bytes": 15868,
+      "transform": "Reviewed documentation copy"
+    },
+    {
+      "path": "evidence/MF020-PR7095-PROTECTED-MERGE.json",
+      "sanitizedSha256": "0c7a0beef8fd663808c46ed3107101aa80fb6ee7703d4e9179480fe3aa67d4ba",
+      "bytes": 607,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/MF020-PR7095-PROTECTED-MERGE.json",
+      "sourceSha256": "d58b87394c2e75d4e56be424794a2ca95027a69fae4b84b0dd8e7f436c7153b3",
+      "sourceLastWriteUtc": "2026-12-02T16:35:51.302417+00:00"
+    },
+    {
+      "path": "evidence/MISSION-TIMELINE-INDEX.json",
+      "sanitizedSha256": "54db206340753bc40435adb1115cb56e11de7e149e935f683868a62a2fa5f4df",
+      "bytes": 44473,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/MISSION-TIMELINE-INDEX.json",
+      "sourceSha256": "5fbe6008696b45e06529e34ef2460e04b0d6e18495da9143b4608cd5d537038e",
+      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
+    },
+    {
+      "path": "evidence/R05-7084-pg18-profile.json",
+      "sanitizedSha256": "6281251a7f9e1b06a75fb6fa109a7b248532edaf88017b07d04fa519b750ec2e",
+      "bytes": 9295,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/R05-7084-pg18-profile.json",
+      "sourceSha256": "6281251a7f9e1b06a75fb6fa109a7b248532edaf88017b07d04fa519b750ec2e",
+      "sourceLastWriteUtc": "2026-12-02T07:33:53.121567+00:00"
+    },
+    {
+      "path": "evidence/R05-7084-pg18-summary.json",
+      "sanitizedSha256": "ad223b9f3fe8e4967cbe3b5391e7afa864835d5a70f80062762f16b961fa9802",
+      "bytes": 2712,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/R05-7084-pg18-summary.json",
+      "sourceSha256": "ad223b9f3fe8e4967cbe3b5391e7afa864835d5a70f80062762f16b961fa9802",
+      "sourceLastWriteUtc": "2026-12-02T07:33:53.131571+00:00"
+    },
+    {
+      "path": "evidence/json-probe-capture-freshness-control.json",
+      "sanitizedSha256": "b14fe7cf0b4bc60ecedbcf20abf005bb842838c3653f9db593b250488da3a092",
+      "bytes": 495,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/json-probe-capture-freshness-control.json",
+      "sourceSha256": "b14fe7cf0b4bc60ecedbcf20abf005bb842838c3653f9db593b250488da3a092",
+      "sourceLastWriteUtc": "2026-12-02T03:57:01.181175+00:00"
+    },
+    {
+      "path": "evidence/json-publication-semantics.json",
+      "sanitizedSha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788",
+      "bytes": 2601,
+      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
+      "sourceRelativePath": "evidence/json-publication-semantics.json",
+      "sourceSha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788",
+      "sourceLastWriteUtc": "2026-12-02T03:57:01.157329+00:00"
+    },
+    {
+      "path": "evidence/owner-documentation-oversight-directive.txt",
+      "sanitizedSha256": "80aa6697f806151c885f65d0edfba808ced3ffe5f03f813370b14c660ae8b0a0",
+      "bytes": 20118,
+      "transform": "Owner authority text; local host paths aliased",
+      "sourceRelativePath": "evidence/owner-documentation-oversight-directive.txt",
+      "sourceSha256": "ed36c3d56619540e0736c2380cb46ac7cef55a098aaf4f4c8f29efe3ea5c1071",
+      "sourceLastWriteUtc": "2026-12-02T17:09:57.909479+00:00"
+    },
+    {
+      "path": "evidence/owner-mission-assignment.txt",
+      "sanitizedSha256": "ac78e1a292c79c312762350383a36d76d4927399f7b9c9f6b469f336bd184350",
+      "bytes": 54050,
+      "transform": "Owner authority text; local host paths aliased",
+      "sourceRelativePath": "evidence/owner-mission-assignment.txt",
+      "sourceSha256": "e16ea8b2d49261915fde2cc1ab402514fa56781f6c45cf711357350673bd6b62",
+      "sourceLastWriteUtc": "2026-12-01T02:54:15.398113+00:00"
     },
     {
       "path": "reports/ANDROID-7073-CONNECTIVITY-CHECKPOINT.md",
@@ -271,6 +439,12 @@
       "sourceRelativePath": "reports/DOCUMENTATION-ISOLATION-AND-SYNCHRONIZATION.md",
       "sourceSha256": "987f138079931882945c3932e500c7ce7c8c08fae47919405dcf6ccf095238a3",
       "sourceLastWriteUtc": "2026-12-02T17:33:08.855253+00:00"
+    },
+    {
+      "path": "reports/INDEX.md",
+      "sanitizedSha256": "4b9fa35fa7119d8a3bdb6303f41739214c83753bb0ace6322728136c16754ca1",
+      "bytes": 9897,
+      "transform": "Reviewed documentation copy"
     },
     {
       "path": "reports/IOS-APP-CONNECT-BUILD-IDENTITY-20261201.md",
@@ -1243,171 +1417,6 @@
       "sourceRelativePath": "reports/SECURITY-TOOLCHAIN-REMEDIATION.md",
       "sourceSha256": "740106fefaba569d9d605c1f3a354b5d8a97fa74e57f0d3ca2a7ebff255a06b4",
       "sourceLastWriteUtc": "2026-12-01T06:15:59.324838+00:00"
-    },
-    {
-      "path": "ROLLBACK-REGISTER.md",
-      "sanitizedSha256": "eb5998cc0a1a6e17b87ff4fad18f768ccedcb9e13b105f940ad6f67321a66a58",
-      "bytes": 4036,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "ROLLBACK-REGISTER.md",
-      "sourceSha256": "d20cf5bb8ce818483eb513d55deda447a09aaf3198822c6cc5568f6993b93b3a",
-      "sourceLastWriteUtc": "2026-12-02T06:08:30.328202+00:00"
-    },
-    {
-      "path": "SECURITY-REGISTER.md",
-      "sanitizedSha256": "b525cfef8e718e57f28ddee05cc69d570161d72497976e49d84bcae002ff6447",
-      "bytes": 2483,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "SECURITY-REGISTER.md",
-      "sourceSha256": "247e1d0501b7dafc42bb61b6d1416779f6d6c80ed18bfefcc39f6b358fa77367",
-      "sourceLastWriteUtc": "2026-12-02T16:28:08.029378+00:00"
-    },
-    {
-      "path": "TASK-REGISTER.md",
-      "sanitizedSha256": "cb729889cbb3464caf02bcee6955291c7280bb73ec4971f81b9628a99ae0cd98",
-      "bytes": 27329,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "TASK-REGISTER.md",
-      "sourceSha256": "2602ec34a35de33860a2aa3174c2235fb8f903a0bb095382b43c50df86584fab",
-      "sourceLastWriteUtc": "2026-12-02T17:00:14.496291+00:00"
-    },
-    {
-      "path": "TEST-REGISTER.md",
-      "sanitizedSha256": "9f83bbb5533655901b7d6d45378a37008805b96c67b8dd4e92f7ded65a71f334",
-      "bytes": 37696,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "TEST-REGISTER.md",
-      "sourceSha256": "40e569c816607dd5b44abc1febb521fd5fba51472d230dd98856a62373bcf854",
-      "sourceLastWriteUtc": "2026-12-02T17:00:14.498680+00:00"
-    },
-    {
-      "path": "MISSION-STATE.json",
-      "sanitizedSha256": "a0803a1ed2e972f2a7d251aa67cbb8fd413da3d6c9c0c7fe748c68c68c98010a",
-      "bytes": 14535,
-      "transform": "Explicit-field sanitized oversight projection",
-      "sourceRelativePath": "MISSION-STATE.json",
-      "sourceSha256": "4467abd7f0bba957ab275c572d9265bee88eac660b5e9dd79202837a5ba58452",
-      "sourceLastWriteUtc": "2026-12-02T17:26:51.804628+00:00"
-    },
-    {
-      "path": "FINDINGS-REGISTER.json",
-      "sanitizedSha256": "5eff0c74f6aad44a95597a1afbd93bb0fd318f2cb9f1e2b27c89dc4dc4ce08f1",
-      "bytes": 67831,
-      "transform": "Explicit-field sanitized oversight projection",
-      "sourceRelativePath": "FINDINGS-REGISTER.json",
-      "sourceSha256": "40233a8adee544b016fc6173e1b7bbe3b2187f8318f471820cf1566538518156",
-      "sourceLastWriteUtc": "2026-12-02T17:26:51.805628+00:00"
-    },
-    {
-      "path": "OBJECTIVE-ACCOUNTABILITY.json",
-      "sanitizedSha256": "4283300527c57a81dd7069110c726ab3889e2e76d702b4635e538cffe7c9de3e",
-      "bytes": 109108,
-      "transform": "Explicit-field sanitized oversight projection",
-      "sourceRelativePath": "OBJECTIVE-ACCOUNTABILITY.json",
-      "sourceSha256": "5d4e7aa0474e62645d5f9b811b402d2dfc0bd5862af0eabdec7c7fa911ab2f7b",
-      "sourceLastWriteUtc": "2026-12-02T17:26:51.809628+00:00"
-    },
-    {
-      "path": "SYNC-STATUS.json",
-      "sanitizedSha256": "7e48387e2258b7a94844dbccdb120cccddc34ff0be9198e5a1c0a6c408fc9d4e",
-      "bytes": 1680,
-      "transform": "Prepared synchronization status, not yet publication success",
-      "sourceRelativePath": "SYNC-STATUS.json",
-      "sourceSha256": "c6acb470908d003cbf5ab1c6385340fe843258c8229ee11863578e2de423eaa2",
-      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
-    },
-    {
-      "path": "evidence/R05-7084-pg18-profile.json",
-      "sanitizedSha256": "6281251a7f9e1b06a75fb6fa109a7b248532edaf88017b07d04fa519b750ec2e",
-      "bytes": 9295,
-      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
-      "sourceRelativePath": "evidence/R05-7084-pg18-profile.json",
-      "sourceSha256": "6281251a7f9e1b06a75fb6fa109a7b248532edaf88017b07d04fa519b750ec2e",
-      "sourceLastWriteUtc": "2026-12-02T07:33:53.121567+00:00"
-    },
-    {
-      "path": "evidence/R05-7084-pg18-summary.json",
-      "sanitizedSha256": "ad223b9f3fe8e4967cbe3b5391e7afa864835d5a70f80062762f16b961fa9802",
-      "bytes": 2712,
-      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
-      "sourceRelativePath": "evidence/R05-7084-pg18-summary.json",
-      "sourceSha256": "ad223b9f3fe8e4967cbe3b5391e7afa864835d5a70f80062762f16b961fa9802",
-      "sourceLastWriteUtc": "2026-12-02T07:33:53.131571+00:00"
-    },
-    {
-      "path": "evidence/json-publication-semantics.json",
-      "sanitizedSha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788",
-      "bytes": 2601,
-      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
-      "sourceRelativePath": "evidence/json-publication-semantics.json",
-      "sourceSha256": "b7ffa0a5c86c28d87128edbdc439b7ce7faef0c63f800b2a974d0123ff71b788",
-      "sourceLastWriteUtc": "2026-12-02T03:57:01.157329+00:00"
-    },
-    {
-      "path": "evidence/json-probe-capture-freshness-control.json",
-      "sanitizedSha256": "b14fe7cf0b4bc60ecedbcf20abf005bb842838c3653f9db593b250488da3a092",
-      "bytes": 495,
-      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
-      "sourceRelativePath": "evidence/json-probe-capture-freshness-control.json",
-      "sourceSha256": "b14fe7cf0b4bc60ecedbcf20abf005bb842838c3653f9db593b250488da3a092",
-      "sourceLastWriteUtc": "2026-12-02T03:57:01.181175+00:00"
-    },
-    {
-      "path": "evidence/MF020-PR7095-PROTECTED-MERGE.json",
-      "sanitizedSha256": "0c7a0beef8fd663808c46ed3107101aa80fb6ee7703d4e9179480fe3aa67d4ba",
-      "bytes": 607,
-      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
-      "sourceRelativePath": "evidence/MF020-PR7095-PROTECTED-MERGE.json",
-      "sourceSha256": "d58b87394c2e75d4e56be424794a2ca95027a69fae4b84b0dd8e7f436c7153b3",
-      "sourceLastWriteUtc": "2026-12-02T16:35:51.302417+00:00"
-    },
-    {
-      "path": "evidence/MISSION-TIMELINE-INDEX.json",
-      "sanitizedSha256": "54db206340753bc40435adb1115cb56e11de7e149e935f683868a62a2fa5f4df",
-      "bytes": 44473,
-      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
-      "sourceRelativePath": "evidence/MISSION-TIMELINE-INDEX.json",
-      "sourceSha256": "5fbe6008696b45e06529e34ef2460e04b0d6e18495da9143b4608cd5d537038e",
-      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
-    },
-    {
-      "path": "evidence/DOCUMENTATION-DEPLOYMENT-ISOLATION.json",
-      "sanitizedSha256": "6631671003f0f71c2dd314b4d23584910c29bb399ed07c2807c0083f530dae75",
-      "bytes": 1152,
-      "transform": "Individually selected and content-reviewed aggregate/provenance evidence",
-      "sourceRelativePath": "evidence/DOCUMENTATION-DEPLOYMENT-ISOLATION.json",
-      "sourceSha256": "b83ec6797a25bd140cbfb32a6b5a32ad1eb90578c40859650536a71c269c09cc",
-      "sourceLastWriteUtc": "2026-12-02T17:33:09.238779+00:00"
-    },
-    {
-      "path": "evidence/owner-mission-assignment.txt",
-      "sanitizedSha256": "ac78e1a292c79c312762350383a36d76d4927399f7b9c9f6b469f336bd184350",
-      "bytes": 54050,
-      "transform": "Owner authority text; local host paths aliased",
-      "sourceRelativePath": "evidence/owner-mission-assignment.txt",
-      "sourceSha256": "e16ea8b2d49261915fde2cc1ab402514fa56781f6c45cf711357350673bd6b62",
-      "sourceLastWriteUtc": "2026-12-01T02:54:15.398113+00:00"
-    },
-    {
-      "path": "evidence/owner-documentation-oversight-directive.txt",
-      "sanitizedSha256": "80aa6697f806151c885f65d0edfba808ced3ffe5f03f813370b14c660ae8b0a0",
-      "bytes": 20118,
-      "transform": "Owner authority text; local host paths aliased",
-      "sourceRelativePath": "evidence/owner-documentation-oversight-directive.txt",
-      "sourceSha256": "ed36c3d56619540e0736c2380cb46ac7cef55a098aaf4f4c8f29efe3ea5c1071",
-      "sourceLastWriteUtc": "2026-12-02T17:09:57.909479+00:00"
-    },
-    {
-      "path": "reports/INDEX.md",
-      "sanitizedSha256": "4b9fa35fa7119d8a3bdb6303f41739214c83753bb0ace6322728136c16754ca1",
-      "bytes": 9897,
-      "transform": "Reviewed documentation copy"
-    },
-    {
-      "path": "evidence/EVIDENCE-AVAILABILITY.md",
-      "sanitizedSha256": "1f29b54d2b045dc53a801b72bd335f7a2e38d06b98437c74cb577fcc2baf2b0f",
-      "bytes": 15868,
-      "transform": "Reviewed documentation copy"
     }
   ],
   "redactions": [
@@ -1596,5 +1605,7 @@
       "reason": "Supplier client identity and selected property identity generalized; original passages retained locally."
     }
   ],
-  "selfExcludedFromFileHashes": true
+  "selfExcludedFromFileHashes": true,
+  "baselineRootCommit": "2d324c489edc482a2eab8553ce2161628cee2e05",
+  "verificationCheckpointAtUtc": "2026-12-02T17:46:06.544Z"
 }

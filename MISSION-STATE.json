@@ -299,15 +299,18 @@
     "branch": "mission/kurioticket-production-readiness",
     "localAuthoritative": true,
     "remoteCopy": "SANITIZED_PUBLIC_OVERSIGHT",
-    "status": "PREPARING_INITIAL_HISTORICAL_COPY",
+    "status": "OPERATIONAL_INITIAL_ROOT_VERIFIED",
     "onResume": "Read SYNC-STATUS.json, verify remote checkpoint, synchronize outstanding safe changes after isolation/privacy checks.",
     "cadence": "Meaningful milestones and approximately30minutes during lengthy work where practical; no empty commits, daemon or paid service.",
-    "boundaries": "Orphan documentation history only; never merge into dev/main, change default, add workflows/application code/config, PR/tag/dispatch or force-push."
+    "boundaries": "Orphan documentation history only; never merge into dev/main, change default, add workflows/application code/config, PR/tag/dispatch or force-push.",
+    "initialRootCommit": "2d324c489edc482a2eab8553ce2161628cee2e05",
+    "latestCheckpoint": "initial-historical-oversight-20261202T174606Z",
+    "verifiedAtUtc": "2026-12-02T17:46:06.544Z"
   },
   "sanitization": {
     "scope": "Explicit-field public oversight projection; unselected historical/raw fields are local-only",
-    "sourceSha256": "4467abd7f0bba957ab275c572d9265bee88eac660b5e9dd79202837a5ba58452",
-    "projectedAtUtc": "2026-12-02T17:37:52.235975+00:00",
+    "sourceSha256": "ba8aa9d9dfadd5049b4f0f8ca2bfe2ba4cb8dcfd6c88e0a8b469e58afb15541b",
+    "projectedAtUtc": "2026-12-02T17:46:06.544Z",
     "historicalRecords": "PROGRESS.md, TASK-REGISTER.md, TEST-REGISTER.md and reports/INDEX.md",
     "latestOperatorAcceptance": "Both d40 no-connect checks reject before DB access; no full catalog capture/historical report accepted"
   }

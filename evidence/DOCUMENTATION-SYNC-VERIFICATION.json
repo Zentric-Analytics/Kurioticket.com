@@ -1,0 +1,102 @@
+{
+  "at": "2026-12-02T17:46:06.544Z",
+  "root": "2d324c489edc482a2eab8553ce2161628cee2e05",
+  "tree": "cfd62e35a65feabd8e8fe341d206dad4d6f5ba79",
+  "files": 158,
+  "bytes": 1234786,
+  "historyParents": 0,
+  "exactFetchedBytes": true,
+  "worktreesUnchanged": 39,
+  "refs": [
+    {
+      "path": "git/ref/heads/dev",
+      "sha": "d40f8bd92758b902c176949e8af8098e9a2705f9"
+    },
+    {
+      "path": "git/ref/heads/main",
+      "sha": "71a893bee24f53f2ab5c037f05e33f12f012becc"
+    },
+    {
+      "path": "git/ref/heads/fix/readonly-source-failure-categories-20261202",
+      "sha": "bbb2e306a72e866ba9bd5c0eb592bd4a7f8bda3a"
+    }
+  ],
+  "repository": {
+    "defaultBranch": "dev",
+    "visibility": "public"
+  },
+  "actions": {
+    "count": 0,
+    "at": "2026-12-02T17:43:30.153Z"
+  },
+  "render": [
+    {
+      "role": "production-web",
+      "unchanged": true,
+      "status": "live",
+      "source": "fcb413180c4d9829a32f3c98232be1bc3e9183e3"
+    },
+    {
+      "role": "production-maintenance",
+      "unchanged": true,
+      "status": "live",
+      "source": "fcb413180c4d9829a32f3c98232be1bc3e9183e3"
+    },
+    {
+      "role": "staging-web",
+      "unchanged": true,
+      "status": "live",
+      "source": "d40f8bd92758b902c176949e8af8098e9a2705f9"
+    },
+    {
+      "role": "preview-worker",
+      "unchanged": true,
+      "status": "live",
+      "source": "d40f8bd92758b902c176949e8af8098e9a2705f9"
+    },
+    {
+      "role": "staging-maintenance",
+      "unchanged": true,
+      "status": "live",
+      "source": "d40f8bd92758b902c176949e8af8098e9a2705f9"
+    }
+  ],
+  "worker": [
+    {
+      "at": "2026-12-02T17:40:17.721323331Z",
+      "event": "preview-release-cycle",
+      "source": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+      "state": "NO_CHANGE"
+    },
+    {
+      "at": "2026-12-02T17:41:15.965718694Z",
+      "event": "preview-release-cycle",
+      "source": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+      "state": "NO_CHANGE"
+    },
+    {
+      "at": "2026-12-02T17:42:16.711863254Z",
+      "event": "preview-release-cycle",
+      "source": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+      "state": "NO_CHANGE"
+    },
+    {
+      "at": "2026-12-02T17:43:16.211478554Z",
+      "event": "preview-release-cycle",
+      "source": "d40f8bd92758b902c176949e8af8098e9a2705f9",
+      "state": "NO_CHANGE"
+    }
+  ],
+  "expo": {
+    "method": "Authenticated overview UI after publication",
+    "latestBuildRowsUnchanged": true,
+    "latestSubmissionRowsUnchanged": true,
+    "latestPreviewUpdatesUnchanged": true,
+    "latestWorkflowRowsUnchanged": true,
+    "noHostingDeployments": true
+  },
+  "qualification": "Known automation paths excluded by source and actual settings; no documentation-SHA release activity observed. GitHub Actions/Webhooks incident limits timing interpretation; empty filtered responses alone are not proof.",
+  "scope": "Initial historical root verification and bounded post-push observation, not full mission acceptance",
+  "initialRootCommit": "2d324c489edc482a2eab8553ce2161628cee2e05",
+  "operatorNext": "Containing status-verification commit will be independently checked after append-only publication; no self-referential commit SHA is fabricated."
+}
