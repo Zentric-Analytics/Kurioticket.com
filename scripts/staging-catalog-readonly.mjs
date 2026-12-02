@@ -17,6 +17,9 @@ function oneRow(result) {
   assert.ok(result && !Array.isArray(result) && result.command === 'SELECT' && result.rows?.length === 1);
   return result.rows[0];
 }
+export function catalogClientConfig(context) {
+  return { connectionString: context.connectionString, port: 5432, connectionTimeoutMillis: 3000, query_timeout: 3000 };
+}
 /** No side effects on import; only explicit CLI invocation uses process exit. */
 export async function runCatalogCli({ argv = process.argv.slice(2), env = process.env,
   execute = (program, args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 65536, timeout: 2000 }),
@@ -34,6 +37,9 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
       })]);
     } finally { cancel?.(); }
   };
+  const writeOutput = text => within(() => new Promise((resolve, reject) => {
+    stdout.write(text, error => error ? reject(error) : resolve());
+  }), 3500);
   try {
     const args = parseCatalogArguments(argv);
     const context = resolveCatalogContext(args, env, execute);
@@ -42,13 +48,14 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
     const pg = createClient ? null : await within(loadPg, 2500);
     if (!createClient) assert.equal(typeof pg?.default?.Client, 'function');
     if (args.check) {
-      stdout.write(`${JSON.stringify({ status: 'READY', mode: context.mode, sourceSha: context.sourceSha,
+      stage = 'CATALOG_OUTPUT_FAILED';
+      await writeOutput(`${JSON.stringify({ status: 'READY', mode: context.mode, sourceSha: context.sourceSha,
         sourceTree: context.sourceTree, databaseResource: context.resource, extractorDigest: catalogExtractorDigest })}\n`);
       return 0;
     }
     stage = 'CATALOG_CONNECTION_FAILED';
-    client = createClient ? createClient({ connectionString: context.connectionString, connectionTimeoutMillis: 3000, query_timeout: 3000 })
-      : new pg.default.Client({ connectionString: context.connectionString, connectionTimeoutMillis: 3000, query_timeout: 3000 });
+    const configuration = catalogClientConfig(context);
+    client = createClient ? createClient(configuration) : new pg.default.Client(configuration);
     client.on('error', () => { idleFailure = true; });
     await within(() => client.connect(), 3500);
     const query = sql => within(() => client.query(sql), 3500);
@@ -90,7 +97,8 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
   }
   // No success can escape before rollback/disconnect and idle-error checks.
   if (failed || idleFailure || !response) { stderr.write(`${idleFailure ? 'CATALOG_CONNECTION_FAILED' : stage}\n`); return 1; }
-  stdout.write(`${JSON.stringify(response)}\n`);
+  try { await writeOutput(`${JSON.stringify(response)}\n`); }
+  catch { stderr.write('CATALOG_OUTPUT_FAILED\n'); return 1; }
   return 0;
 }
 export async function runCatalogProcess({ run = runCatalogCli, stdout = process.stdout, stderr = process.stderr,
@@ -99,7 +107,9 @@ export async function runCatalogProcess({ run = runCatalogCli, stdout = process.
   let expired = false, cancel;
   try {
     return await Promise.race([
-      Promise.resolve().then(() => run({ stdout: { write: text => { if (!expired) stdout.write(text); } },
+      Promise.resolve().then(() => run({ stdout: { write: (text, callback) => {
+        if (!expired) stdout.write(text, callback); else callback?.(new Error('Output deadline expired'));
+      } },
         stderr: { write: text => { if (!expired) stderr.write(text); } } })),
       new Promise(resolve => { cancel = schedule(() => {
         expired = true; stderr.write('CATALOG_TOTAL_DEADLINE\n'); resolve(1);

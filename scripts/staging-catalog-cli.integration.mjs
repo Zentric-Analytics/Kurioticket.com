@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { recoveryTargets } from './full-schema-recovery.mjs';
 import { catalogExtractorDigest } from './lib/catalog-query.mjs';
 import { parseBoundedCatalog } from './lib/catalog-query-bounds.mjs';
+import { catalogClientConfig } from './staging-catalog-readonly.mjs';
 
 export async function verifyPackagedCatalogCli(env=process.env,execute=execFileSync) {
   const target=recoveryTargets(env); // No process can run before fixed disposable guards.
@@ -21,6 +22,13 @@ export async function verifyPackagedCatalogCli(env=process.env,execute=execFileS
   assert.equal(result.transactionTimeoutMs,10000);assert.equal(result.idleTransactionTimeoutMs,5000);
   parseBoundedCatalog(JSON.stringify({execution:result.execution,manifest:result.manifest}));
   const {default:pg}=await import('pg');
+  const previousPort=process.env.PGPORT;
+  try{
+    process.env.PGPORT='6432';
+    // Constructor-only control: no socket is opened and no TLS/target is changed.
+    const pinned=new pg.Client(catalogClientConfig({connectionString:'postgresql://synthetic:fixture@fixture.invalid/fixture'}));
+    assert.equal(pinned.connectionParameters.port,5432);
+  }finally{if(previousPort===undefined)delete process.env.PGPORT;else process.env.PGPORT=previousPort;}
   // Lifetime cancellation is exercised only against the same fixed CI target.
   for(const kind of ['transaction','idle']){
     const client=new pg.Client({connectionString:target.restoreUrl,connectionTimeoutMillis:3000,query_timeout:3000});
@@ -51,7 +59,7 @@ export async function verifyPackagedCatalogCli(env=process.env,execute=execFileS
   }
   console.info(JSON.stringify({event:'isolated-packaged-catalog-cli',mode:'isolated',sourceSha:result.sourceSha,
     sourceTree:result.sourceTree,extractorDigest:catalogExtractorDigest,packagingVerified:true,readonlyProtocolVerified:true,
-    transactionLifetimeCancelled:true,idleTransactionCancelled:true,
+    transactionLifetimeCancelled:true,idleTransactionCancelled:true,effectivePortPinned:true,
     scope:'Packaged CLI on fixed disposable PostgreSQL only; not live collection, deployment or staging database identity acceptance.'}));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

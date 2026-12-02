@@ -52,6 +52,7 @@ export function validateCatalogDatabaseUrl(value, policy = approvedCatalogDataba
   return value;
 }
 export function resolveCatalogContext(args, env, command) {
+  if (env.PGPORT?.trim()) assert.equal(env.PGPORT.trim(), '5432');
   let connectionString, resource, nameDigest;
   if (args.mode === 'staging') {
     assert.notEqual(env.GITHUB_ACTIONS, 'true');

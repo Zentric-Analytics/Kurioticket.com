@@ -43,12 +43,12 @@ function fixture(changes={}) {
   };
   let constructions=0;
   return {calls,output,errors,get constructions(){return constructions;},
-    options:{argv,env,execute,createClient:config=>{constructions++;assert.equal(config.query_timeout,3000);return client;},
-      stdout:{write:text=>output.push(text)},stderr:{write:text=>errors.push(text)}}};
+    options:{argv,env,execute,createClient:config=>{constructions++;assert.equal(config.query_timeout,3000);assert.equal(config.port,5432);return client;},
+      stdout:{write:(text,callback)=>{output.push(text);callback?.();}},stderr:{write:text=>errors.push(text)}}};
 }
 test('owned connection uses separate commands and closes before emitting complete opaque response',async()=>{
   const f=fixture();const original=f.options.stdout.write;
-  f.options.stdout.write=text=>{assert.equal(f.calls.at(-1),'end');original(text);};
+  f.options.stdout.write=(text,callback)=>{assert.equal(f.calls.at(-1),'end');original(text,callback);};
   assert.equal(await runCatalogCli(f.options),0);
   assert.deepEqual(f.calls,['connect','begin','statement-budget','lock-budget','transaction-budget','idle-budget','identity','catalog','rollback','end']);
   assert.equal(f.output.length,1);assert.equal(f.errors.length,0);
@@ -71,7 +71,7 @@ test('URL binding rejects query overrides, wrong database/resource and malformed
     good+'&options=-c+role=other',good.replace('postgresql:','file:')])assert.throws(()=>validateCatalogDatabaseUrl(value,policy));
 });
 test('unsafe environment or source fails before a client is constructed',async()=>{
-  for(const delta of [{CI:'false'},{GITHUB_ACTIONS:'false'},{GITHUB_SHA:'d'.repeat(40)},{RENDER:'true'},
+  for(const delta of [{CI:'false'},{GITHUB_ACTIONS:'false'},{GITHUB_SHA:'d'.repeat(40)},{RENDER:'true'},{PGPORT:'6432'},
     {DATABASE_URL:'postgresql://private:secret@production/db'},{POSTGRES_URL:'postgresql://live'},
     {POSTGRES_TEST_CONTAINER:'bad'},{RUNNER_TEMP:'relative'}]){
     const f=fixture();assert.equal(await runCatalogCli({...f.options,env:{...env,...delta}}),1);
@@ -149,4 +149,29 @@ test('total process deadline suppresses late output and returns failure',async()
     stdout:{write:text=>output.push(text)},stderr:{write:text=>errors.push(text)},schedule:callback=>{fire=callback;return()=>{};}});
   await Promise.resolve();fire();assert.equal(await pending,1);writeLate('late success');finish(0);
   assert.deepEqual(output,[]);assert.deepEqual(errors,['CATALOG_TOTAL_DEADLINE\n']);
+});
+test('success waits for complete stdout write after database cleanup',async()=>{
+  const f=fixture();let complete,settled=false;
+  const pending=runCatalogCli({...f.options,stdout:{write:(_text,callback)=>{complete=callback;}}}).then(code=>{settled=true;return code;});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.calls.at(-1),'end');assert.equal(settled,false);
+  assert.equal(typeof complete,'function');complete();assert.equal(await pending,0);
+});
+test('stdout errors and stalls fail after cleanup and remain bounded',async()=>{
+  const error=fixture();
+  assert.equal(await runCatalogCli({...error.options,stdout:{write:(_text,callback)=>callback(Error('private stream path'))}}),1);
+  assert.deepEqual(error.errors,['CATALOG_OUTPUT_FAILED\n']);assert.equal(error.calls.at(-1),'end');
+  const hung=fixture();let timers=0;
+  assert.equal(await runCatalogCli({...hung.options,stdout:{write:()=>{}},schedule:callback=>{
+    if(++timers===11)queueMicrotask(callback);return()=>{};
+  }}),1);
+  assert.deepEqual(hung.errors,['CATALOG_OUTPUT_FAILED\n']);assert.equal(hung.calls.at(-1),'end');
+});
+test('check-mode success waits for packaging output completion',async()=>{
+  const f=fixture();let release,settled=false;
+  const pending=runCatalogCli({...f.options,argv:[...argv,'--check'],createClient:undefined,
+    loadPg:async()=>({default:{Client:class{}}}),stdout:{write:(_text,callback)=>{release=callback;}}})
+    .then(code=>{settled=true;return code;});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(settled,false);assert.deepEqual(f.calls,[]);
+  release();assert.equal(await pending,0);
 });
