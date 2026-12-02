@@ -6,6 +6,7 @@ import { collectHistoricalReleases, historicalSources, projectHistoricalReleases
 import { validateCatalogDatabaseUrl } from '../../scripts/lib/staging-catalog-context.mjs';
 import { writeDiagnosticOutput } from '../../scripts/lib/diagnostic-output.mjs';
 import {verifyStagingDiagnosticSource} from '../../scripts/lib/private-git-staging-source.mjs';
+import {stagingSourceFailureCategory} from '../../scripts/lib/private-git-source-failure.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const historicalLedgerDatabase = Object.freeze({ resource: 'dpg-d9qifcbm8hqs738hg570-a',
@@ -69,11 +70,12 @@ export async function runHistoricalCli({ argv = process.argv.slice(2), env = pro
   readReport = readHistoricalLedgerReport, cleanup = closePool, cleanupTimeoutMs = 3000,
   outputTimeoutMs = 3000, stdout = process.stdout, stderr = process.stderr,
 } = {}) {
-  let pool, idleFailure = false, result;
+  let pool, idleFailure = false, result, contextLoaded = false;
   try {
     for (const value of [cleanupTimeoutMs, outputTimeoutMs]) assert.ok(Number.isSafeInteger(value) && value > 0 && value <= 3000);
     const args = parseHistoricalArguments(argv);
     const context = await loadContext(args, env);
+    contextLoaded = true;
     if (args.check) result = { event: 'PREVIEW_HISTORICAL_LEDGER_READY', sourceSha: context.sourceSha,sourceTree:context.sourceTree,
       databaseResource: historicalLedgerDatabase.resource, sources: args.sources, databaseConnectionOpened: false };
     else {
@@ -89,9 +91,11 @@ export async function runHistoricalCli({ argv = process.argv.slice(2), env = pro
     }
     await writeDiagnosticOutput(stdout, `${JSON.stringify(result)}\n`, { milliseconds: outputTimeoutMs });
     return 0;
-  } catch {
+  } catch (error) {
     if (pool) { try { await cleanup(pool, cleanupTimeoutMs); } catch { /* No success on uncertain cleanup. */ } }
     stderr.write('Preview historical ledger report failed; no successful report was confirmed.\n');
+    const category = contextLoaded ? undefined : stagingSourceFailureCategory(error);
+    if (category !== undefined) stderr.write(`PREVIEW_SOURCE_GUARD_REASON ${category}\n`);
     return 1;
   }
 }
