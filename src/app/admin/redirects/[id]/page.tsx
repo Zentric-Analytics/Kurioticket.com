@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
+import { handoffCorrelationReasonLabels } from "@/lib/adminHandoffPresentation";
 import { searchActivityPlatformLabel } from "@/lib/adminSearchDetailPresentation";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { formatViewerTimestamp } from "@/lib/adminLocalTime";
@@ -52,10 +53,14 @@ async function AdminHandoffDetailPage({
                 <AdminRecordedIdentity identity={result.data.identity} />
               </>} />
               <Field label="Search correlation"
-                value={<span className={result.data.searchCorrelation.kind === "exact"
-                  ? "font-medium text-emerald-700" : "text-[#64748B]"}>
-                  {result.data.searchCorrelation.kind === "exact" ? "Exact" : "Unavailable"}
-                </span>} />
+                value={result.data.searchCorrelation.kind === "exact" ? (
+                  <span className="font-medium text-emerald-700">Exact</span>
+                ) : (
+                  <span className="text-[#64748B]">
+                    Unavailable
+                    <span className="block">{handoffCorrelationReasonLabels[result.data.searchCorrelation.reason]}</span>
+                  </span>
+                )} />
               <Field label="Handoff ID" value={result.data.id} />
               <Field label="Search History ID" value={result.data.searchCorrelation.searchHistoryId ? (
                 <Link href={"/admin/searches/" + encodeURIComponent(result.data.searchCorrelation.searchHistoryId) + "?environment=" + encodeURIComponent(result.data.environment)} className="text-[#004BB8] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">

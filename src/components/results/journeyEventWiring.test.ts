@@ -80,8 +80,10 @@ test("handoffs carry the original result selection context for alternate fares a
 test("requested provider continuity is independent from optional analytics and is sent only on handoff", () => {
   const auth = readFileSync(new URL("../auth/AuthProvider.tsx", import.meta.url), "utf8");
   const operational = readFileSync(new URL("../auth/OperationalHandoffProvider.tsx", import.meta.url), "utf8");
+  const proofs = readFileSync(new URL("../../lib/operationalHandoffProofClient.ts", import.meta.url), "utf8");
   assert.match(auth, /<OperationalHandoffProvider>\s*<JourneyEventsProvider>/);
-  assert.doesNotMatch(operational, /browserAllowsAnalytics|captureContext|analyticsConsent|sessionStorage|localStorage|fetch\(/i, "provider has no analytics or persistence dependency");
+  assert.doesNotMatch(operational + proofs, /browserAllowsAnalytics|captureContext|analyticsConsent|localStorage|fetch\(/i, "proof storage has no Analytics or transport dependency");
+  assert.match(proofs, /window\.sessionStorage/, "valid proofs can survive a page reload within the tab");
   for (const [card, detail, product] of [["./FlightCard.tsx","./flightDetails/StandaloneFlightDetails.tsx","flight"],["./HotelCard.tsx","./HotelDetailsClient.tsx","hotel"]]) {
     assert.ok(source(card).includes('operationalHandoff.remember("' + product + '"'));
     assert.ok(source(detail).includes('operationalHandoff.prepare("' + product + '", id)'));

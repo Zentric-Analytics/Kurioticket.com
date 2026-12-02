@@ -43,6 +43,7 @@ import type { CarSearchParams } from "@/lib/cars/types";
 import { formatDisplayPrice } from "@/lib/currency/formatCurrency";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { recordCarHandoffClick } from "@/lib/cars/carHandoffTracking";
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 
 const title = (value: string) =>
   value.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -126,6 +127,7 @@ export function CarResultCard({
   };
 }) {
   const { isSaved, toggleSavedCar } = useSavedCar(car, search, requestId);
+  const operationalHandoff = useOperationalHandoff();
   const { t: dictionary } = useLocale();
   const t = (key: string) => dictionary[key] ?? enTranslations[key] ?? key;
   const { start: startRouteProgress } = useRouteProgress();
@@ -808,7 +810,7 @@ export function CarResultCard({
                 {providerBookingHref ? (
                   <a
                     href={providerBookingHref}
-                    onClick={() => recordCarHandoffClick(car.id, offer.id, "car-results", requestId)}
+                    onClick={() => recordCarHandoffClick(car.id, offer.id, "car-results", requestId, operationalHandoff.prepare("car", car.id)().correlationProof)}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`View deal from ${offer.bookingProviderName || offer.rentalCompanyName}`}

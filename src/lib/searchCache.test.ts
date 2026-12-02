@@ -137,6 +137,29 @@ test("two independent cache instances share exact offer, search, and compatible 
   ].sort());
 });
 
+test("handoff cache reads preserve exact search cohorts and clean expired rows", async t => {
+  const now = 100_000;
+  const backend = createMemoryFlightCacheBackend();
+  const cleanup = t.mock.method(backend, "cleanupExpired");
+  const cache = createFlightResultCache(backend);
+  const first = flight("first-search", now + 1_000);
+  const second = flight("second-search", now + 120_000);
+  const original = { requestId: crypto.randomUUID(), bindingId: crypto.randomUUID(),
+    sessionId: crypto.randomUUID(), expiresAt: now + FLIGHT_CACHE_TTL_MS,
+    userId: "fixture-account", transport: "web", environment: "production", originProduct: "flight" } as const;
+  const later = { ...original, requestId: crypto.randomUUID(), bindingId: crypto.randomUUID() };
+  await cache.remember([first], now, oneWaySearch, original.requestId, original);
+  await cache.remember([second], now, oneWaySearch, later.requestId, later);
+
+  const details = await cache.getDetailsContext(first.id, now + 1);
+  assert.deepEqual(details?.compatibleFlights.map(offer => offer.id), [first.id]);
+  assert.deepEqual(details?.search, oneWaySearch);
+  assert.deepEqual((await cache.getHandoff(first.id, now + 1))?.binding, original);
+  assert.deepEqual((await cache.getHandoff(second.id, now + 60_001))?.binding, later);
+  assert.equal(await cleanup.mock.calls.at(-1)?.result, 1);
+  assert.equal(await cache.getHandoff(first.id, now + 60_001), null);
+});
+
 test("cache mapping survives application cache recreation", async () => {
   const backend = createMemoryFlightCacheBackend();
   const beforeRestart = createFlightResultCache(backend);

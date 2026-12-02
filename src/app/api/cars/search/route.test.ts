@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm";
 import test, { type TestContext } from "node:test";
 import ts from "typescript";
 import { attachOperationalSearchSession, operationalSessionMetadata, type PreparedOperationalSession } from "@/lib/operationalSearchSession";
+import * as handoffSearchBinding from "@/services/handoffSearchBinding";
 
 const requestId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const query = {
@@ -80,6 +81,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
     "next/server": { after: (callback: () => Promise<unknown>) => { deferred.push(callback); } },
     "@/lib/operationalSearchSession": {
       operationalSessionMetadata,
+      operationalSearchTransport: () => null,
       prepareOperationalSearchSession: (value: Request) => {
         check(value === request && ++prepareCalls === 1, "prepare exactly one session for the actual request");
         return session;
@@ -89,6 +91,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
         return attachOperationalSearchSession(response, value);
       },
     },
+    "@/services/handoffSearchBinding": handoffSearchBinding,
     "@/lib/search-journey": { resolveSearchRequestId: (value: string | null) => {
       check(value === requestId, "use the incoming request ID");
       return requestId;

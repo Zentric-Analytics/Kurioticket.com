@@ -7,6 +7,7 @@ import { RefreshCw } from "lucide-react";
 import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
 import { SearchMonitorSelect } from "@/components/admin/SearchMonitorSelect";
 
+import { handoffCorrelationReasonLabels } from "@/lib/adminHandoffPresentation";
 import { formatAdminTimeZoneLabel, formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { referralHandoffDetailHref, referralUnlinkedRecordsParams, type ReferralHandoffRecordsState } from "@/lib/adminReferralHandoffNavigation";
 import type {
@@ -219,7 +220,12 @@ export function ReferralUnlinkedHandoffs({ window, period, initial, environment,
                         <td className="min-w-0 px-2 py-3 max-md:px-0 max-md:py-1">
                           <AdminRecordedIdentity identity={handoff.identity} />
                         </td>
-                        <td data-label="Search link" className={cellClass + " text-[#64748B]"}>Unavailable</td>
+                        <td data-label="Search link" className={cellClass + " text-[#64748B]"}>
+                          <span>Unavailable</span>
+                          {handoff.searchCorrelation.kind === "unavailable" ? (
+                            <span className="block">{handoffCorrelationReasonLabels[handoff.searchCorrelation.reason]}</span>
+                          ) : null}
+                        </td>
                         <td className="px-1 py-3 max-md:col-span-full max-md:px-0 max-md:py-1">
                           <Link href={referralHandoffDetailHref({
                             id: handoff.id, environment: handoff.environment,

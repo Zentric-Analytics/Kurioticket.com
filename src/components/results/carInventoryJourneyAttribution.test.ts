@@ -45,8 +45,8 @@ test("Car provider handoffs propagate the validated search request ID", () => {
   const detailPage = readFileSync(new URL("../../app/cars/details/[id]/page.tsx", import.meta.url), "utf8");
   const endpoint = readFileSync(new URL("../../app/api/cars/handoff/route.ts", import.meta.url), "utf8");
   assert.match(results, /requestId=\{requestId\}/);
-  assert.match(card, /recordCarHandoffClick\(car\.id, offer\.id, "car-results", requestId\)/);
-  assert.match(deals, /recordCarHandoffClick\(car\.id, offerId, "car-results", requestId\)/);
+  assert.match(card, /recordCarHandoffClick\(car\.id, offer\.id, "car-results", requestId, operationalHandoff\.prepare\("car", car\.id\)\(\)\.correlationProof\)/);
+  assert.match(deals, /recordCarHandoffClick\(car\.id, offerId, "car-results", requestId, operationalHandoff\.prepare\("car", car\.id\)\(\)\.correlationProof\)/);
   assert.match(detailPage, /journeyRequestId\(value\(query\.requestId\)\)/);
   assert.match(endpoint, /handoffTrackingId\(body\.requestId\)/);
 });

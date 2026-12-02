@@ -77,6 +77,7 @@ function journeyHandlers() {
       "@/lib/locations/searchTargetSchema", "@/lib/hotels/hotelResultAccounting", "@/lib/rate-limit",
       "@/lib/searchCache", "@/lib/validation", "@/lib/hotelSearchRecordedStatus", "@/services/travel/kayakSandbox",
       "@/services/travel/hotelOperationalBinding", "@/lib/deals/dealsSearchParams", "@/lib/visitor-identity",
+      "@/services/handoffSearchBinding",
     ].map(name => [name, jiti(name)])),
     "next/server": { NextResponse, after: (task: () => Promise<void>) => afterResponse.push(task) },
     "@/lib/botSecurity": security,

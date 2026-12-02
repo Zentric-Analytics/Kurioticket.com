@@ -58,16 +58,21 @@ jobs:
           src/services/analyticsService.test.ts
           src/app/api/packages/search/route.test.ts
           src/app/api/cars/search/route.test.ts
+          src/app/api/cars/handoff/route.test.ts
+          src/app/api/redirect/searchHandoffCorrelation.test.ts
           src/services/supportService.test.ts
           src/lib/customerInteractionTracking.test.ts
           src/services/savedActivityAudit.test.ts
           src/services/searchJourneyService.test.ts
           src/services/providerHandoffStore.test.ts
           src/services/providerHandoffActivity.test.ts
+          src/services/handoffSearchBinding.test.ts
           src/services/travel/hotelOperationalBinding.test.ts
           src/lib/hotels/hotelResultAccounting.test.ts
           src/lib/providerHandoffClient.test.ts
           src/lib/operationalHandoffContext.test.ts
+          src/lib/operationalHandoffProofClient.test.ts
+          src/components/results/webHandoffProof.browser.test.ts
           src/components/results/journeyEventWiring.test.ts
           src/app/api/flights/search/terminalHistory.test.ts
       # This suite temporarily changes process.env and global fetch via root

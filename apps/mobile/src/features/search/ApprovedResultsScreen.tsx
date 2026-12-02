@@ -545,7 +545,9 @@ function ResultsScreen({ product }: { product: Product }) {
         setHotelProgressivePending(true);
         while (cursor && isCurrent()) {
           try {
-            const page = await travelApi.searchHotelsProgressive(plan.plan.payload, cursor, { signal: controller.signal, requestId, sandboxDisplay: true });
+            const page = await travelApi.searchHotelsProgressive(plan.plan.payload, cursor, {
+              signal: controller.signal, requestId, sandboxDisplay: true, continuationRequestId: response.requestId,
+            });
             if (!isCurrent()) return;
             const validationStarted = performance.now();
             const accepted = acceptCanonicalResults(page.results as HotelResult[], safeCanonicalHotelResult);

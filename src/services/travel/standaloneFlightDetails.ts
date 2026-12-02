@@ -23,6 +23,7 @@ import {
 } from "./flightOfferRevalidation";
 import { resolveFlightHandoff } from "./flightHandoff";
 import { getDuffelFlightUpsellOffers } from "./providers/duffelProvider";
+import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 
 const unavailableMessage =
   "This flight quote is no longer available. Please search again for current prices.";
@@ -343,6 +344,7 @@ export async function buildStandaloneFlightDetails({
   cachedSelected,
   cachedAlternatives,
   search,
+  handoffSearchBinding,
   now = Date.now(),
   refresh = refreshExactFlightOffer,
   discoverUpsells = getDuffelFlightUpsellOffers,
@@ -350,6 +352,7 @@ export async function buildStandaloneFlightDetails({
   cachedSelected: NormalizedFlightResult;
   cachedAlternatives: NormalizedFlightResult[];
   search: FlightSearchParams;
+  handoffSearchBinding?: HandoffSearchBinding;
   now?: number;
   refresh?: RefreshExactFlightOffer;
   discoverUpsells?: (providerOfferId: string, search: FlightSearchParams) => Promise<ProviderResult<NormalizedFlightResult>>;
@@ -418,7 +421,8 @@ export async function buildStandaloneFlightDetails({
     fareChoices.find(({ choice }) => choice.selectedOffer) ??
     fareChoices[0];
   if (!initial) return { status: "unavailable", error: unavailableMessage };
-  await rememberFlights([selectedOffer, ...upsells, ...refreshedOffers.slice(1)], now, search);
+  await rememberFlights([selectedOffer, ...upsells, ...refreshedOffers.slice(1)], now, search,
+    handoffSearchBinding?.requestId, handoffSearchBinding);
   console.info("[flight-details:fare-discovery]", {
     selectedRefreshMs: Math.round(selectedRefreshMs),
     upsellDiscoveryMs: Math.round(upsellDiscoveryMs),

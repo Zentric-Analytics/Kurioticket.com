@@ -15,7 +15,7 @@ test("Flight Search propagates its response request ID into cache persistence", 
   assert.match(route, /searchFlights\(parsed\.data,[\s\S]*requestId,/);
   assert.match(route, /resolveRequestActivityIdentity\(request, undefined, operationalSession\)/);
   assert.doesNotMatch(route, /getServerSession\(/);
-  assert.match(aggregator, /rememberFlights\(rows,now,search,options\.requestId\)/);
+  assert.match(aggregator, /rememberFlights\(rows,now,search,options\.requestId,options\.handoffSearchBinding\)/);
 });
 
 test("Flight Search fails closed when live provider results are not cache-confirmed; display-only inventory has no cache requirement", async () => {

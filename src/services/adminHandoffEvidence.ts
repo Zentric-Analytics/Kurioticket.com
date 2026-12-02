@@ -1,5 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
-import type { AdminHandoffScope } from "./adminOperationalReadContract";
+import type { AdminHandoffCorrelationReason, AdminHandoffScope } from "./adminOperationalReadContract";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { verifiedHistoricalHotelSnapshotSearchSql } from "./travel/hotelHandoffSnapshotEvidence";
 
@@ -15,7 +15,8 @@ export function handoffOperationalSessionId(metadata: Prisma.JsonValue | null): 
   return typeof value === "string" && sessionUuid.test(value) ? value : null;
 }
 
-export type HandoffEvidenceRow = { id: string; createdAt: Date; searchHistoryId: string | null };
+export type HandoffCorrelationEvidence = { searchHistoryId: string | null; conflictingEvidence: boolean; verifiedGuest: boolean };
+export type HandoffEvidenceRow = HandoffCorrelationEvidence & { id: string; createdAt: Date };
 
 export type HandoffAttributionGroup = {
   provider: string;
@@ -29,13 +30,75 @@ const sessionEvidence = Prisma.sql`COALESCE(
   r."metadata"->>'operationalSessionId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
   FALSE
 )`;
-const essentialGuest = Prisma.sql`(r."visitorId" IS NULL AND ${sessionEvidence})`;
 const sameOperationalSession = Prisma.sql`(${sessionEvidence} AND s."query"->>'operationalSessionId' = r."metadata"->>'operationalSessionId')`;
 const eligibleVisitor = Prisma.sql`EXISTS (
   SELECT 1 FROM "Visitor" v WHERE v."id" = r."visitorId"
     AND v."consentStatus"::text = 'GRANTED'
     AND v."trackingDisabledAt" IS NULL
 )`;
+const verifiedResult = Prisma.sql`r."metadata"->'verifiedSearchResult'`;
+const verifiedGuest = Prisma.sql`COALESCE(correlation."searchHistoryId" IS NOT NULL AND ${verifiedResult}->>'owner' = 'guest', FALSE)`;
+const essentialGuest = Prisma.sql`(r."visitorId" IS NULL AND (${sessionEvidence} OR ${verifiedGuest}))`;
+const operationalRequestId = Prisma.sql`r."metadata"->>'operationalRequestId'`;
+const requestUuid = "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
+const requestPattern = new RegExp(requestUuid);
+const searchPersistenceGraceMs = 120_000;
+
+/** Return only evidence-backed, allowlisted reasons. Older rows may lack details. */
+export function handoffCorrelationReason(metadata: Prisma.JsonValue | null, conflictingEvidence: boolean, createdAt: Date): AdminHandoffCorrelationReason {
+  if (conflictingEvidence) return "conflicting_evidence";
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return "unknown";
+  const { requestId, operationalRequestId, correlationReason } = metadata;
+  if (typeof requestId === "string" && requestPattern.test(requestId)
+    && typeof operationalRequestId === "string" && requestPattern.test(operationalRequestId)
+    && requestId !== operationalRequestId) return "conflicting_evidence";
+  switch (correlationReason) {
+    case "invalid_result_reference":
+    case "expired_result_reference":
+    case "identity_mismatch":
+    case "conflicting_evidence":
+    case "missing_search_reference":
+      return correlationReason;
+    case "search_persistence_pending": {
+      const age = Date.now() - createdAt.getTime();
+      return age >= 0 && age < searchPersistenceGraceMs ? "search_persistence_pending" : "search_record_unavailable";
+    }
+    default:
+      return requestId == null && operationalRequestId == null && !Object.hasOwn(metadata, "verifiedSearchResult")
+        ? "missing_search_reference" : "unknown";
+  }
+}
+
+/** The selected offer's search binding was checked when the handoff was made. Match its
+ * recorded search binding, even after the original session has expired. */
+function verifiedResultSearchSql(): Prisma.Sql {
+  const acceptedAt = Prisma.sql`CASE WHEN jsonb_typeof(${verifiedResult}->'acceptedAtMs') = 'number'
+      AND ${verifiedResult}->>'acceptedAtMs' ~ '^[0-9]{13}$'
+    THEN LEAST(r."createdAt", to_timestamp((${verifiedResult}->>'acceptedAtMs')::double precision / 1000) AT TIME ZONE 'UTC')
+    ELSE r."createdAt"
+  END`;
+  return Prisma.sql`(SELECT s."id" FROM "SearchHistory" s
+      WHERE ${verifiedResult}->'version' = '1'::jsonb
+        AND COALESCE(r."metadata"->>'correlationReason' NOT IN ('identity_mismatch', 'conflicting_evidence'), TRUE)
+        AND ${operationalRequestId} ~ ${requestUuid}
+        AND s."requestId" = ${operationalRequestId}
+        AND (r."metadata"->>'requestId' IS NULL OR s."requestId" = r."metadata"->>'requestId')
+        AND ${verifiedResult}->>'bindingId' ~ ${sessionUuid.source}
+        AND s."query"->>'handoffBindingId' = ${verifiedResult}->>'bindingId'
+        AND s."query"->>'environment' = r."metadata"->>'environment'
+        AND s."type"::text = r."type"::text
+        AND (s."visitorId" IS NULL OR r."visitorId" IS NULL OR s."visitorId" = r."visitorId" OR EXISTS (
+          SELECT 1 FROM "Visitor" prior_visitor WHERE prior_visitor."id" = s."visitorId"
+            AND prior_visitor."consentStatus"::text = 'WITHDRAWN'
+            AND prior_visitor."trackingDisabledAt" <= ${acceptedAt}
+        ))
+        AND CASE ${verifiedResult}->>'owner'
+          WHEN 'registered' THEN s."userId" IS NOT NULL AND s."userId" = r."userId"
+          WHEN 'guest' THEN s."userId" IS NULL AND r."userId" IS NULL
+          WHEN 'guest-to-registered' THEN s."userId" IS NULL AND r."userId" IS NOT NULL
+          ELSE FALSE
+        END)`;
+}
 
 /**
  * Resolve at most one search per redirect. A verified operational reference
@@ -48,8 +111,9 @@ export function verifiedHandoffSearchJoin(includeCanonical = true): Prisma.Sql {
   // JourneyEvent.redirectLogId and SearchHistory.requestId are unique, so
   // scalar lookups cannot multiply the redirect counted by the report.
   return Prisma.sql`LEFT JOIN LATERAL (
-    SELECT verified_search."searchHistoryId"
-    FROM (SELECT COALESCE(
+    SELECT CASE WHEN conflicting_event."redirectLogId" IS NULL THEN verified_search."searchHistoryId" END AS "searchHistoryId",
+      (conflicting_event."redirectLogId" IS NOT NULL) AS "conflictingEvidence"
+    FROM (SELECT CASE WHEN ${verifiedResult} IS NOT NULL THEN ${verifiedResultSearchSql()} ELSE COALESCE(
       ${includeCanonical ? Prisma.sql`(SELECT s."id" FROM "JourneyEvent" e
         JOIN "SearchHistory" s ON s."id" = e."searchHistoryId"
         JOIN "SearchJourney" j ON j."id" = e."journeyId"
@@ -109,12 +173,10 @@ export function verifiedHandoffSearchJoin(includeCanonical = true): Prisma.Sql {
           ${includeCanonical ? Prisma.empty : Prisma.sql`AND ${sameOperationalSession}`}
         LIMIT 1),
       ${verifiedHistoricalHotelSnapshotSearchSql()}
-    ) AS "searchHistoryId") verified_search
-    ${includeCanonical ? Prisma.sql`WHERE NOT EXISTS (
-      SELECT 1 FROM "JourneyEvent" e
-      WHERE e."redirectLogId" = r."id" AND e."type" = 'PROVIDER_HANDOFF_STARTED'
-        AND e."searchHistoryId" IS NOT NULL AND e."searchHistoryId" <> verified_search."searchHistoryId"
-    )` : Prisma.empty}
+    ) END AS "searchHistoryId") verified_search
+    LEFT JOIN "JourneyEvent" conflicting_event
+      ON conflicting_event."redirectLogId" = r."id" AND conflicting_event."type" = 'PROVIDER_HANDOFF_STARTED'
+      AND conflicting_event."searchHistoryId" <> verified_search."searchHistoryId"
   ) correlation ON TRUE`;
 }
 
@@ -177,7 +239,7 @@ export function handoffEvidenceListSql(scope: AdminHandoffScope, cursor: { at: s
     OR (r."createdAt" = ${new Date(cursor.at)} AND r."id" < ${cursor.id})
   )`);
 
-  return Prisma.sql`SELECT r."id", r."createdAt", correlation."searchHistoryId"
+  return Prisma.sql`SELECT r."id", r."createdAt", correlation."searchHistoryId", correlation."conflictingEvidence", ${verifiedGuest} AS "verifiedGuest"
     FROM "RedirectLog" r ${verifiedHandoffSearchJoin()}
     WHERE ${Prisma.join(clauses, " AND ")}
     ORDER BY r."createdAt" DESC, r."id" DESC
@@ -185,7 +247,7 @@ export function handoffEvidenceListSql(scope: AdminHandoffScope, cursor: { at: s
 }
 
 export function handoffEvidenceDetailSql(id: string, environment: PublicEnvironment): Prisma.Sql {
-  return Prisma.sql`SELECT correlation."searchHistoryId"
+  return Prisma.sql`SELECT correlation."searchHistoryId", correlation."conflictingEvidence", ${verifiedGuest} AS "verifiedGuest"
     FROM "RedirectLog" r ${verifiedHandoffSearchJoin()}
     WHERE r."id" = ${id} AND r."metadata"->>'environment' = ${environment}
     LIMIT 1`;
