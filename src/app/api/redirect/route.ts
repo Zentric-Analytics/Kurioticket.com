@@ -149,7 +149,7 @@ export async function POST(request: Request) {
     handoffId: handoffTrackingId(body.handoffId),
   };
   after(async () => {
-    const binding = cachedFlight?.binding ?? (hotelTarget?.id === body.id
+    const binding = cachedFlight?.binding ?? (hotelTarget && hotelTarget.id === body.id
       ? await readHotelHandoffSearchBinding(hotelTarget, requestedAt) : undefined);
     await recordProviderHandoffActivity(request, activity, undefined, {
       binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId], requestedAt,

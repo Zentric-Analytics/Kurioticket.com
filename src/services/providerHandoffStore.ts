@@ -119,8 +119,8 @@ export function createProviderHandoffStore(
       let operationalRequestId = input.verifiedSearch?.requestId
         ?? (input.operationalSessionId ? handoffTrackingId(input.operationalRequestId) : undefined);
       const operationalHotelSnapshotId = handoffTrackingId(input.operationalHotelSnapshotId);
-      let correlationInput = { ...input, requestId };
-      let receipt = await db.$transaction(async tx => {
+      let correlationInput: AttributedHandoff = { ...input, requestId };
+      let receipt: HandoffReceipt | null = await db.$transaction(async tx => {
         const visitorId = input.visitorId && await lockConsentedVisitor(tx, input.visitorId, input.userId)
           ? input.visitorId : null;
         if (input.verifiedSearch && input.verifiedSearch.owner !== "registered") {

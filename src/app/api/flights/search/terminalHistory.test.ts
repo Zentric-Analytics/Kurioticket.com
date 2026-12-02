@@ -181,7 +181,7 @@ test("flight publishes exact result evidence and records the same binding with A
   assert.equal(binding.userId, null);
   assert.deepEqual({ correlationProof: payload.correlationProof, correlationProofExpiresAt: payload.correlationProofExpiresAt },
     handoffSearchBinding.handoffSearchProof(binding));
-  assert.deepEqual(fixture.histories, []);
+  assert.equal(fixture.histories.length, 0);
   await fixture.deferred[0]();
   const history = fixture.histories[0];
   assert.equal(history.requestId, requestId);
