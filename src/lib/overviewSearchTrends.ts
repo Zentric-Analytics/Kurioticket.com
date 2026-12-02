@@ -28,16 +28,7 @@ export type TrendAggregateRow = {
   status: string | null;
   count: bigint | number;
 };
-export const overviewVisitorTrendCategories = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "OFFER_SELECTED", "PROVIDER_HANDOFF_STARTED"] as const;
-export type VisitorTrendCategory = (typeof overviewVisitorTrendCategories)[number];
-export type TrendSegment = { category: OverviewTrendCategory | VisitorTrendCategory; label: string; color: string; value: number };
-export type VisitorTrendAggregateRow = { bucket: number; category: string; count: bigint | number };
-export type OverviewVisitorTrend = {
-  environment: string;
-  window: TrendWindow;
-  times: string[];
-  series: TrendCounts;
-};
+export type TrendSegment = { category: OverviewTrendCategory; label: string; color: string; value: number };
 
 /** Cover the exact half-open reporting window, including a partial last bucket.
  * Short windows use elapsed hours (including both repeated DST hours); longer
@@ -110,22 +101,6 @@ export function buildOverviewSearchTrends(environment: string, window: TrendWind
   return { environment, window, times, platforms: accumulate(platforms),
     performance: validPerformance ? accumulate(performance) : null,
     handoffs: validHandoffs ? accumulate(handoffs) : null };
-}
-
-/** Same four eligible journey action-event counts as Visitor Activity, not
- * unique visitors, all operational searches, or a conversion funnel. */
-export function buildOverviewVisitorTrend(environment: string, window: TrendWindow, rows: VisitorTrendAggregateRow[]): OverviewVisitorTrend {
-  const times = [window.from, ...window.buckets.map(bucket => bucket.to)];
-  const series = counts([...overviewVisitorTrendCategories], times.length);
-  for (const row of rows) {
-    const value = Number(row.count);
-    if (!Number.isSafeInteger(row.bucket) || row.bucket < 0 || row.bucket >= window.buckets.length
-      || !Object.hasOwn(series, row.category) || !Number.isSafeInteger(value) || value < 0) {
-      throw new Error("Invalid visitor trend aggregate");
-    }
-    add(series, row.category, row.bucket + 1, value);
-  }
-  return { environment, window, times, series: accumulate(series) };
 }
 
 /** Independent reads can race. Never show a trend that disagrees with the

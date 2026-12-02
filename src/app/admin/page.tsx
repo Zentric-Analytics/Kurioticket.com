@@ -20,7 +20,6 @@ import { getAdminOverview } from "@/services/adminOverviewService";
 import { getAdminAlertSnapshot } from "@/services/adminAlertService";
 import { readPlatformSearchActivity } from "@/services/platformOperationsService";
 import { readOverviewSearchTrends } from "@/services/overviewSearchTrendService";
-import { readOverviewVisitorTrend } from "@/services/overviewVisitorTrendService";
 
 export const metadata = { title: "Admin" };
 
@@ -36,14 +35,13 @@ async function AdminPage({ searchParams }: PageProps) {
   const reporting = resolveOverviewRange(await searchParams, now, timeZone);
   const timeZoneLabel = formatAdminTimeZoneLabel(timeZone, now);
   const query = new URLSearchParams({ from: reporting.from.toISOString(), to: reporting.to.toISOString() });
-  const [overview, system, activity, platform, incidents, trends, visitorTrend] = await Promise.all([
+  const [overview, system, activity, platform, incidents, trends] = await Promise.all([
     getAdminOverview(query, reporting.period.range === "custom" ? timeZone : undefined),
     getSafeSystemStatus(),
     getRecentAdminActivity({ timeZone }),
     readPlatformSearchActivity(reporting.from, reporting.to),
     getAdminAlertSnapshot(undefined, new Date(), { forceRefreshCandidates: false }).catch(() => null),
     readOverviewSearchTrends(reporting.from, reporting.to, timeZone),
-    readOverviewVisitorTrend(reporting.from, reporting.to, timeZone),
   ]);
 
   return (
@@ -81,7 +79,7 @@ async function AdminPage({ searchParams }: PageProps) {
             </AdminOverviewRangeSensitive>
           </div>
           {overview.status === "ok" ? (
-            <AdminOverviewDashboard data={overview.data} system={system} activity={activity} incidents={incidents} visitorTrend={visitorTrend} />
+            <AdminOverviewDashboard data={overview.data} system={system} activity={activity} incidents={incidents} />
           ) : (
             <>
               <section role="status" className="border-b border-slate-200/90 py-5">

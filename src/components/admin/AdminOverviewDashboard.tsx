@@ -15,8 +15,6 @@ import {
 
 import { ActivityDataInfo } from "@/components/admin/ActivityDataInfo";
 import { OverviewDonut } from "./OverviewDonut";
-import { OverviewCumulativeTrend } from "./OverviewCumulativeTrend";
-import type { OverviewVisitorTrend } from "@/lib/overviewSearchTrends";
 import { AdminOverviewRangeSensitive } from "@/components/admin/AdminOverviewControls";
 import { OnlineUsersValue } from "@/components/admin/OnlineUsersValue";
 import { ActiveBotValue } from "@/components/admin/ActiveBotValue";
@@ -186,24 +184,20 @@ export function AdminOverviewSecondary({ system, activity }: { system: SystemSta
 }
 
 
-export function AdminOverviewDashboard({ data, system, activity, incidents, visitorTrend = null }: {
+export function AdminOverviewDashboard({ data, system, activity, incidents }: {
   data: OverviewData;
   system: SystemStatus;
   activity: AuditActivity;
   incidents: AdminAlertSnapshot | null;
-  visitorTrend?: OverviewVisitorTrend | null;
 }) {
   const stages = data.journeys.stages;
   // These are action-event counts, not distinct visitors or a conversion funnel.
   const visitorSegments = [
-    { label: "Search events", value: stages.SEARCH_COMPLETED.events, color: "#2563EB", category: "SEARCH_COMPLETED" as const },
-    { label: "Results views", value: stages.RESULTS_VIEWED.events, color: "#8B5CF6", category: "RESULTS_VIEWED" as const },
-    { label: "Offer selections", value: stages.OFFER_SELECTED.events, color: "#16A34A", category: "OFFER_SELECTED" as const },
-    { label: "Provider handoffs", value: stages.PROVIDER_HANDOFF_STARTED.events, color: "#0891B2", category: "PROVIDER_HANDOFF_STARTED" as const },
+    { label: "Search events", value: stages.SEARCH_COMPLETED.events, color: "#2563EB" },
+    { label: "Results views", value: stages.RESULTS_VIEWED.events, color: "#8B5CF6" },
+    { label: "Offer selections", value: stages.OFFER_SELECTED.events, color: "#16A34A" },
+    { label: "Provider handoffs", value: stages.PROVIDER_HANDOFF_STARTED.events, color: "#0891B2" },
   ];
-  const visitorTotal = visitorSegments.reduce((sum, item) => sum + item.value, 0);
-  const scopedVisitorTrend = visitorTrend && visitorTrend.environment === data.scope.environment
-    && visitorTrend.window.from === data.scope.from && visitorTrend.window.to === data.scope.to ? visitorTrend : null;
   const supportSegments = [
     { label: "Open", value: data.support.open, color: "#2563EB" },
     { label: "Waiting on team", value: data.support.waitingOnTeam, color: "#EAB308" },
@@ -260,33 +254,16 @@ export function AdminOverviewDashboard({ data, system, activity, incidents, visi
         </div>
 
         {/* Visitor Activity remains date-sensitive; workloads are current status counts. */}
-        <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,4fr)]">
+        <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-3">
           <AdminOverviewRangeSensitive fill>
-            <Section title="Visitor Activity" href="/admin/journeys" fill compact action={
-              <span className="text-xs text-slate-600"><strong className="text-sm font-semibold tabular-nums text-slate-950">{count(visitorTotal)}</strong> Events</span>
-            }>
-              <div data-testid="overview-visitor-trend" className="min-w-0 space-y-0.5">
-                <Link href="/admin/journeys" prefetch={false} aria-label="View visitor activity" className="focus-ring block min-w-0 rounded-sm">
-                  <OverviewCumulativeTrend total={visitorTotal} segments={visitorSegments} trends={scopedVisitorTrend}
-                    series={scopedVisitorTrend?.series ?? null} label="Accumulated visitor activity" compact />
-                </Link>
-                <dl className="grid min-w-0 gap-x-2 gap-y-0 sm:grid-cols-2">
-                  {visitorSegments.map(item => (
-                    <div key={item.category} className="flex min-w-0 items-baseline gap-1 text-xs leading-4">
-                      <dt className="flex min-w-0 items-baseline gap-1 text-slate-600">
-                        <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: item.color }} />
-                        <span className="min-w-0 break-words">{item.label}</span>
-                      </dt>
-                      <dd className="shrink-0 font-semibold tabular-nums text-slate-950"><span aria-hidden="true">= </span>{count(item.value)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
+            <Section title="Visitor Activity" href="/admin/journeys" fill compact>
+              <OverviewDonut total={visitorSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Events"
+                segments={visitorSegments} chartLink={{ href: "/admin/journeys", label: "View visitor activity" }} />
             </Section>
           </AdminOverviewRangeSensitive>
-          <div className="min-w-0">
+          <div className="min-w-0 lg:col-span-2">
             <Section title="Workload" href="/admin/support" fill compact>
-              <div className="grid min-w-0 items-stretch gap-x-4 gap-y-3 sm:grid-cols-2">
+              <div className="grid min-w-0 items-stretch gap-x-8 gap-y-3 sm:grid-cols-2">
                 <div className="min-w-0">
                   <h3 className="mb-0.5 text-xs font-semibold text-slate-700">Support</h3>
                   <OverviewDonut total={supportSegments.reduce((sum, item) => sum + item.value, 0)} totalLabel="Active tickets"
