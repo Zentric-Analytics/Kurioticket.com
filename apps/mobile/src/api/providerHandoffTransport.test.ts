@@ -13,15 +13,32 @@ import { createNativeHotelPerformance } from "../../../../src/shared/search/nati
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
 const searchId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
+const otherSearchId = "78e1de9e-6dfe-494f-9fdb-83726d83bf65";
 const receipt = "46080b3a-d572-400e-bd8a-7de5d07cb2a5";
+const resultProof = "a".repeat(43);
+const otherResultProof = "b".repeat(43);
 type RedirectOptions = { handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string };
+type Session = { user: { id: string }; token: string } | null;
+type SearchReply = {
+  id?: string;
+  sessionId?: string;
+  sessionRemainingMs?: number;
+  proof?: string;
+  proofLifetimeMs?: number;
+  serverClockOffsetMs?: number;
+  wait?: Promise<void>;
+  onStart?: () => void;
+};
 
-function fixture(platform: "ios" | "android" = "ios") {
-  let context: number | null = 1;
-  let onIdentity = () => undefined;
+function fixture(platform: "ios" | "android" = "ios", { registered = true, analytics = true } = {}) {
+  let context: number | null = analytics ? 1 : null;
+  let onIdentity: () => void = () => undefined;
   let failRequest = false;
   let now = Date.now();
-  let sessionListener: ((session: { token: string } | null) => void) | undefined;
+  let session: Session = registered ? { user: { id: "original-account" }, token: "test-session" } : null;
+  let sessionListener: ((next: Session) => void) | undefined;
+  const setSession = (next: Session) => { session = next; sessionListener?.(next); };
+  const searchReplies: SearchReply[] = [];
   const credential = `v2.78e1de9e-6dfe-494f-9fdb-83726d83bf64.${now + 30 * 60_000}.staging.${platform}.${"a".repeat(43)}`;
   const calls: Array<{ url: string; body: Record<string, unknown>; headers: Record<string, string> }> = [];
   const coordinator = new JourneyEventCoordinator({ context: () => context, createId: () => receipt, send: async () => ({ accepted: true }) });
@@ -32,7 +49,7 @@ function fixture(platform: "ios" | "android" = "ios") {
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },
     "../config/apiUrl": { getApiBaseUrl: () => ({ ok: true, baseUrl: "https://staging.kurioticket.com" }) },
-    "../storage/sessionStorage": { readSession: async () => ({ token: "test-session" }), subscribeSession: (listener: typeof sessionListener) => { sessionListener = listener; } },
+    "../storage/sessionStorage": { readSession: async () => session, subscribeSession: (listener: typeof sessionListener) => { sessionListener = listener; } },
     "react-native": { Platform: { OS: platform } },
     "expo-constants": { default: { expoConfig: { version: "0.1.0" } } },
     "expo-crypto": { randomUUID: () => receipt },
@@ -52,6 +69,8 @@ function fixture(platform: "ios" | "android" = "ios") {
   }).outputText;
   const exported: { travelApi?: {
     searchFlights: (body: Record<string, unknown>) => Promise<{ requestId: string }>;
+    searchHotels: (body: Record<string, unknown>) => Promise<{ requestId: string }>;
+    searchHotelsProgressive: (body: Record<string, unknown>, cursor: string | null, options?: { continuationRequestId: string }) => Promise<{ requestId: string }>;
     searchCars: (body: Record<string, unknown>) => Promise<{ requestId: string }>;
     flightRedirect: (id: string, options?: RedirectOptions) => Promise<{ url: string }>;
     hotelRedirect: (id: string, options?: RedirectOptions) => Promise<{ url: string }>;
@@ -64,8 +83,21 @@ function fixture(platform: "ios" | "android" = "ios") {
     fetch: async (url: string, init: RequestInit) => {
       calls.push({ url, body: JSON.parse(init.body as string), headers: { ...init.headers } as Record<string, string> });
       if (failRequest) { failRequest = false; throw new Error("network failure"); }
-      if (url.endsWith("/api/flights/search") || url.endsWith("/api/cars/search")) {
-        return Response.json({ requestId: searchId, results: [] }, { headers: { "X-Kt-Search-Session": credential } });
+      if (url.endsWith("/search") || url.endsWith("/hotels/progressive")) {
+        const reply = searchReplies.shift();
+        const serverNow = now + (reply?.serverClockOffsetMs ?? 0);
+        const signedSession = reply?.sessionRemainingMs === undefined ? credential
+          : `v2.${reply.sessionId ?? searchId}.${serverNow + reply.sessionRemainingMs}.staging.${platform}.${"a".repeat(43)}`;
+        const data = {
+          requestId: reply?.id ?? searchId, results: [{ id: "result" }],
+          ...(reply?.proof ? { correlationProof: reply.proof, correlationProofExpiresAt: serverNow + (reply.proofLifetimeMs ?? 30 * 60_000) } : {}),
+        };
+        reply?.onStart?.();
+        await reply?.wait;
+        return Response.json(data, { headers: {
+          "X-Kt-Search-Session": signedSession,
+          ...(reply?.serverClockOffsetMs !== undefined ? { Date: new Date(serverNow).toUTCString() } : {}),
+        } });
       }
       if (url.endsWith("/api/cars/handoff")) return Response.json({ accepted: true });
       return Response.json({ url: "https://provider.test/booking" });
@@ -75,9 +107,11 @@ function fixture(platform: "ios" | "android" = "ios") {
     api: exported.travelApi!, coordinator, calls,
     switchDuringIdentity: (next: number | null) => { onIdentity = () => { context = next; }; },
     failOnce: () => { failRequest = true; },
-    advanceTime: () => { now += 30 * 60_000; },
-    switchAccount: () => { sessionListener?.({ token: "replacement" }); },
-    switchAccountDuringIdentity: () => { onIdentity = () => { sessionListener?.({ token: "replacement" }); }; },
+    advanceTime: (elapsedMs = 30 * 60_000) => { now += elapsedMs; },
+    queueSearchReply: (reply: SearchReply) => { searchReplies.push(reply); },
+    switchAccount: () => setSession({ user: { id: "replacement-account" }, token: "replacement" }),
+    switchAccountDuringIdentity: () => { onIdentity = () => setSession({ user: { id: "replacement-account" }, token: "replacement" }); },
+    logOut: () => setSession(null),
   };
 }
 
@@ -126,14 +160,15 @@ test("native Essential handoff uses an actual operational search response withou
   assert.ok(h.calls[1].headers["X-Kt-Search-Session"]);
   assert.equal(h.calls[1].url, "https://staging.kurioticket.com/api/redirect");
 });
-test("native operational reference is absent for unknown, expired or replaced account context", async () => {
+test("unknown or expired guest context omits the operational selector; a different account receives no old credential", async () => {
   for (const scenario of ["unknown", "expired", "account-switch"] as const) {
-    const h = fixture();
-    if (scenario !== "unknown") await h.api.searchFlights({});
+    const h = fixture("ios", { registered: scenario === "account-switch" });
+    if (scenario !== "unknown") await h.api.searchHotels({});
     if (scenario === "expired") h.advanceTime();
     if (scenario === "account-switch") h.switchAccount();
     await h.api.hotelRedirect("rate", { operationalRequestId: searchId });
-    assert.equal(h.calls.at(-1)?.body.operationalRequestId, undefined);
+    assert.equal(h.calls.at(-1)?.body.operationalRequestId, scenario === "account-switch" ? searchId : undefined);
+    assert.equal(h.calls.at(-1)?.headers["X-Kt-Search-Session"], undefined);
   }
 });
 
@@ -141,9 +176,12 @@ test("native account change during identity restoration cannot send the previous
   const h = fixture();
   await h.api.searchFlights({});
   h.switchAccountDuringIdentity();
-  await h.api.flightRedirect("fare", { operationalRequestId: searchId });
+  await h.api.flightRedirect("fare", { operationalRequestId: searchId, handoff: h.coordinator.prepareHandoff(searchId) });
   assert.equal(h.calls.at(-1)?.body.operationalRequestId, undefined);
+  assert.equal(h.calls.at(-1)?.body.requestId, undefined);
   assert.equal(h.calls.at(-1)?.headers["X-Kt-Search-Session"], undefined);
+  assert.equal(h.calls.at(-1)?.headers["x-kt-visitor"], undefined);
+  assert.equal(h.calls.at(-1)?.headers.Authorization, undefined);
 });
 
 test("iOS and Android car handoffs send one operational request independently of Analytics", async () => {
@@ -168,8 +206,8 @@ test("iOS and Android car handoffs send one operational request independently of
 });
 
 test("native car tracking cancels changed search context and keeps a logical replay ID", async () => {
-  const h = fixture();
-  await h.api.recordCarHandoff("cached-car", "seller-offer", { operationalRequestId: searchId });
+  const h = fixture("ios", { registered: false });
+  await assert.rejects(h.api.recordCarHandoff("cached-car", "seller-offer", { operationalRequestId: searchId }), { code: "cancelled" });
   assert.equal(h.calls.length, 0);
   await h.api.searchCars({});
   const options = { handoff: h.coordinator.prepareHandoff(searchId), operationalRequestId: searchId };
@@ -181,4 +219,168 @@ test("native car tracking cancels changed search context and keeps a logical rep
   h.switchAccountDuringIdentity();
   await assert.rejects(h.api.recordCarHandoff("cached-car", "seller-offer", options), { code: "cancelled" });
   assert.equal(h.calls.length, 3);
+});
+
+test("iOS and Android preserve original flight, hotel and car results through session expiry with every consent and identity combination", async () => {
+  for (const platform of ["ios", "android"] as const) {
+    for (const registered of [true, false]) {
+      for (const analytics of [false, true]) {
+        for (const product of ["flight", "hotel", "car"] as const) {
+          const h = fixture(platform, { registered, analytics });
+          h.queueSearchReply({ sessionRemainingMs: 12_295, proof: resultProof });
+          const searched = await (product === "flight" ? h.api.searchFlights({})
+            : product === "hotel" ? h.api.searchHotels({}) : h.api.searchCars({}));
+          assert.equal(searched.requestId, searchId);
+          h.advanceTime(16_991);
+          const options = { handoff: h.coordinator.prepareHandoff(searchId), operationalRequestId: searchId };
+          if (product === "flight") await h.api.flightRedirect("alternate-fare", options);
+          else if (product === "hotel") await h.api.hotelRedirect("alternate-rate", options);
+          else await h.api.recordCarHandoff("car-result", "seller-offer", options);
+          const handoff = h.calls[1];
+          assert.match(handoff.url, /https:\/\/staging\.kurioticket\.com\/api\/(redirect|cars\/handoff)$/);
+          assert.equal(handoff.body.operationalRequestId, searchId, "the first-party handoff still identifies its exact search after expiry");
+          assert.equal(handoff.body.correlationProof, resultProof);
+          assert.equal("correlationProof" in searched, false, "no proof in persisted or optional response consumers");
+          assert.equal(handoff.body.requestId, analytics ? searchId : undefined);
+          assert.equal(handoff.headers["X-Kt-Search-Session"], undefined, "never send expired session");
+          assert.equal(handoff.headers["x-kt-visitor"], analytics ? "test-visitor" : undefined);
+          assert.equal(handoff.headers.Authorization, registered ? "Bearer test-session" : undefined);
+        }
+      }
+    }
+  }
+});
+
+test("native concurrent same-route searches keep separate proofs through renewed sessions and return navigation", async () => {
+  const h = fixture("ios", { registered: true, analytics: false });
+  let releaseEarlier!: () => void;
+  let startEarlier!: () => void;
+  const wait = new Promise<void>(resolve => { releaseEarlier = resolve; });
+  const started = new Promise<void>(resolve => { startEarlier = resolve; });
+  h.queueSearchReply({ sessionRemainingMs: 15_000, proof: resultProof, wait, onStart: startEarlier });
+  h.queueSearchReply({ id: otherSearchId, sessionId: otherSearchId, sessionRemainingMs: 600_000, proof: otherResultProof });
+  const route = { origin: "LOS", destination: "LHR" };
+  const earlier = h.api.searchFlights(route);
+  await started;
+  const later = await h.api.searchFlights(route);
+  releaseEarlier();
+  assert.equal((await earlier).requestId, searchId);
+  assert.equal(later.requestId, otherSearchId);
+  h.advanceTime(16_000);
+  await h.api.flightRedirect("earlier", { operationalRequestId: searchId });
+  await h.api.flightRedirect("later", { operationalRequestId: otherSearchId });
+  assert.equal(h.calls[2].body.correlationProof, resultProof);
+  assert.equal(h.calls[2].headers["X-Kt-Search-Session"], undefined);
+  assert.equal(h.calls[3].body.correlationProof, otherResultProof);
+  assert.match(h.calls[3].headers["X-Kt-Search-Session"], new RegExp(otherSearchId));
+  await h.api.hotelRedirect("unrelated-hotel", { operationalRequestId: searchId });
+  assert.equal(h.calls[4].body.correlationProof, undefined, "a flight proof never accompanies a hotel click");
+});
+
+test("a native handoff with missing exact evidence never borrows another search's live replacement session", async () => {
+  const h = fixture("ios", { registered: false, analytics: false });
+  h.queueSearchReply({ sessionRemainingMs: 10_000 });
+  await h.api.searchFlights({});
+  h.advanceTime(11_000);
+  h.queueSearchReply({ id: otherSearchId, sessionId: otherSearchId, sessionRemainingMs: 600_000, proof: otherResultProof });
+  await h.api.searchCars({});
+  await h.api.flightRedirect("earlier-flight", { operationalRequestId: searchId });
+  assert.equal(h.calls[2].body.operationalRequestId, undefined);
+  assert.equal(h.calls[2].body.correlationProof, undefined);
+  assert.equal(h.calls[2].headers["X-Kt-Search-Session"], undefined);
+  await h.api.recordCarHandoff("car-result", "seller-offer", { operationalRequestId: otherSearchId });
+  assert.match(h.calls[3].headers["X-Kt-Search-Session"], new RegExp(otherSearchId));
+});
+
+test("Android progressive hotel continuation keeps its original proof across renewal and optional consent changes", async () => {
+  const h = fixture("android", { registered: false, analytics: true });
+  h.queueSearchReply({ sessionRemainingMs: 10_000, proof: resultProof });
+  h.queueSearchReply({ id: otherSearchId, sessionId: otherSearchId, sessionRemainingMs: 600_000 });
+  await h.api.searchHotelsProgressive({}, null);
+  await h.api.searchFlights({});
+  await h.api.searchHotelsProgressive({}, "page-two", { continuationRequestId: searchId });
+  assert.match(h.calls[2].headers["X-Kt-Search-Session"], new RegExp(searchId), "still-valid original session remains usable for its cursor");
+  h.advanceTime(11_000);
+  h.switchDuringIdentity(null);
+  await h.api.searchHotelsProgressive({}, "page-three", { continuationRequestId: searchId });
+  assert.equal(h.calls[3].headers["X-Kt-Search-Session"], undefined, "a cursor cannot borrow the renewed session");
+  await h.api.hotelRedirect("later-rate", { handoff: h.coordinator.prepareHandoff(searchId), operationalRequestId: searchId });
+  assert.equal(h.calls[4].body.correlationProof, resultProof);
+  assert.equal(h.calls[4].headers["X-Kt-Search-Session"], undefined);
+  assert.equal(h.calls[4].headers["x-kt-visitor"], undefined);
+  assert.equal(h.calls[4].body.requestId, undefined);
+  h.switchDuringIdentity(2);
+  await h.api.hotelRedirect("different-rate", { handoff: h.coordinator.prepareHandoff(searchId), operationalRequestId: searchId });
+  assert.equal(h.calls[5].body.correlationProof, resultProof);
+  assert.equal(h.calls[5].body.requestId, undefined, "reenabling analytics does not retag earlier activity");
+});
+
+test("only a direct guest sign-in may submit the original still-valid session with a guest proof", async () => {
+  const h = fixture("ios", { registered: false, analytics: false });
+  h.queueSearchReply({ sessionRemainingMs: 20_000, proof: resultProof });
+  await h.api.searchFlights({});
+  h.switchAccount();
+  await h.api.flightRedirect("guest-fare", { operationalRequestId: searchId });
+  assert.equal(h.calls[1].body.correlationProof, resultProof);
+  assert.match(h.calls[1].headers["X-Kt-Search-Session"], new RegExp(searchId));
+  assert.equal(h.calls[1].headers.Authorization, "Bearer replacement");
+  h.logOut();
+  await h.api.flightRedirect("guest-fare", { operationalRequestId: searchId });
+  assert.equal(h.calls[2].body.correlationProof, undefined, "a subsequent logout clears the inherited proof");
+});
+
+test("native proof is withheld on registered logout, takeover during handoff preparation, malformed response and expiry", async () => {
+  for (const scenario of ["account-switch", "logout", "during-preparation", "malformed", "expired"] as const) {
+    const h = fixture("ios", { registered: true, analytics: false });
+    h.queueSearchReply({
+      sessionRemainingMs: 10_000,
+      proof: scenario === "malformed" ? "wrong format" : resultProof,
+      proofLifetimeMs: scenario === "expired" ? 15_000 : undefined,
+    });
+    await h.api.searchFlights({});
+    if (scenario === "account-switch") h.switchAccount();
+    if (scenario === "logout") h.logOut();
+    if (scenario === "during-preparation") h.switchAccountDuringIdentity();
+    h.advanceTime(16_000);
+    await h.api.flightRedirect("fare", { operationalRequestId: searchId });
+    assert.equal(h.calls[1].body.correlationProof, undefined, scenario);
+    assert.equal(h.calls[1].headers["X-Kt-Search-Session"], undefined, scenario);
+  }
+});
+
+test("native proof retention is bounded and device clock skew does not discard the server's result proof", async () => {
+  const h = fixture("ios", { registered: false, analytics: false });
+  h.queueSearchReply({ sessionRemainingMs: 12_000, proof: resultProof, proofLifetimeMs: 60 * 60_000, serverClockOffsetMs: 300_000 });
+  await h.api.searchFlights({});
+  h.advanceTime(400_000);
+  await h.api.flightRedirect("fare", { operationalRequestId: searchId });
+  assert.equal(h.calls[1].body.correlationProof, resultProof);
+  h.advanceTime(60 * 60_000 - 400_000);
+  await h.api.flightRedirect("fare", { operationalRequestId: searchId });
+  assert.equal(h.calls[2].body.correlationProof, undefined);
+});
+
+test("a restored native car result can ask the server to verify the exact cached result for the current registered owner", async () => {
+  const h = fixture("ios", { registered: true, analytics: false });
+  await h.api.recordCarHandoff("restored-result", "seller-offer", { operationalRequestId: searchId });
+  assert.equal(h.calls[0].body.operationalRequestId, searchId);
+  assert.equal(h.calls[0].body.correlationProof, undefined);
+  assert.equal(h.calls[0].headers["X-Kt-Search-Session"], undefined);
+  assert.equal(h.calls[0].headers.Authorization, "Bearer test-session");
+});
+
+test("one native proof supports different intentional handoffs and an identical receipt for a retry", async () => {
+  const h = fixture("ios", { registered: false, analytics: false });
+  h.queueSearchReply({ sessionRemainingMs: 10_000, proof: resultProof });
+  await h.api.searchFlights({});
+  h.advanceTime(11_000);
+  const first = createProviderHandoffMetadata(() => null, () => receipt);
+  const secondReceipt = "46080b3a-d572-400e-bd8a-7de5d07cb2a6";
+  const second = createProviderHandoffMetadata(() => null, () => secondReceipt);
+  h.failOnce();
+  await assert.rejects(h.api.flightRedirect("first-fare", { handoff: first, operationalRequestId: searchId }));
+  await h.api.flightRedirect("first-fare", { handoff: first, operationalRequestId: searchId });
+  await h.api.flightRedirect("second-fare", { handoff: second, operationalRequestId: searchId });
+  assert.deepEqual(h.calls.slice(1).map(call => call.body.handoffId), [receipt, receipt, secondReceipt]);
+  for (const call of h.calls.slice(1)) assert.equal(call.body.correlationProof, resultProof);
 });

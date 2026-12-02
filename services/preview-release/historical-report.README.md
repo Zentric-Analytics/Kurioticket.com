@@ -6,12 +6,12 @@ Run only from the existing authorized staging Preview worker Shell at the indepe
 
 ```sh
 node services/preview-release/historical-report-cli.mjs --staging --check \
-  --expected-source FULL_DEPLOYED_WORKER_SHA --source FULL_HISTORICAL_SHA
+  --expected-source FULL_DEPLOYED_WORKER_SHA --expected-tree FULL_DEPLOYED_WORKER_TREE --source FULL_HISTORICAL_SHA
 node services/preview-release/historical-report-cli.mjs --staging \
-  --expected-source FULL_DEPLOYED_WORKER_SHA --source FULL_HISTORICAL_SHA
+  --expected-source FULL_DEPLOYED_WORKER_SHA --expected-tree FULL_DEPLOYED_WORKER_TREE --source FULL_HISTORICAL_SHA
 ```
 
-Repeat `--source` for additional distinct hashes. There is no all-history, production, URL, SQL, repair, publish or database-policy override. The process checks its exact clean checkout, Render source and staging worker identity, repository/branch configuration, consistent database URL aliases, approved resource/name digest and port before importing the database driver. It does not read delivery credentials or change existing connection policy. Existing database credentials are reused only inside the already authorized service.
+Repeat `--source` for additional distinct hashes. There is no all-history, production, URL, SQL, repair, publish or database-policy override. The process verifies the protected HEAD/tree and working tree against HEAD through the private read-only source guard, then checks Render source and staging worker identity, repository/branch configuration, consistent database URL aliases, approved resource/name digest and port before importing the database driver. It does not read delivery credentials or change existing connection policy. Existing database credentials are reused only inside the already authorized service.
 
 One owned pool connection opens a repeatable-read read-only transaction. Database identity and `transaction_read_only=on` are checked before the two bounded parameterized ledger SELECTs. More than 64 action rows fails rather than truncates. Existing snapshot limits enforce eight seconds total, three seconds per statement/idle transaction and bounded rollback/release. Pool shutdown must succeed before bounded callback-complete output. A dedicated 20-second process deadline suppresses late output; fatal exit closes only this diagnostic's handles. A nonzero exit, partial output or stderr failure means no successful report was confirmed. Do not reinterpret that as an empty history or repeatedly retry unchanged failures.
 

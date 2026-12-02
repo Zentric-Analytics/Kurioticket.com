@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { expect } from "@playwright/test";
+import { componentBundle, withComponentBrowser } from "@/test-support/componentBrowser";
+
+for (const width of [390, 1280]) {
+  test(`browser provider actions keep the restored operational proof across consent changes at ${width}px`, async () => {
+    const bundle = componentBundle({
+      provider: "src/components/auth/OperationalHandoffProvider.tsx",
+      "@/lib/analyticsConsentClient": "src/lib/analyticsConsentClient.ts",
+      tracking: "src/lib/cars/carHandoffTracking.ts",
+    }, { "next-auth/react": 'exports.useSession = () => ({status:"unauthenticated", data:null});' });
+    await withComponentBrowser(bundle, `
+      const React = require("react");
+      const {OperationalHandoffProvider, useOperationalHandoff} = require("provider");
+      const {recordCarHandoffClick} = require("tracking");
+      const {analyticsConsentStorageKey, setBrowserAnalyticsAccount, setBrowserAnalyticsConfirmation} = require("@/lib/analyticsConsentClient");
+      window.receipts = [];
+      let receiptNumber = 0;
+      Object.defineProperty(crypto, "randomUUID", { value: () => "7ac49630-091c-41b2-81cc-" + String(++receiptNumber).padStart(12, "0") });
+      Object.defineProperty(navigator, "sendBeacon", { value: (url, blob) => {
+        blob.text().then(text => window.receipts.push({url, payload: JSON.parse(text)}));
+        return true;
+      }});
+      window.fetch = async (url, options) => {
+        window.receipts.push({url, payload: JSON.parse(options.body), confirmation: options.headers["x-kt-analytics-context"]});
+        return new Response(null, {status: 204});
+      };
+      function SearchAndHandoff() {
+        const operational = useOperationalHandoff();
+        const search = () => operational.captureProof()("car", [{id:"original"}], {
+          correlationProof:"A".repeat(43), correlationProofExpiresAt: Date.now() + 60000,
+        });
+        const quote = () => recordCarHandoffClick("original", "alternate-rate", "car-details", null,
+          operational.prepare("car", "original")().correlationProof);
+        return React.createElement(React.Fragment, null,
+          React.createElement("button", {onClick:search}, "Search"),
+          React.createElement("button", {onClick:quote}, "Continue"));
+      }
+      const root = require("react-dom/client").createRoot(document.getElementById("root"));
+      window.renderRoute = version => root.render(React.createElement(OperationalHandoffProvider, {key:version}, React.createElement(SearchAndHandoff)));
+      window.setAnalytics = enabled => {
+        localStorage.setItem(analyticsConsentStorageKey, enabled ? "granted" : "declined");
+        setBrowserAnalyticsAccount("guest");
+        setBrowserAnalyticsConfirmation("guest", enabled, "b".repeat(64));
+      };
+      window.renderRoute(1);
+    `, async page => {
+      const receipts = () => page.evaluate(() => (window as unknown as {
+        receipts: Array<{ url: string; payload: Record<string, string>; confirmation?: string }>;
+      }).receipts);
+      await page.getByRole("button", { name: "Search" }).click();
+      await page.evaluate(() => (window as unknown as { renderRoute: (version: number) => void }).renderRoute(2));
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect.poll(async () => (await receipts()).length).toBe(1);
+      for (const enabled of [true, false, true]) {
+        await page.evaluate(value => (window as unknown as { setAnalytics: (value: boolean) => void }).setAnalytics(value), enabled);
+        await page.getByRole("button", { name: "Continue" }).click();
+      }
+      await expect.poll(async () => (await receipts()).length).toBe(4);
+      const observed = await receipts();
+      assert.equal(new Set(observed.map(({ payload }) => payload.handoffId)).size, 4);
+      assert.deepEqual(observed.map(({ url, payload, confirmation }) => [url, payload.resultId, payload.offerId, payload.correlationProof, Boolean(confirmation)]),
+        [false, true, false, true].map(enabled => ["/api/cars/handoff", "original", "alternate-rate", "A".repeat(43), enabled]));
+    }, width);
+  });
+}

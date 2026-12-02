@@ -1,32 +1,33 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { PREVIEW_IDENTITY } from './config.mjs';
 import { collectHistoricalReleases, historicalSources, projectHistoricalReleases } from './historical-release-report.mjs';
 import { validateCatalogDatabaseUrl } from '../../scripts/lib/staging-catalog-context.mjs';
 import { writeDiagnosticOutput } from '../../scripts/lib/diagnostic-output.mjs';
+import {verifyStagingDiagnosticSource} from '../../scripts/lib/private-git-staging-source.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const historicalLedgerDatabase = Object.freeze({ resource: 'dpg-d9qifcbm8hqs738hg570-a',
   nameDigest: '20607070d50bf518ddf443e1c5ceefa9b3c87305fa93b5f51e02836e85cd54bb' });
 export function parseHistoricalArguments(argv) {
   assert.ok(Array.isArray(argv) && argv.every(value => typeof value === 'string'));
-  const sources = []; let staging = false, sourceSha, check = false;
+  const sources = []; let staging = false, sourceSha, sourceTree, check = false;
   for (let index = 0; index < argv.length; index++) {
     const key = argv[index];
     if (key === '--staging') { assert.equal(staging, false); staging = true; }
     else if (key === '--check') { assert.equal(check, false); check = true; }
     else if (key === '--source') sources.push(argv[++index]);
     else if (key === '--expected-source') { assert.equal(sourceSha, undefined); sourceSha = argv[++index]; }
+    else if (key === '--expected-tree') { assert.equal(sourceTree, undefined); sourceTree = argv[++index]; }
     else throw new Error('Unsupported historical diagnostic argument.');
   }
-  assert.equal(staging, true); assert.match(sourceSha ?? '', /^[0-9a-f]{40}$/);
-  return { sourceSha, sources: historicalSources(sources), check };
+  assert.equal(staging, true); assert.match(sourceSha ?? '', /^[0-9a-f]{40}$/);assert.match(sourceTree??'',/^[0-9a-f]{40}$/);
+  return { sourceSha, sourceTree, sources: historicalSources(sources), check };
 }
 // A controlled policy parameter supports pure isolated tests; CLI arguments and
 // environment cannot replace the fixed default resource policy.
-export function historicalContext(args, env, command, policy = historicalLedgerDatabase) {
+export async function historicalContext(args, env, policy = historicalLedgerDatabase,verifySource=verifyStagingDiagnosticSource) {
   assert.equal(env.RENDER, 'true'); assert.notEqual(env.GITHUB_ACTIONS, 'true');
   assert.equal(env.RENDER_SERVICE_ID, PREVIEW_IDENTITY.renderWorkerServiceId);
   assert.equal(env.RENDER_GIT_COMMIT, args.sourceSha);
@@ -37,9 +38,10 @@ export function historicalContext(args, env, command, policy = historicalLedgerD
     .map(key => env[key]?.trim()).filter(Boolean);
   assert.ok(urls.length > 0 && new Set(urls).size === 1);
   const connectionString = validateCatalogDatabaseUrl(urls[0], policy);
-  assert.equal(command('git', ['rev-parse', '--verify', 'HEAD']).trim(), args.sourceSha);
-  command('git', ['diff', '--quiet', 'HEAD', '--', '.']);
-  return { sourceSha: args.sourceSha, connectionString, databaseDigest: policy.nameDigest };
+  assert.match(args.sourceTree??'',/^[0-9a-f]{40}$/);
+  const verified=await verifySource('historical',{root,sourceSha:args.sourceSha,sourceTree:args.sourceTree},env);
+  assert.equal(verified.sourceSha,args.sourceSha);assert.equal(verified.sourceTree,args.sourceTree);
+  return { sourceSha: verified.sourceSha,sourceTree:verified.sourceTree,connectionString, databaseDigest: policy.nameDigest };
 }
 async function closePool(pool, milliseconds) {
   let timer;
@@ -63,7 +65,6 @@ export async function readHistoricalLedgerReport(pool, sources, databaseDigest, 
 }
 /** Only this explicitly invoked diagnostic owns its pool and process lifetime. */
 export async function runHistoricalCli({ argv = process.argv.slice(2), env = process.env,
-  execute = (program, args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', timeout: 2000, maxBuffer: 65536 }),
   loadContext = historicalContext, loadPg = () => import('pg'), createPool,
   readReport = readHistoricalLedgerReport, cleanup = closePool, cleanupTimeoutMs = 3000,
   outputTimeoutMs = 3000, stdout = process.stdout, stderr = process.stderr,
@@ -72,8 +73,8 @@ export async function runHistoricalCli({ argv = process.argv.slice(2), env = pro
   try {
     for (const value of [cleanupTimeoutMs, outputTimeoutMs]) assert.ok(Number.isSafeInteger(value) && value > 0 && value <= 3000);
     const args = parseHistoricalArguments(argv);
-    const context = loadContext(args, env, execute);
-    if (args.check) result = { event: 'PREVIEW_HISTORICAL_LEDGER_READY', sourceSha: context.sourceSha,
+    const context = await loadContext(args, env);
+    if (args.check) result = { event: 'PREVIEW_HISTORICAL_LEDGER_READY', sourceSha: context.sourceSha,sourceTree:context.sourceTree,
       databaseResource: historicalLedgerDatabase.resource, sources: args.sources, databaseConnectionOpened: false };
     else {
       const pg = createPool ? null : await loadPg();
@@ -84,7 +85,7 @@ export async function runHistoricalCli({ argv = process.argv.slice(2), env = pro
       result = await readReport(pool, args.sources, context.databaseDigest);
       const owned = pool; pool = null; await cleanup(owned, cleanupTimeoutMs);
       assert.equal(idleFailure, false);
-      result = { ...result, executingSource: context.sourceSha };
+      result = { ...result, executingSource: context.sourceSha,executingTree:context.sourceTree };
     }
     await writeDiagnosticOutput(stdout, `${JSON.stringify(result)}\n`, { milliseconds: outputTimeoutMs });
     return 0;

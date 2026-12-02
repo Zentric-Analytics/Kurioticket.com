@@ -1,7 +1,9 @@
-# Experimental read-only Git source guard
+# Read-only staging diagnostic Git source guard
 
-The existing diagnostic callers are unchanged. This implementation is not yet
-bound to the staging executable/runtime policy and is not a deployment approval.
+Live staging catalog capture, capture summary and historical-report callers use
+the private comparison pipeline. Deployment and target acceptance still require
+fresh protected-release, artifact, runtime and safety gates. The disposable CI
+catalog mode retains its owned, writable checkout behavior.
 
 `createPrivateGitSourceGuard` runs a fixed internal task with a two-second work
 deadline and bounded failure cleanup. Source acceptance requires both
@@ -13,6 +15,22 @@ The caller must independently attest the executable SHA-256 and compiled runtime
 paths. These are reviewed internal policy, never CLI or environment overrides.
 Factory shape validation is not attestation. Environment selection happens before
 serialization and excludes unrelated credentials and trace destinations.
+The original PATH is retained privately and checked before/after the task;
+its first executable Git must resolve to the attested executable. Relative,
+empty or ambiguous effective PATH entries reject instead of being normalized.
+Every PATH component is validated, including unused trailing components. Real
+and effective UID/GID must match before relying on access checks.
+
+The fixed staging profile selects `/usr/bin/git` SHA-256
+`2540879925a6881e3877ff7e3330746ba3027b04edf16a3a12dccd1644c4f32d`,
+`/etc/gitconfig`, `/etc/gitattributes` and `/usr/lib/git-core`. Separate web and
+worker descriptor fingerprints matched this official Debian Git 2.39.5 package.
+Its build rules and pinned upstream path handling corroborate the system paths.
+This is official-HTTPS/vendor-build provenance, not GPG verification,
+reproducible-build or shared-library attestation. Service-role gates admit only
+the existing staging web service and Preview worker; production and CI cannot
+select this live profile. Original overrides and effective files are still
+validated at each execution. Node 24.14.0 and24.14.1 have separate test coverage.
 
 Captured external config/default attributes are consumed privately. Git still
 reads live worktree attributes through held worktree/index anchors to preserve
@@ -43,5 +61,26 @@ Only fixture paths/digests are published to the CI job environment. Git executio
 overrides are scoped to the test step, preserving checkout post-action settings.
 This fixture is not evidence of the deployed binary or compiled paths.
 
-Remaining gates include target runtime attestation, complete failure-transition
-coverage, protected caller integration and actual R10/R11 staging acceptance.
+Staging invocations require an approved commit and tree. Obtain them from
+independently verified artifact/deploy provenance; do not derive them by running
+the old original-index predicate or retagging an earlier catalog capture.
+
+```sh
+node scripts/staging-catalog-readonly.mjs --staging \
+  --expected-source "$APPROVED_SOURCE_SHA" --expected-tree "$APPROVED_TREE_SHA" \
+  --expected-query "$APPROVED_QUERY_DIGEST" --check
+
+node services/preview-release/historical-report-cli.mjs --staging \
+  --expected-source "$APPROVED_SOURCE_SHA" --expected-tree "$APPROVED_TREE_SHA" \
+  --source "$HISTORICAL_SOURCE_SHA" --check
+```
+
+Check mode verifies source/target guards without opening a database connection.
+Catalog check mode additionally loads the driver to verify dependency packaging;
+historical check mode retains the existing lazy database-driver import.
+Catalog-summary invocations also require `--expected-tree`. Source guards finish
+before PostgreSQL imports/connections or private capture reads. Historical output
+includes the executing source tree separately from the historical sources read.
+
+Remaining gates include fresh post-delivery runtime identity, complete
+failure-transition/capacity acceptance and actual R10/R11 staging acceptance.

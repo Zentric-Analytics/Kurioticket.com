@@ -5,6 +5,7 @@ import {planPrivateGitInputs,selectPrivateGitSourceEnvironment} from './private-
 import {privateGitIndexPaths} from './private-git-index-format.mjs';
 import {planPrivateGitWorktreeAttributes,withPrivateGitWorktreeAttributeValidation} from './private-git-worktree-attributes.mjs';
 import {mergePrivateGitAttributeFrames} from './private-git-attributes.mjs';
+import {verifyPrivateGitExecutableSelection} from './private-git-executable-selection.mjs';
 
 function reject(){throw new Error('SOURCE_GIT_TASK_REJECTED');}
 
@@ -14,7 +15,7 @@ function reject(){throw new Error('SOURCE_GIT_TASK_REJECTED');}
  * build evidence; accepting task input is NOT that attestation. Expected HEAD
  * and tree come from the caller's protected artifact contract. No operator
  * may override binary/runtime paths. environment contains only approved
- * original HOME/XDG/Git selection settings, never arbitrary process.env.
+ * original PATH/HOME/XDG/Git selection settings, never arbitrary process.env.
  * The scratch receipt comes separately from the registered artifact actor.
  * Source snapshots are bounded change detectors, not an atomic lease.
  */
@@ -23,8 +24,10 @@ export default function privateGitSourceTask(input,{scratch}){
     if(!input||typeof input!=='object'||!input.git||typeof input.head!=='string'||typeof input.tree!=='string'
       ||!/^([a-f0-9]{40})$/.test(input.head)||!/^([a-f0-9]{40})$/.test(input.tree)
       ||input.head==='0'.repeat(40)||input.tree==='0'.repeat(40)||!scratch)reject();
-    const plan=planPrivateGitInputs(input.root,selectPrivateGitSourceEnvironment(input.environment),input.runtimePaths);
-    return withPrivateGitMetadata(input.root,(metadata,lease)=>withPrivateGitExternalInputs(plan.paths,external=>{
+    const environment=selectPrivateGitSourceEnvironment(input.environment);
+    const plan=planPrivateGitInputs(input.root,environment,input.runtimePaths);
+    verifyPrivateGitExecutableSelection(input.git.path,environment);
+    const value=withPrivateGitMetadata(input.root,(metadata,lease)=>withPrivateGitExternalInputs(plan.paths,external=>{
       const context={git:input.git,lease,metadata,head:input.head,scratch};
       const prepared=withPrivateGitContext({...context,config:'',attributes:Buffer.alloc(0)},view=>{
         if(view.head()!==input.head||view.tree()!==input.tree)reject();
@@ -59,5 +62,6 @@ export default function privateGitSourceTask(input,{scratch}){
           capturedFileBytes:external.totalBytes+worktree.totalBytes,capturedMetadataBytes:external.metadataBytes+worktree.metadataBytes})});
       });
     }));
+    verifyPrivateGitExecutableSelection(input.git.path,environment);return value;
   }catch{reject();}
 }

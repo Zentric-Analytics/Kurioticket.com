@@ -2,7 +2,7 @@ import test,{mock} from 'node:test';
 import assert from 'node:assert/strict';
 import fs,{mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,chmodSync,symlinkSync,rmSync,utimesSync,lstatSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,dirname} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import childProcess from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
@@ -17,7 +17,7 @@ import {createPrivateGitSourceGuard} from './lib/private-git-source-guard.mjs';
 const enabled=process.platform==='linux'&&!!process.env.KT_INDEX_TEST_GIT_SHA256;
 async function fixture(run){
   const root=mkdtempSync(join(tmpdir(),'kt-context-control-')),repo=join(root,'repo');mkdirSync(repo);
-  const env={PATH:'/usr/bin:/bin',HOME:root,LANG:'C',LC_ALL:'C',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:process.env.GIT_EXEC_PATH};
+  const env={PATH:dirname(process.env.KT_INDEX_TEST_GIT)+':/usr/bin:/bin',HOME:root,LANG:'C',LC_ALL:'C',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:process.env.GIT_EXEC_PATH};
   function git(args,input){return execFileSync(process.env.KT_INDEX_TEST_GIT,args,{cwd:repo,env,input,timeout:2000,maxBuffer:65536,stdio:['pipe','pipe','pipe']});}
   const identity=['-c','user.name=Synthetic Fixture','-c','user.email=fixture@example.invalid'];
   function commit(){git(['add','--all']);git([...identity,'commit','-q','-m','synthetic fixture']);return git(['rev-parse','HEAD']).toString().trim();}
@@ -58,7 +58,7 @@ for(const mode of ['clean','dirty','staged-cancellation','index-attribute-fallba
   const path=join(repo,'.git','index'),before=readFileSync(path),identity=lstatSync(path,{bigint:true});
   const result=await runPrivateSourceArtifactTask(new URL('./lib/private-git-source-task.mjs',import.meta.url),JSON.stringify({root:repo,head,tree,
     git:{path:process.env.KT_INDEX_TEST_GIT,digest:process.env.KT_INDEX_TEST_GIT_SHA256},
-    environment:{HOME:root,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:env.GIT_EXEC_PATH},
+    environment:{PATH:env.PATH,HOME:root,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:env.GIT_EXEC_PATH},
     runtimePaths:{execPath:env.GIT_EXEC_PATH}}));
   assert.equal(result.ok,true);assert.equal(result.value.clean,['clean','staged-cancellation'].includes(mode));
   assert.equal(result.value.head,head);assert.equal(result.value.tree,tree);assert.equal(result.value.summary.attributeFiles,1);
@@ -72,7 +72,7 @@ test('assembled source task rejects captured include without ordinary original G
   const before=readFileSync(join(repo,'.git','index'));
   const result=await runPrivateSourceArtifactTask(new URL('./lib/private-git-source-task.mjs',import.meta.url),JSON.stringify({root:repo,head,tree,
     git:{path:process.env.KT_INDEX_TEST_GIT,digest:process.env.KT_INDEX_TEST_GIT_SHA256},
-    environment:{HOME:root,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:env.GIT_EXEC_PATH},runtimePaths:{execPath:env.GIT_EXEC_PATH}}));
+    environment:{PATH:env.PATH,HOME:root,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:env.GIT_EXEC_PATH},runtimePaths:{execPath:env.GIT_EXEC_PATH}}));
   assert.equal(result.ok,false);assert.deepEqual(readFileSync(join(repo,'.git','index')),before);
 }));
 for(const mode of ['local-config-precedence','global-attributes','worktree-overrides-global'])test('assembled source task preserves layered inputs: '+mode,{skip:!enabled},()=>fixture(async({root,repo,git,env,commit})=>{
@@ -87,7 +87,7 @@ for(const mode of ['local-config-precedence','global-attributes','worktree-overr
   const before=readFileSync(join(repo,'.git','index'));
   const result=await runPrivateSourceArtifactTask(new URL('./lib/private-git-source-task.mjs',import.meta.url),JSON.stringify({root:repo,head,tree,
     git:{path:process.env.KT_INDEX_TEST_GIT,digest:process.env.KT_INDEX_TEST_GIT_SHA256},
-    environment:{HOME:root,GIT_CONFIG_NOSYSTEM:'1',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:env.GIT_EXEC_PATH},runtimePaths:{execPath:env.GIT_EXEC_PATH}}));
+    environment:{PATH:env.PATH,HOME:root,GIT_CONFIG_NOSYSTEM:'1',GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:env.GIT_EXEC_PATH},runtimePaths:{execPath:env.GIT_EXEC_PATH}}));
   assert.equal(result.ok,true);assert.equal(result.value.clean,mode==='global-attributes');
   assert.equal(result.value.summary.configFiles,3);assert.deepEqual(readFileSync(join(repo,'.git','index')),before);
   assert.equal(JSON.stringify(result).includes(root),false);

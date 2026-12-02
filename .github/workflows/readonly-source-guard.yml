@@ -6,14 +6,17 @@ permissions:
   contents: read
 jobs:
   private-source-guard:
-    name: Isolated Git source comparison
+    name: Isolated Git source comparison (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      matrix:
+        node: ['24.14.0', '24.14.1']
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
       - name: Download hash-pinned comparison fixture
         run: >-
           curl --proto '=https' --tlsv1.2 --fail --location --max-time 60 --max-filesize 7264380

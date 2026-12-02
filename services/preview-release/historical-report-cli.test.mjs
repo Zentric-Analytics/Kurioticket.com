@@ -5,14 +5,14 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { parseHistoricalArguments, historicalContext, historicalLedgerDatabase,
   readHistoricalLedgerReport, runHistoricalCli, runHistoricalProcess } from './historical-report-cli.mjs';
-const sha = 'b'.repeat(40), time = '2026-12-02T00:00:00Z';
-const argv = ['--staging', '--expected-source', sha, '--source', sha];
+const sha = 'b'.repeat(40), tree='c'.repeat(40),time = '2026-12-02T00:00:00Z';
+const argv = ['--staging', '--expected-source', sha, '--expected-tree',tree,'--source', sha];
 const record = { source_sha: sha, mode: 'active', state: 'DELIVERING', validation_state: 'PASSED',
   classification: 'OTA+WEB', started_at: time, updated_at: time, completed_at: null };
 function fixture(failure) {
   const calls = [], output = [], errors = [];
   return { calls, output, errors, options: { argv,
-    loadContext: () => ({ sourceSha: sha, connectionString: 'postgres://user:private@localhost/test', databaseDigest: 'digest' }),
+    loadContext: () => ({ sourceSha: sha,sourceTree:tree,connectionString: 'postgres://user:private@localhost/test', databaseDigest: 'digest' }),
     createPool(options) { calls.push(['pool', options]); return { on() {}, end: async () => {} }; },
     readReport: async () => { if (failure === 'read') throw Error('private detail'); return { event: 'REPORT', mutationPerformed: false }; },
     cleanup: async () => { calls.push(['cleanup']); if (failure === 'cleanup') throw Error('private cleanup'); },
@@ -21,8 +21,9 @@ function fixture(failure) {
   } };
 }
 test('arguments reject missing mode, implicit/all history, duplicate sources and unexpected flags', () => {
-  assert.deepEqual(parseHistoricalArguments(argv), { sourceSha: sha, sources: [sha], check: false });
-  for (const args of [argv.slice(1), argv.slice(0, 3), [...argv, '--source', sha], [...argv, '--all'], [...argv, '--expected-source', sha]]) {
+  assert.deepEqual(parseHistoricalArguments(argv), { sourceSha: sha,sourceTree:tree,sources: [sha], check: false });
+  for (const args of [argv.slice(1), argv.slice(0, 3), [...argv, '--source', sha], [...argv, '--all'], [...argv, '--expected-source', sha],
+    ['--staging','--expected-source',sha,'--source',sha],[...argv,'--expected-tree',tree]]) {
     assert.throws(() => parseHistoricalArguments(args));
   }
 });
@@ -31,17 +32,32 @@ test('check establishes no database connection and malformed arguments fail befo
   f.options.createPool = () => { throw Error('Must not connect'); };
   assert.equal(await runHistoricalCli(f.options), 0);
   assert.equal(JSON.parse(f.output[0]).databaseConnectionOpened, false);
+  assert.equal(JSON.parse(f.output[0]).sourceTree,tree);
   f.options.argv = ['--source', 'main']; f.options.loadContext = () => { throw Error('Must not load'); };
   assert.equal(await runHistoricalCli(f.options), 1);
 });
-test('configuration binds existing worker, exact clean source, aliases and approved release database', () => {
+test('historical source guard completion precedes pool construction and rejection stays redacted',async()=>{
+  const policy={resource:historicalLedgerDatabase.resource,nameDigest:createHash('sha256').update('isolated_ledger_fixture').digest('hex')};
+  const env={RENDER:'true',RENDER_SERVICE_ID:'srv-d9qisaaju40c73bbago0',RENDER_GIT_COMMIT:sha,
+    DATABASE_URL:`postgresql://fixture:synthetic@${policy.resource}/isolated_ledger_fixture`};
+  let finish,constructions=0;
+  const f=fixture();f.options.env=env;f.options.loadContext=(args,values)=>historicalContext(args,values,policy,
+    ()=>new Promise(resolve=>{finish=resolve;}));
+  f.options.createPool=()=>{constructions++;return {on(){},end:async()=>{}};};
+  const pending=runHistoricalCli(f.options);await new Promise(resolve=>setImmediate(resolve));assert.equal(constructions,0);
+  finish({sourceSha:sha,sourceTree:tree});assert.equal(await pending,0);assert.equal(constructions,1);
+  const bad=fixture();bad.options.env=env;bad.options.loadContext=(args,values)=>historicalContext(args,values,policy,
+    async()=>{throw Error('synthetic-private-marker');});bad.options.createPool=()=>assert.fail('must not construct pool');
+  assert.equal(await runHistoricalCli(bad.options),1);assert.deepEqual(bad.output,[]);assert.doesNotMatch(bad.errors.join(''),/synthetic-private-marker/);
+});
+test('configuration binds existing worker, exact clean source, aliases and approved release database', async() => {
   const url = `postgres://user:password@${historicalLedgerDatabase.resource}/preview_release_test`;
   // The database name must match the independently approved digest, so this synthetic name fails.
   const env = { RENDER: 'true', RENDER_SERVICE_ID: 'srv-d9qisaaju40c73bbago0', RENDER_GIT_COMMIT: sha, DATABASE_URL: url };
-  assert.throws(() => historicalContext({ sourceSha: sha }, env, () => sha));
+  await assert.rejects(historicalContext({ sourceSha: sha,sourceTree:tree }, env));
   for (const delta of [{ RENDER: 'false' }, { RENDER_SERVICE_ID: 'production' }, { RENDER_GIT_COMMIT: 'a'.repeat(40) },
     { PREVIEW_BRANCH: 'main' }, { PREVIEW_REPOSITORY: 'other/repo' }, { PGPORT: '6432' }, { POSTGRES_URL: 'different' }]) {
-    assert.throws(() => historicalContext({ sourceSha: sha }, { ...env, ...delta }, () => sha));
+    await assert.rejects(historicalContext({ sourceSha: sha,sourceTree:tree }, { ...env, ...delta }));
   }
 });
 test('complete context succeeds with controlled test policy, and guarded CLI acquires only afterward', async () => {
@@ -50,26 +66,26 @@ test('complete context succeeds with controlled test policy, and guarded CLI acq
   const url = `postgres://user:password@${policy.resource}/isolated_ledger_fixture`;
   const env = { RENDER: 'true', RENDER_SERVICE_ID: 'srv-d9qisaaju40c73bbago0', RENDER_GIT_COMMIT: sha,
     DATABASE_URL: url, POSTGRES_URL: url };
-  const commands = [];
-  const execute = (_program, args) => { commands.push(args); return args[0] === 'rev-parse' ? sha : ''; };
-  const context = historicalContext({ sourceSha: sha }, env, execute, policy);
+  const inspections = [];
+  const inspect=async(role,expected,original)=>{
+    assert.equal(role,'historical');assert.equal(original,env);inspections.push(expected);
+    return {sourceSha:sha,sourceTree:tree};
+  };
+  const context = await historicalContext({ sourceSha: sha,sourceTree:tree }, env, policy,inspect);
   assert.equal(context.databaseDigest, policy.nameDigest);
   assert.equal(context.connectionString, url);
-  assert.deepEqual(commands, [['rev-parse', '--verify', 'HEAD'], ['diff', '--quiet', 'HEAD', '--', '.']]);
-  assert.throws(() => historicalContext({ sourceSha: sha }, env, () => 'a'.repeat(40), policy));
-  assert.throws(() => historicalContext({ sourceSha: sha }, env, (_program, args) => {
-    if (args[0] === 'diff') throw Error('dirty checkout'); return sha;
-  }, policy));
+  assert.equal(inspections.length,1);assert.equal(inspections[0].sourceSha,sha);assert.equal(inspections[0].sourceTree,tree);
+  await assert.rejects(historicalContext({sourceSha:sha,sourceTree:tree},env,policy,async()=>({sourceSha:'a'.repeat(40),sourceTree:tree})));
+  await assert.rejects(historicalContext({sourceSha:sha,sourceTree:tree},env,policy,async()=>{throw Error('dirty checkout');}));
   const f = fixture(); let guardPassed = false;
   f.options.env = env;
-  f.options.loadContext = (args, values, command) => {
-    const result = historicalContext(args, values, command, policy); guardPassed = true; return result;
+  f.options.loadContext = async(args, values) => {
+    const result = await historicalContext(args, values, policy,inspect); guardPassed = true; return result;
   };
-  f.options.execute = execute;
   f.options.createPool = () => { assert.equal(guardPassed, true); return { on() {}, end: async () => {} }; };
   assert.equal(await runHistoricalCli(f.options), 0);
   // The same URL is rejected at the unchanged actual CLI policy boundary.
-  assert.throws(() => historicalContext({ sourceSha: sha }, env, execute));
+  await assert.rejects(historicalContext({ sourceSha: sha,sourceTree:tree }, env));
 });
 test('snapshot enforces read-only and identity before reading facts and rolls back before projection', async () => {
   const calls = [];
@@ -102,6 +118,7 @@ test('CLI closes pool before output and pins implicit database port', async () =
   assert.equal(new URL(f.calls[0][1].connectionString).port, '5432');
   assert.deepEqual(f.calls.slice(-2), [['cleanup'], ['output']]);
   assert.equal(JSON.parse(f.output[0]).executingSource, sha);
+  assert.equal(JSON.parse(f.output[0]).executingTree,tree);
 });
 for (const failure of ['read', 'cleanup']) test(`${failure} failure redacts details and emits no success`, async () => {
   const f = fixture(failure); assert.equal(await runHistoricalCli(f.options), 1);

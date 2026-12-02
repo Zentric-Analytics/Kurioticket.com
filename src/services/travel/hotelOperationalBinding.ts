@@ -1,10 +1,14 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import type { OperationalSessionReference } from "@/lib/operationalSearchSession";
 import { getOptionalPrisma } from "@/lib/prisma";
+import { readStoredHandoffSearchBinding, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const snapshotUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ttlMs = 30 * 60_000;
+// Progressive cursors can return new rates near the end of their bounded
+// continuation window. The exact rate cache is still checked at click time.
+const progressivePublicationGraceMs = 5 * 60_000;
 // Deliberately outside the public hotel/car cache key spaces. Ordinary details
 // lookups cannot retrieve this row as inventory. Existing expiry cleanup covers it.
 const vertical = "hotel-operational-binding-v1";
@@ -34,22 +38,31 @@ export function createHotelOperationalBindingStore(getDatabase: () => Database |
     return Boolean(snapshotUuid.test(snapshot) && session && session.environment === "staging" &&
       snapshotUuid.test(session.id) && Number.isFinite(session.expiresAt.getTime()) && session.expiresAt.getTime() > at);
   }
-  async function remember(snapshot: string, requestId: string, session: OperationalSessionReference | null | undefined, userId: string | null): Promise<boolean> {
+  async function remember(snapshot: string, requestId: string, session: OperationalSessionReference | null | undefined, userId: string | null,
+    binding?: HandoffSearchBinding, options: { progressive?: boolean } = {}): Promise<boolean> {
     const at = now();
-    if (!eligible(snapshot, session, at) || !uuid.test(requestId)) return false;
+    if (!snapshotUuid.test(snapshot) || !session || session.environment !== "staging" ||
+        !snapshotUuid.test(session.id) || !Number.isFinite(session.expiresAt.getTime()) || !uuid.test(requestId)) return false;
+    const resultBinding = binding?.originProduct === "hotel" && binding.requestId === requestId &&
+      binding.userId === userId && binding.sessionId === session.id && binding.environment === session.environment &&
+      binding.expiresAt > at ? binding : undefined;
+    if (binding && !resultBinding) return false;
+    if (!resultBinding && !eligible(snapshot, session, at)) return false;
     try {
       const db = getDatabase();
       if (!db) return false;
-      const expiresAt = new Date(Math.min(at + ttlMs, session.expiresAt.getTime()));
-      // One bounded, immutable row per snapshot. Keep only the existing verified
-      // account reference (null for a guest); no credentials, visitor identity,
-      // criteria or offer list. Never renew the original expiry.
+      const retentionMs = ttlMs + (resultBinding && options.progressive ? progressivePublicationGraceMs : 0);
+      const expiresAt = new Date(Math.min(at + retentionMs, resultBinding?.expiresAt ?? session.expiresAt.getTime()));
+      // One immutable row per snapshot. Result evidence lives as long as the
+      // inventory while the legacy session check keeps its original deadline.
       const inserted = await db.$transaction(async tx => {
         await tx.$executeRaw`SET LOCAL statement_timeout = '750ms'`;
         if (now() >= expiresAt.getTime()) return { count: 0 };
         return tx.providerResultCache.createMany({ data: [{
           cacheKey: bindingKey(snapshot), vertical, resultId: "staging:" + snapshot,
-          normalizedResult: { requestId, operationalSessionId: session.id, userId },
+          normalizedResult: { requestId, operationalSessionId: session.id, userId, ...(resultBinding ? {
+            operationalSessionExpiresAtMs: session.expiresAt.getTime(), handoffSearchBinding: resultBinding,
+          } : {}) },
           expiresAt,
         }], skipDuplicates: true });
       }, { maxWait: 500, timeout: 1000 });
@@ -59,8 +72,8 @@ export function createHotelOperationalBindingStore(getDatabase: () => Database |
       return false;
     }
   }
-  async function resolve(snapshot: string, session: OperationalSessionReference | null | undefined, userId: string | null): Promise<string | undefined> {
-    if (!eligible(snapshot, session, now())) return undefined;
+  async function read(snapshot: string, at = now()) {
+    if (!snapshotUuid.test(snapshot)) return undefined;
     try {
       const db = getDatabase();
       if (!db) return undefined;
@@ -68,19 +81,42 @@ export function createHotelOperationalBindingStore(getDatabase: () => Database |
         await tx.$executeRaw`SET LOCAL statement_timeout = '750ms'`;
         return tx.providerResultCache.findUnique({ where: { cacheKey: bindingKey(snapshot) } });
       }, { maxWait: 500, timeout: 1000 });
-      const at = now();
-      if (!eligible(snapshot, session, at) || !row || row.vertical !== vertical ||
-          row.resultId !== "staging:" + snapshot || row.expiresAt.getTime() <= at) return undefined;
+      if (!row || row.vertical !== vertical || row.resultId !== "staging:" + snapshot) return undefined;
+      const expiresAt = row.expiresAt.getTime();
+      if (expiresAt <= at) return undefined;
       const value = row.normalizedResult;
       if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-      return value.operationalSessionId === session.id && value.userId === userId && typeof value.requestId === "string" && uuid.test(value.requestId)
-        ? value.requestId : undefined;
+      const binding = readStoredHandoffSearchBinding(value.handoffSearchBinding);
+      const handoffSearchBinding = binding?.originProduct === "hotel" && binding.environment === "staging" &&
+        binding.expiresAt > at && binding.requestId === value.requestId && binding.sessionId === value.operationalSessionId &&
+        binding.userId === value.userId ? binding : undefined;
+      return { value, handoffSearchBinding, expiresAt };
     } catch {
       return undefined;
     }
   }
-  return { remember, resolve };
+  async function resolveProgressive(snapshot: string, session: OperationalSessionReference | null | undefined, userId: string | null) {
+    if (!eligible(snapshot, session, now())) return undefined;
+    const row = await read(snapshot);
+    const at = now();
+    if (!row || row.expiresAt <= at || !eligible(snapshot, session, at)) return undefined;
+    const { value, handoffSearchBinding } = row;
+    if (value.operationalSessionId !== session.id || value.userId !== userId || typeof value.requestId !== "string" || !uuid.test(value.requestId)) return undefined;
+    if (value.operationalSessionExpiresAtMs !== undefined &&
+        (typeof value.operationalSessionExpiresAtMs !== "number" || value.operationalSessionExpiresAtMs <= at)) return undefined;
+    return { requestId: value.requestId, handoffSearchBinding };
+  }
+  async function resolve(snapshot: string, session: OperationalSessionReference | null | undefined, userId: string | null) {
+    return (await resolveProgressive(snapshot, session, userId))?.requestId;
+  }
+  async function readResult(result: { id: string; provider: string }, at = now()) {
+    const snapshot = kayakHotelSnapshot(result);
+    return snapshot ? (await read(snapshot, at))?.handoffSearchBinding : undefined;
+  }
+  return { remember, resolve, resolveProgressive, readResult };
 }
 const bindingStore = createHotelOperationalBindingStore(getOptionalPrisma);
 export const rememberHotelOperationalBinding = bindingStore.remember;
 export const resolveHotelOperationalBinding = bindingStore.resolve;
+export const resolveProgressiveHotelOperationalBinding = bindingStore.resolveProgressive;
+export const readHotelHandoffSearchBinding = bindingStore.readResult;

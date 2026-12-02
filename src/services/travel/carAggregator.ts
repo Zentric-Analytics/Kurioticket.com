@@ -5,6 +5,7 @@ import { providerSearchWarnings } from "./providerSearchOutcome";
 import { searchKayakCars, type KayakRequestContext } from "./kayakMetasearchProvider";
 import { getCarSearchCohort, getProviderResult, rememberCarSearchCohort, rememberProviderResults } from "./providerResultCache";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
+import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 
 export type CarSearchResult={results:NormalizedCarResult[];status:CarInventoryStatus;warnings:string[];providerStatuses:ProviderResult<NormalizedCarResult>[];unsupported?:boolean};
 export type NativeCarHandoffSearch = { requestId: string; sessionId: string; environment: PublicEnvironment };
@@ -22,6 +23,7 @@ export async function searchCars(search: LocationBoundCarSearchParams, options: 
   signal?: AbortSignal; deadlineMs?: number; kayak?: KayakRequestContext; requestId?: string;
   providers?: readonly ProviderRegistration<"cars">[]; dependencies?: CarSearchDependencies;
   nativeHandoffSearch?: NativeCarHandoffSearch;
+  handoffSearchBinding?: HandoffSearchBinding;
 } = {}): Promise<CarSearchResult> {
   if(!search.pickupLocation||!search.pickupDate||!search.dropoffDate)return{results:[],status:"invalid-search",warnings:[],providerStatuses:[]};
   const dependencies = options.dependencies ?? carSearchDependencies;
@@ -43,7 +45,10 @@ export async function searchCars(search: LocationBoundCarSearchParams, options: 
   });
   // The exact result cache is server-owned and short-lived. Preserve native
   // search provenance there without adding anything to the public inventory.
-  const resultContext = options.nativeHandoffSearch ? { ...search, nativeHandoffSearch: options.nativeHandoffSearch } : search;
+  const resultContext = { ...search,
+    ...(options.nativeHandoffSearch ? { nativeHandoffSearch: options.nativeHandoffSearch } : {}),
+    ...(options.handoffSearchBinding ? { handoffSearchBinding: options.handoffSearchBinding } : {}),
+  };
   const persisted = await Promise.allSettled([
     dependencies.rememberResults("car", inventory, resultContext),
     dependencies.rememberCohort(inventory, search),

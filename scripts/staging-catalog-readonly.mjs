@@ -28,6 +28,7 @@ export function catalogClientConfig(context) {
 /** No side effects on import; only explicit CLI invocation uses process exit. */
 export async function runCatalogCli({ argv = process.argv.slice(2), env = process.env,
   execute = (program, args) => execFileSync(program, args, { cwd: root, encoding: 'utf8', maxBuffer: 65536, timeout: 2000 }),
+  loadContext = resolveCatalogContext,
   loadPg = () => import('pg'), createClient,
   stdout = process.stdout, stderr = process.stderr,
   schedule = (callback, delay) => { const timer = setTimeout(callback, delay); return () => clearTimeout(timer); },
@@ -45,7 +46,7 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
   const writeOutput = text => writeDiagnosticOutput(stdout, text, { schedule });
   try {
     const args = parseCatalogArguments(argv);
-    const context = resolveCatalogContext(args, env, execute);
+    const context = await loadContext(args, env, execute);
     // Existing dependency only; no download/install, and no import until guards.
     stage = 'CATALOG_DEPENDENCY_FAILED';
     const pg = createClient ? null : await within(loadPg, 2500);

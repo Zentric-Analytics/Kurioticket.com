@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,lstatSync,existsSync,rmSync} from 'node:fs';
-import {join} from 'node:path';
+import {join,dirname} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createPrivateGitSourceGuard} from './lib/private-git-source-guard.mjs';
 
 test('4234-entry mixed-directory local source workload and two concurrent private guards',{
   skip:process.platform!=='linux'||!process.env.KT_INDEX_TEST_GIT_SHA256,timeout:20000},async t=>{
   const root=mkdtempSync('/tmp/kt-source-workload-'),repo=join(root,'repo');mkdirSync(repo);
-  const env={PATH:'/usr/bin:/bin',HOME:root,LANG:'C',LC_ALL:'C',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
+  const env={PATH:dirname(process.env.KT_INDEX_TEST_GIT)+':/usr/bin:/bin',HOME:root,LANG:'C',LC_ALL:'C',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
     GIT_ATTR_NOSYSTEM:'1',GIT_EXEC_PATH:process.env.GIT_EXEC_PATH};
   const git=args=>execFileSync(process.env.KT_INDEX_TEST_GIT,args,{cwd:repo,env,timeout:4000,maxBuffer:65536,stdio:['ignore','pipe','pipe']});
   try{

@@ -1,0 +1,126 @@
+import type { OperationalHandoffProduct } from "./operationalHandoffContext";
+
+const key = "kt:handoff-proof:v1";
+const maximumAgeMs = 60 * 60_000;
+const maximumSearches = 12;
+const proofFormat = /^[A-Za-z0-9_-]{43}$/;
+const products = new Set<OperationalHandoffProduct>(["flight", "hotel", "car"]);
+
+type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
+type ProofResponse = { correlationProof?: unknown; correlationProofExpiresAt?: unknown };
+type Result = { id: string; sandboxDisplayOnly?: boolean };
+type Entry = {
+  product: OperationalHandoffProduct;
+  ids: string[];
+  proof: string;
+  expiresAt: number;
+  account: boolean;
+};
+
+export type CaptureOperationalHandoffProof = (product: OperationalHandoffProduct, results: readonly Result[], response: ProofResponse) => void;
+
+function browserStorage(): Storage | null {
+  try { return typeof window === "undefined" ? null : window.sessionStorage; }
+  catch { return null; }
+}
+
+function validEntry(value: unknown, now: number): value is Entry {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Partial<Entry>;
+  return entry.product !== undefined && products.has(entry.product)
+    && Array.isArray(entry.ids) && entry.ids.length > 0 && entry.ids.every(id => typeof id === "string" && id.length > 0)
+    && typeof entry.proof === "string" && proofFormat.test(entry.proof)
+    && typeof entry.expiresAt === "number" && Number.isSafeInteger(entry.expiresAt)
+    && entry.expiresAt > now && entry.expiresAt <= now + maximumAgeMs
+    && typeof entry.account === "boolean";
+}
+
+/** Retain only the proofs of recently published results in this tab. The
+ * server independently verifies ownership, offer membership and expiry. */
+export function createOperationalHandoffProofClient(now = Date.now, getStorage = browserStorage) {
+  let actor: string | null = null;
+  let lastActor: string | null = null;
+  let generation = 0;
+  let entries: Entry[] = [];
+
+  function persist() {
+    try {
+      const storage = getStorage();
+      if (entries.length) storage?.setItem(key, JSON.stringify(entries));
+      else storage?.removeItem(key);
+    } catch { /* The active tab can still use its in-memory proof. */ }
+  }
+
+  function prune() {
+    const current = entries.filter(entry => entry.expiresAt > now());
+    if (current.length !== entries.length) {
+      entries = current;
+      persist();
+    }
+  }
+
+  return {
+    setActor(next: string | null) {
+      if (actor === next) return;
+      actor = next;
+      if (!next) return; // Auth status is refreshing. Do not send a proof during it.
+      if (!lastActor) {
+        try {
+          const stored: unknown = JSON.parse(getStorage()?.getItem(key) ?? "null");
+          entries = Array.isArray(stored)
+            ? stored.slice(-maximumSearches).filter(entry => validEntry(entry, now()) && (next !== "guest" || !entry.account))
+            : [];
+        } catch { entries = []; }
+        persist();
+      } else if (lastActor !== next) {
+        generation += 1;
+        if (lastActor !== "guest") {
+          entries = [];
+          persist();
+        }
+        // Signing in can preserve guest proof. The server still requires
+        // independently verified continuity to use it as a registered user.
+      }
+      lastActor = next;
+    },
+
+    capture(): CaptureOperationalHandoffProof {
+      const initiatedBy = actor ?? lastActor;
+      const capturedGeneration = generation;
+      return (product, results, response) => {
+        if (!actor || (initiatedBy && initiatedBy !== actor) || generation !== capturedGeneration) return;
+        const ids = [...new Set(results.flatMap(result => typeof result?.id === "string" && result.id && !result.sandboxDisplayOnly ? [result.id] : []))];
+        const receivedAt = now();
+        const { correlationProof, correlationProofExpiresAt } = response;
+        const entry = {
+          product,
+          ids,
+          proof: correlationProof,
+          expiresAt: typeof correlationProofExpiresAt === "number" && Number.isSafeInteger(correlationProofExpiresAt)
+            ? Math.min(correlationProofExpiresAt, receivedAt + maximumAgeMs) : undefined,
+          account: actor !== "guest",
+        };
+        if (!validEntry(entry, receivedAt)) return;
+        prune();
+        entries = [...entries.filter(previous => previous.product !== product || previous.proof !== entry.proof), entry].slice(-maximumSearches);
+        persist();
+      };
+    },
+
+    prepare(product: OperationalHandoffProduct, resultId: string): () => string | undefined {
+      const owner = actor;
+      const preparedGeneration = generation;
+      prune();
+      const findProof = () => {
+        const matches = entries.filter(entry => entry.product === product && entry.ids.includes(resultId));
+        return matches.length === 1 ? matches[0] : undefined;
+      };
+      const match = findProof();
+      return () => {
+        prune();
+        return owner && owner === actor && generation === preparedGeneration && match && findProof() === match
+          ? match.proof : undefined;
+      };
+    },
+  };
+}

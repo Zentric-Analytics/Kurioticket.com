@@ -12,7 +12,7 @@ export function selectPrivateGitSourceEnvironment(env){
     for(const key of Object.keys(env)){
       if(key.startsWith('GIT_TRACE'))continue;
       if(key.startsWith('GIT_')&&!allowed.has(key))reject();
-      if(!allowed.has(key)&&key!=='HOME'&&key!=='XDG_CONFIG_HOME')continue;
+      if(!allowed.has(key)&&key!=='HOME'&&key!=='XDG_CONFIG_HOME'&&key!=='PATH')continue;
       const value=env[key];if(typeof value!=='string'||!value.isWellFormed()||Buffer.byteLength(value)>4096)reject();
       selected[key]=value;
     }

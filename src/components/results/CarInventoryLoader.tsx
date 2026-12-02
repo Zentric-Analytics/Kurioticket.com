@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { LocationBoundCarSearchParams, NormalizedCarResult } from "@/lib/cars/types";
 import { CarsResultsClient } from "./CarsResultsClient";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import { journeyRequestId } from "@/lib/journeyEventClient";
 import { carSearchRecoveryHref } from "@/lib/cars/carSearchRecovery";
 import { carResultsReturnKey, rememberCarResultsReturn, readCarResultsReturn } from "@/lib/cars/carResultsReturnSnapshot";
@@ -21,6 +22,7 @@ export function CarInventoryLoader({ values, fallback, sharedCarId = null }: {
   const {results,pending:displayPending,unavailable:displayUnavailable} = useSandboxResultState(rawSandboxResults);
   const [requestId, setRequestId] = useState<string | null>(null);
   const journeyEvents = useJourneyEvents();
+  const { captureProof } = useOperationalHandoff();
   const [transportError, setError] = useState(false);
   const error=transportError||displayUnavailable;
   const [invalidSearch, setInvalidSearch] = useState(false);
@@ -52,6 +54,7 @@ export function CarInventoryLoader({ values, fallback, sharedCarId = null }: {
     const controller = new AbortController();
     let active = true;
     const timeout = window.setTimeout(() => controller.abort(), 60_000);
+    const rememberProof = captureProof();
     fetch("/api/cars/search", {
       method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "x-sandbox-results-policy": "1" },
       body: JSON.stringify(values), signal: controller.signal,
@@ -70,6 +73,7 @@ export function CarInventoryLoader({ values, fallback, sharedCarId = null }: {
       if (!Array.isArray(data.results)) throw new Error("Invalid car inventory");
       if (active) {
         const id = journeyRequestId(data.requestId);
+        rememberProof("car", data.results, data);
         rememberCarResultsReturn(key, data.results, id);
         setRequestId(id);
         setResults(data.results);
@@ -78,7 +82,7 @@ export function CarInventoryLoader({ values, fallback, sharedCarId = null }: {
     }).catch(() => { if (active) setError(true); })
       .finally(() => window.clearTimeout(timeout));
     return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
-  }, [values, attempt]);
+  }, [values, attempt, captureProof]);
   useEffect(() => {
     if (!returnIntentRef.current?.returning || attempt > 0 || !results?.length || expiredReturn) return;
     const y = takeResultsScroll("car");

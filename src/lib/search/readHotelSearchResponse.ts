@@ -14,14 +14,17 @@ export async function readHotelSearchResponse(
     throw new Error(unavailableMessage);
   }
   const body = data && typeof data === "object"
-    ? data as { error?: unknown; results?: unknown; warningCategory?: unknown; status?: unknown; requestId?: unknown }
+    ? data as { error?: unknown; results?: unknown; warningCategory?: unknown; status?: unknown; requestId?: unknown; correlationProof?: unknown; correlationProofExpiresAt?: unknown }
     : undefined;
-  const publicResults = (results: PublicHotelResult[], requestId: unknown) => ({
+  const publicResults = (results: PublicHotelResult[]) => ({
     results,
-    ...(typeof requestId === "string" ? { requestId } : {}),
+    ...(typeof body?.requestId === "string" ? { requestId: body.requestId } : {}),
+    ...(typeof body?.correlationProof === "string" && typeof body.correlationProofExpiresAt === "number"
+      ? { correlationProof: body.correlationProof, correlationProofExpiresAt: body.correlationProofExpiresAt }
+      : {}),
   });
   // Older servers can attach a failure category to a partial response.
-  if (response.ok && Array.isArray(body?.results) && body.results.length > 0) return publicResults(body.results, body.requestId);
+  if (response.ok && Array.isArray(body?.results) && body.results.length > 0) return publicResults(body.results);
   if (body?.warningCategory === "unsupported_search") {
     throw new Error(unsupportedMessage);
   }
@@ -32,5 +35,5 @@ export async function readHotelSearchResponse(
       body.status === "unavailable" || body.warningCategory === "provider_unavailable") {
     throw new Error(unavailableMessage);
   }
-  return publicResults(body.results, body.requestId);
+  return publicResults(body.results);
 }

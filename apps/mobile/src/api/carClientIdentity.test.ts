@@ -134,25 +134,27 @@ test("expired or near-expiry iOS/Android search continuity is not resent on the 
 test("still-valid final-30-second signed continuity is preserved for provider handoffs", async () => {
   for (const platform of ["ios", "android"] as const) {
     const id = "00000000-0000-4000-8000-000000000047";
+    const carId = "00000000-0000-4000-8000-000000000048";
     const credential = `v2.00000000-0000-4000-8000-000000000111.${Date.now() + 20_000}.staging.${platform}.${"A".repeat(43)}`;
     const h = nativeTravelApiHarness(platform, "0.3.0", "https://staging.kurioticket.com",
-      async url => url.endsWith("/api/flights/search")
-        ? Response.json({ requestId: id, results: [], status: "success" }, {
+      async url => url.endsWith("/search")
+        ? Response.json({ requestId: url.endsWith("/api/flights/search") ? id : carId, results: [], status: "success" }, {
           headers: { "X-Kt-Search-Session": credential },
         })
         : Response.json({ accepted: true, ok: true }), { registered: false });
     await h.api.searchFlights({});
     await h.api.flightRedirect("flight-offer", { operationalRequestId: id });
-    await h.api.recordCarHandoff("car-result", "car-offer", { operationalRequestId: id });
+    await h.api.searchCars({});
+    await h.api.recordCarHandoff("car-result", "car-offer", { operationalRequestId: carId });
 
-    assert.equal(h.calls.length, 3, "both provider handoffs reach their endpoints");
+    assert.equal(h.calls.length, 4, "both provider handoffs reach their endpoints");
     assert.match(h.calls[1].url, /\/api\/redirect$/);
-    assert.match(h.calls[2].url, /\/api\/cars\/handoff$/);
-    for (const call of h.calls.slice(1)) {
+    assert.match(h.calls[3].url, /\/api\/cars\/handoff$/);
+    for (const [call, expectedSearchId] of [[h.calls[1], id], [h.calls[3], carId]] as const) {
       const headers = new Headers(call.init.headers);
       assert.equal(headers.get("X-Kt-Search-Session"), credential, "handoff keeps a still-valid signed credential");
       assert.equal(headers.get("Authorization"), null, "guest handoff does not authenticate a user");
-      assert.equal(JSON.parse(call.init.body as string).operationalRequestId, id, "search correlation survives the handoff");
+      assert.equal(JSON.parse(call.init.body as string).operationalRequestId, expectedSearchId, "search correlation survives the handoff");
     }
   }
 });

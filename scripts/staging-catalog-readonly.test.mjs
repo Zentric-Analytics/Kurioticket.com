@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { runCatalogCli, runCatalogProcess, catalogClientConfig } from './staging-catalog-readonly.mjs';
-import { parseCatalogArguments, validateCatalogDatabaseUrl, databaseNameDigest } from './lib/staging-catalog-context.mjs';
+import { parseCatalogArguments, validateCatalogDatabaseUrl, databaseNameDigest,resolveCatalogContext,approvedCatalogDatabase } from './lib/staging-catalog-context.mjs';
 import { catalogExtractorDigest } from './lib/catalog-query.mjs';
 import { catalogClasses, unsupportedClasses, classDigest } from './lib/catalog-manifest.mjs';
 import { verifyPackagedCatalogCli } from './staging-catalog-cli.integration.mjs';
@@ -92,8 +92,47 @@ test('staging service/source/origin/alias gates reject before connection',async(
     {NEXTAUTH_URL:'https://kurioticket.com'},{RENDER_GIT_COMMIT:'d'.repeat(40)},
     {DATABASE_URL:'postgresql://private:secret@production/db'},
     {DATABASE_URL:'postgresql://a:b@one/db',POSTGRES_URL:'postgresql://a:b@two/db'},{GITHUB_ACTIONS:'true'}]){
-    const f=fixture();assert.equal(await runCatalogCli({...f.options,argv:argv.map(v=>v==='--isolated'?'--staging':v),env:{...stage,...delta}}),1);
+    const f=fixture();assert.equal(await runCatalogCli({...f.options,argv:[...argv.map(v=>v==='--isolated'?'--staging':v),'--expected-tree',tree],env:{...stage,...delta}}),1);
     assert.equal(f.constructions,0);assert.equal(f.output.length,0);
+  }
+});
+function stagingFixture(){
+  const f=fixture(),databasePolicy={resource:approvedCatalogDatabase.resource,nameDigest:databaseNameDigest('kurioticket_schema_restore_test')};
+  const stage={RENDER:'true',RENDER_SERVICE_ID:'srv-dabmo50jo6nc73881d60',TRAVEL_PROVIDER_MODE:'staging',
+    NEXT_PUBLIC_APP_URL:'https://staging.kurioticket.com',NEXTAUTH_URL:'https://staging.kurioticket.com',RENDER_GIT_COMMIT:source,
+    DATABASE_URL:`postgresql://fixture:synthetic@${databasePolicy.resource}/kurioticket_schema_restore_test`};
+  return {f,databasePolicy,stage,args:[...argv.map(value=>value==='--isolated'?'--staging':value),'--expected-tree',tree]};
+}
+test('live staging uses the pinned private guard and never original-repository Git',async()=>{
+  const {f,databasePolicy,stage,args}=stagingFixture();let accepted=false;
+  const original=f.options.createClient;
+  const code=await runCatalogCli({...f.options,argv:args,env:stage,execute:()=>assert.fail('live context must not invoke original Git'),
+    loadContext:(values,environment,command)=>resolveCatalogContext(values,environment,command,{databasePolicy,verifySource:async(role,expected)=>{
+      assert.equal(role,'catalog');assert.equal(expected.sourceSha,source);assert.equal(expected.sourceTree,tree);accepted=true;
+      return {sourceSha:source,sourceTree:tree};
+    }}),createClient:configuration=>{assert.equal(accepted,true);return original(configuration);}});
+  assert.equal(code,0);assert.equal(JSON.parse(f.output[0]).mode,'staging');assert.equal(f.constructions,1);
+  const missing=args.slice(0,-2);assert.throws(()=>parseCatalogArguments(missing));
+});
+test('staging guard must complete successfully before PostgreSQL dependency loading',async()=>{
+  const {f,databasePolicy,stage,args}=stagingFixture();let finish,imports=0;
+  const pending=runCatalogCli({...f.options,argv:[...args,'--check'],env:stage,createClient:undefined,
+    execute:()=>assert.fail('must not invoke original Git'),
+    loadContext:(values,environment,command)=>resolveCatalogContext(values,environment,command,{databasePolicy,
+      verifySource:()=>new Promise(resolve=>{finish=resolve;})}),
+    loadPg:async()=>{imports++;return {default:{Client:class{}}};}});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(imports,0);assert.equal(f.output.length,0);
+  finish({sourceSha:source,sourceTree:tree});assert.equal(await pending,0);assert.equal(imports,1);
+});
+test('staging rejected or mismatched source suppresses database loading and output',async()=>{
+  for(const verifySource of [async()=>{throw Error('synthetic-private-marker');},
+    async()=>({sourceSha:'d'.repeat(40),sourceTree:tree}),async()=>({sourceSha:source,sourceTree:'d'.repeat(40)})]){
+    const {f,databasePolicy,stage,args}=stagingFixture();let imports=0;
+    const code=await runCatalogCli({...f.options,argv:args,env:stage,createClient:undefined,
+      execute:()=>assert.fail('must not invoke original Git'),
+      loadContext:(values,environment,command)=>resolveCatalogContext(values,environment,command,{databasePolicy,verifySource}),
+      loadPg:async()=>{imports++;assert.fail('must not load database driver');}});
+    assert.equal(code,1);assert.equal(imports,0);assert.deepEqual(f.output,[]);assert.deepEqual(f.errors,['CATALOG_GUARD_FAILED\n']);
   }
 });
 test('check mode verifies dependency packaging without constructing a connection',async()=>{
