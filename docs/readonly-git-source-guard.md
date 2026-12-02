@@ -1,0 +1,47 @@
+# Experimental read-only Git source guard
+
+The existing diagnostic callers are unchanged. This implementation is not yet
+bound to the staging executable/runtime policy and is not a deployment approval.
+
+`createPrivateGitSourceGuard` runs a fixed internal task with a two-second work
+deadline and bounded failure cleanup. Source acceptance requires both
+`result.ok === true` and `result.value.clean === true`. Execution success alone
+does not mean that the source is clean. The predicate remains working tree versus
+HEAD; it does not establish a clean index or absence of untracked files.
+
+The caller must independently attest the executable SHA-256 and compiled runtime
+paths. These are reviewed internal policy, never CLI or environment overrides.
+Factory shape validation is not attestation. Environment selection happens before
+serialization and excludes unrelated credentials and trace destinations.
+
+Captured external config/default attributes are consumed privately. Git still
+reads live worktree attributes through held worktree/index anchors to preserve
+index fallback. Before/after presence and content checks detect changes but do
+not create an atomic or adversarial lease. Shared ancestors bind identity, mode
+and ownership; actual repository directories and nearest input parents retain
+full stability checks.
+
+The private index preserves its captured racy threshold conservatively and has
+an exclusive private lock. Both creator-tracked groups register before source
+writes. A responsive group leader runs task code in a non-detached executor; a
+separate supervisor terminates writers and verifies bounded artifact cleanup
+before completion. Creator fallback waits for both groups to have no live writers.
+External leader destruction, hostile detached descendants, joint creator and
+supervisor loss, observation-to-signal races and uninterruptible I/O remain limits.
+The conservative racy floor can add content checks and reject more than the
+original predicate; it does not claim universal return-code or work equivalence.
+
+Acceptance limits include 8 MiB captured file bytes and 4 MiB charged metadata.
+Independent captures can temporarily retain up to 16 MiB file bytes and 8 MiB
+charged metadata before their combined check, plus repository, index, context and
+JavaScript allocations. These charged limits are not a measured heap/RSS bound.
+
+CI extracts only one hash-pinned Git 2.39.5 executable from the official Debian
+package into a private temporary directory. It installs no system package and
+uses no provider, database, mobile publication or live service configuration.
+Only fixture paths/digests are published to the CI job environment. Git execution
+overrides are scoped to the test step, preserving checkout post-action settings.
+This fixture is not evidence of the deployed binary or compiled paths.
+
+Remaining gates include target runtime attestation, complete failure-transition
+coverage, protected caller integration and actual R10/R11 staging acceptance.
