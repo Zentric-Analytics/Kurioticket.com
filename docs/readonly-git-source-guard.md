@@ -98,3 +98,14 @@ includes the executing source tree separately from the historical sources read.
 
 Remaining gates include fresh post-delivery runtime identity, complete
 failure-transition/capacity acceptance and actual R10/R11 staging acceptance.
+
+## Private failure categories
+
+The two operator-only diagnostic CLIs retain their generic nonzero failure
+messages and may append one fixed source-guard reason. The reason is limited to
+the existing actor categories or `unknown`; it cannot authorize source acceptance,
+change a deadline, or expose a raw error, path, environment or actor result.
+Only module-branded failures from context validation carry this advisory field.
+Unknown values and exceptions collapse to `unknown`, and arbitrary error fields
+cannot forge the brand. A reported `worker-failed` still does not identify the
+internal task phase; a reported `timeout` does not authorize increasing its budget.

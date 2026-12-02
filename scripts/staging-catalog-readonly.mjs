@@ -6,6 +6,7 @@ import { parseCatalogArguments, resolveCatalogContext } from './lib/staging-cata
 import { boundedCatalogSelect, parseBoundedCatalog, catalogMaximumEnvelopeBytes } from './lib/catalog-query-bounds.mjs';
 import { catalogExtractorDigest } from './lib/catalog-query.mjs';
 import { writeDiagnosticOutput } from './lib/diagnostic-output.mjs';
+import { stagingSourceFailureCategory } from './lib/private-git-source-failure.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const identitySql = `SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.current_database(), 'UTF8')), 'hex') AS database_digest,
@@ -34,7 +35,7 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
   schedule = (callback, delay) => { const timer = setTimeout(callback, delay); return () => clearTimeout(timer); },
 } = {}) {
   let client, transaction = false, failed = false, idleFailure = false, response;
-  let stage = 'CATALOG_GUARD_FAILED';
+  let stage = 'CATALOG_GUARD_FAILED', sourceFailureCategory;
   const within = async (task, milliseconds) => {
     let cancel;
     try {
@@ -88,7 +89,7 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
       transactionTimeoutMs: 10000, idleTransactionTimeoutMs: 5000,
       ...captured };
     assert.ok(Buffer.byteLength(JSON.stringify(response), 'utf8') <= catalogMaximumEnvelopeBytes + 1024);
-  } catch { failed = true; }
+  } catch (error) { failed = true; if (stage === 'CATALOG_GUARD_FAILED') sourceFailureCategory = stagingSourceFailureCategory(error); }
   finally {
     if (client) {
       if (transaction) {
@@ -100,7 +101,11 @@ export async function runCatalogCli({ argv = process.argv.slice(2), env = proces
     }
   }
   // No success can escape before rollback/disconnect and idle-error checks.
-  if (failed || idleFailure || !response) { stderr.write(`${idleFailure ? 'CATALOG_CONNECTION_FAILED' : stage}\n`); return 1; }
+  if (failed || idleFailure || !response) {
+    stderr.write(`${idleFailure ? 'CATALOG_CONNECTION_FAILED' : stage}\n`);
+    if (sourceFailureCategory !== undefined) stderr.write(`CATALOG_SOURCE_GUARD_REASON ${sourceFailureCategory}\n`);
+    return 1;
+  }
   try { await writeOutput(`${JSON.stringify(response)}\n`); }
   catch { stderr.write('CATALOG_OUTPUT_FAILED\n'); return 1; }
   return 0;
