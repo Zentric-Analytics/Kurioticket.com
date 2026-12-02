@@ -1,4 +1,5 @@
 import { reconcileOverviewTrend, type OverviewSearchTrends, type TrendCounts, type TrendSegment } from "@/lib/overviewSearchTrends";
+import { OverviewTrendHover } from "./OverviewTrendHover";
 
 const numberFormat = new Intl.NumberFormat("en-US");
 const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -168,7 +169,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
     { density: "wide", className: "hidden @min-[42rem]:block", indices: overviewTrendTimeIndices(xs, timeLabels, 672, 6) },
   ];
   // Cumulative series ending at zero contain no recorded activity. Keep
-  // those categories in reconciliation, legend, hover and accessible data,
+  // those categories in reconciliation, legend and accessible data,
   // but do not overlay colored zero paths or markers on the neutral axis.
   const plotLines = lines.flatMap((item, i) => {
     if (item.value === 0) return [];
@@ -252,13 +253,12 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               </span>
             );
           })}
-          {times.map((time, i) => {
-            const left = i === 0 ? 0 : (xs[i - 1] + xs[i]) / 2;
-            const right = i === times.length - 1 ? plotWidth : (xs[i] + xs[i + 1]) / 2;
-            const tooltip = exactTime.format(new Date(time)) + " · cumulative through this boundary\n"
-              + lines.map(item => item.label + ": " + numberFormat.format(item.values[startIndex + i])).join("\n");
-            return <span key={time} title={tooltip} className="absolute inset-y-0" style={{ left: left / 10 + "%", width: (right - left) / 10 + "%" }} />;
-          })}
+          <OverviewTrendHover xs={xs} times={times}
+            timeLabels={times.map(time => exactTime.format(new Date(time)))}
+            ceiling={ceiling}
+            lines={plotLines.map(item => ({
+              category: item.category, label: item.label, color: item.color, values: item.values.slice(startIndex),
+            }))} />
         </div>
         <div aria-hidden="true" className="relative col-start-2 h-4 @container text-[10px] leading-3 text-slate-500">
           {timeAxisLayouts.map(layout => (

@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 import { buildOverviewSearchTrends, overviewTrendWindow, type TrendSegment } from "@/lib/overviewSearchTrends";
+import { selectOverviewTrendHover, overviewTrendTooltipPosition, overviewTrendTooltipBounds } from "@/lib/overviewTrendHover";
 
 const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, fsCache: false });
 const { OverviewCumulativeTrend, overviewTrendAxisWidth, overviewTrendTimeIndices } = jiti("./OverviewCumulativeTrend") as typeof import("./OverviewCumulativeTrend");
@@ -21,7 +22,7 @@ const trends = buildOverviewSearchTrends("staging", window, [
   { bucket: 1, kind: "searches", source: "IOS", status: "SUCCESS", count: 2 },
   { bucket: 1, kind: "searches", source: "ANDROID", status: "SUCCESS", count: 3 },
 ]);
-test("cumulative chart uses short heading, color-matched active lines and complete tooltips without redundant labels", () => {
+test("cumulative chart uses short heading, color-matched active lines and a single line-specific hover layer", () => {
   const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
     total: 19, segments, trends, series: trends.platforms, label: "Accumulated searches by platform", heading: "Platform trend", axisWidth: 4,
   }));
@@ -37,11 +38,12 @@ test("cumulative chart uses short heading, color-matched active lines and comple
   assert.match(html, /aria-label="Accumulated searches by platform: Website 13, iOS 3, Android 3, Bots 0; total 19"/);
   assert.match(html, /data-trend-category="WEB" data-trend-final="13"[^>]*d="M 0 80 C [^"]+"[^>]*stroke="#2563EB"/);
   assert.doesNotMatch(html, /data-trend-category="BOT"|data-trend-marker="BOT"|stroke="#EA580C"|stop-color="#EA580C"/);
-  assert.match(html, /title="[^"]*Bots: 0/);
+  assert.match(html, /data-testid="overview-trend-hover-area"/);
+  assert.doesNotMatch(html, /title="|data-testid="overview-trend-tooltip"/);
   assert.match(html, /<linearGradient/);
-  assert.match(html, /title="[^"]*Website: 4/);
+  assert.match(html, /<td>4<\/td><td>1<\/td><td>0<\/td><td>0<\/td>/);
   assert.equal((html.match(/data-trend-marker="[^"]+"[^>]*style="left:100%;/g) ?? []).length, 2);
-  assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, trends.times.length);
+  assert.equal((html.match(/data-testid="overview-trend-hover-area"/g) ?? []).length, 1);
   const accessibleData = html.match(/<div class="sr-only" data-testid="overview-trend-accessible-data">([\s\S]*?)<\/div>/);
   assert.ok(accessibleData);
   assert.match(accessibleData[1], /^<table><caption>Accumulated searches by platform — accumulated counts at bucket boundaries<\/caption>/);
@@ -84,7 +86,7 @@ test("a valid all-zero trend shows a clear empty state and keeps exact accessibl
   // A zero-only trend intentionally has no plotted hover regions. The
   // accessible summary and full table retain every category and count.
   for (const name of ["Website", "iOS", "Android", "Bots"]) assert.ok(html.includes('<th scope="col">' + name + '</th>'));
-  assert.doesNotMatch(html, /cumulative through this boundary/);
+  assert.doesNotMatch(html, /data-testid="overview-trend-hover-area"|data-testid="overview-trend-tooltip"/);
   assert.match(html, /<td>0<\/td><td>0<\/td><td>0<\/td><td>0<\/td><\/tr><\/tbody><\/table>/);
   assert.doesNotMatch(html, /data-trend-category=|data-trend-marker=|<path\b|Trend unavailable|NaN|Infinity/);
 });
@@ -104,7 +106,8 @@ test("one shared graph reconciles both search partitions without doubling the to
   assert.match(html, /aria-label="Accumulated search activity: By Platform: Website 13, iOS 3, Android 3, Bots 0; By Performance: Successful 19, Failed 0, Partial 0; total searches 19"/);
   assert.match(html, /data-trend-category="SUCCESS" data-trend-final="19"[^>]*stroke="#0891B2"/);
   assert.doesNotMatch(html, /stroke-dasharray="5 4"|data-trend-category="(?:BOT|FAILED|PARTIAL)"/);
-  assert.match(html, /title="[^"]*Bots: 0[^"]*Successful: 19[^"]*Failed: 0[^"]*Partial: 0/);
+  assert.match(html, /data-testid="overview-trend-hover-area"/);
+  assert.doesNotMatch(html, /title="/);
   assert.match(html, /<td>13<\/td><td>3<\/td><td>3<\/td><td>0<\/td><td>19<\/td><td>0<\/td><td>0<\/td>/);
   for (const invalid of [
     { ...props.comparison, total: 20 },
@@ -163,7 +166,8 @@ test("the shared graph trims only the initial idle buckets and preserves the ful
   assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 1);
   assert.match(html, /data-trend-marker="WEB SUCCESS" data-trend-shared-endpoint="true"/);
   assert.match(html, /data-trend-overlap="WEB SUCCESS" data-trend-overlap-category="WEB"/);
-  assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 2);
+  assert.equal((html.match(/data-testid="overview-trend-hover-area"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /title="/);
   assert.match(html, /<linearGradient/);
   assert.match(html, /viewBox="0 0 1000 208"/);
   assert.doesNotMatch(html, /Trend unavailable/);
@@ -187,8 +191,9 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
   assert.match(search, /viewBox="0 0 1000 144"/);
   assert.match(search, /data-trend-start="2026-12-01T10:00:00.000Z"/);
   assert.match(search, /data-trend-end="2026-12-01T13:30:00.000Z"/);
-  assert.equal((search.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 5);
-  assert.match(search, /title="[^"]*Website: 2/);
+  assert.equal((search.match(/data-testid="overview-trend-hover-area"/g) ?? []).length, 1);
+  assert.doesNotMatch(search, /title="/);
+  assert.match(search, /<td>2<\/td><td>0<\/td><td>0<\/td><td>0<\/td><td>2<\/td><td>0<\/td><td>0<\/td>/);
   const handoffs = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
     total: 2, segments: [{ category: "FLIGHT", label: "Flights", value: 0, color: "#2563EB" },
       { category: "HOTEL", label: "Hotels", value: 1, color: "#8B5CF6" },
@@ -198,9 +203,10 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
   assert.match(handoffs, /viewBox="0 0 1000 96"/);
   assert.match(handoffs, /data-trend-start="2026-12-01T09:00:00.000Z"/);
   assert.match(handoffs, /data-trend-end="2026-12-01T13:30:00.000Z"/);
-  assert.equal((handoffs.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 6);
-  assert.match(handoffs, /title="[^"]*Hotels: 1[^"]*Cars: 0/);
-  assert.match(handoffs, /title="[^"]*Hotels: 1[^"]*Cars: 1/);
+  assert.equal((handoffs.match(/data-testid="overview-trend-hover-area"/g) ?? []).length, 1);
+  assert.doesNotMatch(handoffs, /title="/);
+  assert.match(handoffs, /<td>0<\/td><td>1<\/td><td>0<\/td>/);
+  assert.match(handoffs, /<td>0<\/td><td>1<\/td><td>1<\/td>/);
   assert.match(handoffs, /data-trend-category="HOTEL" data-trend-final="1"[^>]*d="M 0 96 C /);
   const lateCar = handoffs.match(/data-trend-category="CAR" data-trend-final="1"[^>]*d="([^"]+)"/)?.[1];
   assert.ok(lateCar);
@@ -253,7 +259,8 @@ test("coincident iOS and failed lines show both colors on their exact shared pat
   assert.equal(activePaths.length, 6);
   for (const [, category, path] of activePaths) assert.match(path, /^M 0 144 C /, category);
   assert.match(html, /data-trend-marker="IOS FAILED" data-trend-shared-endpoint="true"[^>]*conic-gradient\(#8B5CF6 0deg 180deg, #DC2626 180deg 360deg\)/);
-  assert.match(html, /title="[^"]*iOS: 1[^"]*Failed: 1/);
+  assert.match(html, /data-testid="overview-trend-hover-area"/);
+  assert.doesNotMatch(html, /title="/);
   assert.match(html, /data-trend-start="2026-12-02T09:00:00.000Z"/);
   assert.match(html, /data-trend-end="2026-12-02T11:24:00.000Z"/);
   assert.match(html, /<td>2<\/td><td>1<\/td><td>5<\/td><td>0<\/td><td>4<\/td><td>1<\/td><td>3<\/td>/);
@@ -283,4 +290,84 @@ test("shared overlap treatment handles three categories, partial coincidence and
   assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 2);
   assert.match(html, /<td>1<\/td><td>2<\/td><td>2<\/td>/);
   assert.match(html, /viewBox="0 0 1000 96"/);
+});
+
+test("line tooltip selects only the closest stroke or the truly coincident group", () => {
+  const xs = [0, 400, 800, 1000];
+  const lines = [
+    { category: "ANDROID", label: "Android", color: "#16A34A", values: [0, 3, 5, 5] },
+    { category: "SUCCESS", label: "Successful", color: "#0891B2", values: [0, 2, 5, 5] },
+    { category: "IOS", label: "iOS", color: "#8B5CF6", values: [0, 0, 1, 1] },
+    { category: "FAILED", label: "Failed", color: "#DC2626", values: [0, 0, 1, 1] },
+    { category: "BOT", label: "Bots", color: "#EA580C", values: [0, 0, 0, 0] },
+  ];
+  const size = { width: 500, height: 100 };
+  const select = (x: number, y: number) => selectOverviewTrendHover(xs, lines, 5, { x, y }, size);
+  assert.deepEqual(select(200, 40), { index: 1, rows: [{ category: "ANDROID", label: "Android", color: "#16A34A", value: 3 }] });
+  assert.deepEqual(select(200, 60)?.rows.map(row => row.category), ["SUCCESS"]);
+  assert.equal(select(200, 10), null);
+  assert.deepEqual(select(100, 100)?.rows.map(row => [row.category, row.value]), [["IOS", 0], ["FAILED", 0]]);
+  assert.deepEqual(select(450, 80)?.rows.map(row => [row.category, row.value]), [["IOS", 1], ["FAILED", 1]]);
+  assert.deepEqual(select(500, 0), { index: 3, rows: [
+    { category: "ANDROID", label: "Android", color: "#16A34A", value: 5 },
+    { category: "SUCCESS", label: "Successful", color: "#0891B2", value: 5 },
+  ] });
+  // The displayed count is from the nearest real boundary, not interpolation.
+  const middle = select(300, 20);
+  assert.equal(middle?.index, 1);
+  assert.deepEqual(middle?.rows.map(row => row.value), [3]);
+  assert.equal(selectOverviewTrendHover(xs, [lines[4]], 1, { x: 200, y: 100 }, size), null);
+  assert.equal(select(-1, 100), null);
+});
+
+test("tooltip hit detection does not merge merely close strokes or invent equal counts", () => {
+  const lines = [
+    { category: "WEB", label: "Website", color: "#2563EB", values: [0, 49, 49] },
+    { category: "IOS", label: "iOS", color: "#8B5CF6", values: [0, 50, 50] },
+  ];
+  const select = (y: number) => selectOverviewTrendHover([0, 800, 1000], lines, 100, { x: 475, y }, { width: 500, height: 100 });
+  assert.deepEqual(select(51)?.rows.map(row => row.category), ["WEB"]);
+  assert.deepEqual(select(50)?.rows.map(row => row.category), ["IOS"]);
+  // At a crossing, both lines may be relevant, but their counts come from
+  // the same actual nearest boundary and are not forced to be equal.
+  const crossing = selectOverviewTrendHover([0, 500, 1000], [
+    { ...lines[0], values: [0, 2, 4] },
+    { ...lines[1], values: [0, 3, 3] },
+  ], 4, { x: 375, y: 25 }, { width: 500, height: 100 });
+  assert.equal(crossing?.index, 1);
+  assert.deepEqual(crossing?.rows.map(row => [row.category, row.value]), [["WEB", 2], ["IOS", 3]]);
+});
+
+test("compact tooltip flips and clamps within viewport edges", () => {
+  assert.deepEqual(overviewTrendTooltipPosition({ x: 30, y: 40 }, { width: 160, height: 80 }, { width: 500, height: 300 }), { left: 42, top: 52 });
+  assert.deepEqual(overviewTrendTooltipPosition({ x: 480, y: 280 }, { width: 160, height: 80 }, { width: 500, height: 300 }), { left: 308, top: 188 });
+  assert.deepEqual(overviewTrendTooltipPosition({ x: 60, y: 50 }, { width: 184, height: 84 }, { width: 200, height: 100 }), { left: 8, top: 8 });
+});
+
+test("nearly vertical short partial bucket remains hittable between former fixed x samples", () => {
+  const line = { category: "WEB", label: "Website", color: "#2563EB", values: [0, 0, 100] };
+  const xs = [0, 998, 1000], size = { width: 500, height: 144 };
+  // At t=0.5 the curve is (499.5,72), less than 1px from the
+  // pointer. The previous x-only samples hit the horizontal zero line
+  // or the endpoints instead and incorrectly returned null.
+  const hit = selectOverviewTrendHover(xs, [line], 100, { x: 498.6, y: 72 }, size);
+  assert.deepEqual(hit?.rows.map(row => row.category), ["WEB"]);
+  assert.ok(hit?.rows.every(row => Number.isInteger(row.value)));
+  for (const y of [8, 23, 47, 92, 121, 137]) {
+    const selected = selectOverviewTrendHover(xs, [line], 100, { x: 498.5, y }, size);
+    assert.ok(selected, "steep segment should be hittable at y=" + y);
+    assert.ok([0, 100].includes(selected.rows[0].value));
+  }
+  assert.equal(selectOverviewTrendHover(xs, [line], 100, { x: 470, y: 72 }, size), null);
+});
+
+test("oversized tooltip is constrained before placement, even in a short viewport", () => {
+  assert.deepEqual(overviewTrendTooltipBounds({ width: 200, height: 100 }), { width: 184, height: 84 });
+  const viewport = { width: 200, height: 100 };
+  const box = { width: 400, height: 280 };
+  const position = overviewTrendTooltipPosition({ x: 190, y: 90 }, box, viewport);
+  const available = overviewTrendTooltipBounds(viewport);
+  assert.deepEqual(position, { left: 8, top: 8 });
+  assert.equal(position.left + available.width, 192);
+  assert.equal(position.top + available.height, 92);
 });
