@@ -47,7 +47,9 @@ async function exercise(product,{baseline=false,platform='web',optIn=true,revoke
   const diagnostics=module('src/shared/search/diagnostics.ts');
   const responseHelper=module('src/lib/search/diagnosticResponse.ts',{'@/shared/search/diagnostics':diagnostics});
   const sessions=module('src/lib/operationalSearchSession.ts',{
-    'node:crypto':require('node:crypto'),'@/lib/visitor-identity':{isSameOriginRequest(){throw Error('Session admission is outside fixture');}},
+    'node:crypto':require('node:crypto'),'@/lib/visitor-identity':{
+      isSameOriginRequest(request){return request.headers.get('origin')===new URL(request.url).origin;},
+    },
     '@/lib/stagingSafety':{getPublicEnvironment(){throw Error('Session admission is outside fixture');}},
   });
   const session={reference:{id:'38d77b62-f43d-40d5-9597-a6ff76f02c28',environment:'production',expiresAt:new Date('2099-01-01')},
@@ -93,6 +95,7 @@ async function exercise(product,{baseline=false,platform='web',optIn=true,revoke
     '@/services/travel/carAggregator':{searchCars:async()=>aggregate},
     '@/lib/feature-controls/service':{isFeatureEnabled:async()=>true},
     '@/services/requestActivityIdentity':{resolveRequestActivityIdentity:async()=>({userId:null,visitorId:null,applicationSource:platform==='web'?'WEB':platform.toUpperCase()})},
+    '@/services/handoffSearchBinding':{createHandoffSearchBinding:()=>undefined,handoffSearchHistoryMetadata:()=>({}),handoffSearchProof:()=>({})},
     '@/lib/kayak-client-ip':{getKayakClientIp:()=>undefined},
     './providerDiagnostics':{logNativeFlightProviderDiagnostics:()=>{}},
     '@/lib/search-journey':{resolveSearchRequestId:()=>requestId},

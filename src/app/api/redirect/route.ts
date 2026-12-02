@@ -1,7 +1,7 @@
 import { productionSandboxHost } from "@/lib/productionSandboxPolicy";
 import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
 import { after, NextResponse } from "next/server";
-import { getFlightFromCache, getHotelFromCache } from "@/lib/searchCache";
+import { getFlightHandoffFromCache, getHotelFromCache } from "@/lib/searchCache";
 import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
 import type { NormalizedHotelResult } from "@/lib/types";
 import { isStagingEnvironment } from "@/lib/stagingSafety";
@@ -12,7 +12,7 @@ import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { getProviderResult } from "@/services/travel/providerResultCache";
 import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { handoffTrackingId } from "@/services/providerHandoffStore";
-import { kayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
+import { kayakHotelSnapshot, readHotelHandoffSearchBinding } from "@/services/travel/hotelOperationalBinding";
 
 export function previewAllowsKayakSandboxHandoff(
   body: { id?: string; type?: "flight" | "hotel" },
@@ -23,26 +23,27 @@ export function previewAllowsKayakSandboxHandoff(
 }
 
 export async function POST(request: Request) {
+  const requestedAt = Date.now();
   if (productionSandboxHost() && process.env.DUFFEL_API_KEY?.startsWith("duffel_test_")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
   const staging = isStagingEnvironment();
   const body = await request.json().catch(() => ({})) as {
-    id?: string; type?: "flight" | "hotel"; sourcePage?: unknown; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown;
+    id?: string; type?: "flight" | "hotel"; sourcePage?: unknown; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown; correlationProof?: unknown;
   };
-  if (productionSandboxHost() && body.id?.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
-  if (staging && !previewAllowsKayakSandboxHandoff(body)) {
+  if (productionSandboxHost() && typeof body?.id === "string" && body.id.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
+  if (staging && (typeof body?.id !== "string" || !previewAllowsKayakSandboxHandoff(body))) {
     return NextResponse.json(
       { error: "Provider checkout is disabled in Preview." },
       { status: 403 },
     );
   }
-  if (!body.id || !body.type) {
+  if (!body || typeof body.id !== "string" || !body.id || (body.type !== "flight" && body.type !== "hotel")) {
     return NextResponse.json({ error: "Redirect target is required." }, { status: 400 });
   }
-
+  const cachedFlight = body.type === "flight" ? await getFlightHandoffFromCache(body.id) : null;
   let target = body.type === "flight"
-    ? await getFlightFromCache(body.id)
+    ? cachedFlight?.flight
     : getHotelFromCache(body.id) ?? await getProviderResult<NormalizedHotelResult>("hotel", body.id);
-  if (!target) {
+  if (!target || target.id !== body.id) {
     return NextResponse.json(
       { error: "This partner link expired. Please search again for current prices." },
       { status: 404 },
@@ -147,7 +148,13 @@ export async function POST(request: Request) {
     ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}),
     handoffId: handoffTrackingId(body.handoffId),
   };
-  after(() => recordProviderHandoffActivity(request, activity));
+  after(async () => {
+    const binding = cachedFlight?.binding ?? (hotelTarget && hotelTarget.id === body.id
+      ? await readHotelHandoffSearchBinding(hotelTarget, requestedAt) : undefined);
+    await recordProviderHandoffActivity(request, activity, undefined, {
+      binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId], requestedAt,
+    });
+  });
 
   return NextResponse.json({ url: url.toString() });
 }

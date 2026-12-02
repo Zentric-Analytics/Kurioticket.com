@@ -54,6 +54,7 @@ import { recordCarHandoffClick } from "@/lib/cars/carHandoffTracking";
 import { shareProductLink } from "@/lib/shareProductLink";
 import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import { useObservedResultDetails } from "@/components/privacy/useObservedResultDetails";
 
 export type CarDetailsPrimaryAction =
@@ -207,6 +208,7 @@ export function CarDetailsExperience({
 }) {
   const { locale, t } = useLocale();
   const journeyEvents = useJourneyEvents();
+  const operationalHandoff = useOperationalHandoff();
   const { selectedOption } = useRegion();
   const rates = useCurrencyRates();
   const { isSaved, toggleSavedCar } = useSavedCar(car, search, requestId);
@@ -280,7 +282,7 @@ export function CarDetailsExperience({
           kind: "sandbox-handoff",
           label: copy("carDetails.continueDeal"),
           href: selectedSandboxHref,
-          onClick: () => recordCarHandoffClick(car.id, primaryOffer!.id, "car-details", requestId),
+          onClick: () => recordCarHandoffClick(car.id, primaryOffer!.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)().correlationProof),
         }
       : {
           kind: "standalone-disabled-provider",
@@ -297,7 +299,7 @@ export function CarDetailsExperience({
           kind: "sandbox-handoff",
           label: copy("carDetails.continueDeal"),
           href,
-          onClick: () => recordCarHandoffClick(car.id, offer.id, "car-details", requestId),
+          onClick: () => recordCarHandoffClick(car.id, offer.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)().correlationProof),
         }
       : {
           kind: "standalone-disabled-provider",
@@ -1031,6 +1033,7 @@ export function CarDetailsClient({
   requestId?: string | null;
 }) {
   const { t } = useLocale();
+  const operationalHandoff = useOperationalHandoff();
   useResultsReturnIntent("car", resultsHref);
   const { start: startRouteProgress } = useRouteProgress();
   const [mobileResultsPending, setMobileResultsPending] = useState(false);
@@ -1067,7 +1070,7 @@ export function CarDetailsClient({
         kind: "sandbox-handoff",
         label: copy("carDetails.continueDeal"),
         href: sandboxHref,
-        onClick: () => recordCarHandoffClick(car.id, getPrimaryCarOffer(car)!.id, "car-details", requestId),
+        onClick: () => recordCarHandoffClick(car.id, getPrimaryCarOffer(car)!.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)().correlationProof),
       }
     : {
         kind: "standalone-disabled-provider",

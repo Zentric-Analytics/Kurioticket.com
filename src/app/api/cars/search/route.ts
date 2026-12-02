@@ -7,7 +7,7 @@ import { withProductionSandboxRequest, captureFinalSearchHistory } from "@/lib/p
 import { searchNetworkObservation } from "@/lib/searchNetworkObservation";
 import { applicationMetadata } from "@/lib/application-source";
 import { after } from "next/server";
-import { attachOperationalSearchSession, prepareOperationalSearchSession, operationalSessionMetadata } from "@/lib/operationalSearchSession";
+import { attachOperationalSearchSession, prepareOperationalSearchSession, operationalSessionMetadata, operationalSearchTransport } from "@/lib/operationalSearchSession";
 import { searchCrawlerMetadata } from "@/lib/searchCrawlerGate";
 import { resolveSearchRequestId } from "@/lib/search-journey";
 import { resolveRequestActivityIdentity } from "@/services/requestActivityIdentity";
@@ -21,6 +21,7 @@ import { isFeatureEnabled } from "@/lib/feature-controls/service";
 import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { searchLocationSchema } from "@/lib/locations/searchTargetSchema";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 
 const noStore = { "Cache-Control": "no-store" };
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
   const requestActivityIdentity = () => activityIdentity ??= crawler
     ? Promise.resolve({ userId: null, visitorId: null, applicationSource: "BOT" as const })
     : resolveRequestActivityIdentity(request, undefined, operationalSession);
+  let handoffSearchBinding: ReturnType<typeof createHandoffSearchBinding>;
   const recordSearch = (resultCount: number, status: "SUCCESS" | "PARTIAL" | "FAILED") => {
     after(async () => {
       try {
@@ -84,7 +86,8 @@ export async function POST(request: Request) {
           logSearchHistory({ ...application,
             userId, visitorId, requestId, type: "CAR",
             origin: search.pickupLocation, destination: search.dropoffLocation,
-            query: recordedSearch, resultCount, latencyMs: Math.max(0, Math.round(performance.now() - started)), status,
+            query: { ...recordedSearch, ...handoffSearchHistoryMetadata(handoffSearchBinding) },
+            resultCount, latencyMs: Math.max(0, Math.round(performance.now() - started)), status,
           }),
           ...(crawler || !visitorId ? [] : [trackAnalyticsEvent({ ...application,
             userId, visitorId, type: "SEARCH", name: "car_search",
@@ -99,9 +102,12 @@ export async function POST(request: Request) {
   const botDenial = await bot?.reserve();
   if (botDenial) return botDenial;
   try {
+    handoffSearchBinding = operationalSession && operationalSearchTransport(request) ? createHandoffSearchBinding({ requestId, originProduct: "car",
+      identity: await requestActivityIdentity(), session: operationalSession, request }) : undefined;
     const reference = operationalSession?.reference;
     const { results, status, warnings, providerStatuses, unsupported } = await withSearchDiagnosticContext("car", requestId, () => searchCars(search, {
       requestId,
+      ...(handoffSearchBinding ? { handoffSearchBinding } : {}),
       ...(reference?.nativePlatform ? {
         nativeHandoffSearch: { requestId, sessionId: reference.id, environment: reference.environment },
       } : {}),
@@ -174,7 +180,9 @@ export async function POST(request: Request) {
         // Provider diagnostics are optional and must not affect the search response.
       }
     });
-    return attachOperationalSearchSession(diagnosticSearchResponse("car", requestId, response, { headers: noStore }), operationalSession);
+    return attachOperationalSearchSession(diagnosticSearchResponse("car", requestId, {
+      ...response, ...(results.length ? handoffSearchProof(handoffSearchBinding) : {}),
+    }, { headers: noStore }), operationalSession);
   } catch {
     bot?.outcome("FAILED");
     recordSearch(0, "FAILED");

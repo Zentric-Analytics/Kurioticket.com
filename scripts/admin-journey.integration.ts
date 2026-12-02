@@ -608,6 +608,11 @@ test("referral totals and paginated details agree for Essential, consented and c
     [exactConsented.id, consentedSearch.id], [exactAfterSignIn.id, consentedSearch.id],
     [exactOperationalOnly.id, consentedSearch.id],
   ]);
+  const reasons: Record<string, string> = {
+    [conflictingRequests.id]: "conflicting_evidence",
+    [conflictingEvent.id]: "conflicting_evidence",
+    [foreignEvent.id]: "missing_search_reference",
+  };
   async function ids(correlation: "exact" | "unavailable", additionalFilters: Record<string, string> = {}) {
     const params = new URLSearchParams({ ...filters, ...additionalFilters, correlation });
     const records: string[] = [];
@@ -616,7 +621,8 @@ test("referral totals and paginated details agree for Essential, consented and c
       assert.equal(page.status, "ok");
       if (page.status !== "ok") return records;
       for (const item of page.data.items) {
-        const expectedCorrelation = { kind: correlation, searchHistoryId: links.get(item.id) ?? null };
+        const expectedCorrelation = correlation === "exact" ? { kind: correlation, searchHistoryId: links.get(item.id) }
+          : { kind: correlation, searchHistoryId: null, reason: reasons[item.id] ?? "unknown" };
         assert.deepEqual(item.searchCorrelation, expectedCorrelation);
         const detail = await handoffs.handoffs.detail(item.id, new URLSearchParams({ environment: filters.environment }));
         assert.equal(detail.status, "ok");
@@ -738,6 +744,123 @@ test("Provider Handoffs PostgreSQL reads classify operational guests and link on
   assert.equal(detail.data.identity.kind, "guest");
   assert.doesNotMatch(JSON.stringify(detail.data), /operationalSessionId|requestId|destinationUrl/);
   assert.equal((await handoffs.handoffs.detail(otherEnv.id, new URLSearchParams("environment=staging"))).status, "not_found");
+});
+
+test("verified result bindings reconcile delayed history, identity transitions and conflicting evidence across Admin reads", async () => {
+  const at = time(23);
+  const bounds = window(23);
+  const handoffs = createAdminOperationalReadService({ authorize: async () => true, database: () => db, environment: () => "staging" });
+  const originalAccount = await account();
+  const otherAccount = await account();
+  const originalVisitor = await visitor(originalAccount.id);
+  const newVisitor = await visitor(originalAccount.id);
+  const originalSession = randomUUID();
+  const renewedSession = randomUUID();
+  const registeredRequest = randomUUID();
+  const registeredBinding = randomUUID();
+  const source = (operationalRequestId: string, bindingId: string, owner: string) => ({
+    environment: "staging", operationalRequestId, operationalSessionId: renewedSession,
+    verifiedSearchResult: { version: 1, bindingId, owner },
+  });
+  const registered = source(registeredRequest, registeredBinding, "registered");
+  const delayed = await redirect(null, at, { userId: originalAccount.id, userType: "user", metadata: {
+    ...registered, correlationReason: "search_persistence_pending",
+  } });
+  const environment = new URLSearchParams({ environment: "staging" });
+  const before = await handoffs.handoffs.detail(delayed.id, environment);
+  assert.equal(before.status, "ok");
+  if (before.status === "ok") assert.deepEqual(before.data.searchCorrelation, {
+    kind: "unavailable", searchHistoryId: null, reason: "search_record_unavailable",
+  });
+
+  const original = await search(originalVisitor.id, time(23, 61), {
+    userId: originalAccount.id, requestId: registeredRequest, origin: "LOS", destination: "LHR",
+    query: { environment: "staging", handoffBindingId: registeredBinding, operationalSessionId: originalSession },
+  });
+  const newerIdenticalRoute = await search(originalVisitor.id, time(23, 62), {
+    userId: originalAccount.id, origin: "LOS", destination: "LHR",
+    query: { environment: "staging", handoffBindingId: randomUUID(), operationalSessionId: renewedSession },
+  });
+  const earlierVisitorConflict = await redirect(newVisitor.id, at, { userId: originalAccount.id, userType: "user", metadata: registered });
+  assert.deepEqual(await db.$queryRaw(handoffEvidenceForActivitySql([earlierVisitorConflict.id], "staging")), [{
+    id: earlierVisitorConflict.id, searchHistoryId: null,
+  }], "two differing currently consented visitors do not grant access");
+  const withdrawnAt = time(23, 63);
+  await db.visitor.update({ where: { id: originalVisitor.id }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: withdrawnAt } });
+  const afterRegrant = await redirect(newVisitor.id, time(23, 64), { userId: originalAccount.id, userType: "user", metadata: registered });
+  const delayedRecording = await redirect(newVisitor.id, time(23, 64), { userId: originalAccount.id, userType: "user", metadata: {
+    ...registered, verifiedSearchResult: { ...registered.verifiedSearchResult, acceptedAtMs: at.getTime() },
+  } });
+  assert.deepEqual(await db.$queryRaw(handoffEvidenceForActivitySql([earlierVisitorConflict.id], "staging")), [{
+    id: earlierVisitorConflict.id, searchHistoryId: null,
+  }], "later Analytics withdrawal does not change an earlier visitor mismatch");
+  assert.deepEqual(await db.$queryRaw(handoffEvidenceForActivitySql([delayedRecording.id], "staging")), [{
+    id: delayedRecording.id, searchHistoryId: null,
+  }], "withdrawal after acceptance does not allow a different visitor when the handoff row is written later");
+
+  const guestBinding = randomUUID();
+  const guest = await search(null, at, { type: "CAR", query: { environment: "staging", handoffBindingId: guestBinding } });
+  const guestSource = source(guest.requestId!, guestBinding, "guest-to-registered");
+  const signedIn = await redirect(null, at, { type: "CAR", userId: originalAccount.id, userType: "user", metadata: guestSource });
+  const afterGuestExpiry = await redirect(null, at, { type: "CAR", metadata: {
+    environment: "staging", operationalRequestId: guest.requestId,
+    verifiedSearchResult: { version: 1, bindingId: guestBinding, owner: "guest" },
+  } });
+  const denied: Array<Partial<Prisma.RedirectLogUncheckedCreateInput>> = [
+    { userId: otherAccount.id, metadata: registered },
+    { userId: originalAccount.id, type: "FLIGHT", metadata: registered },
+    { userId: originalAccount.id, metadata: { ...registered, requestId: newerIdenticalRoute.requestId } },
+    { userId: originalAccount.id, metadata: { ...registered, verifiedSearchResult: { version: 2, bindingId: registeredBinding, owner: "registered" },
+      operationalSessionId: originalSession } },
+    { userId: originalAccount.id, metadata: { ...registered, verifiedSearchResult: { version: 1, bindingId: randomUUID(), owner: "registered" } } },
+    { userId: originalAccount.id, metadata: source(newerIdenticalRoute.requestId!, registeredBinding, "registered") },
+    { userId: originalAccount.id, metadata: { ...registered, correlationReason: "identity_mismatch" } },
+    { userId: originalAccount.id, metadata: { ...registered, correlationReason: "conflicting_evidence" } },
+    { userId: originalAccount.id, type: "CAR", metadata: source(guest.requestId!, guestBinding, "guest") },
+    { type: "CAR", metadata: guestSource },
+    { userId: originalAccount.id, metadata: { ...registered, environment: "production" } },
+  ];
+  const invalid = await Promise.all(denied.map(data => redirect(null, at, data)));
+  const conflict = await redirect(newVisitor.id, time(23, 65), { userId: originalAccount.id, userType: "user", metadata: registered });
+  const currentJourney = await journey(newVisitor.id, at);
+  await event(currentJourney.id, at, "PROVIDER_HANDOFF_STARTED", {
+    redirectLogId: conflict.id, searchHistoryId: newerIdenticalRoute.id, provider: conflict.provider,
+  });
+
+  const exact = new Map([[delayed.id, original.id], [afterRegrant.id, original.id], [signedIn.id, guest.id], [afterGuestExpiry.id, guest.id]]);
+  const list = await handoffs.handoffs.list(new URLSearchParams({ ...bounds, environment: "staging", limit: "100" }));
+  assert.equal(list.status, "ok");
+  if (list.status !== "ok") return;
+  const unavailable = denied.length + 2;
+  assert.equal(list.data.items.length, unavailable + exact.size, "the other environment is outside the list");
+  for (const item of list.data.items) {
+    assert.equal(item.searchCorrelation.searchHistoryId, exact.get(item.id) ?? null);
+    const detail = await handoffs.handoffs.detail(item.id, environment);
+    assert.equal(detail.status, "ok");
+    if (detail.status === "ok") assert.deepEqual(detail.data.searchCorrelation, item.searchCorrelation);
+    assert.ok(!JSON.stringify(item).includes(registeredRequest) && !JSON.stringify(item).includes(registeredBinding), "only the verified Search History ID is shown");
+  }
+  assert.deepEqual(list.data.items.find(item => item.id === conflict.id)?.searchCorrelation,
+    { kind: "unavailable", searchHistoryId: null, reason: "conflicting_evidence" });
+  assert.deepEqual(list.data.items.find(item => item.id === delayed.id)?.searchCorrelation,
+    { kind: "exact", searchHistoryId: original.id });
+  assert.equal(guest.userId, null, "linking a registered handoff preserves the original guest search identity");
+  const guestList = await handoffs.handoffs.list(new URLSearchParams({ ...bounds, environment: "staging", identity: "guest", correlation: "exact" }));
+  assert.equal(guestList.status, "ok");
+  if (guestList.status === "ok") assert.deepEqual(guestList.data.items.map(item => [item.id, item.identity]), [[
+    afterGuestExpiry.id, { kind: "guest", userId: null, visitorId: null },
+  ]], "the result-specific proof confirms a guest without inventing an activity identity");
+
+  const summary = await createReferralAttributionService(() => db, () => new Date(bounds.to)).getSummary(1, "staging");
+  assert.deepEqual(summary.handoffs, { total: unavailable + exact.size, linkedToSearch: exact.size, notLinkedToSearch: unavailable });
+  const scoped = await db.$queryRaw<Array<{ id: string }>>(handoffEvidenceForSearchSql(original, "staging", null, 100));
+  assert.deepEqual(new Set(scoped.map(row => row.id)), new Set([delayed.id, afterRegrant.id]));
+  for (const includeCanonical of [true, false]) {
+    const activity = await db.$queryRaw<Array<{ id: string; searchHistoryId: string | null }>>(
+      handoffEvidenceForActivitySql([...exact.keys(), ...invalid.map(row => row.id), conflict.id, earlierVisitorConflict.id, delayedRecording.id], "staging", includeCanonical),
+    );
+    assert.deepEqual(new Map(activity.filter(row => row.searchHistoryId).map(row => [row.id, row.searchHistoryId])), exact);
+  }
 });
 
 test("a real missing-table outage is unavailable and does not masquerade as an empty cohort", async () => {

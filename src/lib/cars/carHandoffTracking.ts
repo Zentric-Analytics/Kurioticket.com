@@ -1,12 +1,13 @@
 import { browserActivityConfirmationHeaders } from "@/lib/analyticsConsentClient";
 
 /** Preserve verified operational click accounting while optional Visitor attribution requires confirmation. */
-export function recordCarHandoffClick(resultId: string, offerId: string, sourcePage: "car-results" | "car-details", requestId?: string | null) {
+export function recordCarHandoffClick(resultId: string, offerId: string, sourcePage: "car-results" | "car-details", requestId?: string | null, correlationProof?: string) {
   if (typeof navigator === "undefined") return;
   try {
     const payload = JSON.stringify({
       resultId, offerId, sourcePage,
       ...(requestId ? { requestId } : {}),
+      ...(correlationProof ? { correlationProof } : {}),
       handoffId: crypto.randomUUID(),
     });
     const confirmation = browserActivityConfirmationHeaders();

@@ -3,22 +3,24 @@ import { NextResponse } from "next/server";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSameOriginRequest } from "@/lib/visitor-identity";
-import { readOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { operationalSearchTransport, readOperationalSearchSession } from "@/lib/operationalSearchSession";
 import type { NormalizedCarResult } from "@/lib/cars/types";
 import { getProviderResult, getProviderResultWithContext } from "@/services/travel/providerResultCache";
 import type { NativeCarHandoffSearch } from "@/services/travel/carAggregator";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { handoffTrackingId } from "@/services/providerHandoffStore";
 import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
+import { readStoredHandoffSearchBinding } from "@/services/handoffSearchBinding";
 
 export const dynamic = "force-dynamic";
 
 /** Car checkout remains the existing external link. This endpoint records verified clicks only. */
 export async function POST(request: Request) {
-
+  const requestedAt = Date.now();
   const origin = request.headers.get("origin");
-  const nativeSession = !origin ? readOperationalSearchSession(request) : null;
-  const native = Boolean(nativeSession?.nativePlatform);
+  const nativeSession = !origin ? readOperationalSearchSession(request, requestedAt) : null;
+  const transport = operationalSearchTransport(request);
+  const native = transport === "ios" || transport === "android";
   const browser = Boolean(origin && isSameOriginRequest(request)
     && request.headers.get("sec-fetch-site") === "same-origin"
     && !request.headers.has("authorization") && !request.headers.has("x-mobile-platform"));
@@ -36,7 +38,7 @@ export async function POST(request: Request) {
     });
   }
   const body = await readBoundedJsonBody(request, 2048).catch(() => null) as {
-    resultId?: unknown; offerId?: unknown; sourcePage?: unknown; handoffId?: unknown; requestId?: unknown; operationalRequestId?: unknown;
+    resultId?: unknown; offerId?: unknown; sourcePage?: unknown; handoffId?: unknown; requestId?: unknown; operationalRequestId?: unknown; correlationProof?: unknown;
   } | null;
   if (!body || !handoffTrackingId(body.handoffId)
     || typeof body.resultId !== "string" || typeof body.offerId !== "string"
@@ -45,20 +47,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid car offer." }, { status: 400 });
   }
   const operationalRequestId = native ? handoffTrackingId(body.operationalRequestId) : undefined;
-  if (native && !operationalRequestId) {
-    return NextResponse.json({ error: "Verified native search reference required." }, { status: 403 });
-  }
   if (productionSandboxHost() && body.resultId.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
-  const cached = native ? await getProviderResultWithContext<NormalizedCarResult>("car", body.resultId) : null;
-  if (native) {
-    const context = cached?.searchContext as { nativeHandoffSearch?: Partial<NativeCarHandoffSearch> } | null | undefined;
+  const cached = await getProviderResultWithContext<NormalizedCarResult>("car", body.resultId);
+  const context = cached?.searchContext as { nativeHandoffSearch?: Partial<NativeCarHandoffSearch>; handoffSearchBinding?: unknown } | null | undefined;
+  const binding = readStoredHandoffSearchBinding(context?.handoffSearchBinding);
+  if (native && !binding) {
+    if (!nativeSession?.nativePlatform || !operationalRequestId || body.correlationProof !== undefined) {
+      return NextResponse.json({ error: "Verified native search reference required." }, { status: 403 });
+    }
     const provenance = context?.nativeHandoffSearch;
     if (!provenance || provenance.requestId !== operationalRequestId || provenance.sessionId !== nativeSession?.id
       || provenance.environment !== nativeSession?.environment) {
       return NextResponse.json({ error: "Car search provenance unavailable." }, { status: 409 });
     }
   }
-  const car = native ? cached?.result : await getProviderResult<NormalizedCarResult>("car", body.resultId);
+  const car = cached?.result ?? (browser ? await getProviderResult<NormalizedCarResult>("car", body.resultId) : null);
   if (!car || car.id !== body.resultId || !Array.isArray(car.offers)) {
     return NextResponse.json({ error: "Car offer no longer available." }, { status: 410 });
   }
@@ -80,7 +83,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unsafe provider link." }, { status: 409 });
   }
 
-  await recordProviderHandoffActivity(request, {
+  const recorded = await recordProviderHandoffActivity(request, {
     type: "car",
     provider: offer.bookingProviderName || offer.rentalCompanyName || car.rentalCompanyName || "Unknown provider",
     route: car.pickupLocation,
@@ -89,10 +92,12 @@ export async function POST(request: Request) {
     destinationUrl: destination.href,
     sourcePage: native ? "/car-results" : typeof body.sourcePage === "string" ? body.sourcePage : undefined,
     resultId: car.id,
-    ...(!native || handoffTrackingId(body.requestId) === operationalRequestId ? { requestId: handoffTrackingId(body.requestId) } : {}),
+    ...(!native || binding || handoffTrackingId(body.requestId) === operationalRequestId ? { requestId: handoffTrackingId(body.requestId) } : {}),
     ...(operationalRequestId ? { operationalRequestId } : {}),
     ...(handoffTrackingId(body.handoffId) ? { handoffId: handoffTrackingId(body.handoffId) } : {}),
-  });
+  }, undefined, { binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId],
+    requestedAt, requireVerified: native && Boolean(binding), legacyExact: native && !binding });
+  if (recorded === false) return NextResponse.json({ error: "Car search provenance unavailable." }, { status: 409 });
   if (native) return NextResponse.json({ accepted: true }, { headers: { "Cache-Control": "no-store" } });
   return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 }

@@ -1,7 +1,7 @@
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import { recordedSearchNetwork } from "@/lib/searchNetworkObservation";
 import { applicationMetadata } from "@/lib/application-source";
-import { handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffEvidenceRow } from "./adminHandoffEvidence";
+import { handoffCorrelationReason, handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffCorrelationEvidence, type HandoffEvidenceRow } from "./adminHandoffEvidence";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { eligibleLinkedVisitorWhere } from "@/lib/adminIdentityJourney";
 import { recordedOperationalWebPlatform } from "@/lib/adminDevicePlatform";
@@ -630,11 +630,14 @@ function searchActivityDetailDto(search: AdminSearchActivityRead & SearchDetailF
   };
 }
 
-function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSearchId: string | null, activityInCurrentEnvironment = false): AdminHandoffRead {
+function handoffDto(row: HandoffRow, environment: PublicEnvironment, evidence: HandoffCorrelationEvidence | undefined, activityInCurrentEnvironment = false): AdminHandoffRead {
   const webPlatform = recordedOperationalWebPlatform(row.metadata);
+  const searchHistoryId = evidence?.searchHistoryId;
+  const recorded = recordedIdentity(row, row.metadata, activityInCurrentEnvironment);
+  if (evidence?.verifiedGuest && recorded.kind === "unattributed" && !row.visitorId) recorded.kind = "guest";
   return {
     id: row.id,
-    identity: recordedIdentity(row, row.metadata, activityInCurrentEnvironment),
+    identity: recorded,
     ...applicationMetadata(jsonRecord(row.metadata)),
     ...(webPlatform ? { webPlatform } : {}),
     product: row.type,
@@ -645,7 +648,9 @@ function handoffDto(row: HandoffRow, environment: PublicEnvironment, verifiedSea
     sourcePage: providerHandoffSourcePage(row.type, row.sourcePage) ?? null,
     destinationDomain: safeDomain(row.destinationUrl),
     environment,
-    searchCorrelation: { kind: verifiedSearchId ? "exact" : "unavailable", searchHistoryId: verifiedSearchId },
+    searchCorrelation: searchHistoryId
+      ? { kind: "exact", searchHistoryId }
+      : { kind: "unavailable", searchHistoryId: null, reason: handoffCorrelationReason(row.metadata, evidence?.conflictingEvidence ?? false, row.createdAt) },
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -893,7 +898,7 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             scope,
             items: page.page.flatMap(candidate => {
               const row = recordsById.get(candidate.id);
-              return row ? [handoffDto(row, scope.environment, candidate.searchHistoryId, scope.environment === dependencies.environment())] : [];
+              return row ? [handoffDto(row, scope.environment, candidate, scope.environment === dependencies.environment())] : [];
             }),
             nextCursor: page.next,
           } };
@@ -907,8 +912,8 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           if (env.status !== "ok") return env;
           const row = await db.redirectLog.findFirst({ where: { id: parsedId.data, metadata: { path: ["environment"], equals: env.data } }, select: handoffSelect });
           if (!row) return { status: "not_found" };
-          const matches = await db.$queryRaw<Array<{ searchHistoryId: string | null }>>(handoffEvidenceDetailSql(row.id, env.data));
-          return { status: "ok", data: handoffDto(row, env.data, matches[0]?.searchHistoryId ?? null, env.data === dependencies.environment()) };
+          const matches = await db.$queryRaw<HandoffCorrelationEvidence[]>(handoffEvidenceDetailSql(row.id, env.data));
+          return { status: "ok", data: handoffDto(row, env.data, matches[0], env.data === dependencies.environment()) };
         });
       },
     },

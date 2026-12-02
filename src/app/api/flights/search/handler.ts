@@ -5,7 +5,7 @@ import { withBotSearch } from "@/lib/botSecurity";
 import { searchNetworkObservation } from "@/lib/searchNetworkObservation";
 import {withProductionSandboxRequest,captureFinalSearchHistory,productionSandboxInventory} from "@/lib/productionSandboxPolicy";
 import { after, NextResponse } from "next/server";
-import { attachOperationalSearchSession, prepareOperationalSearchSession, operationalSessionMetadata } from "@/lib/operationalSearchSession";
+import { attachOperationalSearchSession, prepareOperationalSearchSession, operationalSessionMetadata, operationalSearchTransport } from "@/lib/operationalSearchSession";
 import { searchCrawlerMetadata } from "@/lib/searchCrawlerGate";
 import { getClientIp, checkRateLimit } from "@/lib/rate-limit";
 import { toPublicFlight } from "@/lib/searchCache";
@@ -19,6 +19,7 @@ import { resolveRequestActivityIdentity } from "@/services/requestActivityIdenti
 import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { logNativeFlightProviderDiagnostics } from "./providerDiagnostics";
 import { resolveSearchRequestId } from "@/lib/search-journey";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 
 export async function handleFlightSearch(request: Request, purpose: "customer" | "nearby-fare") {
  return withBotSearch(request, async bot => {
@@ -52,7 +53,6 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
   }
 
   const operationalSession = nearby || crawler ? null : prepareOperationalSearchSession(request);
-  const operationalQuery = (query: Record<string, unknown>) => ({ ...query, ...searchNetworkObservation(request), ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}) });
   const mobilePlatformHeader = request.headers.get("x-mobile-platform")?.trim().toLowerCase();
   const mobilePlatform = mobilePlatformHeader === "android" || mobilePlatformHeader === "ios"
     ? mobilePlatformHeader
@@ -62,9 +62,19 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
 
   const botDenial = await bot?.reserve();
   if (botDenial) return botDenial;
+  let identityPromise: ReturnType<typeof resolveRequestActivityIdentity> | undefined;
+  const activityIdentity = () => identityPromise ??= crawler
+    ? Promise.resolve({ userId: null, visitorId: null, applicationSource: "BOT" as const })
+    : resolveRequestActivityIdentity(request, undefined, operationalSession);
+  const handoffSearchBinding = operationalSession && operationalSearchTransport(request) ? createHandoffSearchBinding({ requestId,
+    originProduct: "flight", identity: await activityIdentity(), session: operationalSession, request }) : undefined;
+  const operationalQuery = { ...parsed.data, ...searchNetworkObservation(request),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+    ...handoffSearchHistoryMetadata(handoffSearchBinding) };
   const aggregate = await withSearchDiagnosticContext("flight", requestId, () => searchFlights(parsed.data, {
     signal: request.signal,
     requestId,
+    ...(handoffSearchBinding ? { handoffSearchBinding } : {}),
     fareOnly: nearby,
     onProviderStart: () => { providerStartedAt = performance.now(); },
     kayak: { trackId: operationalSession?.reference.id, clientIp: kayakClientIp, userAgent, signal: request.signal },
@@ -108,9 +118,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
 
   after(async () => {
     try {
-      const { userId, visitorId, ...application } = crawler
-      ? { userId: null, visitorId: null, applicationSource: "BOT" as const }
-      : await resolveRequestActivityIdentity(request, undefined, operationalSession);
+      const { userId, visitorId, ...application } = await activityIdentity();
       const providerLogs = aggregate.providerStatuses.map((provider) =>
         logProviderCall({
           provider: provider.provider,
@@ -135,7 +143,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
           ...application, userId, visitorId, requestId, type: "FLIGHT",
           origin: parsed.data.origin,
           destination: parsed.data.destination,
-          query: { ...operationalQuery(parsed.data), ...searchCrawlerMetadata(crawler) },
+          query: { ...operationalQuery, ...searchCrawlerMetadata(crawler) },
           resultCount,
           latencyMs: aggregate.latencyMs,
           status,
@@ -185,6 +193,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
   trace("projection", { count: publicResults.length, durationMs: performance.now() - projectionStarted });
   const responseBody = {
     ...classifyFlights(publicResults, parsed.data, aggregate.warnings, requestId),
+    ...(publicResults.length ? handoffSearchProof(handoffSearchBinding) : {}),
     resultsCacheValidForMs: aggregate.resultsCacheValidForMs,
     resultsCacheValidUntil: aggregate.resultsCacheValidUntil,
     latencyMs: aggregate.latencyMs,
@@ -211,6 +220,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
       "Content-Type": "application/json; charset=utf-8",
       "Content-Length": String(responseBytes),
       "Server-Timing": serverTiming,
+      "Cache-Control": "private, no-store",
     },
   }), operationalSession);
  });

@@ -74,6 +74,7 @@ test("Open on a mounted filtered second page links to the authorized dedicated d
         createdAt:"2026-11-30T20:00:00.000Z",product:"HOTEL",provider:"KAYAK sandbox",
         route:"10 Canal Park, Cambridge",price:"302",currency:"USD",sourcePage:"/hotel_details",
         destinationDomain:"provider.example",environment:"staging",
+        searchCorrelation:{kind:"unavailable",searchHistoryId:null,reason:cursor?"identity_mismatch":"missing_search_reference"},
         identity:{kind:"registered",userId:"qa-customer",visitorId:null,activity:{kind:"user",id:"qa-customer"}}
       }]}})};
     };
@@ -85,9 +86,11 @@ test("Open on a mounted filtered second page links to the authorized dedicated d
   `, async page => {
     const open = page.getByRole("link", { name: "Open KAYAK sandbox hotel handoff" });
     await open.waitFor();
+    await page.getByText("Missing search reference", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await page.getByText("Page 2", { exact: true }).waitFor();
     await open.waitFor();
+    await page.getByText("Identity mismatch", { exact: true }).waitFor();
     const detail = new URL((await open.getAttribute("href"))!, "http://fixture.local");
     assert.equal(detail.pathname, "/admin/redirects/qa-handoff-next");
     assert.equal(detail.searchParams.get("origin"), "unlinked-handoffs");

@@ -1,8 +1,8 @@
 // Short-lived navigation context for a requested provider handoff. Not an
 // analytics event or identity. Never write to browser storage or send anything
 // until the customer actually requests a provider handoff.
-export type OperationalHandoffProduct = "flight" | "hotel";
-export type OperationalHandoffReference = { operationalRequestId?: string };
+export type OperationalHandoffProduct = "flight" | "hotel" | "car";
+export type OperationalHandoffReference = { operationalRequestId?: string; correlationProof?: string };
 export type OperationalHandoffReader = () => OperationalHandoffReference;
 const ttlMs = 30 * 60_000;
 const maximumReferences = 64;

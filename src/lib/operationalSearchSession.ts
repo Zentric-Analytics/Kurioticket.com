@@ -91,6 +91,12 @@ function transport(request: Request): "web" | "native" | null {
   return "web";
 }
 
+export function operationalSearchTransport(request: Request): "web" | "ios" | "android" | null {
+  const kind = transport(request);
+  return kind === "web" && !request.headers.has("authorization") ? "web"
+    : kind === "native" ? nativePlatform(request) : null;
+}
+
 /** Only invoked after a real user-facing search starts; never on page load.
  * Existing installed bundles only understand v1. They retain exact v1 continuity;
  * v2 is negotiated only by clients that can read and return the new credential. */
