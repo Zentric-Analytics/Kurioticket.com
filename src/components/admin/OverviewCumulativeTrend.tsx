@@ -63,6 +63,44 @@ function smoothPath(xs: readonly number[], ys: readonly number[]) {
   }).join("");
 }
 
+type CoincidentRun<T> = { from: number; to: number; members: T[] };
+
+/** Equal counts at both ends of a bucket imply exactly the same cubic
+ * segment. Group only those segments, not unrelated series with equal final
+ * totals. Coalesce consecutive intervals so the color pattern does not reset
+ * at every bucket boundary. All indices refer to the original observations. */
+function coincidentTrendRuns<T extends { category: string; values: readonly number[] }>(
+  items: readonly T[], startIndex: number, pointCount: number,
+): CoincidentRun<T>[] {
+  const runs: CoincidentRun<T>[] = [];
+  const latest = new Map<string, CoincidentRun<T>>();
+  for (let from = 0; from < pointCount - 1; from++) {
+    const byEndpoints = new Map<string, T[]>();
+    for (const item of items) {
+      const before = item.values[startIndex + from];
+      const after = item.values[startIndex + from + 1];
+      if (after === 0) continue;
+      const key = before + ":" + after;
+      const group = byEndpoints.get(key) ?? [];
+      group.push(item);
+      byEndpoints.set(key, group);
+    }
+    for (const members of byEndpoints.values()) {
+      if (members.length < 2) continue;
+      const key = members.map(item => item.category).join(" ");
+      const previous = latest.get(key);
+      if (previous && previous.to === from) {
+        previous.to = from + 1;
+      } else {
+        const run = { from, to: from + 1, members };
+        runs.push(run);
+        latest.set(key, run);
+      }
+    }
+  }
+  return runs;
+}
+
 type TrendBreakdown = {
   total: number;
   segments: readonly TrendSegment[];
@@ -133,10 +171,21 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   // but do not overlay colored zero paths or markers on the neutral axis.
   const plotLines = lines.flatMap((item, i) => {
     if (item.value === 0) return [];
-    const ys = item.values.slice(startIndex).map(y);
-    return [{ ...item, index: i, ys, path: smoothPath(xs, ys) }];
+    const visibleValues = item.values.slice(startIndex);
+    const ys = visibleValues.map(y);
+    // A late-starting category does not paint its own long zero-only baseline.
+    // The common time axis and every zero observation remain unchanged.
+    const firstIndex = Math.max(0, visibleValues.findIndex(value => value > 0) - 1);
+    return [{ ...item, index: i, ys, path: smoothPath(xs.slice(firstIndex), ys.slice(firstIndex)) }];
   });
   const paintOrder = [...plotLines].sort((a, b) => b.value - a.value || a.index - b.index);
+  const coincidentRuns = coincidentTrendRuns(paintOrder, startIndex, times.length);
+  const endpointGroups = new Map<number, typeof plotLines>();
+  for (const item of plotLines) {
+    const group = endpointGroups.get(item.value) ?? [];
+    group.push(item);
+    endpointGroups.set(item.value, group);
+  }
   return (
     <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
       <figcaption className={fullWidth ? "sr-only" : "mb-2 text-xs font-medium text-slate-600"}>{heading}</figcaption>
@@ -164,16 +213,46 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
-                strokeDasharray={!comparison && item.index % 2 === 1 ? "5 4" : undefined}
-                strokeDashoffset={item.index * 3} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+                strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             ))}
+            {/* The last-painted member is the solid base. Each other member
+                owns a disjoint dash slot on the exact same path, including
+                three-way and larger overlaps. Normalize the dash cycle to
+                the actual run so even a short partial bucket gets a cycle. */}
+            {coincidentRuns.flatMap(({ from, to, members }) => {
+              const categories = members.map(item => item.category).join(" ");
+              const repetitions = Math.max(1, Math.round((xs[to] - xs[from]) / 80));
+              const slot = 100 / (repetitions * members.length);
+              return members.slice(0, -1).map((item, index) => (
+                <path key={categories + ":" + from + ":" + item.category}
+                  data-trend-overlap={categories} data-trend-overlap-category={item.category}
+                  data-trend-overlap-from={startIndex + from} data-trend-overlap-to={startIndex + to}
+                  d={smoothPath(xs.slice(from, to + 1), item.ys.slice(from, to + 1))}
+                  pathLength={100} fill="none" stroke={item.color} strokeWidth={2}
+                  strokeDasharray={slot + " " + slot * (members.length - 1)} strokeDashoffset={-slot * index}
+                  strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
+              ));
+            })}
           </svg>
-          {/* Keep only the final marker for each active series; every actual
-              sample remains available in the unchanged hover regions. */}
-          {plotLines.map(item => (
-            <span key={item.category} data-trend-marker={item.category} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white"
-              style={{ left: "100%", top: item.ys[item.ys.length - 1], borderColor: item.color }} />
-          ))}
+          {/* One marker at each exact final value. Coincident endpoints share
+              a segmented ring instead of painting one marker over another. */}
+          {Array.from(endpointGroups.values()).map(group => {
+            const item = group[0];
+            const categories = group.map(member => member.category).join(" ");
+            const top = item.ys[item.ys.length - 1];
+            if (group.length === 1) return (
+              <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white"
+                style={{ left: "100%", top, borderColor: item.color }} />
+            );
+            const stops = group.map((member, index) => member.color + " " + 360 * index / group.length + "deg " + 360 * (index + 1) / group.length + "deg");
+            return (
+              <span key={categories} data-trend-marker={categories} data-trend-shared-endpoint="true"
+                className="pointer-events-none absolute flex size-[7px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
+                style={{ left: "100%", top, background: "conic-gradient(" + stops.join(", ") + ")" }}>
+                <span className="size-[3px] rounded-full bg-white" />
+              </span>
+            );
+          })}
           {times.map((time, i) => {
             const left = i === 0 ? 0 : (xs[i - 1] + xs[i]) / 2;
             const right = i === times.length - 1 ? plotWidth : (xs[i] + xs[i + 1]) / 2;

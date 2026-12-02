@@ -99,6 +99,9 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, />Search Activity</);
     assert.match(overview, /aria-label="By Platform"/);
     assert.match(overview, /aria-label="By Performance"/);
+    assert.match(overview, /data-legend-group="By Platform"[^>]*><span[^>]*>By Platform<\/span>/);
+    assert.match(overview, /data-legend-group="By Performance"[^>]*><span[^>]*>By Performance<\/span>/);
+    assert.match(overview, /data-legend-group="Provider Handoffs by product"[^>]*><dl/);
     assert.match(overview, />Provider Handoffs</);
     assert.match(overview, /grid min-w-0 grid-cols-1 gap-y-2/);
     assert.doesNotMatch(overview, /lg:grid-cols-\[minmax\(0,8fr\)_minmax\(0,17fr\)\]/);
@@ -110,7 +113,9 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(overview, /<figcaption[^>]*>Accumulated/);
     assert.equal((overview.match(/data-testid="overview-cumulative-trend"/g) ?? []).length, 2);
     assert.equal((overview.match(/data-trend-category=/g) ?? []).length, 11);
-    assert.equal((overview.match(/data-trend-marker=/g) ?? []).length, 11);
+    assert.equal((overview.match(/data-trend-marker=/g) ?? []).length, 8);
+    assert.match(overview, /data-trend-marker="WEB IOS ANDROID BOT" data-trend-shared-endpoint="true"/);
+    assert.equal((overview.match(/data-trend-overlap="WEB IOS ANDROID BOT"/g) ?? []).length, 3);
     for (const density of ["compact", "small", "medium", "wide"]) {
       assert.equal((overview.match(new RegExp('data-trend-axis-density="' + density + '"', "g")) ?? []).length, 2);
     }
@@ -132,7 +137,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.equal((overview.match(/class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0\.5"/g) ?? []).length, 3);
     assert.equal((overview.match(/<hr\b/g) ?? []).length, 1);
     assert.equal((overview.match(/(?:border-[ltrb]|divide-[xy])(?:-|\s|")/g) ?? []).length, 1);
-    assert.match(overview, /<hr class="-mx-1\.5 border-0 border-t border-\[#CBD5E1\] sm:-mx-2"\/>/);
+    assert.match(overview, /<hr class="-mx-2 border-0 border-t border-\[#CBD5E1\] sm:-mx-3"\/>/);
     assert.equal((overview.match(/data-testid="overview-(?:search|handoff)-footer"/g) ?? []).length, 2);
     assert.ok(overview.indexOf('aria-label="Accumulated search activity:') < overview.indexOf('data-testid="overview-search-footer"'));
     assert.ok(overview.indexOf('data-testid="overview-search-footer"') < overview.indexOf('aria-label="By Platform"'));
@@ -141,7 +146,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.ok(overview.indexOf("<hr ") < overview.indexOf(">Provider Handoffs</h3>"));
     assert.match(overview, /aria-label="View search activity trend"/);
     assert.match(overview, /aria-label="View handoff trend"/);
-    assert.match(overview, /Total searches: <strong[^>]*>55<\/strong>/);
+    assert.match(overview, /Total searches: <strong class="text-base font-semibold leading-none tabular-nums text-slate-950">55<\/strong>/);
     assert.match(overview, /Recorded: <strong[^>]*>9<\/strong>/);
     assert.equal((overview.match(/View details/g) || []).length, 2);
     assert.match(overview, /aria-label="View Provider Handoffs details"/);
