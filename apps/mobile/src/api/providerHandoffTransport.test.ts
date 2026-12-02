@@ -277,6 +277,21 @@ test("native concurrent same-route searches keep separate proofs through renewed
   assert.equal(h.calls[4].body.correlationProof, undefined, "a flight proof never accompanies a hotel click");
 });
 
+test("a native handoff with missing exact evidence never borrows another search's live replacement session", async () => {
+  const h = fixture("ios", { registered: false, analytics: false });
+  h.queueSearchReply({ sessionRemainingMs: 10_000 });
+  await h.api.searchFlights({});
+  h.advanceTime(11_000);
+  h.queueSearchReply({ id: otherSearchId, sessionId: otherSearchId, sessionRemainingMs: 600_000, proof: otherResultProof });
+  await h.api.searchCars({});
+  await h.api.flightRedirect("earlier-flight", { operationalRequestId: searchId });
+  assert.equal(h.calls[2].body.operationalRequestId, undefined);
+  assert.equal(h.calls[2].body.correlationProof, undefined);
+  assert.equal(h.calls[2].headers["X-Kt-Search-Session"], undefined);
+  await h.api.recordCarHandoff("car-result", "seller-offer", { operationalRequestId: otherSearchId });
+  assert.match(h.calls[3].headers["X-Kt-Search-Session"], new RegExp(otherSearchId));
+});
+
 test("Android progressive hotel continuation keeps its original proof across renewal and optional consent changes", async () => {
   const h = fixture("android", { registered: false, analytics: true });
   h.queueSearchReply({ sessionRemainingMs: 10_000, proof: resultProof });

@@ -490,7 +490,7 @@ function captureOperationalHandoffReference(product: OperationalProduct, request
     // The server may recover from its own exact offer binding for the current
     // registered owner. This ID selects the candidate and proves no ownership.
     if (registered) return { operationalRequestId: idFromSearch, searchCredential: null };
-    return {};
+    return { searchCredential: null };
   };
 }
 
