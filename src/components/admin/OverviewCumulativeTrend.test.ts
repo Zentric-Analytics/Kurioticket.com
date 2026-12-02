@@ -69,7 +69,7 @@ test("shared axis gutter follows the widest formatted tick across all three inde
   assert.equal(overviewTrendAxisWidth([[{ value: Number.NaN }], [{ value: -1 }], []]), 2);
 });
 
-test("a valid all-zero trend retains its time axis and exact accessible zero counts without colored lines or markers", () => {
+test("a valid all-zero trend shows a clear empty state and keeps exact accessible zero counts", () => {
   const zero = buildOverviewSearchTrends("staging", window, []);
   const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
     total: 0, segments: segments.map(item => ({ ...item, value: 0 })), trends: zero, series: zero.platforms,
@@ -77,7 +77,8 @@ test("a valid all-zero trend retains its time axis and exact accessible zero cou
   }));
   assert.match(html, /data-testid="overview-cumulative-trend"/);
   assert.match(html, /<figcaption[^>]*>Platform trend<\/figcaption>/);
-  assert.match(html, /<line[^>]*stroke="#E2E8F0"/);
+  assert.match(html, /No recorded activity/);
+  assert.doesNotMatch(html, /<svg|data-trend-start=/);
   assert.match(html, /aria-label="Accumulated searches by platform: Website 0, iOS 0, Android 0, Bots 0; total 0"/);
   for (const name of ["Website", "iOS", "Android", "Bots"]) assert.ok(html.includes(name + ": 0"));
   assert.match(html, /<td>0<\/td><td>0<\/td><td>0<\/td><td>0<\/td><\/tr><\/tbody><\/table>/);
@@ -129,7 +130,7 @@ test("time labels adapt to plot width, preserving exact first and partial final 
   assert.ok(ticks.length <= 6);
 });
 
-test("the shared graph renders more actual time labels at wide sizes without extra point markers", () => {
+test("the shared graph trims only the initial idle buckets and preserves the full accessible table", () => {
   const partialWindow = overviewTrendWindow(new Date("2026-12-01T08:00:00Z"), new Date("2026-12-01T16:45:00Z"), "America/Los_Angeles");
   const partialTrends = buildOverviewSearchTrends("staging", partialWindow, [
     { bucket: 8, kind: "searches", source: "WEB", status: "SUCCESS", count: 11 },
@@ -145,13 +146,51 @@ test("the shared graph renders more actual time labels at wide sizes without ext
   }));
   const wide = html.match(/data-trend-axis-density="wide"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
   const medium = html.match(/data-trend-axis-density="medium"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
-  assert.equal((wide.match(/data-trend-time-index=/g) ?? []).length, 6);
-  for (const label of ["12 AM", "2 AM", "4 AM", "6 AM", "8 AM", "8:45 AM"]) assert.ok(wide.includes(">" + label + "</span>"), label);
-  assert.equal((medium.match(/data-trend-time-index=/g) ?? []).length, 5);
+  assert.equal((wide.match(/data-trend-time-index=/g) ?? []).length, 2);
+  for (const label of ["8 AM", "8:45 AM"]) assert.ok(wide.includes(">" + label + "</span>"), label);
+  assert.doesNotMatch(wide, />12 AM<\/span>/);
+  assert.equal((medium.match(/data-trend-time-index=/g) ?? []).length, 2);
   assert.match(medium, />8:45 AM<\/span>/);
+  assert.match(html, /data-trend-start="2026-12-01T16:00:00.000Z"/);
+  assert.match(html, /data-trend-end="2026-12-01T16:45:00.000Z"/);
+  assert.match(html, /No recorded activity before/);
+  const fullTable = html.match(/data-testid="overview-trend-accessible-data">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  assert.equal((fullTable.match(/<tr>/g) ?? []).length, partialTrends.times.length + 1);
   assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 2);
-  assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, partialTrends.times.length);
+  assert.equal((html.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 2);
   assert.match(html, /<linearGradient/);
   assert.match(html, /viewBox="0 0 1000 208"/);
   assert.doesNotMatch(html, /Trend unavailable/);
+});
+
+test("full-width handoff and search graphs preserve initial zero boundary, internal gaps and final partial time", () => {
+  const selected = overviewTrendWindow(new Date("2026-12-01T08:00:00Z"), new Date("2026-12-01T13:30:00Z"), "America/Los_Angeles");
+  const data = buildOverviewSearchTrends("staging", selected, [
+    { bucket: 2, kind: "searches", source: "WEB", status: "SUCCESS", count: 2 },
+    { bucket: 4, kind: "searches", source: "WEB", status: "SUCCESS", count: 1 },
+    { bucket: 1, kind: "handoffs", source: "HOTEL", status: null, count: 1 },
+  ]);
+  const search = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
+    total: 3, segments: segments.map(item => ({ ...item, value: item.category === "WEB" ? 3 : 0 })),
+    trends: data, series: data.platforms, label: "Accumulated search activity", fullWidth: true,
+    comparison: { total: 3, segments: [{ category: "SUCCESS", label: "Successful", color: "#0891B2", value: 3 },
+      { category: "FAILED", label: "Failed", color: "#DC2626", value: 0 },
+      { category: "PARTIAL", label: "Partial", color: "#EAB308", value: 0 }], series: data.performance },
+  }));
+  assert.match(search, /viewBox="0 0 1000 96"/);
+  assert.match(search, /data-trend-start="2026-12-01T10:00:00.000Z"/);
+  assert.match(search, /data-trend-end="2026-12-01T13:30:00.000Z"/);
+  assert.equal((search.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 5);
+  assert.match(search, /title="[^"]*Website: 2/);
+  const handoffs = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
+    total: 1, segments: [{ category: "FLIGHT", label: "Flights", value: 0, color: "#2563EB" },
+      { category: "HOTEL", label: "Hotels", value: 1, color: "#8B5CF6" },
+      { category: "CAR", label: "Cars", value: 0, color: "#0891B2" }],
+    trends: data, series: data.handoffs, label: "Accumulated handoffs by product", fullWidth: true,
+  }));
+  assert.match(handoffs, /viewBox="0 0 1000 48"/);
+  assert.match(handoffs, /data-trend-start="2026-12-01T09:00:00.000Z"/);
+  assert.match(handoffs, /data-trend-end="2026-12-01T13:30:00.000Z"/);
+  assert.equal((handoffs.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 6);
+  assert.match(handoffs, /title="[^"]*Hotels: 1/);
 });
