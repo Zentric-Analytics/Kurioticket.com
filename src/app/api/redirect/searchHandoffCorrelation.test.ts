@@ -167,7 +167,9 @@ for (const installedBuild of [true, false]) {
     assert.equal(metadata.operationalRequestId, requestId);
     assert.equal(metadata.requestId, undefined);
     assert.equal(metadata.operationalSessionId, undefined);
-    assert.deepEqual(metadata.verifiedSearchResult, { version: 1, bindingId: binding.bindingId, owner: "registered" });
+    assert.deepEqual(metadata.verifiedSearchResult, {
+      version: 1, bindingId: binding.bindingId, owner: "registered", acceptedAtMs: handoffAt,
+    });
     assert.equal(metadata.correlationReason, installedBuild ? undefined : "search_persistence_pending");
     assert.doesNotMatch(JSON.stringify(redirects[0]), new RegExp(correlationProof));
     assert.equal(deferredReceipt[0]?.correlation, "linked");

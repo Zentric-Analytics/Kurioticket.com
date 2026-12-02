@@ -59,7 +59,12 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
     "@/lib/rate-limit": { getClientIp: () => "192.0.2.1", checkRateLimit: (key: string, limit: number, period: number) => { rates.push([key, limit, period]); return { allowed: !options.rateLimited }; } },
     "@/lib/searchCache": { toPublicFlight: (value: unknown) => value, toPublicHotel: (value: unknown) => value },
     "@/lib/validation": { flightSearchSchema: schema, hotelSearchSchema: schema },
-    "@/lib/travel/searchContract": { classifyFlights: (results: unknown[]) => ({ results }), classifyHotels: (results: Array<{provider?:string}>) => ({ results: results.filter(result => result.provider !== "Kurioticket catalogue") }) },
+    "@/lib/travel/searchContract": {
+      classifyFlights: (results: unknown[], _criteria: unknown, _warnings: unknown, canonicalRequestId: string) =>
+        ({ results, requestId: canonicalRequestId }),
+      classifyHotels: (results: Array<{provider?:string}>) =>
+        ({ results: results.filter(result => result.provider !== "Kurioticket catalogue") }),
+    },
     "@/services/operationalActivityService": {
       logSearchHistory: async (input: History) => { if (options.loggingFails) throw new Error("storage unavailable"); histories.push(structuredClone(input)); },
       logProviderCall: async (input: typeof providerCalls[number]) => { providerCalls.push(structuredClone(input)); },
