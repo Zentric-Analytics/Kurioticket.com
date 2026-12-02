@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync } from "node:fs";
 
-import { adminNavigation, getActiveAdminHeaderEntry, getAdminNavForRole, getAdminHeaderGroups, getAdminWorkspaceSections, isAdminWorkspaceSectionActive, isAdminNavItemActive } from "@/lib/adminNavigation";
+import { adminNavigation, getActiveAdminHeaderEntry, getAdminNavForRole, getAdminSearchPagesForRole, getAdminHeaderGroups, getAdminWorkspaceSections, isAdminWorkspaceSectionActive, isAdminNavItemActive } from "@/lib/adminNavigation";
 
 const globalLabels = [
   "Overview", "Users", "Search Activity", "Trips", "Support",
@@ -36,6 +36,7 @@ test("admin navigation preserves role restrictions for header and search destina
   for (const role of ["SUPPORT", "USER"] as const) {
     assert.deepEqual(getAdminNavForRole(role, true), []);
     assert.deepEqual(getAdminHeaderGroups(role, true), []);
+    assert.deepEqual(getAdminSearchPagesForRole(role, true), []);
   }
 });
 
@@ -281,7 +282,11 @@ test("header and sidebar resolve the same workspace on direct and nested routes"
     ["/admin/hotels?range=7d", "/admin/provider-management", "/admin/hotels"],
     ["/admin/cars?range=7d", "/admin/provider-management", "/admin/cars"],
     ["/admin/redirects?range=7d", "/admin/searches/activity", "/admin/redirects"],
+    ["/admin/redirects?correlation=unavailable", "/admin/searches/activity", "/admin/redirects"],
+    ["/admin/redirects?view=unlinked", "/admin/searches/activity", "/admin/redirects"],
     ["/admin/redirects/handoff?environment=staging", "/admin/searches/activity", "/admin/redirects"],
+    ["/admin/redirects/handoff?origin=unlinked-handoffs", "/admin/searches/activity", "/admin/redirects"],
+    ["/admin/redirects/handoff?origin=providers-attribution", "/admin/searches/activity", "/admin/redirects"],
     ["/admin/content/homepage", "/admin/content", "/admin/content"],
     ["/admin/content/homepage/destinations/item", "/admin/content", "/admin/content/homepage/destinations"],
     ["/admin/homepage-fares", "/admin/content", "/admin/homepage-fares"],
@@ -363,19 +368,8 @@ test("individual histories retain the originating Users workspace section", () =
 });
 
 
-test("Unlinked Handoffs is a nested ADMIN-only destination within Search Activity", () => {
-  const target = "/admin/redirects?view=unlinked";
-  const sections = getAdminWorkspaceSections("/admin/redirects", "ADMIN", new URLSearchParams("view=unlinked"))!;
-  assert.deepEqual(sections.links.map(link => link.label), ["Search Records", "Provider Handoffs", "Referral Attribution"]);
-  assert.deepEqual(sections.links.find(link => link.href === "/admin/redirects")?.children?.map(child => child.href), [target]);
-  assert.equal(getAdminNavForRole("ADMIN").find(link => link.href === target)?.parentHref, "/admin/redirects");
-  assert.equal(getAdminWorkspaceSections("/admin/redirects", "SUPPORT", new URLSearchParams("view=unlinked")), null);
-  for (const [path, query] of [["/admin/redirects", "view=unlinked"], ["/admin/redirects/example123", "origin=unlinked-handoffs"], ["/admin/redirects/example123", "origin=providers-attribution"]]) {
-    const params = new URLSearchParams(query);
-    assert.equal(isAdminWorkspaceSectionActive(path, target, params), true);
-    assert.equal(isAdminWorkspaceSectionActive(path, "/admin/redirects", params), false);
-    assert.equal(getActiveAdminHeaderEntry(getAdminHeaderGroups("ADMIN"), path, params)?.item.href, "/admin/searches/activity");
-  }
-  assert.equal(isAdminWorkspaceSectionActive("/admin/redirects", target, new URLSearchParams("view=unlinked&view=other")), false);
-  assert.equal(isAdminWorkspaceSectionActive("/admin/redirects", "/admin/redirects", new URLSearchParams("correlation=unavailable")), true);
+test("Unlinked Handoffs is available to ADMIN as a filtered search shortcut", () => {
+  const label = "Unlinked Handoffs";
+  assert.equal(getAdminNavForRole("ADMIN").some(link => link.label === label), false);
+  assert.equal(getAdminSearchPagesForRole("ADMIN").find(link => link.label === label)?.href, "/admin/redirects?correlation=unavailable");
 });

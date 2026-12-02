@@ -51,7 +51,6 @@ export const adminNavigation: AdminNavDefinition[] = [
   { href: "/admin/providers", parentHref: "/admin/provider-management", label: "Provider Health", icon: Activity, roles: ["ADMIN"], section: "readiness", description: "Monitor configuration and health across providers." },
   { href: "/admin/searches/activity", label: "Search Activity", icon: Search, roles: ["ADMIN"], section: "operations", description: "Review platform-wide search records, outcomes, and diagnostics." },
   { href: "/admin/redirects", parentHref: "/admin/searches/activity", label: "Provider Handoffs", icon: ClipboardList, roles: ["ADMIN"], section: "operations", description: "Investigate verified outbound provider handoffs." },
-  { href: "/admin/redirects?view=unlinked", parentHref: "/admin/redirects", label: "Unlinked Handoffs", icon: ClipboardList, roles: ["ADMIN"], section: "operations", description: "Review handoffs without a verified search correlation." },
   { href: "/admin/providers?view=attribution", parentHref: "/admin/searches/activity", label: "Referral Attribution", icon: Activity, roles: ["ADMIN"], section: "operations", description: "Review provider referral-attribution reporting." },
   { href: "/admin/confirmed-trips", label: "Trips", icon: ClipboardList, roles: ["ADMIN"], section: "operations", description: "Monitor provider-confirmed trips and their flight-status readiness." },
   { href: "/admin/confirmed-trips/monitoring", parentHref: "/admin/confirmed-trips", label: "Trip Monitoring", icon: Activity, roles: ["ADMIN"], section: "operations", description: "Monitor trusted trip confirmations, provider deliveries and flight-status snapshots." },
@@ -84,6 +83,17 @@ const previewTesterNavigation: AdminNavDefinition = { href: "/admin/preview-test
 
 export function getAdminNavForRole(role: AdminRole, includePreviewTesters = false) {
   return [...adminNavigation, ...(includePreviewTesters ? [previewTesterNavigation] : [])].filter((item) => item.roles.includes(role));
+}
+
+export function getAdminSearchPagesForRole(role: AdminRole, includePreviewTesters = false): Array<Pick<AdminNavDefinition, "href" | "label" | "description" | "icon">> {
+  const pages = getAdminNavForRole(role, includePreviewTesters);
+  if (role !== "ADMIN") return pages;
+  return [...pages, {
+    href: "/admin/redirects?correlation=unavailable",
+    label: "Unlinked Handoffs",
+    description: "Review handoffs without a verified search correlation.",
+    icon: ClipboardList,
+  }];
 }
 
 export type AdminHeaderGroup = {
@@ -160,12 +170,6 @@ export function isAdminWorkspaceSectionActive(
   const providerHref = providerViewHref(pathname, searchParams);
   if (providerHref) return href === providerHref;
   const destination = href;
-  const unlinkedHandoff = pathname === "/admin/redirects"
-    ? searchParams?.getAll("view").length === 1 && searchParams.get("view") === "unlinked"
-    : /^\/admin\/redirects\/[^/]+$/.test(pathname) && searchParams?.getAll("origin").length === 1
-      && ["unlinked-handoffs", "providers-attribution", "referral-attribution"].includes(searchParams.get("origin") ?? "");
-  if (destination === "/admin/redirects?view=unlinked") return Boolean(unlinkedHandoff);
-  if (destination === "/admin/redirects" && unlinkedHandoff) return false;
   if (destination === "/admin/searches/activity") return isAdminNavItemActive("/admin/searches", pathname);
   // The same history route is reachable from both global directories and Activity.
   // A validated same-identity Activity return keeps the Users Directory selected.
@@ -193,7 +197,7 @@ export function isAdminWorkspaceSectionActive(
 
 export type AdminWorkspaceSections = {
   label: string;
-  links: Array<Pick<AdminNavDefinition, "href" | "label" | "icon"> & { children?: Array<Pick<AdminNavDefinition, "href" | "label" | "icon">> }>;
+  links: Array<Pick<AdminNavDefinition, "href" | "label" | "icon">>;
 };
 
 export function getAdminWorkspaceSections(pathname: string, role: AdminRole, searchParams?: AdminViewParams): AdminWorkspaceSections | null {
@@ -207,10 +211,7 @@ export function getAdminWorkspaceSections(pathname: string, role: AdminRole, sea
     label: workspace.label ?? item.label,
     links: [
       { href: item.href, label: workspace.landingLabel, icon: item.icon },
-      ...children.map(({ href, label, icon }) => ({ href, label, icon,
-        children: getAdminNavForRole(role).filter(child => child.parentHref === href)
-          .map(({ href, label, icon }) => ({ href, label, icon })),
-      })),
+      ...children.map(({ href, label, icon }) => ({ href, label, icon })),
     ],
   };
 }

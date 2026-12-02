@@ -21,7 +21,7 @@ test("global admin search reuses safe operational admin APIs", () => {
   ]) {
     assert.equal(source.includes(endpoint), true, endpoint);
   }
-  assert.match(source, /getAdminNavForRole/);
+  assert.match(source, /getAdminSearchPagesForRole/);
   assert.match(source, /Search users and guests for/);
   assert.doesNotMatch(source, /raw query/i);
 });

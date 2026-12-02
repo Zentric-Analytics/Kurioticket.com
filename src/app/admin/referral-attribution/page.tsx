@@ -1,13 +1,11 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
-import { ReferralUnlinkedHandoffs } from "@/components/admin/ReferralUnlinkedHandoffs";
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { ReferralWindowFilter } from "@/components/admin/ReferralWindowFilter";
 import { SearchWorkspaceBackLink } from "@/components/admin/SearchWorkspaceBackLink";
-import { referralHandoffRecordsState, referralReportingAsOf, referralUnlinkedHandoffsHref, referralUnlinkedRecordsParams } from "@/lib/adminReferralHandoffNavigation";
+import { referralReportingAsOf, unlinkedHandoffsHref } from "@/lib/adminReferralHandoffNavigation";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { requireAdminApiSession } from "@/lib/admin";
-import { parseAdminHandoffQuery } from "@/services/adminOperationalReadContract";
 import {
   currentReferralAttributionEnvironment,
   getReferralAttributionSummary,
@@ -21,8 +19,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 async function AdminReferralAttributionPage({
   searchParams,
   embedded = false,
-  unlinked = false,
-}: { embedded?: boolean; unlinked?: boolean; searchParams: SearchParams }) {
+}: { embedded?: boolean; searchParams: SearchParams }) {
   const auth = await requireAdminApiSession();
   if (auth.response) {
     return <section className="min-w-0 bg-white py-4">
@@ -47,30 +44,7 @@ async function AdminReferralAttributionPage({
   const environment = currentReferralAttributionEnvironment();
   const asOf = referralReportingAsOf(raw, new Date());
   const summary = await getReferralAttributionSummary(days, environment, period, timeZone, asOf);
-  const records = referralHandoffRecordsState(raw);
-  const recordsQuery = referralUnlinkedRecordsParams({
-    ...summary.window, environment,
-    provider: records.provider || undefined, product: records.product || undefined, cursor: records.cursor,
-  });
-  const validCursor = records.cursor && asOf && parseAdminHandoffQuery(recordsQuery, environment).status === "ok";
-  const initial = validCursor ? records : { ...records, cursor: null, previousCursors: [], page: 1 };
-  const unlinkedHref = referralUnlinkedHandoffsHref({ asOf: summary.window.end, period, days: summary.window.days, state: initial });
-
-  if (unlinked) return (
-    <ReferralUnlinkedHandoffs
-      key={JSON.stringify([summary.environment, summary.window, timeZone, initial, summary.dataAvailable])}
-      window={summary.window}
-      period={period}
-      initial={initial}
-      environment={summary.environment}
-      timeZone={timeZone}
-      dataAvailable={summary.dataAvailable}
-      totalCount={summary.handoffs.total}
-      linkedCount={summary.handoffs.linkedToSearch}
-      unlinkedCount={summary.handoffs.notLinkedToSearch}
-      providers={summary.providers.map(item => item.provider)}
-    />
-  );
+  const unlinkedHref = unlinkedHandoffsHref({ ...raw, environment: summary.environment }, summary.window);
 
   return (
     <section aria-label="Referral Attribution" className="w-full min-w-0 bg-white text-[#0F172A]">

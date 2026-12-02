@@ -1,10 +1,11 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
-import AdminReferralAttributionPage from "@/app/admin/referral-attribution/page";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { AdminButton, AdminDataTable, AdminEmptyState, AdminFilterBar, AdminInput, AdminSelect, AdminStatusBadge } from "@/components/admin/AdminPageShell";
 import { ProviderHandoffFilters } from "@/components/admin/ProviderHandoffFilters";
 import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
+import { requireAdminApiSession } from "@/lib/admin";
 import { activityCalendarRangeIssue } from "@/lib/adminActivityDateQuery";
 import { resetStaleHandoffDateCursor, resolveHandoffDateRange, withHandoffDateScope } from "@/lib/adminHandoffDateRange";
 import { buildHandoffProviderOptions } from "@/lib/adminHandoffProviderOptions";
@@ -13,7 +14,9 @@ import { SearchMonitorSelect } from "@/components/admin/SearchMonitorSelect";
 import { SearchWorkspacePanelFrame } from "@/components/admin/SearchWorkspacePanelFrame";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { formatViewerTimestamp } from "@/lib/adminLocalTime";
-import { handoffDetailHref } from "@/lib/adminReferralHandoffNavigation";
+import { handoffDetailHref, legacyUnlinkedHandoffsHref } from "@/lib/adminReferralHandoffNavigation";
+import { handoffCorrelationReasonLabels } from "@/lib/adminHandoffPresentation";
+import { providerHandoffCorrelationOptions } from "@/lib/adminProviderHandoffFilterUrl";
 import { adminHandoffRoutePreview } from "@/lib/adminHandoffRoutePreview";
 import { handoffNextPageHref, handoffPreviousPageHref } from "@/lib/adminHandoffPagination";
 import { adminOperationalReads } from "@/services/adminOperationalReadService";
@@ -24,17 +27,23 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded?: boolean; searchParams: SearchParams }) {
   const supplied = await searchParams;
-  // Reuse the protected attribution reader without a second behavioral page marker.
-  if (!embedded && supplied.view === "unlinked") {
-    return <AdminReferralAttributionPage embedded unlinked searchParams={Promise.resolve(supplied)} />;
-  }
   const now = new Date();
+  if (!embedded && supplied.view === "unlinked") {
+    const auth = await requireAdminApiSession();
+    if (auth.response) return <AdminEmptyState title="Admin access required"
+      message="Provider handoffs are restricted to configured ADMIN accounts." />;
+    const timeZone = await getAdminViewerTimeZone(auth.session.user.id);
+    const href = legacyUnlinkedHandoffsHref(supplied, now, timeZone);
+    if (href) redirect(href);
+    return <AdminEmptyState title="Invalid date window" message="Choose a reporting window from 1 to 90 days." />;
+  }
   const timeZone = await getAdminViewerTimeZone();
   const dateWindow = resolveHandoffDateRange(supplied, now, timeZone);
   const raw = embedded ? supplied : resetStaleHandoffDateCursor(supplied, dateWindow);
   const backendRaw = embedded ? raw : withHandoffDateScope(raw, now, timeZone);
   const scopedRaw = dateWindow.range === "custom" ? { ...raw, range: "custom" } : backendRaw;
   const params = toParams(backendRaw);
+  const unlinkedOnly = !embedded && params.get("correlation") === "unavailable";
   if (!params.has("limit")) params.set("limit", "50");
   const rangeIssue = dateWindow.range === "custom" ? activityCalendarRangeIssue(supplied, now, timeZone) : null;
   const result = rangeIssue
@@ -71,7 +80,7 @@ async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded
             ]}
           />
           <AdminSelect name="correlation" defaultValue={one(raw.correlation)}>
-            <option value="">All correlations</option><option value="exact">Linked to search</option><option value="unavailable">Search link unavailable</option>
+            {providerHandoffCorrelationOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </AdminSelect>
           <AdminInput name="provider" defaultValue={one(raw.provider)} placeholder="Provider" />
           <AdminSelect name="environment" defaultValue={one(raw.environment)}>
@@ -146,8 +155,13 @@ async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded
       {result.status === "ok" ? (
         result.data.items.length === 0 ? (
           <div className="py-5">
-            <AdminEmptyState title="No provider handoffs found"
-              message="No recorded provider handoffs match this environment and filter set." />
+            {unlinkedOnly ? (
+              <AdminEmptyState title="No unlinked provider handoffs found"
+                message="No unlinked provider handoffs match these filters in the selected window." />
+            ) : (
+              <AdminEmptyState title="No provider handoffs found"
+                message="No recorded provider handoffs match this environment and filter set." />
+            )}
           </div>
         ) : (
           <>
@@ -204,6 +218,9 @@ async function AdminRedirectsPage({ searchParams, embedded = false }: { embedded
                           ? "font-medium text-emerald-700" : "text-[#64748B]"}>
                           {handoff.searchCorrelation.kind === "exact" ? "Exact" : "Unavailable"}
                         </span>
+                        {unlinkedOnly && handoff.searchCorrelation.kind === "unavailable" ? (
+                          <span className="block text-[#64748B]">{handoffCorrelationReasonLabels[handoff.searchCorrelation.reason]}</span>
+                        ) : null}
                       </td>
                       <td data-label="Action" className="py-3 pl-1.5 pr-1">
                         <Link href={handoffDetailHref(handoff.id, handoff.environment, scopedRaw)}

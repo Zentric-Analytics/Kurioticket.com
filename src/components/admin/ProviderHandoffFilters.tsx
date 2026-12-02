@@ -1,13 +1,13 @@
 "use client";
 
-
-
+import { ActivityDataInfo } from "@/components/admin/ActivityDataInfo";
 import { SearchMonitorSelect } from "@/components/admin/SearchMonitorSelect";
 import { AdminOperationalDateRangeFields } from "@/components/admin/AdminOperationalDateRangeFields";
 import type { HandoffDateRange } from "@/lib/adminHandoffDateRange";
-import type {
-  ProviderHandoffFilterScope,
-  ProviderHandoffFilterValues,
+import {
+  providerHandoffCorrelationOptions,
+  type ProviderHandoffFilterScope,
+  type ProviderHandoffFilterValues,
 } from "@/lib/adminProviderHandoffFilterUrl";
 import type { HandoffProviderOption } from "@/lib/adminHandoffProviderOptions";
 
@@ -23,13 +23,6 @@ const identityOptions = [
   { value: "guest", label: "Guest" },
   { value: "unattributed", label: "Unattributed" },
 ];
-const correlationOptions = [
-  { value: "", label: "All correlations" },
-  { value: "exact", label: "Linked to search" },
-  { value: "unavailable", label: "Search link unavailable" },
-];
-
-
 /**
  * The standalone handoffs workspace has one explicit apply action: choosing
  * a dropdown edits only its form field, not the active record query. Existing
@@ -72,7 +65,7 @@ export function ProviderHandoffFilters({
       {scope.visitorId ? <input type="hidden" name="visitorId" value={scope.visitorId} /> : null}
       {scope.sourcePage ? <input type="hidden" name="sourcePage" value={scope.sourcePage} /> : null}
 
-      <div data-testid="provider-handoffs-filter-row" className="grid min-w-0 grid-cols-1 items-center gap-2 border-b border-[#D8E1EC] py-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_120px] lg:gap-2">
+      <div data-testid="provider-handoffs-filter-row" className="grid min-w-0 grid-cols-1 items-center gap-2 border-b border-[#D8E1EC] py-4 text-[13px] sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(180px,1.25fr)_104px] lg:gap-1.5 lg:[&_[aria-haspopup=listbox]]:px-2">
         <AdminOperationalDateRangeFields
           testId="provider-handoffs-date-range"
           initialRange={range}
@@ -95,10 +88,18 @@ export function ProviderHandoffFilters({
             value={initial.identity} options={identityOptions} appearance="fare"
             clearFieldNamesOnChange={["userId", "visitorId"]} truncateLabel />
         </div>
-        <div className="min-w-0">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
           <SearchMonitorSelect label="Search link" name="correlation"
-            value={initial.correlation} options={correlationOptions} appearance="fare" align="end"
+            value={initial.correlation} options={providerHandoffCorrelationOptions} appearance="fare" align="end"
             truncateLabel />
+          <ActivityDataInfo label="Search correlation information" align="end" pinOnClick={false}>
+            <p className="mb-1 font-semibold text-[#020617]">Search correlation</p>
+            <div className="space-y-1">
+              <p><strong>All correlations</strong> — Shows all recorded provider handoffs, whether linked or unlinked.</p>
+              <p><strong>Linked to search</strong> — Handoffs with a verified connection to the original search that generated them.</p>
+              <p><strong>Unlinked to search</strong> — Recorded handoffs whose connection to the original search could not be verified.</p>
+            </div>
+          </ActivityDataInfo>
         </div>
         <button
           type="submit"
