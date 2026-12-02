@@ -175,6 +175,7 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
     { bucket: 2, kind: "searches", source: "WEB", status: "SUCCESS", count: 2 },
     { bucket: 4, kind: "searches", source: "WEB", status: "SUCCESS", count: 1 },
     { bucket: 1, kind: "handoffs", source: "HOTEL", status: null, count: 1 },
+    { bucket: 5, kind: "handoffs", source: "CAR", status: null, count: 1 },
   ]);
   const search = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
     total: 3, segments: segments.map(item => ({ ...item, value: item.category === "WEB" ? 3 : 0 })),
@@ -189,16 +190,28 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
   assert.equal((search.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 5);
   assert.match(search, /title="[^"]*Website: 2/);
   const handoffs = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
-    total: 1, segments: [{ category: "FLIGHT", label: "Flights", value: 0, color: "#2563EB" },
+    total: 2, segments: [{ category: "FLIGHT", label: "Flights", value: 0, color: "#2563EB" },
       { category: "HOTEL", label: "Hotels", value: 1, color: "#8B5CF6" },
-      { category: "CAR", label: "Cars", value: 0, color: "#0891B2" }],
+      { category: "CAR", label: "Cars", value: 1, color: "#0891B2" }],
     trends: data, series: data.handoffs, label: "Accumulated handoffs by product", fullWidth: true,
   }));
   assert.match(handoffs, /viewBox="0 0 1000 96"/);
   assert.match(handoffs, /data-trend-start="2026-12-01T09:00:00.000Z"/);
   assert.match(handoffs, /data-trend-end="2026-12-01T13:30:00.000Z"/);
   assert.equal((handoffs.match(/title="[^"]*cumulative through this boundary/g) ?? []).length, 6);
-  assert.match(handoffs, /title="[^"]*Hotels: 1/);
+  assert.match(handoffs, /title="[^"]*Hotels: 1[^"]*Cars: 0/);
+  assert.match(handoffs, /title="[^"]*Hotels: 1[^"]*Cars: 1/);
+  assert.match(handoffs, /data-trend-category="HOTEL" data-trend-final="1"[^>]*d="M 0 96 C /);
+  const lateCar = handoffs.match(/data-trend-category="CAR" data-trend-final="1"[^>]*d="([^"]+)"/)?.[1];
+  assert.ok(lateCar);
+  assert.match(lateCar, /^M 0 96 C /);
+  const carCubics = lateCar.split(" C ");
+  assert.equal(carCubics.length, 6);
+  for (const cubic of carCubics.slice(1, -1)) {
+    assert.ok(cubic.split(", ").every(point => point.endsWith(" 96")));
+  }
+  assert.doesNotMatch(handoffs, /data-trend-category="FLIGHT"|data-trend-marker="FLIGHT"/);
+  assert.match(handoffs, /data-trend-marker="HOTEL CAR" data-trend-shared-endpoint="true"/);
 });
 
 test("coincident iOS and failed lines show both colors on their exact shared path", () => {
@@ -225,8 +238,20 @@ test("coincident iOS and failed lines show both colors on their exact shared pat
   const overlap = html.match(/data-trend-overlap="IOS FAILED" data-trend-overlap-category="IOS" data-trend-overlap-from="3" data-trend-overlap-to="4" d="([^"]+)"[^>]*pathLength="100"[^>]*stroke="#8B5CF6"[^>]*stroke-dasharray="[^"]+"/)?.[1];
   assert.ok(ios && failed && overlap);
   assert.equal(ios, failed);
-  assert.equal(overlap, ios);
-  assert.doesNotMatch(ios, /^M 0 /);
+  assert.match(ios, /^M 0 144 C /);
+  // Both late-starting series include their two zero-only intervals on the
+  // common axis. The positive overlap still follows exactly the last cubic.
+  const cubics = ios.split(" C ");
+  assert.equal(cubics.length, 4);
+  for (const cubic of cubics.slice(1, -1)) {
+    assert.ok(cubic.split(", ").every(point => point.endsWith(" 144")));
+  }
+  assert.equal(overlap, "M " + cubics[cubics.length - 2].split(", ").at(-1) + " C " + cubics.at(-1));
+  assert.match(html, /data-trend-overlap="WEB IOS FAILED" data-trend-overlap-category="WEB" data-trend-overlap-from="1" data-trend-overlap-to="3"/);
+  assert.match(html, /data-trend-overlap="WEB IOS FAILED" data-trend-overlap-category="IOS" data-trend-overlap-from="1" data-trend-overlap-to="3"/);
+  const activePaths = Array.from(html.matchAll(/data-trend-category="([^"]+)"[^>]* d="([^"]+)"/g));
+  assert.equal(activePaths.length, 6);
+  for (const [, category, path] of activePaths) assert.match(path, /^M 0 144 C /, category);
   assert.match(html, /data-trend-marker="IOS FAILED" data-trend-shared-endpoint="true"[^>]*conic-gradient\(#8B5CF6 0deg 180deg, #DC2626 180deg 360deg\)/);
   assert.match(html, /title="[^"]*iOS: 1[^"]*Failed: 1/);
   assert.match(html, /data-trend-start="2026-12-02T09:00:00.000Z"/);

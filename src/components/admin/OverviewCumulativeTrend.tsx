@@ -79,7 +79,8 @@ function coincidentTrendRuns<T extends { category: string; values: readonly numb
     for (const item of items) {
       const before = item.values[startIndex + from];
       const after = item.values[startIndex + from + 1];
-      if (after === 0) continue;
+      // Active series may coincide at zero before their individual first
+      // event. Keep those shared baseline portions distinguishable too.
       const key = before + ":" + after;
       const group = byEndpoints.get(key) ?? [];
       group.push(item);
@@ -171,12 +172,10 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   // but do not overlay colored zero paths or markers on the neutral axis.
   const plotLines = lines.flatMap((item, i) => {
     if (item.value === 0) return [];
-    const visibleValues = item.values.slice(startIndex);
-    const ys = visibleValues.map(y);
-    // A late-starting category does not paint its own long zero-only baseline.
-    // The common time axis and every zero observation remain unchanged.
-    const firstIndex = Math.max(0, visibleValues.findIndex(value => value > 0) - 1);
-    return [{ ...item, index: i, ys, path: smoothPath(xs.slice(firstIndex), ys.slice(firstIndex)) }];
+    const ys = item.values.slice(startIndex).map(y);
+    // Crop only the common reporting axis. Every active category must start
+    // at that same boundary, including its real zero values before activity.
+    return [{ ...item, index: i, ys, path: smoothPath(xs, ys) }];
   });
   const paintOrder = [...plotLines].sort((a, b) => b.value - a.value || a.index - b.index);
   const coincidentRuns = coincidentTrendRuns(paintOrder, startIndex, times.length);
