@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { runDecisionTrace } from "./decision-trace.mjs";
+import { runDecisionTrace, runDecisionProcess } from "./decision-trace.mjs";
+import { Writable } from "node:stream";
+import { GitHubClient } from "./remote-clients.mjs";
 import { PREVIEW_IDENTITY, requirePreviewDiagnosticEnvironment } from "./config.mjs";
 
 test("diagnostic configuration requires only database and GitHub read credentials", () => {
@@ -51,7 +53,7 @@ function fixture(failure) {
       return { event: "PREVIEW_DECISION_TRACE", mutationPerformed: false };
     },
     async cleanup() { calls.push(["cleanup"]); if (failure === "cleanup") throw new Error(secret); },
-    stdout: { write(value) { calls.push(["stdout"]); output.push(value); } },
+    stdout: { write(value, callback) { calls.push(["stdout"]); output.push(value); callback?.(); } },
     stderr: { write(value) { errors.push(value); } },
   } };
 }
@@ -63,6 +65,66 @@ test("CLI passes only read capability configuration and closes before publishing
   assert.deepEqual(f.calls.slice(-2), [["cleanup"], ["stdout"]]);
   assert.equal(JSON.parse(f.output[0]).mutationPerformed, false);
   assert.deepEqual(f.errors, []);
+});
+
+test("CLI waits for stdout completion before successful return", async () => {
+  const f = fixture(); let complete, settled = false;
+  f.options.stdout = { write(value, callback) { complete = callback; return false; } };
+  const pending = runDecisionTrace(f.options).then(status => { settled = true; return status; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settled, false);
+  complete(); assert.equal(await pending, 0);
+});
+
+for (const kind of ["callback-error", "stream-error", "hung"]) test(`CLI rejects ${kind} output without exposing errors`, async () => {
+  const f = fixture(); f.options.outputTimeoutMs = 15;
+  f.options.stdout = kind === "stream-error" ? new Writable({ write(_chunk, _encoding, callback) { callback(new Error("private-output-error")); } })
+    : { write(_value, callback) { if (kind === "callback-error") callback(new Error("private-output-error")); return false; } };
+  assert.equal(await runDecisionTrace(f.options), 1);
+  assert.equal(f.errors.length, 1); assert.doesNotMatch(f.errors[0], /private-output-error/);
+});
+
+test("dedicated watchdog bounds stalled work and suppresses late output", async () => {
+  let expire, finish, lateWrite, cancelled = 0; const output = [], errors = [];
+  const pending = runDecisionProcess({
+    run: async ({stdout}) => { lateWrite = () => stdout.write("late"); await new Promise(resolve => { finish = resolve; }); return 0; },
+    stdout: { write: text => output.push(text) }, stderr: { write: text => errors.push(text) },
+    schedule(callback, delay) { assert.equal(delay, 60000); expire = callback; return () => { cancelled++; }; },
+  });
+  await new Promise(resolve => setImmediate(resolve)); expire();
+  assert.equal(await pending, 1); assert.equal(cancelled, 1);
+  lateWrite(); finish(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(output, []); assert.equal(errors.length, 1);
+});
+
+test("process cancels watchdog after callback-complete success", async () => {
+  const f=fixture(); let cancelled=0;
+  assert.equal(await runDecisionProcess({ run: options => runDecisionTrace({...f.options,...options}),
+    stdout:f.options.stdout,stderr:f.options.stderr,schedule:()=>()=>{cancelled++;} }), 0);
+  assert.equal(cancelled,1); assert.equal(f.output.length,1);
+});
+
+test("watchdog covers a GitHub response body after headers resolve", async () => {
+  const f=fixture(); let expire, bodyEntered=false;
+  const github=new GitHubClient({readToken:"synthetic",fetchImpl:async()=>({ok:true,status:200,json(){bodyEntered=true;return new Promise(()=>{});}})});
+  const pending=runDecisionProcess({
+    run: options=>runDecisionTrace({...f.options,...options,trace:undefined,createGitHub:()=>github}),
+    stdout:f.options.stdout,stderr:f.options.stderr,schedule:callback=>{expire=callback;return()=>{};},
+  });
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(bodyEntered,true);
+  expire();assert.equal(await pending,1);assert.deepEqual(f.output,[]);assert.equal(f.errors.length,1);
+});
+
+test("dedicated failure exit terminates only its diagnostic child despite lingering handles", () => {
+  const module=new URL("./decision-trace.mjs",import.meta.url).href;
+  const source=`import {runDecisionProcess} from ${JSON.stringify(module)};
+    const status=await runDecisionProcess({run:async()=>{setInterval(()=>{},1000);await new Promise(()=>{});},
+      schedule:callback=>{const timer=setTimeout(callback,15);return()=>clearTimeout(timer);}});
+    if(status!==0)process.exit(1);`;
+  const result=spawnSync(process.execPath,["--input-type=module","-e",source],{encoding:"utf8",timeout:3000,
+    env:{PATH:process.env.PATH,SystemRoot:process.env.SystemRoot}});
+  assert.equal(result.error,undefined);assert.equal(result.status,1);assert.equal(result.stdout,"");
+  assert.match(result.stderr,/deadline exceeded/);
 });
 
 for (const phase of ["config", "github", "trace", "cleanup"]) {
