@@ -143,7 +143,19 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
   // must not prevent later facets from reusing their repeated text/masks.
   // Clearing changes memoization only; no accumulated options are discarded.
   const nextFacet = () => { work.clear(); baseText.clear(); };
-  const compare: typeof optionSort = locale ? (a, b) => b.count - a.count || a.label.localeCompare(b.label, locale) : optionSort;
+  // One locale owner per calculation, including cooperative timer turns. Avoid
+  // entering String.localeCompare for every tie in high-cardinality facets.
+  // Keep the existing comparison if a supported client has no usable Collator.
+  let compareLabels: ((a: string, b: string) => number) | undefined;
+  const compare: typeof optionSort = (a, b) => {
+    const countOrder = b.count - a.count;
+    if (countOrder) return countOrder;
+    if (!compareLabels) {
+      try { compareLabels = new Intl.Collator(locale || undefined).compare; }
+      catch { compareLabels = locale ? (left, right) => left.localeCompare(right, locale) : (left, right) => left.localeCompare(right); }
+    }
+    return compareLabels(a.label, b.label);
+  };
   const compareFacility: typeof facilitySort = (a, b) => {
     const ai = facilityPriority.indexOf(a.value), bi = facilityPriority.indexOf(b.value);
     if (ai >= 0 || bi >= 0) { if (ai < 0) return 1; if (bi < 0) return -1; return ai - bi; }

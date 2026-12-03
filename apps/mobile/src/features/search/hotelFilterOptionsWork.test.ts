@@ -145,3 +145,58 @@ test("mixed structured and fallback facets preserve first labels and per-rate fa
   assert.equal(reversed.propertyTypes.find(option => option.value === "hotel")?.label, "Hotel");
   assert.equal(reversed.facilities.find(option => option.value === "generic-rooftop terrace")?.label, "ROOFTOP TERRACE");
 });
+
+
+test("high-cardinality facet sorting reuses one collator without changing default ordering", t => {
+  const hotels = Array.from({ length: 10204 }, (_, i) => ({ ...rate(i), neighbourhood: `District ${(i * 7919) % 10204}` }));
+  const original = String.prototype.localeCompare;
+  const expected = hotels.map(h => `${h.neighbourhood}, New York`).sort((a, b) => original.call(a, b));
+  let localeCompareCalls = 0, collatorCalls = 0;
+  const Collator = Intl.Collator;
+  t.mock.method(Intl, "Collator", function (...args: ConstructorParameters<typeof Intl.Collator>) {
+    collatorCalls++; return new Collator(...args);
+  });
+  t.mock.method(String.prototype, "localeCompare", function (this: string, ...args: Parameters<typeof original>) {
+    localeCompareCalls++; return original.apply(this, args);
+  });
+  const options = buildHotelFilterOptions(hotels, "New York", { USD: 1, EUR: 0.8 });
+  assert.deepEqual(options.areas.map(option => option.label), expected);
+  assert.equal(options.starCounts[0], hotels.length);
+  assert.ok(options.areas.every(option => option.count === 1));
+  assert.equal(localeCompareCalls, 0, "hot sort must not repeatedly enter String.localeCompare");
+  assert.equal(collatorCalls, 1, "one collator belongs to this complete calculation");
+});
+
+test("cooperative facet ordering preserves explicit locale and stable collation ties", () => {
+  for (const locale of ["en", "sv", "tr", "de", "zh"]) {
+    const labels = ["Zebra", "Åland", "ärea", "Isparta", "İzmir", "istanbul", "é", "e\u0301", "中区", "Örebro", "Alpha"];
+    const hotels = labels.map((neighbourhood, i) => ({ ...rate(i), neighbourhood }));
+    const expected = labels.map(label => `${label}, New York`).sort((a, b) => a.localeCompare(b, locale));
+    const work = createHotelFilterOptionsWork(hotels, "New York", { USD: 1, EUR: 0.8 }, locale);
+    let result = work.step(128);
+    while (!result.done) result = work.step(128);
+    assert.deepEqual(result.value.areas.map(option => option.label), expected, locale);
+  }
+});
+
+
+test("clients without a usable Collator retain the previous comparison and exact facet output", t => {
+  const hotels = Array.from({ length: 31 }, (_, i) => ({ ...rate(i), neighbourhood: `District ${(i * 7) % 31}` }));
+  const expected = buildHotelFilterOptions(hotels, "New York", { USD: 1, EUR: 0.8 });
+  t.mock.method(Intl, "Collator", function () { throw new Error("unavailable"); });
+  const actual = buildHotelFilterOptions(hotels, "New York", { USD: 1, EUR: 0.8 });
+  assert.deepEqual({ ...actual, price: null }, { ...expected, price: null });
+  assert.equal(actual.price?.maximum, expected.price?.maximum);
+  for (const hotel of hotels) assert.equal(actual.price?.valueForResult(hotel), expected.price?.valueForResult(hotel));
+});
+
+
+test("empty facets do not construct locale machinery", t => {
+  let constructions = 0;
+  const Collator = Intl.Collator;
+  t.mock.method(Intl, "Collator", function (...args: ConstructorParameters<typeof Intl.Collator>) {
+    constructions++; return new Collator(...args);
+  });
+  assert.equal(buildHotelFilterOptions([], "New York").areas.length, 0);
+  assert.equal(constructions, 0);
+});
