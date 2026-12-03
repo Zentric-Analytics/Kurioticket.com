@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T13:27:34.638611+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T13:27:34.638611+00:00",
-  "progressQualification": "Actual Android PR7105 acceptance completed functional checks but FAILED responsiveness; no G2 completion.",
+  "checkpointAtUtc": "2026-12-03T13:35:05.420482+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T13:35:05.420482+00:00",
+  "progressQualification": "PR7106 locally tested/reviewed and submitted toCI. Last actual Android responsiveness stillFAILED.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "FAILED_APPLICATION_RESPONSIVENESS",
+      "state": "FAILED_APPLICATION_ACCEPTANCE_NEXT_CORRECTION_CI_PENDING",
       "verifiedComplete": false
     },
     {
@@ -68,8 +68,8 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "G2 remains failed: finish evidence correlation and select the next correction for measured options/filter/interaction stalls.",
-  "question": "Which remaining per-row repeated text work or existing sliced-work lifecycle defect directly explains the remaining synchronous stalls?",
+  "currentTask": "Exact-head CI for one-lowering facet correction PR7106; preserve unfinished facility/sort/price stalls.",
+  "question": "Can exact one-lowering-per-input remove redundant repeated locale work without changing any facet output?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
     "inputs": "New York city authoritative suggestion,2026-12-25 to29,2adults,0children,1room; representative roughly10k rate inventory, supplier count may vary.",
@@ -111,7 +111,7 @@
       "result": "Facilityfilter12.768s; initial/fulloptions4.760/12.034s. FunctionalPool/Clear/details/Backpass but responsivenessFAIL."
     }
   ],
-  "nextAction": "Source-backed focused correction only withinG2; investigate known bounded-cache saturation/repeated lowerings and preserve disabled cooperative/H1 controls until justified.",
+  "nextAction": "Exact-head CI and protected canonical compatible delivery, then actual Android options acceptance. Facilityfilter12.768s andotherinteractionstallsremainunfinished.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -149,7 +149,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "81975dc78619c4c735c33906142cda6ce452cbd5",
+    "lastReadBackCommit": "7e3ea95a00ab94c19a343af9414a43c038ae76fc",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -211,6 +211,52 @@
   },
   "lastVerifiedApplicationResultAtUtc": "2026-12-03T13:26:02.545Z",
   "currentCandidate": {
+    "baseline": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
+    "branch": "fix/hotel-facet-single-lowering-g2-20261203",
+    "acceptance": "Existing G2 requirements unchanged; prior options4.760/12.034s/filter12.768s fail. No synthetic or CI success may mark G2 done.",
+    "scope": "Fixed-term matching redundant locale work; no flags/provider/persistence/native changes.",
+    "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106",
+    "head": "1092e04e9a4496b8ce9df7b888a952af690ab5d3",
+    "reviewedTree": "c6dd753fcffc9facdd273262d184aea2e59bc606",
+    "localValidation": "2709nativePASS; types/path/secrets/diffPASS; independent19focused/reviewclear;30exactbaseline/candidateoutput+pricecomparisonsPASS",
+    "qualification": "Synthetic38496->10203meal lowerings; notdeviceimprovement",
+    "stages": {
+      "implemented": true,
+      "locallyTested": true,
+      "reviewed": true,
+      "merged": false,
+      "delivered": false,
+      "applicationVerified": false
+    }
+  },
+  "facilityAcceptance": {
+    "submittedAtUtc": "2026-12-03T13:21:12.925Z",
+    "sourceCommit": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
+    "activeAndroidUpdate": "01a23c0a-1ef5-780c-a4a6-07822edf251b",
+    "counts": {
+      "initial": 3722,
+      "final": 10203,
+      "pool": 1065,
+      "afterClear": 10203
+    },
+    "optionsMs": [
+      4759.7501,
+      12033.9424
+    ],
+    "poolFilterMs": 12767.7327,
+    "clearFilterMs": 26.4154,
+    "clearSortMs": 2349.9959,
+    "clearVisiblePricesMs": 955.9807,
+    "supplier": "8 matched KAYAKsandbox phase responses all200, complete query hasMorefalse",
+    "functional": "Details/internal rate popup open+close; Back preserves Pool1065 and NY/dates/2guests1room; Clear visiblyrestores10203. Pool selection attempt overlapped finaloptions; successfulfilterduringloading not established.",
+    "qualification": "Separate runs with same displayed counts; no full inventory hash or controlled percentage speedup claim. Source and active update correlated; statepublication notpaint.",
+    "evidence": [
+      "g2-facility-android-run-events.json",
+      "g2-facility-android-adoption.log",
+      "g2-facility-published-updates.json"
+    ]
+  },
+  "priorFacilityCandidate": {
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7105",
     "head": "38be94b4894c0e53eabe0c36410b04ab22c567a5",
     "baseline": "361f18b340ff4f071fd032f43665215df6bad9b0",
@@ -254,32 +300,5 @@
     "androidAdoptionAtUtc": "2026-12-03T13:16:44.513184314Z",
     "androidAdoption": "Native PID17685 current update01a23c0a/runtime7cf9; matching staging client-reported provenance and serverf9eb. Health417ms/config346ms. Nativebinary unchanged.",
     "applicationResult": "FUNCTIONAL_PASS_RESPONSIVENESS_FAIL"
-  },
-  "facilityAcceptance": {
-    "submittedAtUtc": "2026-12-03T13:21:12.925Z",
-    "sourceCommit": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
-    "activeAndroidUpdate": "01a23c0a-1ef5-780c-a4a6-07822edf251b",
-    "counts": {
-      "initial": 3722,
-      "final": 10203,
-      "pool": 1065,
-      "afterClear": 10203
-    },
-    "optionsMs": [
-      4759.7501,
-      12033.9424
-    ],
-    "poolFilterMs": 12767.7327,
-    "clearFilterMs": 26.4154,
-    "clearSortMs": 2349.9959,
-    "clearVisiblePricesMs": 955.9807,
-    "supplier": "8 matched KAYAKsandbox phase responses all200, complete query hasMorefalse",
-    "functional": "Details/internal rate popup open+close; Back preserves Pool1065 and NY/dates/2guests1room; Clear visiblyrestores10203. Pool selection attempt overlapped finaloptions; successfulfilterduringloading not established.",
-    "qualification": "Separate runs with same displayed counts; no full inventory hash or controlled percentage speedup claim. Source and active update correlated; statepublication notpaint.",
-    "evidence": [
-      "g2-facility-android-run-events.json",
-      "g2-facility-android-adoption.log",
-      "g2-facility-published-updates.json"
-    ]
   }
 }

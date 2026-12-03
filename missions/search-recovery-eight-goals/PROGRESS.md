@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T13:27:34.638611+00:00
+Checkpoint: 2026-12-03T13:35:05.420482+00:00
 
 Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a verified at 2026-12-03T13:03:08.177313+00:00. **Last application result: FAILED responsiveness**, Dec3 12:44UTC. No new verified recovery.
 
@@ -19,9 +19,9 @@ Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a ve
 
 ## Current task and decision
 
-[PR7105](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7105), head38be94b4 on verifieddev361f18b3, targets the measured facility-filter stall. Fresh invocation-local bounded existing text/mask lookups; oneamenitymap perreachedrate; preserve aliases/exclusions/OR, predicateorder, FX and originalresultreferences. Twofiles; no scheduling/flags/provider/persistence/dependency/native changes. Local2707nativePASS; final23focused/types/paths/secrets/diffPASS and independentreviewclear. Initial test annotation inference error corrected; all applicable exact-head CI passed. Protected merge f9ebfc6a preserves reviewed tree da83991d. Synthetic35710→6localeLowerings/same5101matchedIDs hash is workevidence, **not device recovery**.
+[PR7106](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106), head1092e04e9, baselinef9ebfc6a, reviewedtreec6dd753f. One exact locale-sensitive lowering per fixed-group mask even after bounded cache saturation; fourfiles, no scheduling/flags/provider/persistence/dependency/nativechanges. Redtest17258lowerings/5000inputs; candidate5000. Full2709native/types/path/secrets/diffPASS; independent19focused/reviewclear;30actualsource baseline/candidate fullfacet+price comparisons including highcardinality/Unicode/saturation/oversizedlabels PASS. These arelocal/synthetic, **not Android recovery**. ExactheadCIpending. Remaining facility12.768s/sort/pricework stillunfinished; noG2DONEclaim.
 
-Delivery complete13:14:03UTC; stagingdep-dc8mhkflot8c73b7smc0 livef9ebfc6a. Android01a23c0a/runtime7cf9 and iOS01a23c08/runtime27981 published fromf9eb. Androidnative+staging adoption verified13:16:44UTC; health417ms/config346ms. iPhone reopen pending. Actual Android acceptance completed; see measured result below. G2option/otherinteraction stalls also remain unfinished. No goal switch or oldsupporting-tool queue.
+Next: exact-headCI, protected canonical compatible delivery andactualAndroid optionsmeasurement. No unchangedfailedsupplierretry or goal switch.
 
 ## Latest actual acceptance — PR7105
 
