@@ -9,6 +9,7 @@ import { hotelWorkFixture } from "./hotelFilterWork.fixture";
 import { useHotelFilterOptions, type HotelOptionsWorkObservation } from "./useHotelFilterOptions";
 import { useHotelPresentation } from "./useHotelPresentation";
 import { emptyHotelFilters } from "./hotelFilters";
+import { createHotelFilterTextLookup } from "./hotelFilterTextLookup";
 import { createHotelWorkProbeController, type HotelProbeState } from "./hotelWorkProbeController";
 
 export function isHotelWorkProbeEnvironment() {
@@ -28,6 +29,29 @@ function freezeFixture<T>(value: T): T {
 }
 
 type ProbeObservation = HotelOptionsWorkObservation & { workKind: "options" | "presentation" };
+const EMPTY_PROBE_ROWS: ReturnType<typeof hotelWorkFixture> = [];
+
+/** Fixed target-runtime differential, part of synthetic setup, not slice timing. */
+function nativeTextParity() {
+  try {
+    const samples = ["District 3710, Paris", "Independent Room 10204", "INN WI-FI", "Free Wi-Fi", "I i İ ı",
+      "I\u0301 J\u0301 I\u0307", "ΟΣ Σẞ", "District Montréal", "A\u00a0B—C", "  Room\tOnly  "];
+    for (const locale of [undefined, "en-US", "tr", "az", "lt"]) {
+      const lookup = createHotelFilterTextLookup(locale, true);
+      lookup.lower("Warmup");
+      for (const value of samples) {
+        const expected = locale === undefined ? value.toLocaleLowerCase() : value.toLocaleLowerCase(locale);
+        if (lookup.lower(value) !== expected) return false;
+      }
+      lookup.clear();
+      for (const value of samples) {
+        const expected = locale === undefined ? value.toLocaleLowerCase() : value.toLocaleLowerCase(locale);
+        if (lookup.lower(value) !== expected) return false;
+      }
+    }
+    return true;
+  } catch { return false; }
+}
 
 function ProbeWork({ run, supersede, observe, complete }: {
   run: HotelProbeState;
@@ -39,6 +63,7 @@ function ProbeWork({ run, supersede, observe, complete }: {
   const [count, setCount] = useState<3710 | 10204>(supersede ? 3710 : run.count);
   // Fixture construction/freezing is setup, outside the measured work slices.
   const hotels = useMemo(() => freezeFixture(hotelWorkFixture(count, run.count === 10204)), [count, run.count]);
+  const textParity = useMemo(() => run.count !== 10204 || nativeTextParity(), [run.count]);
   const rates = useMemo(() => Object.freeze({ USD: 1, EUR: 0.8 }), []);
   const filters = useMemo(() => ({ ...emptyHotelFilters(), facilities: ["pool"] }), []);
   const observeJob = useCallback((event: HotelOptionsWorkObservation) => {
@@ -47,15 +72,15 @@ function ProbeWork({ run, supersede, observe, complete }: {
     // cancellation as initial inventory being replaced by final inventory.
     if (supersede && event.phase === "progress" && event.inputCount === 3710 && event.slices === 8) setCount(10204);
   }, [run.runId, supersede, observe]);
-  const result = useHotelFilterOptions({ hotels, destination: "Paris", rates, attempt: `offline-probe:${run.runId}`,
+  const result = useHotelFilterOptions({ hotels: textParity ? hotels : EMPTY_PROBE_ROWS, destination: "Paris", rates, attempt: `offline-probe:${run.runId}`,
     cooperative: true, foreground: true }, { observe: observeJob });
   const observePresentation = useCallback((event: HotelOptionsWorkObservation) => {
     observe(run.runId, { ...event, workKind: "presentation" });
   }, [run.runId, observe]);
   const presentation = useHotelPresentation({ hotels, filters, rates, sort: "cheapest", currency: "USD", visibleLimit: 24,
-    attempt: `offline-probe:${run.runId}`, enabled: run.count === 10204 && count === 10204, foreground: true }, { observe: observePresentation });
+    attempt: `offline-probe:${run.runId}`, enabled: textParity && run.count === 10204 && count === 10204, foreground: true }, { observe: observePresentation });
   useEffect(() => {
-    if (result.status === "error" || presentation.status === "error") complete(run.runId, false);
+    if (!textParity || result.status === "error" || presentation.status === "error") complete(run.runId, false);
     else if (result.status === "ready" && count === run.count) {
       if (run.count === 3710) complete(run.runId, true);
       else if (presentation.status === "ready") {
@@ -63,7 +88,7 @@ function ProbeWork({ run, supersede, observe, complete }: {
         complete(run.runId, value?.filtered.length === 5102 && value.sorted.length === 5102 && value.prices.size === 24);
       }
     }
-  }, [result.status, presentation.status, presentation.snapshot, run.runId, run.count, count, complete]);
+  }, [textParity, result.status, presentation.status, presentation.snapshot, run.runId, run.count, count, complete]);
   return null;
 }
 
