@@ -14,6 +14,16 @@ test("normalization preserves Unicode whitespace/dash/default-locale and literal
   assert.equal(text.includesTerms("Hotel", []), false);
 });
 
+test("literal lowering preserves whitespace and dashes and the captured locale", () => {
+  const raw = "  I\u00a0İ—FULL BOARD\tΣẞ  ";
+  for (const locale of [undefined, "en", "tr", "de"]) {
+    const text = createHotelFilterTextLookup(locale);
+    const expected = locale === undefined ? raw.toLocaleLowerCase() : raw.toLocaleLowerCase(locale);
+    assert.equal(text.lower(raw), expected);
+    assert.notEqual(text.lower(raw), text.normalize(raw), "literal term matching must not normalize its input");
+  }
+});
+
 test("one calculation shares the exact lowered text between matching and normalization", t => {
   const original = String.prototype.toLocaleLowerCase; let calls = 0;
   t.mock.method(String.prototype, "toLocaleLowerCase", function (this: string, ...args: Parameters<typeof original>) {
