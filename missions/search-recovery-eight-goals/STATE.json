@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T17:39:13.891603+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T17:39:13.891603+00:00",
-  "progressQualification": "G2 bounded presentation implemented locally; core parity, hook ownership, integrated types and mounted filter-draft checks pass. Staging/device acceptance remains unfinished; no flag, delivery or supplier request changed.",
+  "checkpointAtUtc": "2026-12-03T17:44:38.827446+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T17:44:38.827446+00:00",
+  "progressQualification": "G2 PR7107 implemented and independently source-reviewed; 2731 native tests and root/mobile types plus policy/privacy/secrets checks pass locally. Exact-head CI pending. No new staging/device acceptance or rollout changes.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -414,17 +414,18 @@
   "g2BoundedPresentationLocal": {
     "branch": "fix/android-hotel-presentation-g2-20261203",
     "baseline": "492eeba817872de774725181143704d8e08cfdcd",
-    "status": "UNCOMMITTED_LOCAL_VALIDATION",
+    "status": "PR_OPEN_CI_PENDING",
     "behavior": "Shared resumable filter/stable-sort/visible-price/cheapest selection; coherent owned snapshots; retained facets and truthful pending labels; local retry only. Separate default-off staging Android Preview gate.",
-    "verification": "Pure-core parity and high-cardinality retention, mounted cancellation/projection/retry, integrated mobile types, mounted draft preservation/search-FX invalidation checks passed. Existing guarded probe now exercises final high-cardinality presentation; staged mounted test passed after avoiding redundant initial presentation work within unchanged four-job cap.",
+    "verification": "2731/2731 native tests, 13/13 root policy/privacy tests, root/mobile TypeScript, path uniqueness, secret scan and diff checks pass. Root route types generated locally first. Independent integrated source review found no concrete blocker. First full native run failed six outdated source expectations and a seven-second host test wait; intended assertions updated, mounted behavior verified, unchanged probe watchdog retained, final full run passed.",
     "remaining": [
-      "Full relevant suites and final integrated types",
-      "Independent integrated review",
-      "Protected dev/staging compatible delivery",
+      "Exact-head CI and protected dev/staging compatible delivery",
       "Controlled native fixture completion/slice proof",
       "Genuine Android acceptance and iPhone regression"
     ],
     "liveChanges": false,
-    "g2Complete": false
+    "g2Complete": false,
+    "head": "d578e9cb828d6abd1db445a4aefee226d64d9453",
+    "tree": "a212ff74b7ef4ed899a4bb0b08052e12c74c39af",
+    "pr": 7107
   }
 }
