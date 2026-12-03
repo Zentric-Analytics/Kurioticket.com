@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T16:44:20.307338+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T16:44:20.307338+00:00",
-  "progressQualification": "Canonicalcompatible delivery complete and newiPhoneupdateadoption verified. Androidforegroundfirstcheck timedout, subsequentconfig388ms recovery supports one normalforegroundretry. No newAndroidsearchyet.",
+  "checkpointAtUtc": "2026-12-03T16:49:17.675847+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T16:47:55.892566375Z",
+  "progressQualification": "Androidnewupdate native+stagingidentity/startupverified; iPhoneownerfunctionalregression/server8421matched. No currentcandidateAndroidperformancepassyet.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "DELIVERED_IOS_ADOPTED_ANDROID_ACCEPTANCE_PENDING",
+      "state": "DELIVERED_ANDROID_ADOPTED_ACCEPTANCE_PENDING",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Verify Android adoption of deliveredPR7106; owner-run iPhonehotel regression pending.",
+  "currentTask": "Genuine Android acceptance on adopted PR7106 update; latest iPhone functional regression owner-confirmed.",
   "question": "Do single-lowering facets and direct facility-key scans remove measured redundant work while preserving complete results and responsive Android behavior?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -111,7 +111,7 @@
       "result": "Facilityfilter12.768s; initial/fulloptions4.760/12.034s. FunctionalPool/Clear/details/Backpass but responsivenessFAIL."
     }
   ],
-  "nextAction": "Verifydownload/newactiveAndroidupdate andsourcebeforegenuineNYhotelacceptance. Correlateowner-run iPhone regression separately.",
+  "nextAction": "ExactNYcityDec25-29,2adults0children1room genuineAndroidsearch; measureinitial/fulloptions,Pool/Clear,details/rate/Back/criteriawithmatchingserverrequests.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -149,7 +149,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "34b96ddfefac02cd87d5250aae52d4ef9212ae95",
+    "lastReadBackCommit": "72d8995e19138b05c82f9386d64930c309ca54a8",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -252,7 +252,9 @@
     "stagingDeploy": "dep-dc8piaavcj2c73fcjadg",
     "stagingLiveAtUtc": "2026-12-03T16:35:32.233013Z",
     "canonicalReleaseCompleteAtUtc": "2026-12-03T16:40:19.732004984Z",
-    "nativeBuildInitiated": false
+    "nativeBuildInitiated": false,
+    "androidAdoptionAtUtc": "2026-12-03T16:47:55.892566375Z",
+    "androidAdoption": "PID26497, active01a23cc6/runtime7cf9/channelpreview/OTA; matchingserver492e; updatecurrent1696ms,health348ms,config321ms. Native0.3.0/build53/lastinstalledNov24unchanged."
   },
   "facilityAcceptance": {
     "submittedAtUtc": "2026-12-03T13:21:12.925Z",
@@ -339,6 +341,18 @@
     "oldUpdate": "01a23c0a-1ef5-780c-a4a6-07822edf251b",
     "firstForeground": "updatechecktimeout11290ms/configtimeout10571ms beforeconfirmeddownload; notsupplier403",
     "newEvidence": "Nextactualappconfigread succeeded388ms; hosthealth200",
-    "nextStep": "One normalbackground/foregroundcheckafternewconnectivityevidence; noreset/reinstall/AVDrestart."
+    "nextStep": "One normalbackground/foregroundcheckafternewconnectivityevidence; noreset/reinstall/AVDrestart.",
+    "result": "Secondforegroundcheckavailable8899ms; downloaded-after-deadline30465ms; ordinaryrecenttaskdismiss/reopen thennewactiveupdateverified. NoAVDrestart/reset/reinstall."
+  },
+  "iosRegression": {
+    "update": "01a23cc4-fd94-7ffa-b453-c30c6715b6b0",
+    "source": "492eeba817872de774725181143704d8e08cfdcd",
+    "approximateDisplayedLoadingSeconds": 20,
+    "ownerDisplayedCount": 8421,
+    "serverSupplierResultCount": 8421,
+    "supplierResponses": "8matchedactualKAYAKsandboxresponsesall200; completephasequery",
+    "functional": "OwnerconfirmsrequestedPool/Clear/details/internalpopup/Back/criteriawork",
+    "qualification": "Ownerreportedfunctionalregression, notindependentdevicecaptureorAndroidperformance. ExactPoolcountnotprovided.",
+    "evidence": "g2-pr7106-ios-acceptance.json"
   }
 }

@@ -2,14 +2,14 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T16:44:20.307338+00:00
+Checkpoint: 2026-12-03T16:49:17.675847+00:00
 
-Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a verified at 2026-12-03T13:03:08.177313+00:00. **Last application result: FAILED responsiveness**, Dec3 12:44UTC. No new verified recovery.
+Last verified progress: Android newupdate01a23cc6/native+staging adoption and startup verified16:47:55UTC. iPhone owner reports~20s/8421 and requestedfunctionalchecks pass on01a23cc4; server8421matches. CurrentAndroidresponsiveness stillunverified; priorAndroidacceptanceFAILED.
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Resolve Android KAYAK flight and car rejection | NOT_STARTED in thismission; historicalwork notacceptance |
-| G2 | Resolve Android hotel responsiveness | Actual acceptance FAILED; PR7105 actual Android functionalPASS, responsivenessFAIL |
+| G2 | Resolve Android hotel responsiveness | PR7106 delivered/adopted; currentAndroidacceptancepending, priorrunFAILED |
 | G3 | Resolve Android car-result visibility delays | NOT_STARTED in thismission; historicalwork notacceptance |
 | G4 | Make large searches and lifecycle deadlines reliable | NOT_STARTED in thismission; historicalwork notacceptance |
 | G5 | Remove unnecessary hotel persistence delays | NOT_STARTED in thismission; historicalwork notacceptance |
@@ -25,7 +25,7 @@ Full2711native/65focused/types/path/secrets/diffPASS; independent44focused/revie
 
 Next: verifyactualAndroidnewupdateadoption then genuineoptions/Pool/interactionacceptance; correlateiPhone separately. No goal switch, flagactivation or unchangedsupplierretry.
 
-OwnerreopenednewiPhone: matching16:40UTC stagingprovenance verifies01a23cc4/runtime27981/source492e. Owner-run samehotel/Pool/Clear/details/Backregression requested, resultpending. Androidfirstforegroundupdate/configtimedout beforedownloadconfirmation; nextappconfig388mssuccess supportsone normalforegroundretry. No newAndroidsuppliersearchyet. Publiccheckpoint cadence exceeded duringfinalCIwait; no newAndroidsuppliersearchorconfigurationchange duringthatwait.
+OwnerreopenednewiPhone: matching16:40UTC stagingprovenance verifies01a23cc4/runtime27981/source492e. Ownerreports~20s/8421 andrequestedfunctionalcheckspass; eightmatchedKAYAKsandboxresponsesall200/server8421match. ExactPoolcountnotprovided; ownerreportedregressionnotindependentcapture. Androidfirstforegroundupdate/configtimedout beforedownloadconfirmation; nextappconfig388mssuccess supportsone normalforegroundretry. Androidnew01a23cc6/runtime7cf9/PID26497/native0.3.0build53 nowverified16:47:55; updatecurrent1696ms/health348ms/config321ms. Downloadlatecompletion30465ms thennormalappreopen; noAVDrestart/reset/reinstall. No currentcandidateAndroidsuppliersearchyet. Publiccheckpoint cadence exceeded duringfinalCIwait; no newAndroidsuppliersearchorconfigurationchange duringthatwait.
 
 ## Latest actual acceptance — PR7105
 
