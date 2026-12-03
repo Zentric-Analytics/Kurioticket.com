@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T17:44:38.827446+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T17:44:38.827446+00:00",
-  "progressQualification": "G2 PR7107 implemented and independently source-reviewed; 2731 native tests and root/mobile types plus policy/privacy/secrets checks pass locally. Exact-head CI pending. No new staging/device acceptance or rollout changes.",
+  "checkpointAtUtc": "2026-12-03T17:57:03.594579+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T17:57:03.594579+00:00",
+  "progressQualification": "PR7107 head777ccdeb3 includes required retry activity declarations and additive config-response assertion. 18 focused backend/config/privacy tests pass; exact-head CI restarted. No merge/deploy/flag/native acceptance claimed.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -414,7 +414,7 @@
   "g2BoundedPresentationLocal": {
     "branch": "fix/android-hotel-presentation-g2-20261203",
     "baseline": "492eeba817872de774725181143704d8e08cfdcd",
-    "status": "PR_OPEN_CI_PENDING",
+    "status": "PR_OPEN_FINAL_HEAD_CI_PENDING",
     "behavior": "Shared resumable filter/stable-sort/visible-price/cheapest selection; coherent owned snapshots; retained facets and truthful pending labels; local retry only. Separate default-off staging Android Preview gate.",
     "verification": "2731/2731 native tests, 13/13 root policy/privacy tests, root/mobile TypeScript, path uniqueness, secret scan and diff checks pass. Root route types generated locally first. Independent integrated source review found no concrete blocker. First full native run failed six outdated source expectations and a seven-second host test wait; intended assertions updated, mounted behavior verified, unchanged probe watchdog retained, final full run passed.",
     "remaining": [
@@ -424,8 +424,14 @@
     ],
     "liveChanges": false,
     "g2Complete": false,
-    "head": "d578e9cb828d6abd1db445a4aefee226d64d9453",
-    "tree": "a212ff74b7ef4ed899a4bb0b08052e12c74c39af",
-    "pr": 7107
+    "head": "777ccdeb36e3d00e55ff3254cab9c5f1cd6aa8be",
+    "tree": "65f0efebefabe3ebed210606e212496c41d3f74e",
+    "pr": 7107,
+    "ciCorrections": [
+      "Initial mobile coverage gate required declarations for three local retry controls; exactly nine catalog lines added and coverage+five guard tests passed.",
+      "Next backend run passed6396, skipped21, failed one config response fixture missing the new default-off field. Exact structure assertion updated; all18 focused config/policy/privacy tests now pass. No runtime workaround or test removal."
+    ],
+    "independentReviewHead": "dd4762226d0f6d0c2f0ba458c91f7c200bd22053",
+    "reviewQualification": "Latest777cc changes only one expected default-off test field; runtime source remains independently reviewed."
   }
 }
