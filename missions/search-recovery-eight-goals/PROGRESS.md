@@ -2,12 +2,12 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T19:06:26.368504+00:00
+Checkpoint: 2026-12-03T19:19:52.636527+00:00
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Android KAYAK flight/car rejection | NOT STARTED |
-| G2 | Android hotel responsiveness | Native proof FAILED; focused follow-up merged, delivery pending |
+| G2 | Android hotel responsiveness | Native proof FAILED; follow-up delivered, adoption/proof pending |
 | G3 | Android car visibility | NOT STARTED; depends on G1 |
 | G4 | Large searches and lifecycle deadlines | NOT STARTED |
 | G5 | Unnecessary hotel persistence delay | NOT STARTED |
@@ -21,7 +21,9 @@ Checkpoint: 2026-12-03T19:06:26.368504+00:00
 
 The correction reduces locale conversion only in cooperative work, with native capability checks and Unicode/sensitive-case fallback. Existing synchronous/iOS behavior and cache bounds remain. The existing guarded probe checks target-runtime locale parity before timed work. Source operation-count reduction is not native performance acceptance.
 
-Next: verify canonical staging/compatible delivery and actual Android adoption, then run the changed staged 3,710-to-10,204 proof once. Only a passing proof permits a reversible customer presentation trial. Preserve the same 60-second watchdog, near-8-ms/below-50-ms work target, complete inventory/prices/variants and actual initial/continuation/filter/details/Back requirements. No unchanged supplier request or probe will be repeated.
+Staging `dep-dc8rrr5g1s2s73cof1m0` is live on `8df84e2e3` (19:12:09 UTC); canonical release COMPLETE 19:16:52 UTC. Compatible Android `01a23d56`/runtime `7cf9` and iOS `01a23d54`/runtime `27981` are officially verified. Health/config returned 200 in 278/229 ms; both customer controls remain false and the private gate returns 404.
+
+Next: verify actual Android emulator adoption, then run the changed staged 3,710-to-10,204 proof once. Only a passing proof permits a reversible customer presentation trial. Preserve the same 60-second watchdog, near-8-ms/below-50-ms work target, complete inventory/prices/variants and actual initial/continuation/filter/details/Back requirements. No unchanged supplier request or probe will be repeated.
 
 ## Latest native proof — FAILED
 
