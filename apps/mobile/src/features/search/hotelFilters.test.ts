@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HotelResult } from "../../api/travelApi";
-import { activeHotelFilterCount, buildHotelFilterOptions, emptyHotelFilters, filterHotels } from "./hotelFilters";
+import { activeHotelFilterCount, buildHotelFilterOptions, emptyHotelFilters, filterHotels, hotelMatchesFilters } from "./hotelFilters";
 
 const profile=(overrides:Record<string,unknown>={})=>({propertyType:"Hotel",amenities:[],accessibilityFeatures:[],travellerFeatures:[],room:{name:"Deluxe room",bedConfiguration:"King bed"},...overrides});
 const hotel=(id:string,overrides:Partial<HotelResult>={}):HotelResult=>({id,provider:"Provider",name:`Hotel ${id}`,rating:9,classificationStars:4,reviewScore:9,reviewScale:10,reviewCount:1,neighbourhood:"Le  Marais",location:"Paris",amenities:["Free Wi-Fi"],roomType:"Deluxe king room, room only",cancellationInfo:"Free cancellation",valueScore:5,travelConfidenceScore:5,arrivalSuitabilityScore:5,recommendationReasons:[],badges:[],pricePerNight:100,totalPrice:200,currency:"USD",bookingUrl:"https://example.com",partnerRedirectUrl:"https://example.com",...overrides} as HotelResult);
@@ -114,4 +114,65 @@ test("canonical taxonomy labels match web exactly",()=>{
   assert.deepEqual(new Set(result.roomTypes.map(x=>x.label)),new Set(["Single Room","Double Room","Twin Room","Family Room","Suites","Standard Room","Deluxe Room","Studio"]));
   assert.deepEqual(new Set(result.bedTypes.map(x=>x.label)),new Set(["Twin Beds","Double Bed","Queen Bed","King Bed"]));
   assert.deepEqual(new Set(result.facilities.map(x=>x.label)),new Set(["Free Wi-Fi","Pool","Spa","Fitness center","24-hour front desk","Air conditioning"]));
+});
+
+
+test("large facility filtering reuses repeated text without dropping rate identities", t => {
+  const hotels = Array.from({ length: 10203 }, (_, i) => hotel(`rate-${i}`, { amenities: i % 2 ? ["Pool", "Free Wi-Fi", "Parking", "Cancellation policy available"] : ["Free Wi-Fi", "Fitness centre", "Air conditioning"] }));
+  const filter = { ...emptyHotelFilters(), facilities: ["pool"] };
+  const evaluation = { price: null };
+  const expected = hotels.filter(h => hotelMatchesFilters(h, filter, evaluation));
+  const original = String.prototype.toLocaleLowerCase;
+  let calls = 0;
+  t.mock.method(String.prototype, "toLocaleLowerCase", function (this: string, ...args: Parameters<typeof original>) {
+    calls++; return original.apply(this, args);
+  });
+  const actual = filterHotels(hotels, filter, evaluation);
+  assert.deepEqual(actual.map(h => h.id), expected.map(h => h.id));
+  assert.equal(actual.length, 5101);
+  assert.ok(actual.every((h, i) => h === expected[i]));
+  assert.ok(calls <= 16, `repeated facility lowerings must be bounded by distinct text, observed ${calls}`);
+});
+
+test("facility matching remains exact across aliases exclusions high cardinality mutation and multiple selections", () => {
+  const rows = Array.from({ length: 5000 }, (_, i) => hotel(`rate-${i}`, { amenities: [`Custom facility ${i}`, i % 2 ? " Outdoor pool " : "Fitness centre", "Free Wi-Fi", "Free wifi", "Cancellation policy available", "İSTANBUL – Terrace"] }));
+  const evaluation = { price: null };
+  for (const selected of [["pool"], ["pool", "fitness"], ["generic-custom facility 4999"], ["generic-i\u0307stanbul - terrace"], ["generic-cancellation policy available"], ["missing"]]) {
+    const filters = { ...emptyHotelFilters(), facilities: selected };
+    assert.deepEqual(filterHotels(rows, filters, evaluation), rows.filter(h => hotelMatchesFilters(h, filters, evaluation)), selected.join(","));
+  }
+  const filters = { ...emptyHotelFilters(), facilities: ["pool"] };
+  const first = filterHotels(rows, filters, evaluation);
+  rows[0].amenities = ["Swimming pool"];
+  const next = filterHotels(rows, filters, evaluation);
+  assert.equal(next.length, first.length + 1);
+  assert.ok(next.includes(rows[0]));
+});
+
+
+test("facility evaluation is lazy and scans each reached rate once for multiple selections", () => {
+  let reads = 0;
+  const row = hotel("observed");
+  Object.defineProperty(row, "amenities", { get() { reads++; return ["Outdoor pool", "Free Wi-Fi"]; } });
+  const evaluation = { price: null };
+  assert.deepEqual(filterHotels([row], emptyHotelFilters(), evaluation), [row]);
+  assert.equal(reads, 0);
+  assert.deepEqual(filterHotels([row], { ...emptyHotelFilters(), starRatings: [1], facilities: ["pool"] }, evaluation), []);
+  assert.equal(reads, 0);
+  assert.deepEqual(filterHotels([row], { ...emptyHotelFilters(), facilities: ["missing", "also-missing", "pool"] }, evaluation), [row]);
+  assert.equal(reads, 1);
+});
+
+test("bounded facility reuse preserves combined predicates current FX and long uncached labels", () => {
+  const rows = [hotel("a", { amenities: ["Pool", "Custom " + "x".repeat(262145)], totalPrice: 200 }), hotel("b", { amenities: ["Swimming pool"], totalPrice: 160, currency: "EUR" }), hotel("c", { amenities: ["Fitness center"], totalPrice: 400 })];
+  const filters: ReturnType<typeof emptyHotelFilters> = { ...emptyHotelFilters(), facilities: ["pool", "fitness"], maximumPrice: 210, starRatings: [4], areas: ["le marais"], propertyTypes: ["hotel"] };
+  for (const rates of [{ USD: 1, EUR: 0.8 }, { USD: 1, EUR: 0.5 }]) {
+    const evaluation = buildHotelFilterOptions(rows, "Paris", rates);
+    const expected = rows.filter(row => hotelMatchesFilters(row, filters, evaluation));
+    assert.deepEqual(filterHotels(rows, filters, evaluation).map(row => row.id), expected.map(row => row.id));
+  }
+  const first = buildHotelFilterOptions(rows, "Paris", { USD: 1, EUR: 0.8 });
+  const next = buildHotelFilterOptions(rows, "Paris", { USD: 1, EUR: 0.5 });
+  assert.deepEqual(filterHotels(rows, filters, first).map(row => row.id), ["a", "b"]);
+  assert.deepEqual(filterHotels(rows, filters, next).map(row => row.id), ["a"]);
 });
