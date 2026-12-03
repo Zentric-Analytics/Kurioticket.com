@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T17:11:55.523636+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T17:11:55.523636+00:00",
-  "progressQualification": "Current492e Android acceptance FAILED responsiveness; next architecture selected from measured costs, fresh baseline and design review. No new correction/device success claimed.",
+  "checkpointAtUtc": "2026-12-03T17:39:13.891603+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T17:39:13.891603+00:00",
+  "progressQualification": "G2 bounded presentation implemented locally; core parity, hook ownership, integrated types and mounted filter-draft checks pass. Staging/device acceptance remains unfinished; no flag, delivery or supplier request changed.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -410,5 +410,21 @@
       "applicationVerified": false
     },
     "activation": "No flagchanged. Compatibility/security/integrity/regression+review andactualguardednativeproof requiredbeforecontrolledreversiblestagingactivation. H1/revertedflightidentity/production/main/nativebinaryboundariesunchanged."
+  },
+  "g2BoundedPresentationLocal": {
+    "branch": "fix/android-hotel-presentation-g2-20261203",
+    "baseline": "492eeba817872de774725181143704d8e08cfdcd",
+    "status": "UNCOMMITTED_LOCAL_VALIDATION",
+    "behavior": "Shared resumable filter/stable-sort/visible-price/cheapest selection; coherent owned snapshots; retained facets and truthful pending labels; local retry only. Separate default-off staging Android Preview gate.",
+    "verification": "Pure-core parity and high-cardinality retention, mounted cancellation/projection/retry, integrated mobile types, mounted draft preservation/search-FX invalidation checks passed. Existing guarded probe now exercises final high-cardinality presentation; staged mounted test passed after avoiding redundant initial presentation work within unchanged four-job cap.",
+    "remaining": [
+      "Full relevant suites and final integrated types",
+      "Independent integrated review",
+      "Protected dev/staging compatible delivery",
+      "Controlled native fixture completion/slice proof",
+      "Genuine Android acceptance and iPhone regression"
+    ],
+    "liveChanges": false,
+    "g2Complete": false
   }
 }

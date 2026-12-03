@@ -25,7 +25,9 @@ The cache-only alternatives removed proven redundant work but actual spans remai
 
 Direct verification dependency: the existing guarded admin probe currently uses repeated low-cardinality data. One fixed high-cardinality case using the proposed hook is needed to validate native completion, slices and ownership before customer activation. Reuse its staging/Android/Preview/admin guards, 60-second cap and bounded scalar metrics; do not create another tools/reporting project.
 
-Next: shared core/hook/UI implementation, exact parity and lifecycle tests, independent review, protected compatible delivery, native fixture proof, then controlled genuine acceptance. No unchanged supplier request will be repeated.
+Local correction is implemented but uncommitted: resumable filter/stable-sort/visible-price/cheapest work, atomic owned rows/prices, retained facets, truthful pending labels and local computation retry. Pure parity/high-cardinality, ownership/cancellation/projection and mounted filter-draft checks pass; integrated mobile types passed before the final probe/test additions. The existing guarded probe now covers the final high-cardinality presentation inside its unchanged admin/60-second/four-job limits. Fixture setup is outside measured work slices. No staging control or supplier request changed.
+
+Remaining: full relevant checks and final types, independent integrated review, protected compatible delivery, controlled native fixture proof, then genuine Android acceptance and iPhone regression. G2 remains unfinished. No unchanged supplier request will be repeated.
 
 ## Latest Android acceptance — PR7106
 
