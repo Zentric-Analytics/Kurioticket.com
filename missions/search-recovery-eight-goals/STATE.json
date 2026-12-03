@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T13:17:24.215291+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T13:17:24.215291+00:00",
-  "progressQualification": "Canonical delivery complete and Android native/staging adoption verified. No new search responsiveness result yet.",
+  "checkpointAtUtc": "2026-12-03T13:27:34.638611+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T13:27:34.638611+00:00",
+  "progressQualification": "Actual Android PR7105 acceptance completed functional checks but FAILED responsiveness; no G2 completion.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "DELIVERED_ANDROID_ADOPTED_ACCEPTANCE_PENDING",
+      "state": "FAILED_APPLICATION_RESPONSIVENESS",
       "verifiedComplete": false
     },
     {
@@ -68,8 +68,8 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Genuine Android acceptance of active compatible facility correction; iPhone reopen pending.",
-  "question": "Can bounded per-calculation facility normalization/exclusion reuse eliminate the measured80.950s filter without changing matching rates?",
+  "currentTask": "G2 remains failed: finish evidence correlation and select the next correction for measured options/filter/interaction stalls.",
+  "question": "Which remaining per-row repeated text work or existing sliced-work lifecycle defect directly explains the remaining synchronous stalls?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
     "inputs": "New York city authoritative suggestion,2026-12-25 to29,2adults,0children,1room; representative roughly10k rate inventory, supplier count may vary.",
@@ -104,9 +104,14 @@
       "attempt": "PR7103 actualAndroid",
       "result": "Functional passed but options3.300/10.745s and facilityfilter80.950s; NOT_DONE",
       "nextEvidence": "Current facility matching path rebuilds/normalizes all amenities perrate and perselectedfacility, unlike bounded options helpers."
+    },
+    {
+      "atUtc": "2026-12-03T13:27:34.638611+00:00",
+      "attempt": "PR7105 actualAndroid",
+      "result": "Facilityfilter12.768s; initial/fulloptions4.760/12.034s. FunctionalPool/Clear/details/Backpass but responsivenessFAIL."
     }
   ],
-  "nextAction": "Exact-head required CI/protection/source preservation; canonical compatible delivery; genuine Android verification. Continue remaining option/interaction stall within G2.",
+  "nextAction": "Source-backed focused correction only withinG2; investigate known bounded-cache saturation/repeated lowerings and preserve disabled cooperative/H1 controls until justified.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -144,7 +149,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "b145a3b316a25661c1b51196e899b8d8d287c2f3",
+    "lastReadBackCommit": "81975dc78619c4c735c33906142cda6ce452cbd5",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -204,7 +209,7 @@
     "viewportCallbackMs": 33814.6895,
     "viewportQualification": "Firstviewabilitycallback, notnativepaint measurement; initial3722 visiblyobserved before12:36:52detailstap."
   },
-  "lastVerifiedApplicationResultAtUtc": "2026-12-03T12:44:07.463Z",
+  "lastVerifiedApplicationResultAtUtc": "2026-12-03T13:26:02.545Z",
   "currentCandidate": {
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7105",
     "head": "38be94b4894c0e53eabe0c36410b04ab22c567a5",
@@ -247,6 +252,34 @@
     "stagingDeploy": "dep-dc8mhkflot8c73b7smc0",
     "canonicalReleaseCompleteAtUtc": "2026-12-03T13:14:03.140644388Z",
     "androidAdoptionAtUtc": "2026-12-03T13:16:44.513184314Z",
-    "androidAdoption": "Native PID17685 current update01a23c0a/runtime7cf9; matching staging client-reported provenance and serverf9eb. Health417ms/config346ms. Nativebinary unchanged."
+    "androidAdoption": "Native PID17685 current update01a23c0a/runtime7cf9; matching staging client-reported provenance and serverf9eb. Health417ms/config346ms. Nativebinary unchanged.",
+    "applicationResult": "FUNCTIONAL_PASS_RESPONSIVENESS_FAIL"
+  },
+  "facilityAcceptance": {
+    "submittedAtUtc": "2026-12-03T13:21:12.925Z",
+    "sourceCommit": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
+    "activeAndroidUpdate": "01a23c0a-1ef5-780c-a4a6-07822edf251b",
+    "counts": {
+      "initial": 3722,
+      "final": 10203,
+      "pool": 1065,
+      "afterClear": 10203
+    },
+    "optionsMs": [
+      4759.7501,
+      12033.9424
+    ],
+    "poolFilterMs": 12767.7327,
+    "clearFilterMs": 26.4154,
+    "clearSortMs": 2349.9959,
+    "clearVisiblePricesMs": 955.9807,
+    "supplier": "8 matched KAYAKsandbox phase responses all200, complete query hasMorefalse",
+    "functional": "Details/internal rate popup open+close; Back preserves Pool1065 and NY/dates/2guests1room; Clear visiblyrestores10203. Pool selection attempt overlapped finaloptions; successfulfilterduringloading not established.",
+    "qualification": "Separate runs with same displayed counts; no full inventory hash or controlled percentage speedup claim. Source and active update correlated; statepublication notpaint.",
+    "evidence": [
+      "g2-facility-android-run-events.json",
+      "g2-facility-android-adoption.log",
+      "g2-facility-published-updates.json"
+    ]
   }
 }
