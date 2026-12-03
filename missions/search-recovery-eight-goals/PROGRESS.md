@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T18:11:07.435737+00:00
+Checkpoint: 2026-12-03T18:23:45.510595+00:00
 
 Last verified application result: **Android responsiveness FAILED**, December 3, 17:00 UTC. The current milestone is the reviewed design choice and isolated implementation of bounded presentation work; no new recovery is claimed.
 
@@ -29,7 +29,11 @@ Local correction is implemented in [PR #7107](https://github.com/Zentric-Analyti
 
 CI found required declarations for three local retry controls and one config-response expectation missing the new default-off field. Both are corrected without runtime changes; 18 focused config/policy/privacy tests pass. All 11 applicable final-head CI checks passed; one migration-specific check skipped. Protected merge `827bb3d66` at 18:10:41 UTC has identical reviewed tree `65f0efeb`; main is unchanged.
 
-Remaining: canonical staging/compatible OTA delivery and active software verification, controlled native fixture proof, then genuine Android acceptance and iPhone regression. All rollout controls remain off. G2 remains unfinished. No unchanged supplier request will be repeated.
+Staging `dep-dc8r24ui0phs7395n2eg` is live on `827bb3d66` (18:17:29 UTC); canonical release COMPLETE18:22:16UTC. Official compatible updates: Android `01a23d24`/runtime `7cf9`; iOS `01a23d22`/runtime `27981`. iOS adoption verified through staging; owner regression pending. Android active adoption and acceptance remain pending.
+
+Controlled sequence: after Android adoption, enable only the existing admin probe on this staging service, verify native high-cardinality completion/valid bounded slices, then close it. Only a passing native proof permits a reversible new presentation-control trial for compatible staging Android Preview. Roll back that control on correctness/inventory/lifecycle/responsiveness failure. Exact source, scope, prerequisites and rollback are in STATE.json. No activation has occurred; H1/old options/flight identity remain unchanged.
+
+Remaining: Android adoption/native fixture proof, genuine Android acceptance and iPhone regression. G2 is not complete. G2 remains unfinished. No unchanged supplier request will be repeated.
 
 ## Latest Android acceptance — PR7106
 

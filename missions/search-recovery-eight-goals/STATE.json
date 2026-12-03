@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T18:11:07.435737+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T18:11:07.435737+00:00",
-  "progressQualification": "PR7107 protected merge827bb3d66 verified with identical reviewed tree65f0efeb; all11 applicable exact-head checks passed, one migration skip. Canonical staging/compatible OTA delivery pending; all rollout controls remain off and native acceptance unfinished.",
+  "checkpointAtUtc": "2026-12-03T18:23:45.510595+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T18:23:45.510595+00:00",
+  "progressQualification": "PR7107 staging source827bb3d66 live and canonical release COMPLETE18:22:16UTC; compatible Android01a23d24 and iOS01a23d22 officially verified. iOS adoption verified, owner regression pending. Android adoption/native fixture/customer acceptance pending; controls still off.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -414,11 +414,11 @@
   "g2BoundedPresentationLocal": {
     "branch": "fix/android-hotel-presentation-g2-20261203",
     "baseline": "492eeba817872de774725181143704d8e08cfdcd",
-    "status": "MERGED_DELIVERY_PENDING",
+    "status": "DELIVERED_NATIVE_ACCEPTANCE_PENDING",
     "behavior": "Shared resumable filter/stable-sort/visible-price/cheapest selection; coherent owned snapshots; retained facets and truthful pending labels; local retry only. Separate default-off staging Android Preview gate.",
     "verification": "2731/2731 native tests, 13/13 root policy/privacy tests, root/mobile TypeScript, path uniqueness, secret scan and diff checks pass. Root route types generated locally first. Independent integrated source review found no concrete blocker. First full native run failed six outdated source expectations and a seven-second host test wait; intended assertions updated, mounted behavior verified, unchanged probe watchdog retained, final full run passed.",
     "remaining": [
-      "Canonical staging/compatible OTA delivery and active software verification",
+      "Android actual active update verification",
       "Controlled native fixture completion/slice proof",
       "Genuine Android acceptance and iPhone regression"
     ],
@@ -435,6 +435,40 @@
     "reviewQualification": "Latest777cc changes only one expected default-off test field; runtime source remains independently reviewed.",
     "merge": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
     "mergedAtUtc": "2026-12-03T18:10:41Z",
-    "ci": "11 applicable checks SUCCESS; one migration-specific SKIPPED; CLEAN, current strict dev protections, no unresolved threads. Main71a893bee unchanged."
+    "ci": "11 applicable checks SUCCESS; one migration-specific SKIPPED; CLEAN, current strict dev protections, no unresolved threads. Main71a893bee unchanged.",
+    "deploy": {
+      "id": "dep-dc8r24ui0phs7395n2eg",
+      "status": "live",
+      "finishedAtUtc": "2026-12-03T18:17:29.628732Z",
+      "source": "827bb3d66870a8fe82555ca8b8cdb00b0025292c"
+    },
+    "canonicalCompleteAtUtc": "2026-12-03T18:22:16.040674856Z",
+    "androidUpdate": "01a23d24-4c4f-7798-971a-07328434a4f4",
+    "androidRuntime": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+    "iosUpdate": "01a23d22-5688-716a-b17d-11d9cc83e418",
+    "iosRuntime": "27981e57481f1ff4f79037bb8b38ad5f1ccd7739",
+    "iosAdoptionAtUtc": "2026-12-03T18:22:13.32033373Z",
+    "hostChecks": {
+      "healthStatus": 200,
+      "healthMs": 241,
+      "configStatus": 200,
+      "configMs": 160,
+      "optionsControl": false,
+      "presentationControl": false,
+      "privateProbeUnauthStatus": 404
+    }
+  },
+  "g2ControlledStagingTestPlan": {
+    "service": "srv-dabmo50jo6nc73881d60",
+    "workspace": "tea-d86786h9rddc73f2a4hg",
+    "source": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
+    "authority": "Existing conditional reversible staging verification authorization; no supplier/security/release boundary change.",
+    "prerequisites": "Exact-head CI/review and compatible delivery verified; actual Android adoption still required before probe.",
+    "firstActivation": "Only MOBILE_ANDROID_HOTEL_WORK_PROBE_ENABLED=true after adoption; both customer execution controls remain false. Existing active ADMIN authorization, staging/Android/Preview guards and60sec watchdog enforced.",
+    "fixture": "Existing staged3710-to10204 high-cardinality case; finalPool5102, full original inventory in options, visible24 price snapshots, current-owner completion, valid timing and bounded slices; setup excluded from work-slice timings.",
+    "customerActivationCondition": "Only after native fixture proof, reversible MOBILE_ANDROID_COOPERATIVE_HOTEL_PRESENTATION=true on the same service. Scope compatible Android Preview on exact staging API; iOS/web unchanged execution policy. Existing old options flag remainsfalse.",
+    "customerAcceptance": "One genuine NYcityDec25-29/2adults0children1room; preserve full inventory/prices/variants; initial/continuation and filter/details/Back responsiveness during loading; Pool facet/display consistency, Clear full count; supplier request correlation and truthful timing.",
+    "rollback": "Close private probe tofalse after verification/failure; set new presentation controlfalse on correctness, lifecycle, inventory or responsiveness failure. Verify effective config after applicable deploy. H1 and old options remainfalse; flight identity staysreverted. No production/main/native binary changes.",
+    "actualActivation": "NONE"
   }
 }
