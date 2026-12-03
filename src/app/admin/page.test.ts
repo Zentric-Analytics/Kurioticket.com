@@ -49,7 +49,8 @@ test("Overview continues to use canonical authenticated, real data services", ()
 test("the single reporting filter precedes the unified top Search Activity card", () => {
   const selectors = Array.from(page.matchAll(/<AdminOverviewRangeSelect\b/g));
   assert.equal(selectors.length, 1);
-  assert.ok(selectors[0].index < page.indexOf("<PlatformOverviewSummary"));
+  assert.ok(selectors[0].index < page.indexOf("<AdminOverviewDashboard"));
+  assert.ok(selectors[0].index < page.indexOf("{charts}</div>"));
   assert.ok(page.indexOf("<PlatformOverviewSummary") < page.indexOf("<AdminOverviewDashboard"));
   assert.equal((page.match(/<PlatformOverviewSummary\b/g) ?? []).length, 1);
   assert.doesNotMatch(page, /<ProviderHandoffsSummary/);
