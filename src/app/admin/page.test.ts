@@ -448,6 +448,11 @@ test("Overview uses an off-white canvas and compact gutters only while its contr
   const canvas = css.match(/\.admin-overview-shell:has\(> \.admin-overview-workspace > div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{([^}]+)\}/)?.[1];
   assert.ok(canvas);
   assert.equal(canvas.trim(), "background-color: #0c1b2b;");
+  const visibleOverview = String.raw`\.admin-overview-shell > \.admin-overview-workspace > div:not\(\[hidden\]\) \[data-admin-overview-controls\]`;
+  assert.match(css, new RegExp(String.raw`html:has\(${visibleOverview}\),\s*body:has\(${visibleOverview}\)\s*\{\s*background-color: #0c1b2b;\s*\}`));
+  assert.match(css, new RegExp(String.raw`body:has\(${visibleOverview}\)\s*\{\s*overscroll-behavior-y: none;\s*\}`));
+  assert.match(css, new RegExp(String.raw`body:has\(${visibleOverview}\) \.admin-overview-shell\s*\{\s*flex: 1 0 auto;\s*min-height: 100dvh;\s*\}`));
+  assert.match(css, /body:has\(\.admin-overview-shell\) \[data-staging-build\]\[hidden\]\s*\{\s*display: none !important;\s*\}/);
   assert.match(css, /@media \(min-width: 640px\)\s*\{\s*\.admin-overview-workspace:has\(> div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{\s*padding:\s*12px;\s*\}\s*\}/);
   // Keep the original max-width, centered search inset and background
   // fallback when the search provider hides the Overview content.
