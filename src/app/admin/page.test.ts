@@ -72,21 +72,20 @@ test("Operations Snapshot retains account and visitor metrics without duplicate 
   assert.match(snapshot, /<SnapshotLink href="\/admin\/users" label="Total accounts"/);
   assert.match(snapshot, /<SnapshotLink href="\/admin\/users\/online" label="Online Users"/);
   assert.doesNotMatch(snapshot, /<SnapshotLink href="\/admin\/users" label="Online Users"/);
-  assert.match(snapshot, /aria-label="Account snapshot" className="grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2"/);
+  assert.match(snapshot, /aria-label="Account snapshot" className="grid min-w-0 grid-cols-1 items-stretch gap-2"/);
   assert.doesNotMatch(snapshot, /label="Recorded searches"|label="Customer journeys"/);
   assert.match(snapshot, /<Section title="Visitor Activity"/);
   assert.doesNotMatch(snapshot, /<Section title="Provider Handoffs"/);
 });
 
-test("Operations Snapshot account metrics stack in two rows beside Attention Required", async () => {
+test("Operations Snapshot account metrics stack beneath Attention Required", () => {
   const snapshot = display.slice(display.indexOf('aria-label="Operations Snapshot"'), display.indexOf("<AdminOverviewSecondary system={system} activity={activity} />"));
   const accounts = snapshot.indexOf('aria-label="Account snapshot"');
   const attention = snapshot.indexOf('aria-label="Attention Required"');
-  assert.ok(attention >= 0 && accounts > attention, "account cards must follow Attention Required in the same grid row");
-  assert.match(snapshot, /items-stretch gap-3 lg:grid-cols-2/);
-  const engine = await compile("@theme { --breakpoint-sm: 40rem; } @tailwind utilities;");
-  const generatedCss = engine.build(["grid", "grid-cols-1", "grid-rows-2"]);
-  assert.match(generatedCss, /grid-template-rows:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.ok(attention >= 0 && accounts > attention, "account cards must follow Attention Required");
+  assert.match(snapshot, /grid min-w-0 gap-2/);
+  assert.match(display, /data-testid="overview-top-layout" className="grid min-w-0 items-start gap-3 lg:grid-cols-2"/);
+  assert.doesNotMatch(display, /<h2[^>]*>Operations Snapshot<\/h2>/);
 });
 
 test("compact snapshot links keep cards equal height and explanatory text readable", () => {
@@ -275,12 +274,12 @@ test("complete provider diagnostics remain on the linked Providers page", () => 
 
 test("Preview keeps Attention Required and account cards before a shared Visitor Activity and Workload row", () => {
   const snapshot = display.slice(display.indexOf('aria-label="Operations Snapshot"'), display.indexOf("<AdminOverviewSecondary system={system} activity={activity} />"));
-  const attentionPair = snapshot.indexOf("{/* Account and live activity totals sit beside Attention Required, not above it. */}");
+  const attentionPair = snapshot.indexOf("{/* Account and live activity totals stack beneath Attention Required. */}");
   const activityPair = snapshot.indexOf("{/* Visitor Activity remains date-sensitive; workloads are current status counts. */}");
   assert.ok(attentionPair >= 0 && activityPair > attentionPair);
   const attention = snapshot.slice(attentionPair, activityPair);
   const activity = snapshot.slice(activityPair);
-  assert.match(attention, /grid min-w-0 items-stretch gap-3 lg:grid-cols-2/);
+  assert.match(attention, /grid min-w-0 grid min-w-0 gap-2/);
   assert.ok(attention.indexOf('aria-label="Attention Required"') < attention.indexOf('aria-label="Account snapshot"'));
   assert.equal((attention.match(/<SnapshotLink /g) ?? []).length, 3);
   assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
@@ -406,7 +405,7 @@ test("no fake totals, old full-report panels, or hidden full diagnostics remain 
 });
 
 test("the compact grid remains responsive without horizontal scrolling or cramped desktop cards", () => {
-  assert.match(display, /grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2/);
+  assert.match(display, /grid min-w-0 grid-cols-1 items-stretch gap-2/);
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.match(display, /<div className="grid gap-1\.5">/);
   assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
@@ -592,11 +591,11 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
   assert.match(route, /status: 503/);
 });
 
-test("the two cumulative graphs share the left half of the workspace on desktop", async () => {
-  assert.match(page, /<div className="mb-3 min-w-0 lg:w-1\/2">\s*<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
-  const engine = await compile("@theme { --breakpoint-lg: 64rem; } @tailwind utilities;");
-  const css = engine.build(["lg:w-1/2"]);
-  assert.match(css, /@media \(width >= 64rem\) \{\s*width: calc\(1 \/ 2 \* 100%\);/);
+test("the two cumulative graphs share the left half of the workspace on desktop", () => {
+  assert.match(page, /const charts = \(\s*<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
+  assert.match(page, /<AdminOverviewDashboard[^>]*charts=\{charts\}/);
+  assert.match(display, /data-testid="overview-top-layout" className="grid min-w-0 items-start gap-3 lg:grid-cols-2"/);
+  assert.ok(display.indexOf("{charts}") < display.indexOf('aria-label="Operations Snapshot"'));
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
   assert.match(platformSummary, /const trendAxisWidth = overviewTrendAxisWidth\(\[chartSegments, performanceSegments, handoffSegments\]\)/);
   assert.equal((platformSummary.match(/axisWidth=\{trendAxisWidth\} fullWidth/g) ?? []).length, 2);
