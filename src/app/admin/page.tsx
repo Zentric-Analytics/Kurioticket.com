@@ -60,7 +60,7 @@ async function AdminPage({ searchParams }: PageProps) {
       <AdminOverviewRangeTransitionProvider period={reporting.period}>
         <AdminOverviewAutoRefresh />
         <div data-admin-overview-controls className="mb-3 flex flex-wrap items-start justify-between gap-2">
-          <span className="self-start rounded-md bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700">
+          <span className="self-start rounded-md bg-[#243447] px-2.5 py-1.5 text-xs font-semibold text-white">
             {process.env.NODE_ENV === "development" ? "Preview" : platform.environment === "staging" ? "Staging" : "Production"}
           </span>
           <div className="ml-auto min-w-0">
@@ -74,7 +74,7 @@ async function AdminPage({ searchParams }: PageProps) {
           </div>
         </div>
         {reporting.invalidCustom ? (
-          <p role="alert" className="mb-3 text-xs text-rose-800">
+          <p role="alert" className="mb-3 rounded-md bg-rose-50 p-2 text-xs text-rose-800">
             Choose valid dates within a 90-day range. Showing today in {timeZoneLabel}.
           </p>
         ) : null}
@@ -83,7 +83,7 @@ async function AdminPage({ searchParams }: PageProps) {
         ) : (
           <>
             <div className="mb-3 min-w-0 lg:w-1/2">{charts}</div>
-            <section role="status" className="border-b border-slate-200/90 py-5">
+            <section role="status" className="rounded-xl border border-slate-200/90 bg-white p-5">
               <h2 className="text-base font-bold text-slate-950">Operational summary unavailable</h2>
               <p className="mt-2 text-sm leading-6 text-slate-600">
                 The canonical admin overview could not be loaded. No fallback or mocked operational totals are shown.
