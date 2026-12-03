@@ -35,7 +35,7 @@ function Navigation({ groups, pathname }: { groups: HeaderGroup[]; pathname: str
   const searchParams = useSearchParams();
   const activeHref = getActiveAdminHeaderEntry(groups, pathname, searchParams)?.item.href;
   return (
-    <nav aria-label="Admin navigation" className="flex w-max min-w-full flex-nowrap items-center justify-start gap-2 whitespace-nowrap lg:gap-1 xl:gap-2">
+    <nav aria-label="Admin navigation" className="flex w-max min-w-full flex-nowrap items-center justify-between gap-2 whitespace-nowrap lg:gap-1 xl:gap-2">
       {groups.flatMap(group => group.links).map(entry =>
         <HeaderNavLink key={entry.item.href} item={entry.item} pathname={pathname} selected={entry.item.href === activeHref} />
       )}
