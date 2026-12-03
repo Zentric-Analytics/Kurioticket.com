@@ -549,6 +549,15 @@
     "src/components/results/HotelResultsClient.tsx#3b3fecf346168778": {
       "definition": "customer.search-decision"
     },
+    "apps/mobile/src/features/search/ApprovedResultsScreen.tsx#ed40bdc97de456fc": {
+      "exclusion": "Local presentation-only retry recomputes existing hotel rows and prices; it does not submit a search or navigate, and is excluded from behavioral activity."
+    },
+    "apps/mobile/src/features/search/HotelFilterSheet.tsx#fd4077e823346298": {
+      "exclusion": "Local filter-count retry recomputes existing inventory facets only; no search submission, supplier call or navigation occurs."
+    },
+    "apps/mobile/src/features/search/HotelResultsQuickFilterSheet.tsx#fd4077e823346298": {
+      "exclusion": "Local filter-count retry recomputes existing inventory facets only; no search submission, supplier call or navigation occurs."
+    },
     "apps/mobile/src/features/search/HotelFilterOptionsStatus.tsx#872aa0dc5c7d55a1": {
       "exclusion": "Retries local facet computation only. It does not submit a supplier search, navigate, change applied filters, or emit a separate behavioral event."
     },
