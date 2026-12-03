@@ -2913,6 +2913,27 @@ textarea {
   background-color: #0c1b2b;
 }
 
+/* Match the document canvas to the visible Overview so scroll-edge exposure
+   cannot reveal the public white background. Keep other routes unchanged. */
+html:has(.admin-overview-shell > .admin-overview-workspace > div:not([hidden]) [data-admin-overview-controls]),
+body:has(.admin-overview-shell > .admin-overview-workspace > div:not([hidden]) [data-admin-overview-controls]) {
+  background-color: #0c1b2b;
+}
+
+body:has(.admin-overview-shell > .admin-overview-workspace > div:not([hidden]) [data-admin-overview-controls]) {
+  overscroll-behavior-y: none;
+}
+
+body:has(.admin-overview-shell > .admin-overview-workspace > div:not([hidden]) [data-admin-overview-controls]) .admin-overview-shell {
+  flex: 1 0 auto;
+  min-height: 100dvh;
+}
+
+/* Deployment metadata remains available to release tooling without occupying space. */
+body:has(.admin-overview-shell) [data-staging-build][hidden] {
+  display: none !important;
+}
+
 .admin-overview-workspace:has(> div:not([hidden]) [data-admin-overview-controls]) {
   max-width: none;
   margin: 0;

@@ -91,6 +91,10 @@ test("Operations Snapshot account metrics stack beneath Attention Required", () 
 
 test("compact snapshot links keep cards equal height and explanatory text readable", () => {
   const card = dashboard.slice(dashboard.indexOf("function SnapshotLink("), dashboard.indexOf("function AttentionLink("));
+  assert.match(card, /bg-white/);
+  assert.doesNotMatch(card, /hover:(?:bg|border)-/);
+  assert.match(card, /group-hover:underline/);
+  assert.match(card, /focus-ring/);
   assert.match(card, /flex h-full min-w-0 flex-col/);
   assert.match(card, /px-3 py-2/);
   assert.match(card, /mt-1 min-w-0 break-words/);
@@ -115,7 +119,8 @@ test("Overview shared sections and metric cards are compact without sacrificing 
   assert.match(donut, /text-xs font-semibold leading-4 tabular-nums/);
   assert.doesNotMatch(donut, /truncate|overflow-hidden|whitespace-nowrap/);
   assert.doesNotMatch(dashboard, /function MiniMetric\(/);
-  assert.match(snapshot, /px-3 py-2 transition/);
+  assert.match(snapshot, /px-3 py-2\b/);
+  assert.doesNotMatch(snapshot, /hover:(?:bg|border)-/);
   assert.match(snapshot, /text-\[22px\] font-semibold leading-\[26px\]/);
   assert.match(display, /className="min-w-0 space-y-3"/);
   assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
@@ -448,6 +453,11 @@ test("Overview uses an off-white canvas and compact gutters only while its contr
   const canvas = css.match(/\.admin-overview-shell:has\(> \.admin-overview-workspace > div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{([^}]+)\}/)?.[1];
   assert.ok(canvas);
   assert.equal(canvas.trim(), "background-color: #0c1b2b;");
+  const visibleOverview = String.raw`\.admin-overview-shell > \.admin-overview-workspace > div:not\(\[hidden\]\) \[data-admin-overview-controls\]`;
+  assert.match(css, new RegExp(String.raw`html:has\(${visibleOverview}\),\s*body:has\(${visibleOverview}\)\s*\{\s*background-color: #0c1b2b;\s*\}`));
+  assert.match(css, new RegExp(String.raw`body:has\(${visibleOverview}\)\s*\{\s*overscroll-behavior-y: none;\s*\}`));
+  assert.match(css, new RegExp(String.raw`body:has\(${visibleOverview}\) \.admin-overview-shell\s*\{\s*flex: 1 0 auto;\s*min-height: 100dvh;\s*\}`));
+  assert.match(css, /body:has\(\.admin-overview-shell\) \[data-staging-build\]\[hidden\]\s*\{\s*display: none !important;\s*\}/);
   assert.match(css, /@media \(min-width: 640px\)\s*\{\s*\.admin-overview-workspace:has\(> div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{\s*padding:\s*12px;\s*\}\s*\}/);
   // Keep the original max-width, centered search inset and background
   // fallback when the search provider hides the Overview content.

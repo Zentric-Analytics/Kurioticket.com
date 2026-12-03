@@ -83,7 +83,7 @@ function SnapshotLink({ label, value, href, icon: Icon, hint, info }: {
   info?: React.ReactNode;
 }) {
   const link = (
-    <Link href={href} className="focus-ring group flex h-full min-w-0 flex-col rounded-lg border border-slate-200 bg-white px-3 py-2 transition hover:border-indigo-300 hover:bg-indigo-50/30">
+    <Link href={href} className="focus-ring group flex h-full min-w-0 flex-col rounded-lg border border-slate-200 bg-white px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <Icon size={17} className="text-indigo-700" aria-hidden="true" />
       </div>
