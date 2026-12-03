@@ -23,9 +23,13 @@ export function sortHotelsForResults(
 ) {
   if (mode === "bestValue" && !hotels.some(hasUsableValueScore)) return hotels.slice();
 
-  return hotels
-    .map((hotel, index) => ({ hotel, index }))
-    .sort((first, second) => {
+  return hotels.map((hotel, index) => ({ hotel, index }))
+    .sort((first, second) => compareHotelSortEntries(first, second, mode, rates))
+    .map(({ hotel }) => hotel);
+}
+
+type HotelSortEntry = { hotel: HotelResult; index: number };
+function compareHotelSortEntries(first: HotelSortEntry, second: HotelSortEntry, mode: HotelSortMode, rates?: ExchangeRates) {
       if (mode === "cheapest") {
         return compareAvailablePrice(first.hotel, second.hotel, rates) || first.index - second.index;
       }
@@ -47,8 +51,43 @@ export function sortHotelsForResults(
       return secondScore - firstScore
         || sortablePrice(first.hotel, rates) - sortablePrice(second.hotel, rates)
         || first.index - second.index;
-    })
-    .map(({ hotel }) => hotel);
+}
+
+/** Stable bottom-up merge, with no full-array native sort or copy in one work unit. */
+export function* sortHotelSteps(hotels: readonly HotelResult[], mode: HotelSortMode = defaultHotelSort,
+  rates?: ExchangeRates): Generator<void, HotelResult[], void> {
+  let source: HotelSortEntry[] = [];
+  let usableValue = false;
+  for (let index = 0; index < hotels.length; index++) {
+    const hotel = hotels[index];
+    source.push({ hotel, index });
+    if (mode === "bestValue" && hasUsableValueScore(hotel)) usableValue = true;
+    yield;
+  }
+  if (mode !== "bestValue" || usableValue) {
+    let target: HotelSortEntry[] = [];
+    for (let width = 1; width < source.length; width *= 2) {
+      for (let start = 0; start < source.length; start += width * 2) {
+        const middle = Math.min(start + width, source.length), end = Math.min(start + width * 2, source.length);
+        let left = start, right = middle, out = start;
+        while (left < middle || right < end) {
+          let takeLeft = right >= end;
+          if (left < middle && right < end) {
+            const comparison = compareHotelSortEntries(source[left], source[right], mode, rates);
+            // Array.sort treats NaN comparator results as equality.
+            takeLeft = Number.isNaN(comparison) || comparison <= 0;
+            yield;
+          }
+          target[out++] = takeLeft ? source[left++] : source[right++];
+          yield;
+        }
+      }
+      const previous = source; source = target; target = previous;
+    }
+  }
+  const result: HotelResult[] = [];
+  for (const entry of source) { result.push(entry.hotel); yield; }
+  return result;
 }
 
 function sortablePrice(hotel: HotelResult, rates?: ExchangeRates) {

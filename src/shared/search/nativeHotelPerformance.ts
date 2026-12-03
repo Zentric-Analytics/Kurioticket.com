@@ -1,7 +1,7 @@
 /** Bounded observations of JS work/scheduling. These are not pixel or native-storage timings. */
-export type HotelPerformanceStage = "hotel-options" | "hotel-filter" | "hotel-sort" | "hotel-prices" | "session" | "hotel-search" | "hotel-details";
-export type HotelPerformancePhase = "memo-evaluation" | "handler-entry" | "effect-entry" | "preparation-start" | "preparation-complete" | "fetch-start" | "response-received" | "state-publication" | "event-loop-summary" | "cooperative-complete";
-type Metrics = { workUnits?: number; sliceCount?: number; maxSliceMs?: number; computationMs?: number; durationMs?: number; count?: number; maxEventLoopLagMs?: number; sampleCount?: number; category?: "success" | "failed" | "cancelled" | "capped" };
+export type HotelPerformanceStage = "hotel-options" | "hotel-filter" | "hotel-sort" | "hotel-prices" | "hotel-presentation" | "session" | "hotel-search" | "hotel-details";
+export type HotelPerformancePhase = "memo-evaluation" | "handler-entry" | "effect-entry" | "preparation-start" | "preparation-complete" | "fetch-start" | "response-received" | "state-publication" | "event-loop-summary" | "cooperative-complete" | "work-progress";
+type Metrics = { workUnits?: number; sliceCount?: number; maxSliceMs?: number; computationMs?: number; schedulerWaitMs?: number; maxSchedulerWaitMs?: number; jobOrdinal?: number; durationMs?: number; count?: number; maxEventLoopLagMs?: number; sampleCount?: number; category?: "success" | "failed" | "cancelled" | "capped" };
 type Options = {
   platform: string; apiBaseUrl: string; active?: boolean; operation: "results" | "details" | "request";
   now?: () => number; sink?: (event: Record<string, unknown>) => void;
@@ -10,8 +10,8 @@ type Options = {
   signal?: AbortSignal;
   isActive?: () => boolean;
 };
-const stages: readonly string[] = ["hotel-options", "hotel-filter", "hotel-sort", "hotel-prices", "session", "hotel-search", "hotel-details"];
-const phases: readonly string[] = ["memo-evaluation", "handler-entry", "effect-entry", "preparation-start", "preparation-complete", "fetch-start", "response-received", "state-publication", "event-loop-summary", "cooperative-complete"];
+const stages: readonly string[] = ["hotel-options", "hotel-filter", "hotel-sort", "hotel-prices", "hotel-presentation", "session", "hotel-search", "hotel-details"];
+const phases: readonly string[] = ["memo-evaluation", "handler-entry", "effect-entry", "preparation-start", "preparation-complete", "fetch-start", "response-received", "state-publication", "event-loop-summary", "cooperative-complete", "work-progress"];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const intervalMs = 250;
 const lifetimeMs = 60_000;
@@ -43,7 +43,7 @@ export function createNativeHotelPerformance(requestId: string | undefined, opti
       const endedAt = clock();
       if (endedAt !== undefined && endedAt >= 0) event.monotonicMs = endedAt;
       if (startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt) event.elapsedMs = endedAt - startedAt;
-      for (const key of ["durationMs", "count", "maxEventLoopLagMs", "sampleCount", "workUnits", "sliceCount", "maxSliceMs", "computationMs"] as const) {
+      for (const key of ["durationMs", "count", "maxEventLoopLagMs", "sampleCount", "workUnits", "sliceCount", "maxSliceMs", "computationMs", "schedulerWaitMs", "maxSchedulerWaitMs", "jobOrdinal"] as const) {
         const value = metrics[key]; if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER) event[key] = value;
       }
       if (["success", "failed", "cancelled", "capped"].includes(metrics.category ?? "")) event.category = metrics.category;

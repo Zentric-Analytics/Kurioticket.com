@@ -7,6 +7,8 @@ import { readSession, subscribeSession } from "../../storage/sessionStorage";
 import { getSessionRevision } from "../../storage/sessionEvents";
 import { hotelWorkFixture } from "./hotelFilterWork.fixture";
 import { useHotelFilterOptions, type HotelOptionsWorkObservation } from "./useHotelFilterOptions";
+import { useHotelPresentation } from "./useHotelPresentation";
+import { emptyHotelFilters } from "./hotelFilters";
 import { createHotelWorkProbeController, type HotelProbeState } from "./hotelWorkProbeController";
 
 export function isHotelWorkProbeEnvironment() {
@@ -25,28 +27,43 @@ function freezeFixture<T>(value: T): T {
   return value;
 }
 
+type ProbeObservation = HotelOptionsWorkObservation & { workKind: "options" | "presentation" };
+
 function ProbeWork({ run, supersede, observe, complete }: {
   run: HotelProbeState;
   supersede: boolean;
-  observe: (runId: number, event: HotelOptionsWorkObservation) => void;
+  observe: (runId: number, event: ProbeObservation) => void;
   complete: (id: number, success: boolean) => void;
 }) {
   // Synthetic offers never enter a result screen, search cache or API.
   const [count, setCount] = useState<3710 | 10204>(supersede ? 3710 : run.count);
-  const hotels = useMemo(() => freezeFixture(hotelWorkFixture(count)), [count]);
+  // Fixture construction/freezing is setup, outside the measured work slices.
+  const hotels = useMemo(() => freezeFixture(hotelWorkFixture(count, run.count === 10204)), [count, run.count]);
   const rates = useMemo(() => Object.freeze({ USD: 1, EUR: 0.8 }), []);
+  const filters = useMemo(() => ({ ...emptyHotelFilters(), facilities: ["pool"] }), []);
   const observeJob = useCallback((event: HotelOptionsWorkObservation) => {
-    observe(run.runId, event);
+    observe(run.runId, { ...event, workKind: "options" });
     // One fixed continuation transition exercises the same committed-owner
     // cancellation as initial inventory being replaced by final inventory.
     if (supersede && event.phase === "progress" && event.inputCount === 3710 && event.slices === 8) setCount(10204);
   }, [run.runId, supersede, observe]);
   const result = useHotelFilterOptions({ hotels, destination: "Paris", rates, attempt: `offline-probe:${run.runId}`,
     cooperative: true, foreground: true }, { observe: observeJob });
+  const observePresentation = useCallback((event: HotelOptionsWorkObservation) => {
+    observe(run.runId, { ...event, workKind: "presentation" });
+  }, [run.runId, observe]);
+  const presentation = useHotelPresentation({ hotels, filters, rates, sort: "cheapest", currency: "USD", visibleLimit: 24,
+    attempt: `offline-probe:${run.runId}`, enabled: run.count === 10204 && count === 10204, foreground: true }, { observe: observePresentation });
   useEffect(() => {
-    if (result.status === "ready" && count === run.count) complete(run.runId, true);
-    else if (result.status === "error") complete(run.runId, false);
-  }, [result.status, run.runId, run.count, count, complete]);
+    if (result.status === "error" || presentation.status === "error") complete(run.runId, false);
+    else if (result.status === "ready" && count === run.count) {
+      if (run.count === 3710) complete(run.runId, true);
+      else if (presentation.status === "ready") {
+        const value = presentation.snapshot?.value;
+        complete(run.runId, value?.filtered.length === 5102 && value.sorted.length === 5102 && value.prices.size === 24);
+      }
+    }
+  }, [result.status, presentation.status, presentation.snapshot, run.runId, run.count, count, complete]);
   return null;
 }
 
@@ -57,13 +74,13 @@ export function HotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
 
 function PrivateHotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
   const [state, setState] = useState<HotelProbeState>({ phase: "idle", runId: 0, count: 3710 });
-  const [events, setEvents] = useState<readonly HotelOptionsWorkObservation[]>([]);
+  const [events, setEvents] = useState<readonly ProbeObservation[]>([]);
   const [capped, setCapped] = useState(false);
   const [supersede, setSupersede] = useState(false);
   const mounted = useRef(false);
   const busy = useRef(false);
   const controller = useRef<ReturnType<typeof createHotelWorkProbeController> | null>(null);
-  const budget = useRef({ runId: 0, ordinary: 0, terminals: new Set<number>(), jobs: new Set<number>() });
+  const budget = useRef({ runId: 0, ordinary: 0, terminals: new Set<string>(), jobs: new Set<string>() });
   useEffect(() => {
     mounted.current = true;
     const owned = createHotelWorkProbeController({ eligible: isHotelWorkProbeEnvironment,
@@ -93,16 +110,17 @@ function PrivateHotelWorkProbe({ expectedUserId }: { expectedUserId: string }) {
       owned.dispose(); stopSession(); subscription.remove();
     };
   }, [expectedUserId]);
-  const observe = useCallback((runId: number, event: HotelOptionsWorkObservation) => {
+  const observe = useCallback((runId: number, event: ProbeObservation) => {
     const owned = budget.current;
     if (owned.runId !== runId) return;
-    if (!owned.jobs.has(event.jobOrdinal)) {
+    const key = `${event.workKind}:${event.jobOrdinal}`;
+    if (!owned.jobs.has(key)) {
       if (owned.jobs.size >= 4) { if (mounted.current) setCapped(true); return; }
-      owned.jobs.add(event.jobOrdinal);
+      owned.jobs.add(key);
     }
     if (event.phase === "terminal") {
-      if (owned.terminals.has(event.jobOrdinal)) return;
-      owned.terminals.add(event.jobOrdinal);
+      if (owned.terminals.has(key)) return;
+      owned.terminals.add(key);
     } else {
       if (owned.ordinary >= 28) { if (mounted.current) setCapped(true); return; }
       owned.ordinary++;

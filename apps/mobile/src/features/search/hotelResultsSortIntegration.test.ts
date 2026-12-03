@@ -11,7 +11,7 @@ test("native Hotel sort owns local state and resets only for a new Hotel search"
 });
 
 test("filtered Hotel results use selected sort without provider refresh", () => {
-  const derivation = source.slice(source.indexOf("const filteredHotelResults"), source.indexOf("const flightHighlights"));
+  const derivation = source.slice(source.indexOf("const synchronousFilteredHotels"), source.indexOf("const flightHighlights"));
   assert.match(derivation, /filterHotels\(results as HotelResult\[\], hotelFilters, hotelFilterEvaluation\)/);
   assert.match(derivation, /sortHotelsForResults\(filteredHotelResults, hotelSort, currencyState\?\.rates\)/);
   assert.doesNotMatch(derivation, /travelApi|load\(/);

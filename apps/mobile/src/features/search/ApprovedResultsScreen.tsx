@@ -162,6 +162,8 @@ import { HotelFilterSheet, type HotelFilterSectionName } from "./HotelFilterShee
 import { useHotelFilterOptions } from "./useHotelFilterOptions";
 import { useHotelFilterState } from "./useHotelFilterState";
 import { useHotelOptionsRollout } from "./useHotelOptionsRollout";
+import { useHotelPresentation, type HotelPresentationObservation } from "./useHotelPresentation";
+import { useHotelFacetSnapshot } from "./useHotelFacetSnapshot";
 import { activeHotelFilterCount, buildHotelFilterOptions, createHotelPriceEvaluator, emptyHotelFilters, filterHotels, type HotelFilterOptions, type HotelFilters } from "./hotelFilters";
 import { HotelCardAmenityList } from "./HotelCardAmenityList";
 import { defaultHotelSort, hotelSortLabel, sortHotelsForResults, type HotelSortMode } from "./hotelSort";
@@ -179,7 +181,7 @@ import { flightResultsCopy, flightResultsSummary } from "./flightResultsSummary"
 import { providerLocalFlightDate } from "./flightArrivalDayOffset";
 import { getHotelLocationFieldDisplay } from "@/lib/search/hotelLocationFieldDisplay";
 
-const EMPTY_HOTEL_ROWS: readonly HotelResult[] = [];
+const EMPTY_HOTEL_ROWS: HotelResult[] = [];
 const EMPTY_HOTEL_RATES: ExchangeRates = {};
 // Header-label fallback only. Pending facets are never presented as ready counts.
 const EMPTY_HOTEL_OPTIONS: HotelFilterOptions = { areas: [], propertyTypes: [], roomTypes: [], bedTypes: [], meals: [], cancellationPolicies: [], facilities: [], travellerFeatures: [], accessibility: [], starCounts: {0:0,1:0,2:0,3:0,4:0,5:0}, price: null };
@@ -764,26 +766,52 @@ function ResultsScreen({ product }: { product: Product }) {
   const hotelOptionRows = product === "hotel" ? results as HotelResult[] : EMPTY_HOTEL_ROWS;
   const hotelOptionRates = currencyState?.rates ?? EMPTY_HOTEL_RATES;
   const hotelOptionsRollout = useHotelOptionsRollout(product === "hotel");
+  const hotelAsyncPresentation = product === "hotel" && hotelOptionsRollout.presentationEnabled;
+  const hotelAttempt = JSON.stringify([plan.plan?.key, retry, resultsRequestId]);
+  const hotelDestination = String(plan.plan?.payload.destination || "");
+  const hotelFilterScope = useMemo(() => ({ attempt: hotelAttempt, destination: hotelDestination, rates: hotelOptionRates }),
+    [hotelAttempt, hotelDestination, hotelOptionRates]);
+  const observeHotelWork = useCallback((stage: "hotel-options" | "hotel-presentation", event: HotelPresentationObservation) => {
+    hotelPerformance.current?.mark(event.phase === "terminal" ? "cooperative-complete" : "work-progress", stage, {
+      count: event.inputCount, jobOrdinal: event.jobOrdinal, workUnits: event.units, sliceCount: event.slices,
+      ...(event.maximumSliceMs !== null ? { maxSliceMs: event.maximumSliceMs } : {}),
+      ...(event.computationMs !== null ? { computationMs: event.computationMs } : {}),
+      ...(event.schedulerWaitMs !== null ? { schedulerWaitMs: event.schedulerWaitMs } : {}),
+      ...(event.maximumSchedulerWaitMs !== null ? { maxSchedulerWaitMs: event.maximumSchedulerWaitMs } : {}),
+      ...(event.outcome ? { category: event.outcome === "complete" ? "success" : event.outcome } : {}),
+    });
+  }, []);
   const buildSynchronousHotelOptions = useCallback((hotels: readonly HotelResult[], destination: string, rates: ExchangeRates = EMPTY_HOTEL_RATES) =>
     evaluateHotel("hotel-options", hotels.length, () => buildHotelFilterOptions(hotels, destination, rates)), [evaluateHotel]);
-  const hotelOptionsState = useHotelFilterOptions({ hotels: hotelOptionRows, destination: String(plan.plan?.payload.destination || ""), rates: hotelOptionRates,
-    attempt: JSON.stringify([plan.plan?.key, retry, resultsRequestId]), cooperative: hotelOptionsRollout.enabled, foreground: hotelOptionsRollout.foreground && status === "ready" },
-    { buildSync: buildSynchronousHotelOptions });
-  const { filters: hotelFilters, setFilters: setHotelFilters, setOwnedFilters: setOwnedHotelFilters } = useHotelFilterState(hotelOptionsState.generation);
-  const hotelOptions = hotelOptionsState.options ?? EMPTY_HOTEL_OPTIONS;
+  const hotelOptionsState = useHotelFilterOptions({ hotels: hotelOptionRows, destination: hotelDestination, rates: hotelOptionRates,
+    attempt: hotelAttempt, cooperative: hotelOptionsRollout.enabled || hotelAsyncPresentation, foreground: hotelOptionsRollout.foreground && status === "ready" },
+    { buildSync: buildSynchronousHotelOptions, observe: hotelAsyncPresentation ? event => observeHotelWork("hotel-options", event) : undefined });
+  const hotelFilterGeneration = hotelAsyncPresentation ? hotelFilterScope : hotelOptionsState.generation;
+  const { filters: hotelFilters, setFilters: setHotelFilters, setOwnedFilters: setOwnedHotelFilters } = useHotelFilterState(hotelFilterGeneration);
+  const hotelFacetSnapshot = useHotelFacetSnapshot(hotelAsyncPresentation, hotelFilterScope, hotelOptionsState);
+  const hotelOptions = hotelFacetSnapshot.options ?? EMPTY_HOTEL_OPTIONS;
+  const hotelScrollIdentity = JSON.stringify([plan.plan?.key, retry, hotelSort, hotelFilters]);
+  const [hotelPresentationWindow, setHotelPresentationWindow] = useState({ identity: "", limit: HOTEL_RESULTS_REVEAL_COUNT });
+  const requestedHotelLimit = hotelPresentationWindow.identity === hotelScrollIdentity ? hotelPresentationWindow.limit : HOTEL_RESULTS_REVEAL_COUNT;
+  const hotelPresentation = useHotelPresentation({ hotels: hotelOptionRows, filters: hotelFilters, sort: hotelSort,
+    rates: hotelOptionRates, currency: currencyState?.resolution.resolvedCurrency ?? "USD", visibleLimit: requestedHotelLimit,
+    attempt: hotelAttempt, enabled: hotelAsyncPresentation, foreground: hotelOptionsRollout.foreground && status === "ready" },
+    { observe: hotelAsyncPresentation ? event => observeHotelWork("hotel-presentation", event) : undefined });
+  const hotelPresentationStale = hotelAsyncPresentation && hotelPresentation.status !== "ready";
   // Filtering is independent of facet readiness. Current FX is used immediately;
   // a pending options job cannot temporarily reject every price-filtered rate.
   const hotelFilterEvaluation = useMemo(() => ({ price: { valueForResult: createHotelPriceEvaluator(hotelOptionRates) } }), [hotelOptionRates]);
-  const filteredHotelResults = useMemo(() => product === "hotel"
+  const synchronousFilteredHotels = useMemo(() => product === "hotel" && !hotelAsyncPresentation
     ? evaluateHotel("hotel-filter", results.length, () => filterHotels(results as HotelResult[], hotelFilters, hotelFilterEvaluation))
-    : [], [hotelFilters, hotelFilterEvaluation, product, results, evaluateHotel]);
+    : EMPTY_HOTEL_ROWS, [hotelFilters, hotelFilterEvaluation, product, results, evaluateHotel, hotelAsyncPresentation]);
+  const filteredHotelResults = hotelAsyncPresentation ? hotelPresentation.snapshot?.value.filtered ?? EMPTY_HOTEL_ROWS : synchronousFilteredHotels;
   useEffect(() => {
     const metrics = hotelOptionsState.metrics;
-    if (product !== "hotel" || !metrics) return;
+    if (product !== "hotel" || !metrics || hotelAsyncPresentation) return;
     hotelPerformance.current?.mark("cooperative-complete", "hotel-options", { count: results.length, workUnits: metrics.units, sliceCount: metrics.slices,
       ...(metrics.maximumSliceMs !== null ? { maxSliceMs: metrics.maximumSliceMs } : {}),
       ...(metrics.computationMs !== null ? { computationMs: metrics.computationMs } : {}), category: "success" });
-  }, [hotelOptionsState.metrics, product, results.length]);
+  }, [hotelOptionsState.metrics, product, results.length, hotelAsyncPresentation]);
   const sorted = useMemo(() => {
     if (product === "flight") {
       return filterAndSortFlights(
@@ -794,10 +822,12 @@ function ResultsScreen({ product }: { product: Product }) {
         normalizeFlightPrice,
       );
     }
+    if (hotelAsyncPresentation) return hotelPresentation.snapshot?.value.sorted ?? EMPTY_HOTEL_ROWS;
     return evaluateHotel("hotel-sort", filteredHotelResults.length, () => sortHotelsForResults(filteredHotelResults, hotelSort, currencyState?.rates));
-  }, [filteredHotelResults, ownedFlightResults, filters, hotelSort, sort, product, flightPriceContext, normalizeFlightPrice, currencyState?.rates, evaluateHotel]);
+  }, [filteredHotelResults, ownedFlightResults, filters, hotelSort, sort, product, flightPriceContext, normalizeFlightPrice, currencyState?.rates, evaluateHotel, hotelAsyncPresentation, hotelPresentation.snapshot]);
   useFocusEffect(useCallback(() => {
     const recordDisplayedResults = () => {
+      if (hotelAsyncPresentation && hotelPresentation.status !== "ready") return;
       if (!visualTest && (status === "ready" || status === "empty") && AppState.currentState === "active") {
         recordNativeResultsPage(product === "flight" ? "flight" : "hotel", resultsRequestId);
         if (status === "ready") journeyEvents.resultsViewed(resultsRequestId, product === "flight" ? "/flight-results" : "/hotel-results", sorted.length);
@@ -806,12 +836,16 @@ function ResultsScreen({ product }: { product: Product }) {
     recordDisplayedResults();
     const subscription = AppState.addEventListener("change", state => { if (state === "active") recordDisplayedResults(); });
     return () => subscription.remove();
-  }, [product, recordNativeResultsPage, resultsRequestId, sorted.length, status, visualTest]));
-  const hotelScrollIdentity = JSON.stringify([plan.plan?.key, retry, hotelSort, hotelFilters]);
+  }, [product, recordNativeResultsPage, resultsRequestId, sorted.length, status, visualTest, hotelAsyncPresentation, hotelPresentation.status]));
   const hotelScrolling = useHotelResultsScrolling(hotelScrollIdentity, product === "hotel" ? sorted.length : 0);
+  useEffect(() => {
+    if (hotelAsyncPresentation) setHotelPresentationWindow(current => current.identity === hotelScrollIdentity && current.limit === hotelScrolling.limit
+      ? current : { identity: hotelScrollIdentity, limit: hotelScrolling.limit });
+  }, [hotelAsyncPresentation, hotelScrollIdentity, hotelScrolling.limit]);
+  const renderedHotelLimit = hotelAsyncPresentation ? Math.min(hotelScrolling.limit, hotelPresentation.snapshot?.owner.visibleLimit ?? 0) : hotelScrolling.limit;
   const cheapestHotelId = useMemo(() => product === "hotel"
-    ? getLowestPricedHotelId(filteredHotelResults, currencyState?.rates)
-    : null, [currencyState?.rates, filteredHotelResults, product]);
+    ? hotelAsyncPresentation ? hotelPresentation.snapshot?.value.cheapestHotelId ?? null : getLowestPricedHotelId(filteredHotelResults, currencyState?.rates)
+    : null, [currencyState?.rates, filteredHotelResults, product, hotelAsyncPresentation, hotelPresentation.snapshot]);
   const flightHighlights = useMemo(() => product === "flight"
     ? deriveFlightResultHighlights(sorted as FlightResult[], normalizeFlightPrice)
     : new Map<string, FlightResultHighlight>(), [normalizeFlightPrice, product, sorted]);
@@ -835,7 +869,7 @@ function ResultsScreen({ product }: { product: Product }) {
       filters,
     }));
   }, [activeFilterCount, filters, flightResults, results.length, serverFlightResultCount, sorted.length, status]);
-  const activeHotelFilters = activeHotelFilterCount(hotelFilters, hotelOptionsState.options ?? undefined);
+  const activeHotelFilters = activeHotelFilterCount(hotelFilters, hotelFacetSnapshot.options ?? undefined);
   const hotelDisplayCurrency = currencyState?.resolution.resolvedCurrency ?? "USD";
   const hotelDisplayRates = hotelOptionRates;
   const hotelPriceFilterActive = Boolean(
@@ -1034,9 +1068,10 @@ function ResultsScreen({ product }: { product: Product }) {
     ]));
   }, [currencyState, product, results]);
   const hotelDisplayPrices = useMemo(() => {
+    if (hotelAsyncPresentation) return hotelPresentation.snapshot?.value.prices ?? new Map<string, HotelDisplayPriceSnapshot>();
     if (product !== "hotel" || !currencyState) return new Map<string, HotelDisplayPriceSnapshot>();
     return evaluateHotel("hotel-prices", Math.min(sorted.length, hotelScrolling.limit), () => hotelVisiblePrices(sorted as HotelResult[], hotelScrolling.limit, currencyState.resolution.resolvedCurrency, currencyState.rates));
-  }, [currencyState, product, sorted, hotelScrolling.limit, evaluateHotel]);
+  }, [currencyState, product, sorted, hotelScrolling.limit, evaluateHotel, hotelAsyncPresentation, hotelPresentation.snapshot]);
   const verifiedFareContextKey = useMemo(() => {
     if (product !== "flight" || !plan.plan || !currencyState) return undefined;
     return verifiedDateFareContextKey(plan.plan.payload, currencyState.resolution.resolvedCurrency);
@@ -1206,6 +1241,13 @@ function ResultsScreen({ product }: { product: Product }) {
   ));
   const hotelIntroContent = (
     <>
+      {hotelAsyncPresentation && status === "ready" && hotelPresentation.status === "pending" ? <View accessibilityLiveRegion="polite">
+        <ActivityIndicator size="small" color={theme.textSecondary}/><Text style={{ color: theme.textSecondary }}>{hotelPresentation.snapshot ? "Updating results. Showing previous matches." : "Preparing results…"}</Text>
+      </View> : null}
+      {hotelAsyncPresentation && status === "ready" && hotelPresentation.status === "error" ? <View accessibilityRole="alert">
+        <Text style={{ color: theme.textSecondary }}>{hotelPresentation.snapshot ? "Results could not be updated. Showing previous matches." : "Results could not be prepared."}</Text>
+        <Pressable accessibilityRole="button" onPress={hotelPresentation.retry}><Text style={s0.hotelClearFilters}>Retry results</Text></Pressable>
+      </View> : null}
       {message && (!flightResults || status === "ready") ? (
         <Text accessibilityRole="alert" style={[s0.notice, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: flightResults ? theme.border : theme.dark ? theme.border : "#D8E1EC", borderWidth: 1 }]}>
           {message}
@@ -1234,7 +1276,7 @@ function ResultsScreen({ product }: { product: Product }) {
           {hasGoogleMapsDiscovery(results as HotelResult[]) ? <View style={[s0.hotelAttribution,{backgroundColor:theme.surface,borderColor:theme.border}]}><Text style={{color:theme.textSecondary}}>Hotel discovery data provided by Google Maps</Text></View> : null}
         </>
       ) : null}
-      {status === "ready" && product === "hotel" && results.length > 0 && sorted.length === 0 ? (
+      {status === "ready" && product === "hotel" && !hotelPresentationStale && results.length > 0 && sorted.length === 0 ? (
         <View><View style={s0.hotelFilteredEmpty}><Text accessibilityRole="header" style={[s0.foundTitle,{color:theme.textPrimary}]}>No stays match these filters.</Text><Pressable accessibilityRole="button" onPress={()=>transitionHotelFilters(emptyHotelFilters())}><Text style={s0.hotelClearFilters}>Clear filters</Text></Pressable></View></View>
       ) : null}
     </>
@@ -1273,9 +1315,9 @@ function ResultsScreen({ product }: { product: Product }) {
   const hotelResultsListData = useMemo<HotelResultsListItem[]>(() => {
     if (product !== "hotel") return [];
     const data: HotelResultsListItem[] = [HOTEL_RESULTS_INTRO_ITEM];
-    if (status === "ready" && sorted.length > 0) data.push(HOTEL_RESULTS_SUMMARY_ITEM, ...(sorted as HotelResult[]).slice(0, hotelScrolling.limit));
+    if (status === "ready" && sorted.length > 0) data.push(HOTEL_RESULTS_SUMMARY_ITEM, ...(sorted as HotelResult[]).slice(0, renderedHotelLimit));
     return data;
-  }, [product, sorted, status, hotelScrolling.limit]);
+  }, [product, sorted, status, renderedHotelLimit]);
   const hotelCurrencyPending = product === "hotel"
     && status === "ready"
     && (results as HotelResult[]).some(hasHotelPrice)
@@ -1397,7 +1439,7 @@ function ResultsScreen({ product }: { product: Product }) {
           </View>
           <SectionList
             ref={hotelResultsListRef}
-            accessibilityState={{ busy: hotelFilterPending }}
+            accessibilityState={{ busy: hotelFilterPending || hotelPresentationStale }}
             style={[s0.resultsScroll, { backgroundColor: hotelCanvasColor }]}
             onViewableItemsChanged={presentationDiagnostics.onViewableItemsChanged}
             sections={[{ data: hotelResultsListData }]}
@@ -1411,8 +1453,9 @@ function ResultsScreen({ product }: { product: Product }) {
                   <View style={s0.hotelResultsBody}>
                     <HotelResultsSummaryRow
                       count={sorted.length}
-                      updating={hotelFilterPending}
-                      sortLabel={hotelSortLabel(hotelSort)}
+                      updating={hotelFilterPending || (hotelAsyncPresentation && hotelPresentation.status === "pending")}
+                      countLabel={hotelPresentationStale ? hotelPresentation.status === "error" ? "Previous results" : "Updating results" : undefined}
+                      sortLabel={hotelSortLabel(hotelAsyncPresentation ? hotelPresentation.snapshot?.owner.sort ?? hotelSort : hotelSort)}
                       expanded={hotelQuickFilter === "sort"}
                       onSort={() => openHotelQuickFilter("sort")}
                     />
@@ -1480,8 +1523,8 @@ function ResultsScreen({ product }: { product: Product }) {
         </>
       ) : (
         <>
-          <HotelFilterSheet visible={hotelFilterOpen} section={hotelFilterSection} filters={hotelFilters} options={hotelOptionsState.options} optionsError={hotelOptionsState.status === "error"} onRetryOptions={hotelOptionsState.retry} displayCurrency={currencyState?.resolution.resolvedCurrency ?? "USD"} rates={hotelOptionRates} stayNights={hotelStayNightCount(one(params.checkIn),one(params.checkOut))} totalCount={results.length} matchingCount={sorted.length} onChange={changeHotelFilters} onClose={completeHotelFilterSession}/>
-          {hotelQuickFilter ? <HotelResultsQuickFilterSheet generation={hotelOptionsState.generation} onResetPending={() => { if (hotelQuickFilter !== "sort") clearHotelQuickFilter(hotelQuickFilter); }} kind={hotelQuickFilter} sort={hotelSort} filters={hotelFilters} options={hotelOptionsState.options} optionsError={hotelOptionsState.status === "error"} onRetryOptions={hotelOptionsState.retry} displayCurrency={currencyState?.resolution.resolvedCurrency ?? "USD"} rates={hotelOptionRates} stayNights={hotelStayNightCount(one(params.checkIn),one(params.checkOut))} onSortChange={(next) => { if(next===hotelSort)return;journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", resultsRequestId, "/hotel-results", { sortMode: normalizeJourneySortMode(next), sortChoice: normalizeJourneySortChoice(next) });setHotelSort(next);startHotelResultsTransition(); }} onChange={changeHotelQuickFilters} onClose={closeHotelQuickFilter} /> : null}
+          <HotelFilterSheet visible={hotelFilterOpen} section={hotelFilterSection} filters={hotelFilters} options={hotelFacetSnapshot.options} optionsError={hotelOptionsState.status === "error"} onRetryOptions={hotelOptionsState.retry} displayCurrency={currencyState?.resolution.resolvedCurrency ?? "USD"} rates={hotelOptionRates} stayNights={hotelStayNightCount(one(params.checkIn),one(params.checkOut))} totalCount={results.length} matchingCount={sorted.length} matchingPending={hotelPresentationStale} optionsUpdating={hotelFacetSnapshot.updating} onChange={changeHotelFilters} onClose={completeHotelFilterSession}/>
+          {hotelQuickFilter ? <HotelResultsQuickFilterSheet generation={hotelFilterGeneration} preserveFacetDraft={hotelAsyncPresentation} optionsUpdating={hotelFacetSnapshot.updating} onResetPending={() => { if (hotelQuickFilter !== "sort") clearHotelQuickFilter(hotelQuickFilter); }} kind={hotelQuickFilter} sort={hotelSort} filters={hotelFilters} options={hotelFacetSnapshot.options} optionsError={hotelOptionsState.status === "error"} onRetryOptions={hotelOptionsState.retry} displayCurrency={currencyState?.resolution.resolvedCurrency ?? "USD"} rates={hotelOptionRates} stayNights={hotelStayNightCount(one(params.checkIn),one(params.checkOut))} onSortChange={(next) => { if(next===hotelSort)return;journeyEvents.workflowDecision("SEARCH_SORT_CHANGED", resultsRequestId, "/hotel-results", { sortMode: normalizeJourneySortMode(next), sortChoice: normalizeJourneySortChoice(next) });setHotelSort(next);startHotelResultsTransition(); }} onChange={changeHotelQuickFilters} onClose={closeHotelQuickFilter} /> : null}
         </>
       )}
       {!flightResults ? (
@@ -2120,9 +2163,10 @@ function FlightResultsSummaryRow({ count }: { count: number }) {
 
 const hotelResultCountLabel = (count: number) => `${count} ${count === 1 ? "Result" : "Results"} found`;
 
-function HotelResultsSummaryRow({ count, updating, sortLabel, expanded, onSort }: {
+function HotelResultsSummaryRow({ count, updating, countLabel, sortLabel, expanded, onSort }: {
   count: number;
   updating: boolean;
+  countLabel?: string;
   sortLabel: string;
   expanded: boolean;
   onSort: () => void;
@@ -2134,7 +2178,7 @@ function HotelResultsSummaryRow({ count, updating, sortLabel, expanded, onSort }
     <View accessibilityLabel="Hotel results summary" style={s0.hotelResultsSummaryRow}>
       <View style={s0.hotelResultsCountColumn}>
         <View style={s0.hotelResultsCountValueRow}>
-          <Text accessibilityRole="header" style={[s0.flightResultCount, { color: theme.textPrimary }]}>{hotelResultCountLabel(count)}</Text>
+          <Text accessibilityRole="header" style={[s0.flightResultCount, { color: theme.textPrimary }]}>{countLabel ?? hotelResultCountLabel(count)}</Text>
           {updating ? <ActivityIndicator size="small" color={theme.textSecondary} accessibilityLabel="Updating hotel results" /> : null}
         </View>
       </View>

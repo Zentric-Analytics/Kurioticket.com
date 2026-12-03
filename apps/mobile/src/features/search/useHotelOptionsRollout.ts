@@ -4,7 +4,7 @@ import * as Updates from "expo-updates";
 import { getMobileConfig } from "../../api/mobileApi";
 import { getApiBaseUrl } from "../../config/apiUrl";
 import { getRuntimeEnvironment } from "../../config/environment";
-import { cooperativeHotelOptionsEnabled, eligibleHotelOptionsRollout } from "./hotelOptionsRollout";
+import { cooperativeHotelOptionsEnabled, cooperativeHotelPresentationEnabled, eligibleHotelOptionsRollout } from "./hotelOptionsRollout";
 
 // Coalesce an unfinished config read across lifecycle remounts (including
 // StrictMode). No policy value is cached and only the exact staging context calls it.
@@ -43,9 +43,10 @@ export function useHotelOptionsRollout(hotelResults: boolean) {
   }, []);
   const eligible = hotelResults && eligibleHotelOptionsRollout(context);
   const [enabled, setEnabled] = useState(false);
+  const [presentationEnabled, setPresentationEnabled] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   useEffect(() => {
-    if (!eligible) { setEnabled(false); return; }
+    if (!eligible) { setEnabled(false); setPresentationEnabled(false); return; }
     let mounted = true, active = AppState.currentState === "active", sequence = 0, inFlight = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setForeground(active);
@@ -59,6 +60,7 @@ export function useHotelOptionsRollout(hotelResults: boolean) {
       if (!mounted || !active) return;
       if (ownSequence !== sequence) { void refresh(); return; }
       setEnabled(Boolean(response?.ok && cooperativeHotelOptionsEnabled(context, response.data.data)));
+      setPresentationEnabled(Boolean(response?.ok && cooperativeHotelPresentationEnabled(context, response.data.data)));
       // Presentation kill switch is refreshed while this screen is active.
       // This is configuration traffic only, never another supplier search.
       timer = setTimeout(() => { void refresh(); }, 60_000);
@@ -71,5 +73,5 @@ export function useHotelOptionsRollout(hotelResults: boolean) {
     });
     return () => { mounted = false; sequence++; clearTimeout(timer); subscription.remove(); };
   }, [eligible, context]);
-  return { enabled: eligible && enabled, foreground };
+  return { enabled: eligible && enabled, presentationEnabled: eligible && presentationEnabled, foreground };
 }

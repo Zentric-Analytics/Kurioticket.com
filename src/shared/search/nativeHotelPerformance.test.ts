@@ -16,6 +16,20 @@ function fixture(overrides: Record<string, unknown> = {}) {
   return { model, events, time: (value: number) => { now = value; }, tick: () => tick(), inactive: () => inactive(), cancelled: () => cancelled, unsubscribed: () => unsubscribed };
 }
 
+test("presentation work metrics retain fixed scalar privacy and unchanged per-stage limits", () => {
+  const f = fixture();
+  for (let i = 0; i < 20; i++) f.model.mark("work-progress", "hotel-presentation", {
+    schedulerWaitMs: 12, maxSchedulerWaitMs: 4, jobOrdinal: 2, count: 10204,
+    token: "private-token", rows: ["private-row"],
+  } as never);
+  assert.equal(f.events.length, 8);
+  assert.equal(f.events[0].schedulerWaitMs, 12); assert.equal(f.events[0].maxSchedulerWaitMs, 4); assert.equal(f.events[0].jobOrdinal, 2);
+  assert.doesNotMatch(JSON.stringify(f.events), /private-token|private-row/);
+  f.model.mark("cooperative-complete", "hotel-presentation", { schedulerWaitMs: Infinity, maxSchedulerWaitMs: -1, jobOrdinal: NaN });
+  assert.equal(f.events.at(-1)?.schedulerWaitMs, undefined); assert.equal(f.events.at(-1)?.jobOrdinal, undefined);
+  f.model.dispose();
+});
+
 test("disabled surfaces execute work exactly once without touching diagnostic infrastructure", async () => {
   for (const override of [{ platform: "web" }, { apiBaseUrl: "https://kurioticket.com" }, { apiBaseUrl: "https://staging.kurioticket.com.evil" }, { active: false }, { operation: "private-value" }]) {
     let infrastructureCalls = 0;

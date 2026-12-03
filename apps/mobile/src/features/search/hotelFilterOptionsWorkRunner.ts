@@ -1,4 +1,9 @@
-import type { HotelFilterOptions, HotelFilterOptionsWork } from "./hotelFilters";
+import type { HotelFilterOptions } from "./hotelFilters";
+
+export type HotelYieldingWork<T> = {
+  step: (maximumUnits: number) => { done: false } | { done: true; value: T };
+  dispose: () => void;
+};
 
 export type HotelWorkScheduler = (callback: () => void) => () => void;
 export type HotelWorkObservation = Readonly<{
@@ -17,10 +22,10 @@ export const scheduleHotelWork: HotelWorkScheduler = callback => {
 };
 
 /** Owns one asynchronous callback and releases work on completion, failure or cancellation. */
-export function runHotelFilterOptionsWork(input: {
-  work: HotelFilterOptionsWork;
+export function runHotelWork<T>(input: {
+  work: HotelYieldingWork<T>;
   isCurrent: () => boolean;
-  onComplete: (value: HotelFilterOptions, metrics: HotelWorkMetrics) => void;
+  onComplete: (value: T, metrics: HotelWorkMetrics) => void;
   onError: () => void;
   observe?: (snapshot: HotelWorkObservation) => void;
   schedule?: HotelWorkScheduler;
@@ -28,7 +33,7 @@ export function runHotelFilterOptionsWork(input: {
 }) {
   const schedule = input.schedule ?? scheduleHotelWork;
   const clock = input.now ?? (() => performance.now());
-  let work: HotelFilterOptionsWork | null = input.work;
+  let work: HotelYieldingWork<T> | null = input.work;
   let cancelScheduled: (() => void) | null = null;
   let cancelled = false;
   const metrics: HotelWorkMetrics = { slices: 0, units: 0, maximumSliceMs: null, computationMs: null };
@@ -99,13 +104,13 @@ export function runHotelFilterOptionsWork(input: {
       let last = started;
       metrics.slices++;
       if (metrics.slices === 1) observe("executed");
-      let value: HotelFilterOptions | undefined;
+      let result: { value: T } | undefined;
       // Work-unit cap guarantees a finite turn even if a clock is unavailable,
       // frozen or moves backwards. One string operation is not a real-time bound.
       for (let unit = 0; unit < 2048; unit++) {
         if (!current()) { cancel(); return; }
         const next = work.step(1); metrics.units++;
-        if (next.done) { value = next.value; break; }
+        if (next.done) { result = { value: next.value }; break; }
         last = now();
         if (started !== null && last !== null && last < started) clockReliable = false;
         if (started !== null && last !== null && last >= started && last - started >= 8) break;
@@ -118,9 +123,9 @@ export function runHotelFilterOptionsWork(input: {
       } else { metrics.maximumSliceMs = null; metrics.computationMs = null; }
       if (!current()) { cancel(); return; }
       if ([8, 64, 256].includes(metrics.slices)) observe("progress");
-      if (value) {
+      if (result) {
         finish("complete");
-        input.onComplete(value, { ...metrics });
+        input.onComplete(result.value, { ...metrics });
       } else enqueue();
     } catch {
       const report = current();
@@ -133,3 +138,6 @@ export function runHotelFilterOptionsWork(input: {
   catch { const report = current(); finish("failed"); if (report) input.onError(); }
   return cancel;
 }
+
+// Existing facet consumers keep the same concrete interface and scheduler.
+export const runHotelFilterOptionsWork = runHotelWork<HotelFilterOptions>;
