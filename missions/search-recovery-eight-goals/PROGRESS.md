@@ -7,7 +7,7 @@ Checkpoint: 2026-12-03T11:34:52.214147+00:00; last new verified recovery: **none
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Resolve Android KAYAK flight and car rejection | NOT STARTED |
-| G2 | Resolve Android hotel responsiveness | IMPLEMENTED / REVIEWED — combined-head CI pending; application acceptance not run |
+| G2 | Resolve Android hotel responsiveness | MERGED — compatible delivery pending; application acceptance not run |
 | G3 | Resolve Android car-result visibility delays | NOT STARTED |
 | G4 | Make large searches and lifecycle deadlines reliable | NOT STARTED |
 | G5 | Remove unnecessary hotel persistence delays | NOT STARTED |
@@ -34,3 +34,9 @@ Next: exact-head requiredCI/protection, canonical compatible delivery, activeupd
 Originaldc560bd3 checks allpassed. Concurrent adminPR7102 advanced dev0169e052; normal expected-head update-branch producedc995b248 (parentsdc560bd3+0169). Two hotel blob identities unchanged,13owner adminfiles preserved. Combined-head CI pending; no merge/deployment/newupdate/Android recovery claimed. This is source-preservation progress, not search-performance acceptance.
 
 Pinned ReactNative0.81.5 Hermes source [localeCompare implementation](https://github.com/facebook/hermes/blob/e0fc67142ec0763c6b6153ca2bf96df815539782/lib/VM/JSLib/Intl.cpp#L1445-L1477) creates a platform collator percall. Candidate removes that repeatedsetup; exact loadedbinary and full14.113s attribution not asserted. iPhone owner-run regression available. Next remains combinedheadCI then protected delivery/actualacceptance.
+
+## Protected merge — 2026-12-03T12:10:58.813178+00:00
+
+All applicable combined-head CI passed. Fresh dev0169/headc995/strict protection/CLEAN/zero unresolved threads verified; reviewed local/remote tree0f5e659a matched. PR7103 protected merged23fedf4322ae2e78feab6305b69a6530985af761. Existingworker owns next delivery; no manual deploy/OTA/nativebuild or flags changed. G2 NOT_DONE: compatible delivery/adoption and actual responsiveness/inventory/navigation acceptance remain.
+
+Next: observe canonical plan and exact updates; verify runtime/adoption before one genuine Android hotel journey. iPhone regression remains available after delivery. Last verified progress is integration, not customer recovery.

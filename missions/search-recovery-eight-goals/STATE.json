@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T11:59:45.055573+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T11:59:45.055573+00:00",
-  "progressQualification": "Original candidate CI all passed; normal current-dev merge preserves exact two hotel blobs. Combined-head CI pending; no device improvement verified.",
+  "checkpointAtUtc": "2026-12-03T12:10:58.813178+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T12:10:58.813178+00:00",
+  "progressQualification": "Protected PR7103 merged after exact combined-head CI and tree/review/protection checks; no delivered-update or Android responsiveness result yet.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "IMPLEMENTED_LOCALLY_TESTED_REVIEWED_CI_PENDING",
+      "state": "MERGED_DELIVERY_PENDING_APPLICATION_UNVERIFIED",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Wait for required/all applicable checks on combined headc995b248 before protected merge and compatible Preview acceptance.",
+  "currentTask": "Observe existing worker canonical OTA plan/delivery; verify compatible runtime and active update before genuine Android acceptance.",
   "question": "Does reuse of one lazy Collator remove measured Android facet cost without changing output?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -100,13 +100,17 @@
       "historical": "PR7070 cooperative real-results pending; disabled, not accepted"
     }
   ],
-  "nextAction": "Complete combined-head CI; fresh dev/head/protection/review check; canonical delivery and actual Android acceptance.",
+  "nextAction": "Canonical worker delivery/unchanged fingerprints; published updates and active adoption; one genuine Android hotel acceptance run.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
     "deployment": null,
     "update": null,
-    "combinedHead": "c995b24830c22e5b7582cf2c1533cebe88414cc3"
+    "combinedHead": "c995b24830c22e5b7582cf2c1533cebe88414cc3",
+    "mergeCommit": "23fedf4322ae2e78feab6305b69a6530985af761",
+    "reviewedTree": "0f5e659a461da8b696af9947d337f44acf30303b",
+    "allApplicableCombinedHeadChecks": "PASS",
+    "unresolvedReviewThreads": 0
   },
   "blockers": [],
   "deferred": [
@@ -114,7 +118,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_NEXT_APPEND",
-    "lastReadBackCommit": "639e4f9ba608a46a616895c053a96de64eed903e",
+    "lastReadBackCommit": "dd6967c6d434b89da169afb730768bf47f91a2d3",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
