@@ -427,13 +427,14 @@ test("Overview fills its workspace while preserving the shared header and summar
   assert.match(page, /<AdminPageShell title="Operations Dashboard" hideHeader>\s*<AdminOverviewRangeTransitionProvider/);
   assert.match(horizontalShell, /const isOverview = pathname === "\/admin" \|\| pathname === "\/admin\/"/);
   assert.match(horizontalShell, /<main className=\{"mx-auto w-full max-w-\[1920px\] " \+ \(isOverview \? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10"/);
-  assert.match(horizontalShell, /bg-\[#f1f5fb\]/);
+  assert.match(horizontalShell, /whiteWorkspace \? "bg-white" : "bg-\[#f1f5fb\]"/);
+  assert.match(horizontalShell, /isOverview \? " admin-overview-shell" : ""/);
   assert.match(page, /<AdminOverviewAutoRefresh \/>/);
   assert.match(controls, /!isUpdating && document\.visibilityState === "visible"\) router\.refresh\(\)/);
   assert.match(controls, /60_000/);
 });
 
-test("workspace insets are removed only when the Overview controls are visible", () => {
+test("Overview uses an off-white canvas and compact gutters only while its controls are visible", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
   const search = readFileSync("src/components/admin/AdminWorkspaceSearch.tsx", "utf8");
   assert.match(page, /<div data-admin-overview-controls\b[^>]*>[\s\S]*?<AdminOverviewRangeSelect/);
@@ -442,7 +443,16 @@ test("workspace insets are removed only when the Overview controls are visible",
   assert.ok(workspace);
   assert.match(workspace, /max-width:\s*none;/);
   assert.match(workspace, /margin:\s*0;/);
-  assert.match(workspace, /padding:\s*0;/);
+  assert.match(workspace, /padding:\s*8px;/);
+  assert.doesNotMatch(workspace, /background|border|border-radius|box-shadow/);
+  const canvas = css.match(/\.admin-overview-shell:has\(> \.admin-overview-workspace > div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{([^}]+)\}/)?.[1];
+  assert.ok(canvas);
+  assert.equal(canvas.trim(), "background-color: #fafafa;");
+  assert.match(css, /@media \(min-width: 640px\)\s*\{\s*\.admin-overview-workspace:has\(> div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{\s*padding:\s*12px;\s*\}\s*\}/);
+  // Keep the original max-width, centered search inset and background
+  // fallback when the search provider hides the Overview content.
+  assert.match(readFileSync("src/components/admin/AdminHorizontalShell.tsx", "utf8"), /isOverview \? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10" : "px-4 py-5 sm:px-5 lg:px-6"/);
+  assert.doesNotMatch(page, /AdminSectionCard|<Card\b/);
 });
 
 test("changing reporting ranges consistently exposes a shared loading indicator", () => {

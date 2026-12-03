@@ -2906,11 +2906,23 @@ textarea {
   }
 }
 
-/* Apply the edge-to-edge layout while the Overview content is visible. */
+/* Give the Overview its own off-white canvas and compact edge gutters,
+   without restoring an enclosing card or affecting global search.
+   The visible-controls guard also excludes the database-outage view. */
+.admin-overview-shell:has(> .admin-overview-workspace > div:not([hidden]) [data-admin-overview-controls]) {
+  background-color: #fafafa;
+}
+
 .admin-overview-workspace:has(> div:not([hidden]) [data-admin-overview-controls]) {
   max-width: none;
   margin: 0;
-  padding: 0;
+  padding: 8px;
+}
+
+@media (min-width: 640px) {
+  .admin-overview-workspace:has(> div:not([hidden]) [data-admin-overview-controls]) {
+    padding: 12px;
+  }
 }
 
 /* Keep Provider Handoffs as a genuine ten-column table in the desktop
