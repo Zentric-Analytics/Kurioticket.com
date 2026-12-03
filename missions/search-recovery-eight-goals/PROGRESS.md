@@ -7,7 +7,7 @@ Checkpoint: 2026-12-03T11:34:52.214147+00:00; last new verified recovery: **none
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Resolve Android KAYAK flight and car rejection | NOT STARTED |
-| G2 | Resolve Android hotel responsiveness | MERGED — compatible delivery pending; application acceptance not run |
+| G2 | Resolve Android hotel responsiveness | DELIVERED — active adoption and application acceptance pending |
 | G3 | Resolve Android car-result visibility delays | NOT STARTED |
 | G4 | Make large searches and lifecycle deadlines reliable | NOT STARTED |
 | G5 | Remove unnecessary hotel persistence delays | NOT STARTED |
@@ -40,3 +40,9 @@ Pinned ReactNative0.81.5 Hermes source [localeCompare implementation](https://gi
 All applicable combined-head CI passed. Fresh dev0169/headc995/strict protection/CLEAN/zero unresolved threads verified; reviewed local/remote tree0f5e659a matched. PR7103 protected merged23fedf4322ae2e78feab6305b69a6530985af761. Existingworker owns next delivery; no manual deploy/OTA/nativebuild or flags changed. G2 NOT_DONE: compatible delivery/adoption and actual responsiveness/inventory/navigation acceptance remain.
 
 Next: observe canonical plan and exact updates; verify runtime/adoption before one genuine Android hotel journey. iPhone regression remains available after delivery. Last verified progress is integration, not customer recovery.
+
+## Compatible Preview delivery — 2026-12-03T12:22:08.688516+00:00
+
+Canonicalworker COMPLETE12:21:14.931UTC for23fedf43. Official Expo records: Android01a23bd9-c6f1-7edc-a433-ee6895b58074/runtime7cf9b5771cae58bd5eda70aedd0856616c7b6910; iOS01a23bd7-d1e5-7b51-9b2f-49c7d77e8343/runtime27981e57481f1ff4f79037bb8b38ad5f1ccd7739. Bothsource23fed, compatible existing runtimes. No native build or manual delivery initiated. Publication is not adoption or responsiveness acceptance.
+
+Next: Android activeupdate/native+stagingcorrelation then one genuine representative hotel journey; iPhone owner reopen requested, regression only after adoption verification. G2 incomplete; othergoals notstarted.

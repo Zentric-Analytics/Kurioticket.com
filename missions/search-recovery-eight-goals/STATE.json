@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T12:10:58.813178+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T12:10:58.813178+00:00",
-  "progressQualification": "Protected PR7103 merged after exact combined-head CI and tree/review/protection checks; no delivered-update or Android responsiveness result yet.",
+  "checkpointAtUtc": "2026-12-03T12:22:08.688516+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T12:22:08.688516+00:00",
+  "progressQualification": "Canonical release COMPLETE and official Expo compatible updates verified; actual device adoption and hotel performance acceptance pending.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "MERGED_DELIVERY_PENDING_APPLICATION_UNVERIFIED",
+      "state": "DELIVERED_APPLICATION_ACCEPTANCE_PENDING",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Observe existing worker canonical OTA plan/delivery; verify compatible runtime and active update before genuine Android acceptance.",
+  "currentTask": "Adopt Android01a23bd9 and verify native/staging software correlation; verify owner iPhone01a23bd7 adoption.",
   "question": "Does reuse of one lazy Collator remove measured Android facet cost without changing output?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -100,7 +100,7 @@
       "historical": "PR7070 cooperative real-results pending; disabled, not accepted"
     }
   ],
-  "nextAction": "Canonical worker delivery/unchanged fingerprints; published updates and active adoption; one genuine Android hotel acceptance run.",
+  "nextAction": "Verify active software, then genuine Android hotel journey and owner iOS regression; no repeated unchanged supplier request.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -110,7 +110,27 @@
     "mergeCommit": "23fedf4322ae2e78feab6305b69a6530985af761",
     "reviewedTree": "0f5e659a461da8b696af9947d337f44acf30303b",
     "allApplicableCombinedHeadChecks": "PASS",
-    "unresolvedReviewThreads": 0
+    "unresolvedReviewThreads": 0,
+    "updates": [
+      {
+        "id": "01a23bd9-c6f1-7edc-a433-ee6895b58074",
+        "group": "ac71f269-1716-4d2a-993b-048f29f65b96",
+        "platform": "android",
+        "runtimeVersion": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+        "createdAt": "2026-12-03T12:20:57.713Z",
+        "gitCommitHash": "23fedf4322ae2e78feab6305b69a6530985af761"
+      },
+      {
+        "id": "01a23bd7-d1e5-7b51-9b2f-49c7d77e8343",
+        "group": "241f203a-8ef3-46a6-8d6f-8f320babd835",
+        "platform": "ios",
+        "runtimeVersion": "27981e57481f1ff4f79037bb8b38ad5f1ccd7739",
+        "createdAt": "2026-12-03T12:18:49.445Z",
+        "gitCommitHash": "23fedf4322ae2e78feab6305b69a6530985af761"
+      }
+    ],
+    "canonicalReleaseCompleteAtUtc": "2026-12-03T12:21:14.931470361Z",
+    "nativeBuildInitiated": false
   },
   "blockers": [],
   "deferred": [
@@ -118,7 +138,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_NEXT_APPEND",
-    "lastReadBackCommit": "dd6967c6d434b89da169afb730768bf47f91a2d3",
+    "lastReadBackCommit": "826ebaa28c2bc363039f3b0c0f7698410245e598",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
