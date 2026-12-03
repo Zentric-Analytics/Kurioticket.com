@@ -10,6 +10,7 @@ import * as runner from "./hotelFilterOptionsWorkRunner";
 import * as controller from "./hotelWorkProbeController";
 import * as fixture from "./hotelFilterWork.fixture";
 import * as presentationEngine from "./hotelPresentationWork";
+import * as textLookup from "./hotelFilterTextLookup";
 const rootRequire = createRequire(path.resolve("../../package.json"));
 const React = rootRequire("react") as typeof import("react");
 const { createRoot } = rootRequire("react-dom/client") as typeof import("react-dom/client");
@@ -22,7 +23,7 @@ function load(file: string, bindings: Record<string, unknown>, globals: Record<s
     Intl, performance, setTimeout, clearTimeout, ...globals });
   return exports;
 }
-async function mount(options: { android?: boolean; approved?: boolean; deferred?: boolean } = {}) {
+async function mount(options: { android?: boolean; approved?: boolean; deferred?: boolean; invalidText?: boolean } = {}) {
   const dom = new JSDOM("<main></main>"); const previous = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })) {
     previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key)); Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
@@ -47,6 +48,7 @@ async function mount(options: { android?: boolean; approved?: boolean; deferred?
     "../../storage/sessionEvents": { getSessionRevision: () => revision },
     "./hotelFilterWork.fixture": fixture, "./useHotelFilterOptions": hook, "./hotelWorkProbeController": controller,
     "./useHotelPresentation": presentationHook, "./hotelFilters": engine,
+    "./hotelFilterTextLookup": options.invalidText ? { createHotelFilterTextLookup: () => ({ lower: () => "mismatch", clear() {} }) } : textLookup,
   }, { console: { info: (...values: unknown[]) => observations.push(values) },
     setTimeout(callback: () => void, delay: number) { const timer = setTimeout(callback, delay); watchdogs.add(timer); return timer; },
     clearTimeout(timer: ReturnType<typeof setTimeout>) { clearTimeout(timer); watchdogs.delete(timer); } });
@@ -100,4 +102,14 @@ test("account replacement discards a late gate and background cancels a running 
   try { await pending.click("Run 3,710 synthetic offers"); await pending.changeAccount(); assert.equal(pending.observations.length, 0); assert.equal(pending.watchdogs.size, 0); } finally { await pending.dispose(); }
   const active = await mount();
   try { await active.click("Run 10,204 synthetic offers"); await active.background(); assert.match(active.dom.window.document.body.textContent ?? "", /terminal: background/); assert.equal(active.watchdogs.size, 0); } finally { await active.dispose(); }
+});
+
+test("a native text differential mismatch fails the approved probe before full presentation work", async () => {
+  const f = await mount({ invalidText: true });
+  try {
+    await f.click("Run 10,204 synthetic offers");
+    assert.match(f.dom.window.document.body.textContent ?? "", /terminal: failed/);
+    assert.ok(f.observations.every(values => JSON.parse(String(values[1])).inputCount === 0));
+    assert.equal(f.calls(), 1); assert.equal(f.watchdogs.size, 0);
+  } finally { await f.dispose(); }
 });

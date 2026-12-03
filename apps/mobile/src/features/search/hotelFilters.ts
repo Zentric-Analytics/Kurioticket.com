@@ -149,7 +149,7 @@ function* sortedOptions(found: Iterable<HotelFilterOption>, compare: typeof opti
 function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: string, rates: ExchangeRates,
   locale?: string, cooperative = true): Generator<void, HotelFilterOptions, void> {
   const work = createHotelOptionWorkCache();
-  const baseText = createHotelFilterTextLookup(locale);
+  const baseText = createHotelFilterTextLookup(locale, cooperative);
   const text: HotelFilterTextLookup = { lower: baseText.lower, normalize: value => work.string("normalized", value, () => baseText.normalize(value)), includesTerms: baseText.includesTerms };
   // Each facet consumes the same bounded scratch maps. High-cardinality areas
   // must not prevent later facets from reusing their repeated text/masks.
@@ -368,7 +368,7 @@ export function* filterHotelSteps(hotels: readonly HotelResult[], filters: Hotel
   let context: FacilityEvaluation | undefined;
   const facilityEvaluation = () => {
     if (!context) {
-      const work = createHotelOptionWorkCache(), baseText = createHotelFilterTextLookup();
+      const work = createHotelOptionWorkCache(), baseText = createHotelFilterTextLookup(undefined, cooperative);
       context = { work, text: {
         lower: baseText.lower,
         normalize: value => work.string("normalized", value, () => baseText.normalize(value)),

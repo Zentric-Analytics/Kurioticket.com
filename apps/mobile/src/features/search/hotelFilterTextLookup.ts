@@ -5,14 +5,31 @@ export type HotelFilterTextLookup = {
 };
 
 /** One options calculation only; never retain data between searches/renders. */
-export function createHotelFilterTextLookup(locale?: string): HotelFilterTextLookup & { clear: () => void } {
+export function createHotelFilterTextLookup(locale?: string, cooperativeAscii = false): HotelFilterTextLookup & { clear: () => void } {
   const lowered = new Map<string, string>();
   let admittedCodeUnits = 0;
+  const nativeLower = (value: string) => locale === undefined ? value.toLocaleLowerCase() : value.toLocaleLowerCase(locale);
+  let checkedAscii = false, asciiWithoutI = false, asciiWithI = false;
   const lower = (value: string) => {
     const cached = lowered.get(value);
     if (cached !== undefined) return cached;
     // Preserve the existing default-locale operation, including Unicode expansion.
-    const result = locale === undefined ? value.toLocaleLowerCase() : value.toLocaleLowerCase(locale);
+    // Supported Unicode/ICU ASCII casing has no combining-context rules. Probes
+    // check observed mappings, not arbitrary tailorings; Unicode stays native.
+    // An implicit default never accelerates I, whose locale can change externally.
+    const fast = cooperativeAscii && asciiWithoutI && !/[^\x00-\x7f]/.test(value)
+      && (asciiWithI || !value.includes("I"));
+    const result = fast ? value.toLowerCase() : nativeLower(value);
+    // Preserve the original first-call error: probe only after it succeeds.
+    // Capabilities belong to the calculation and survive facet cache clears.
+    if (cooperativeAscii && !checkedAscii) {
+      checkedAscii = true;
+      try {
+        const withoutI = "ABCDEFGHJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 -_,.";
+        asciiWithoutI = nativeLower(withoutI) === withoutI.toLowerCase();
+        asciiWithI = locale !== undefined && asciiWithoutI && nativeLower("I " + withoutI) === ("I " + withoutI).toLowerCase();
+      } catch { asciiWithoutI = false; asciiWithI = false; }
+    }
     const cost = value.length + result.length;
     // Entry and character-admission bounds, not an assertion about engine heap bytes.
     // Saturation never evicts entries or changes matching; compute uncached instead.
