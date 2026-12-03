@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T18:23:45.510595+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T18:23:45.510595+00:00",
-  "progressQualification": "PR7107 staging source827bb3d66 live and canonical release COMPLETE18:22:16UTC; compatible Android01a23d24 and iOS01a23d22 officially verified. iOS adoption verified, owner regression pending. Android adoption/native fixture/customer acceptance pending; controls still off.",
+  "checkpointAtUtc": "2026-12-03T18:31:00.970373+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T18:31:00.970373+00:00",
+  "progressQualification": "Android01a23d24 actual adoption/home/admin panel verified; startuphealth520ms/config363ms. iPhone owner reports16sec and functional pass; supplier8421/all7responses200. Private probe gate change requested, same-source staging redeploy pending; customer controls remainfalse and no native probe/supplier trial yet.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -456,6 +456,22 @@
       "optionsControl": false,
       "presentationControl": false,
       "privateProbeUnauthStatus": 404
+    },
+    "androidAdoptionAtUtc": "2026-12-03T18:27:14.192004717Z",
+    "androidPid": 29637,
+    "androidStartupHealthMs": 520,
+    "androidStartupConfigMs": 363,
+    "androidStartupUpdateCheckMs": 1290,
+    "iosRegression": {
+      "ownerReportedSeconds": 16,
+      "ownerReportedFunctionalChecks": "Requested Pool/Clear/details/internal rate popup/Back/criteria reported working. Exact full/Pool counts not supplied.",
+      "canonicalRequestIdPrivateEvidence": "Retained local only",
+      "serverSupplierCount": 8421,
+      "supplierDurationMs": 9134.691318999976,
+      "matchingSupplierResponses": 7,
+      "allSupplierResponsesHttp200": true,
+      "software": "01a23d22/source827bb3d66/runtime27981",
+      "qualification": "Owner-run functional report and server correlation; no independent physical display capture or Android acceptance."
     }
   },
   "g2ControlledStagingTestPlan": {
@@ -469,6 +485,18 @@
     "customerActivationCondition": "Only after native fixture proof, reversible MOBILE_ANDROID_COOPERATIVE_HOTEL_PRESENTATION=true on the same service. Scope compatible Android Preview on exact staging API; iOS/web unchanged execution policy. Existing old options flag remainsfalse.",
     "customerAcceptance": "One genuine NYcityDec25-29/2adults0children1room; preserve full inventory/prices/variants; initial/continuation and filter/details/Back responsiveness during loading; Pool facet/display consistency, Clear full count; supplier request correlation and truthful timing.",
     "rollback": "Close private probe tofalse after verification/failure; set new presentation controlfalse on correctness, lifecycle, inventory or responsiveness failure. Verify effective config after applicable deploy. H1 and old options remainfalse; flight identity staysreverted. No production/main/native binary changes.",
-    "actualActivation": "NONE"
+    "actualActivation": {
+      "key": "MOBILE_ANDROID_HOTEL_WORK_PROBE_ENABLED",
+      "requestedValue": "true",
+      "mode": "MCP single-key merge, replacefalse; no other key changed",
+      "deploy": "dep-dc8r9qmq1p3s739ko9dg",
+      "source": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
+      "requestedAtUtc": "2026-12-03T18:28:58.920916Z",
+      "effectiveState": "Pending deploy; unauth endpoint still404",
+      "customerPresentation": false,
+      "oldOptions": false,
+      "probeExecuted": false,
+      "restoreTo": "false after controlled verification/failure"
+    }
   }
 }
