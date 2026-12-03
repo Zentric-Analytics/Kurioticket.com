@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T18:31:00.970373+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T18:31:00.970373+00:00",
-  "progressQualification": "Android01a23d24 actual adoption/home/admin panel verified; startuphealth520ms/config363ms. iPhone owner reports16sec and functional pass; supplier8421/all7responses200. Private probe gate change requested, same-source staging redeploy pending; customer controls remainfalse and no native probe/supplier trial yet.",
+  "checkpointAtUtc": "2026-12-03T18:44:02.340118+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T18:44:02.340118+00:00",
+  "progressQualification": "PR7107 native high-cardinality staged proof FAILED: presentation completed46.5sec/max103.8ms; options60sec timeout/max207.8ms. Customer rollout withheld. Private gate restoredfalse withlive same-source deploy; no unchanged repeat or Android supplier search. Focused next correction assesses repeated locale text conversions before facet sorting.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "FAILED_RESPONSIVENESS_NEXT_BOUNDED_CORRECTION_IN_PROGRESS",
+      "state": "FAILED_NATIVE_PROOF_FOCUSED_TEXT_COST_CORRECTION_ASSESSMENT",
       "verifiedComplete": false
     },
     {
@@ -414,13 +414,13 @@
   "g2BoundedPresentationLocal": {
     "branch": "fix/android-hotel-presentation-g2-20261203",
     "baseline": "492eeba817872de774725181143704d8e08cfdcd",
-    "status": "DELIVERED_NATIVE_ACCEPTANCE_PENDING",
+    "status": "FAILED_NATIVE_FIXTURE_CUSTOMER_ROLLOUT_WITHHELD",
     "behavior": "Shared resumable filter/stable-sort/visible-price/cheapest selection; coherent owned snapshots; retained facets and truthful pending labels; local retry only. Separate default-off staging Android Preview gate.",
     "verification": "2731/2731 native tests, 13/13 root policy/privacy tests, root/mobile TypeScript, path uniqueness, secret scan and diff checks pass. Root route types generated locally first. Independent integrated source review found no concrete blocker. First full native run failed six outdated source expectations and a seven-second host test wait; intended assertions updated, mounted behavior verified, unchanged probe watchdog retained, final full run passed.",
     "remaining": [
-      "Android actual active update verification",
-      "Controlled native fixture completion/slice proof",
-      "Genuine Android acceptance and iPhone regression"
+      "Implement/review justified direct text-work correction if parity can be preserved",
+      "Protected compatible delivery and changed native proof",
+      "Genuine Android acceptance; no unchanged supplier retry"
     ],
     "liveChanges": false,
     "g2Complete": false,
@@ -472,7 +472,33 @@
       "allSupplierResponsesHttp200": true,
       "software": "01a23d22/source827bb3d66/runtime27981",
       "qualification": "Owner-run functional report and server correlation; no independent physical display capture or Android acceptance."
-    }
+    },
+    "nativeFixture": {
+      "startUtc": "2026-12-03T18:35:34.066Z",
+      "visibleOutcome": "terminal: timeout",
+      "initialOwnerCancellation": "inputs-superseded at8slices; preserved",
+      "presentation": {
+        "outcome": "complete",
+        "slices": 1146,
+        "units": 148168,
+        "maximumSliceMs": 103.78110000491142,
+        "computationMs": 14218.173700511456,
+        "schedulerWaitMs": 32308.38059940934,
+        "timingValid": true
+      },
+      "options": {
+        "outcome": "watchdog timeout, then cancelled/unmount",
+        "slices": 1482,
+        "units": 21413,
+        "maximumSliceMs": 207.78760001063347,
+        "computationMs": 21566.94969934225,
+        "schedulerWaitMs": 36403.80010023713,
+        "timingValid": true
+      },
+      "acceptance": "FAIL existing near8ms/<50ms work target and60sec native proof; scrolling observed but not substitute for failed timing/completion. No criterion changed.",
+      "localization": "Exact source/fixture stepping at21413 units is in area accumulation (~7475 locale-lower calls), before facilities or final sorting. Native cost attribution between lowering/clock/iterator/GC/descheduling is not yet established."
+    },
+    "nextQuestion": "Can narrow locale-safe ASCII lowering in the cooperative path remove repeated native conversion cost while preserving native Unicode/I/error semantics and all inventory? Requires parity tests/review/native proof; no timeout increase or broad scheduler workaround."
   },
   "g2ControlledStagingTestPlan": {
     "service": "srv-dabmo50jo6nc73881d60",
@@ -487,16 +513,18 @@
     "rollback": "Close private probe tofalse after verification/failure; set new presentation controlfalse on correctness, lifecycle, inventory or responsiveness failure. Verify effective config after applicable deploy. H1 and old options remainfalse; flight identity staysreverted. No production/main/native binary changes.",
     "actualActivation": {
       "key": "MOBILE_ANDROID_HOTEL_WORK_PROBE_ENABLED",
-      "requestedValue": "true",
+      "requestedValue": "false",
       "mode": "MCP single-key merge, replacefalse; no other key changed",
       "deploy": "dep-dc8r9qmq1p3s739ko9dg",
       "source": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
       "requestedAtUtc": "2026-12-03T18:28:58.920916Z",
-      "effectiveState": "Pending deploy; unauth endpoint still404",
+      "effectiveState": "Restored closed; same-source deploy live18:42:10UTC",
       "customerPresentation": false,
       "oldOptions": false,
-      "probeExecuted": false,
-      "restoreTo": "false after controlled verification/failure"
+      "probeExecuted": true,
+      "restoreTo": "false after controlled verification/failure",
+      "restoreDeploy": "dep-dc8rdqijnfac73e3jj50",
+      "probeOutcome": "FAILED_TIMEOUT_AND_SLICE_LIMIT"
     }
   }
 }

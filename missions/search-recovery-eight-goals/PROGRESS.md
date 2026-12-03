@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T18:31:00.970373+00:00
+Checkpoint: 2026-12-03T18:44:02.340118+00:00
 
 Last verified application result: **Android responsiveness FAILED**, December 3, 17:00 UTC. The current milestone is the reviewed design choice and isolated implementation of bounded presentation work; no new recovery is claimed.
 
@@ -31,9 +31,17 @@ CI found required declarations for three local retry controls and one config-res
 
 Staging `dep-dc8r24ui0phs7395n2eg` is live on `827bb3d66` (18:17:29 UTC); canonical release COMPLETE18:22:16UTC. Official compatible updates: Android `01a23d24`/runtime `7cf9`; iOS `01a23d22`/runtime `27981`. iOS adoption verified; owner reports about16seconds and requested functional checks working. Server returned8421KAYAK sandbox offers/all7responses200; exact physical full/Pool counts were not supplied. Android actual01a23d24 adoption/home/admin panel verified18:27:14UTC; startuphealth520ms/config363ms. Android acceptance remains pending.
 
-Controlled sequence: after Android adoption, enable only the existing admin probe on this staging service, verify native high-cardinality completion/valid bounded slices, then close it. Only a passing native proof permits a reversible new presentation-control trial for compatible staging Android Preview. Roll back that control on correctness/inventory/lifecycle/responsiveness failure. Exact source, scope, prerequisites and rollback are in STATE.json. Only private probe key was requestedtrue through a single-key merge, triggering same-source deploy `dep-dc8r9qmq1p3s739ko9dg`; it is not yet live and the endpoint remains404. No probe run/customer trial has occurred. Both customer controls remainfalse; H1/flight identity unchanged. Restore probe gatefalse after verification/failure.
+Controlled sequence: after Android adoption, enable only the existing admin probe on this staging service, verify native high-cardinality completion/valid bounded slices, then close it. Only a passing native proof permits a reversible new presentation-control trial for compatible staging Android Preview. Roll back that control on correctness/inventory/lifecycle/responsiveness failure. Exact source, scope, prerequisites and rollback are in STATE.json. Private gate deploy `dep-dc8r9qmq1p3s739ko9dg` went live18:34:01UTC; unauthenticated401 confirmed authentication. The single native proof then failed, and the gate was restoredfalse. Both customer controls remainfalse; H1/flight identity unchanged.
 
-Remaining: private-gate deployment/native fixture proof and genuine Android acceptance. iPhone functional regression is owner-reported with count qualifications. G2 is not complete. G2 remains unfinished. No unchanged supplier request will be repeated.
+Remaining: focused correction of native work cost, changed native proof, then genuine Android acceptance. iPhone functional regression is owner-reported with count qualifications. G2 is not complete. G2 remains unfinished. No unchanged supplier request will be repeated.
+
+## PR7107 native proof — FAILED
+
+One staged synthetic3710→10204 run on verified Android01a23d24 timed out at60seconds. Presentation completed after about46.5seconds (14.218s computation,32.308s scheduler wait), maximum slice103.781ms. Options remained incomplete (21.567s computation,36.404s wait), maximum slice207.788ms. Timing valid; initial-owner supersession worked. Scrolling was observed but does not override failed completion/slice requirements. No acceptance limit was weakened.
+
+Customer presentation was never enabled and no Android supplier search was submitted. Private gate restoredfalse through same-source deploy `dep-dc8rdqijnfac73e3jj50`, live18:42:10UTC.
+
+Focused next question: source/fixture stepping locates the options timeout in area accumulation, before facility work/final sorting, after about7475 locale-lower calls. Assess a narrow locale-safe ASCII path for cooperative work with native fallback for uppercaseI/non-ASCII, parity/error tests and target-runtime verification. This is a justified correction candidate, not a proven native root cause; clock/iterator/GC/scheduling contributions remain unmeasured. Do not repeat the unchanged probe or supplier search. G2 remains unfinished.
 
 ## Latest Android acceptance — PR7106
 
