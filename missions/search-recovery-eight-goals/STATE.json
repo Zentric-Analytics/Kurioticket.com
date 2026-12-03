@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T13:40:45.657980+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T13:40:45.657980+00:00",
-  "progressQualification": "Final combined source locally tested/reviewed; actual responsiveness not verified and last Android acceptance remainsFAILED.",
+  "checkpointAtUtc": "2026-12-03T16:30:44.640521+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T16:30:44.640521+00:00",
+  "progressQualification": "All applicable finalheadCI passed and merge/treeverified. Last actualAndroid responsiveness remainsFAILED; latest iPhoneoldcandidateadoption verified, notnewcandidateacceptance.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "FAILED_APPLICATION_ACCEPTANCE_NEXT_CORRECTION_CI_PENDING",
+      "state": "MERGED_DELIVERY_PENDING_APPLICATION_UNVERIFIED",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Exact-head CI for combined measured-path G2 correction PR7106.",
+  "currentTask": "Canonical compatible Preview delivery of protected merged PR7106; actual Android acceptance pending.",
   "question": "Do single-lowering facets and direct facility-key scans remove measured redundant work while preserving complete results and responsive Android behavior?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -111,7 +111,7 @@
       "result": "Facilityfilter12.768s; initial/fulloptions4.760/12.034s. FunctionalPool/Clear/details/Backpass but responsivenessFAIL."
     }
   ],
-  "nextAction": "Fresh finalhead CI/protection/sourcepreservation, canonicalcompatiblePreview delivery, actualAndroid options/Pool/interactionacceptance. Unchangedflags off; remainG2.",
+  "nextAction": "FollowcanonicalcompatiblePreviewdelivery, verifyactualAndroidactiveupdate/source, thensamecriteria genuineAndroidoptions/Pool/details/Back/Clear measurements. iOSlatestcandidateacceptanceafterdelivery.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -149,7 +149,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "b2d861346bbadf9f266e34e3bbc9b11ab99f4cf8",
+    "lastReadBackCommit": "049e76a2ac2a7dc98d8dc9767b5efd44d05a5700",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -224,10 +224,13 @@
       "implemented": true,
       "locallyTested": true,
       "reviewed": true,
-      "merged": false,
+      "merged": true,
       "delivered": false,
       "applicationVerified": false
-    }
+    },
+    "mergeCommit": "492eeba817872de774725181143704d8e08cfdcd",
+    "allApplicableChecks": "PASS",
+    "unresolvedReviewThreads": 0
   },
   "facilityAcceptance": {
     "submittedAtUtc": "2026-12-03T13:21:12.925Z",
@@ -300,5 +303,14 @@
     "androidAdoptionAtUtc": "2026-12-03T13:16:44.513184314Z",
     "androidAdoption": "Native PID17685 current update01a23c0a/runtime7cf9; matching staging client-reported provenance and serverf9eb. Health417ms/config346ms. Nativebinary unchanged.",
     "applicationResult": "FUNCTIONAL_PASS_RESPONSIVENESS_FAIL"
-  }
+  },
+  "iosAdoption": {
+    "verifiedAtUtc": "2026-12-03T16:29:20.985035882Z",
+    "ownerReport": "Previewreopened",
+    "updateId": "01a23c08-2ceb-776c-90a3-e95eb1daeb12",
+    "runtime": "27981e57481f1ff4f79037bb8b38ad5f1ccd7739",
+    "sourceCommit": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
+    "qualification": "Owner-correlatedclientreportedstagingprovenance; prior7105candidate, no7106adoptionorsearchacceptance."
+  },
+  "reportingNote": "Publiccheckpoint cadence exceeded during finalCIwait; no additionalAndroidsuppliersearchorconfigurationchange inthatwait. Currentcheckpointdistinguisheslastactualapplicationfailurefromnewmerge."
 }
