@@ -22,3 +22,9 @@ Acceptance: genuine Android Preview large NewYorkcity Dec25–29,2026/2adults/0c
 Next: verify this public checkpoint, then inspect current source and existing measurements to select the correction. No new code/PR/deployment/update yet. Prior7097 and7070 failed acceptance retained; cooperative/H1/privateprobe remain off. Supplier permissions, main/production/native-release/security boundaries preserved. Old supporting-tool queue deferred.
 
 [Historical cancellation handover](../../MISSION-CLOSEOUT.md). Structured state: [STATE.json](STATE.json). Publication is not verified until independently read back.
+
+## Candidate milestone — 2026-12-03T11:44:54.911181+00:00
+
+G2 remains active/incomplete. PR[7103](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103), commitdc560bd3, lazily reuses one local collator; no flags/supplier/persistence/dependency/native changes. Source fixture reproduced122,838 repeated localeCompare calls; candidate oneCollator. Local native2703PASS/types/24exact-output comparisons and independent10focusedPASS. These are not device recovery. Initial typecheck lacked generatedPrisma; generated locally/noDB and rerun passed. RequiredCI/merge/delivery/actualAndroid performance pending. Normal emulator startup retained existing01a23827/runtime7cf9; current buildnumber unavailable.
+
+Next: exact-head requiredCI/protection, canonical compatible delivery, activeupdate and genuineAndroid largehotel/filter/detailsduringloading/Back acceptance. No new goal started. Last verified progress is local candidate validation at this checkpoint; no new search improvement verified. Starting checkpoint readback verified at2a8466c26.
