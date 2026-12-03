@@ -1,11 +1,11 @@
 {
   "missionId": "kurioticket-search-recovery-eight-goals",
-  "status": "ACTIVE",
+  "status": "PAUSED_ANDROID_CONNECTION_BLOCKER",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T20:54:50.133844+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T20:54:50.133844+00:00",
-  "progressQualification": "Existing mission resumed by owner. Connector verified PR7109 merged3fa9705a, reviewed-head comparison has no file differences; all11applicable exact-head checks passed/1skip. dev3fa/main71a unchanged. Staging alreadylive dep-dc8sr2pksfps73afe1ug on3fa; no duplicate deploy. DirectGit remains unavailable; connector documentation recovery checkpoint preparing with expected remotehead33b5e14.",
+  "checkpointAtUtc": "2026-12-03T21:02:24.041051+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T21:02:24.041051+00:00",
+  "progressQualification": "Recovery published/readbackf2a16026. PR7109 source-equivalent merge and11CIpass verified; existingstaginglive/canonicalCOMPLETE andofficialcompatibleOTA verified. AndroidnormalPreviewreopenPID3738 remainsold01a23d56 andvisiblyshowsstartupconnectionfailure. New01a23d94 adoption/nativeperformance/genuineacceptance NOTverified. No probe/search/retry/controlchange.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "MERGED_STAGING_LIVE_DELIVERY_ADOPTION_PENDING",
+      "state": "DELIVERED_NOT_ADOPTED_ANDROID_STARTUP_CONNECTION_BLOCKED",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Verify existing PR7109 compatible Preview delivery and Android adoption, then unchanged native proof before genuine acceptance.",
+  "currentTask": "Waiting for restored approved device/PC connectivity before candidate adoption and controlled G2 acceptance.",
   "question": "Can bounded resumable facets/filtering/stable sorting/visible prices preserve exact inventory while keeping actual Android interactions responsive?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -116,7 +116,7 @@
       "result": "Functionalpass;options3.773/8.609s,Pool9.681s,Clear sort620ms/prices574ms. ResponsivenessFAIL."
     }
   ],
-  "nextAction": "After recovery checkpoint readback, verify canonical compatible OTA delivery/source/runtime, actual Android adoption and control states; one changed native proof under established guards. No customer rollout before pass.",
+  "nextAction": "After owner reports restored connectivity, one normal Preview Retry/foreground check under existing authorization, verify01a23d94 source3fa/runtime7cf9 using native/server evidence, then original guarded native proof. Do not repeat unchanged failed startup/supplier tests.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -148,13 +148,15 @@
     "canonicalReleaseCompleteAtUtc": "2026-12-03T12:21:14.931470361Z",
     "nativeBuildInitiated": false
   },
-  "blockers": [],
+  "blockers": [
+    "Android Preview startup shows trouble connecting; stillolderupdate01a23d56. PCstaginghealth/config/privateendpoint attempts returned connectionURLError/noHTTP (~24sec each). HostGit fails too; GitHub/Render/Expo metadata paths work. Exact Android network cause unproven; no supplier403 observed. Owner asked to restore normal approved connectivity; security controls unchanged."
+  ],
   "deferred": [
     "Old source-guard/catalog/history/security/recovery/capacity/UI projects; old PR7098 not resumed"
   ],
   "synchronization": {
-    "status": "RECOVERY_CHECKPOINT_PREPARED",
-    "lastReadBackCommit": "33b5e14faf23832c8f04bb7ab58fee21f0559724",
+    "status": "RECOVERY_READBACK_VERIFIED_NEW_BLOCKER_CHECKPOINT_PREPARED",
+    "lastReadBackCommit": "f2a16026adb9e2223ce34b04d22beeec7ae7d02a",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals",
     "transport": "GitHub connector; preserve existing docs-only branch and expected-head update"
@@ -660,6 +662,40 @@
       "liveAtUtc": "2026-12-03T20:19:38.2531Z",
       "trigger": "api",
       "qualification": "Observed existing live deployment during recovery; not initiated again or attributed to this recovery"
+    },
+    "canonicalReleaseCompleteAtUtc": "2026-12-03T20:24:31.942288332Z",
+    "updates": [
+      {
+        "id": "01a23d94-3be5-7c22-8929-45e813accd12",
+        "group": "8e474652-8741-4961-8a18-393d6d17a5d2",
+        "platform": "android",
+        "runtimeVersion": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+        "gitCommitHash": "3fa9705a2297eb948dc43a05ed9aa1d937826c87",
+        "createdAt": "2026-12-03T20:24:14.565Z"
+      },
+      {
+        "id": "01a23d92-4be6-74eb-a609-df2ad68a222a",
+        "group": "66cb2beb-5413-446f-b76e-3e0af5e5b347",
+        "platform": "ios",
+        "runtimeVersion": "27981e57481f1ff4f79037bb8b38ad5f1ccd7739",
+        "gitCommitHash": "3fa9705a2297eb948dc43a05ed9aa1d937826c87",
+        "createdAt": "2026-12-03T20:22:07.590Z"
+      }
+    ],
+    "deliveryQualification": "Official EASupdate:view confirms existingruntime/source. Worker executed update forios/android andread-onlybuild:list,canonicalCOMPLETE. No nativebinary submitted by recovery.",
+    "adoptionAttempt": {
+      "atUtc": "2026-12-03T21:02:24.041051+00:00",
+      "actions": "One normalHome/Previewforeground; then one Preview-only recent-taskdismiss/reopen toverify startup. SamefittedAVD running, noreset/reinstall/renderer/network/securitychanges.",
+      "pid": 3738,
+      "actualUpdate": "01a23d56-4640-713b-a13b-72fd505445aa",
+      "runtime": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+      "channel": "preview",
+      "embedded": false,
+      "nativeVersion": "0.3.0",
+      "nativeBuild": "unavailable inJSmarker",
+      "ui": "Kurioticket is having trouble connecting. Check your connection and try again. Retry visible, notpressed.",
+      "server": "No matchingbootstrapsoftwareprovenance found in20:58onward query; noHTTP403 evidence.",
+      "result": "ADOPTION_NOT_VERIFIED_STARTUP_CONNECTION_BLOCKED"
     }
   },
   "publicationFailure": {

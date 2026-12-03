@@ -1,13 +1,13 @@
 # Kurioticket eight-goal search recovery
 
-Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
+Mission `kurioticket-search-recovery-eight-goals` — **PAUSED — Android connection blocker**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T20:54:50.133844+00:00
+Checkpoint: 2026-12-03T21:02:24.041051+00:00
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Android KAYAK flight/car rejection | NOT STARTED |
-| G2 | Android hotel responsiveness | Merged/staging live; Preview adoption and native acceptance pending |
+| G2 | Android hotel responsiveness | Delivered; Android update adoption/startup connection blocked |
 | G3 | Android car visibility | NOT STARTED; depends on G1 |
 | G4 | Large searches and lifecycle deadlines | NOT STARTED |
 | G5 | Unnecessary hotel persistence delay | NOT STARTED |
@@ -21,11 +21,15 @@ Checkpoint: 2026-12-03T20:54:50.133844+00:00
 
 **Recovery verified:** GitHub comparison of reviewed head `6868629d9` to merge `3fa9705a2` has no file differences. All 11 applicable exact-head checks passed; one migration-specific check skipped. Current dev is `3fa9705a2`; main remains `71a893bee`. Staging is already live on `3fa9705a2` via `dep-dc8sr2pksfps73afe1ug`, finished 20:19:38 UTC. This recovery did not initiate or duplicate that deployment.
 
-**G2 remains unfinished.** Compatible OTA delivery, actual Android update adoption, the unchanged 60-second/below-50-ms native proof and genuine application acceptance remain to be verified. Customer activation is contingent on the proof passing; preserve complete inventory, prices, variants, filtering/sorting, details/rate popup and Back/criteria. Applicable iPhone regression remains required.
+Recovery checkpoint `f2a16026a` was published on the existing documentation-only branch and both files read back exactly. Direct Git remains unavailable; connector publication uses the existing tree, only these two files, a normal fast-forward and expected-head protection. No concurrent remote changes were overwritten.
 
-Direct Git connectivity still fails, but GitHub connector reads work. The latest remote documentation head is still `33b5e14fa`; both remote files were read and reconciled with retained local merge/failure records. No newer concurrent remote content was found. Publish this recovery checkpoint through the connector on the same docs-only branch using an expected-head lease and read it back before engineering continuation. Local unpublished commits remain preserved. No new mission, reporting system, audit, implementation or test rerun was started.
+**Delivery verified:** the canonical worker completed source `3fa9705a2` at 20:24:31 UTC. Official Expo metadata confirms Android `01a23d94`/runtime `7cf9` and iOS `01a23d92`/runtime `27981`, both built from source `3fa9705a2`. No duplicate deployment, manual OTA publication or native binary was initiated by recovery.
 
-Next: verify existing canonical compatible Preview delivery/source/runtime and actual Android adoption, then one changed native proof under the existing guards. No reset/reinstall/emulator relaunch, native binary publication, production/main change, supplier identity change or unchanged failed supplier/probe repetition.
+**G2 remains unfinished and is paused on an actual device prerequisite.** One normal Preview foreground followed by one Preview-only recent-task close/reopen left Android PID3738 on older update `01a23d56`/runtime `7cf9`. The app visibly shows “Kurioticket is having trouble connecting” and Retry. Retry was not pressed. PC staging health/config/private-endpoint requests also failed at connection level with no HTTP response (about24 seconds each). No matching new staging bootstrap was found. These observations do not establish the precise Android network cause or a KAYAK403; the new candidate was not adopted or performance-tested.
+
+The owner has been asked to restore the usual approved connection while keeping security controls enabled. After changed connectivity evidence: one normal startup/update check, verify actual `01a23d94` adoption/source, then the unchanged 60-second/below-50-ms controlled native proof. Only a passing proof permits the genuine hotel acceptance trial. Applicable iPhone regression remains required; prior accepted checks are retained and no new owner search is requested now.
+
+No new probe, supplier search, Retry, feature-gate change, emulator reset/reinstall/relaunch, network/security-setting change or production/main action occurred. Existing controls were last verified closed before recovery; effective current controls could not be read because configuration connectivity failed. Do not claim a fresh control-state verification.
 
 [PR #7108](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7108) is protected-merged as `8df84e2e3` at 19:05:31 UTC. Reviewed head `bd7d41ff2`, identical tree `6f6259d5`; all 11 applicable exact-head checks passed, one migration-specific check skipped. Main is unchanged. Local 2,739 native tests, mobile types/path checks, activity coverage, secrets and diff checks passed; independent source review found no concrete blocker.
 
@@ -51,7 +55,7 @@ Earlier cache corrections PR7103/7105/7106 removed redundant work but failed act
 
 ## Boundaries
 
-H1, old options control and customer presentation control remain false; private probe gate is restored false after the failed changed proof. Flight identity remains reverted. Main/production, supplier permissions, privacy/security, native binaries and unrelated work are preserved. No old source-guard/catalog/history/security/recovery queue is active. The earlier missed checkpoint cadence remains recorded honestly.
+At the last successful control read, H1, old options and customer presentation were false, and the private probe had been restored false after the failed proof. Current effective controls could not be refreshed during the connection failure. Flight identity remains reverted. Main/production, supplier permissions, privacy/security, native binaries and unrelated work are preserved. No old source-guard/catalog/history/security/recovery queue is active. The earlier missed checkpoint cadence remains recorded honestly.
 
 [Structured state](STATE.json) contains exact references, test scope, rollback and unfinished acceptance. Raw/private evidence stays local. [Previous cancellation handover](../../MISSION-CLOSEOUT.md) remains unchanged.
 
