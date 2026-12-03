@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T18:55:58.699225+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T18:55:58.699225+00:00",
-  "progressQualification": "Focused cooperative text correction implemented in PR7108, locally tested and independently source-reviewed. 2739 native tests/mobile types pass; exact-head CI pending. Earlier native proof remainsFAILED; controls remainoff and no unchanged native/supplier retry.",
+  "checkpointAtUtc": "2026-12-03T19:06:26.368504+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T19:06:26.368504+00:00",
+  "progressQualification": "PR7108 protected merge8df84e2e3 verified with identical reviewed tree6f6259d5; all11 applicable exact-head checks passed, one migration skip. Compatible delivery and changed native proof pending. Prior nativeFAIL remains; private/customer gates closed.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -503,9 +503,9 @@
   "g2ControlledStagingTestPlan": {
     "service": "srv-dabmo50jo6nc73881d60",
     "workspace": "tea-d86786h9rddc73f2a4hg",
-    "source": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
+    "source": "8df84e2e30f5a9c3749fd5b81021163700b65c9a",
     "authority": "Existing conditional reversible staging verification authorization; no supplier/security/release boundary change.",
-    "prerequisites": "Exact-head CI/review and compatible delivery verified; actual Android adoption still required before probe.",
+    "prerequisites": "PR7108 exact-head CI/review verified; source8df84e2e3 delivery and actual Android adoption still required before new probe.",
     "firstActivation": "Only MOBILE_ANDROID_HOTEL_WORK_PROBE_ENABLED=true after adoption; both customer execution controls remain false. Existing active ADMIN authorization, staging/Android/Preview guards and60sec watchdog enforced.",
     "fixture": "Existing staged3710-to10204 high-cardinality case; finalPool5102, full original inventory in options, visible24 price snapshots, current-owner completion, valid timing and bounded slices; setup excluded from work-slice timings.",
     "customerActivationCondition": "Only after native fixture proof, reversible MOBILE_ANDROID_COOPERATIVE_HOTEL_PRESENTATION=true on the same service. Scope compatible Android Preview on exact staging API; iOS/web unchanged execution policy. Existing old options flag remainsfalse.",
@@ -528,7 +528,7 @@
     }
   },
   "g2TextCorrection": {
-    "status": "PR_OPEN_CI_PENDING",
+    "status": "MERGED_DELIVERY_PENDING",
     "baseline": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
     "branch": "fix/android-hotel-textwork-g2-20261203",
     "failure": "Prior native staged proof60sec timeout and >50ms slices; customer rollout withheld, private gate restoredclosed.",
@@ -549,9 +549,12 @@
     "semanticProof": "Original synchronous/default tests unchanged. New explicit en/tr/az/lt Unicode/I/combining/error/capability/cachebound tests pass;10000ASCIIarea/room source samples use3nativecalls rather than per-input calls. These areNode/output/operation-count proofs, not native cost or application acceptance.",
     "nativeDifferential": "Existing guarded probe now compares fixed target-native ASCII/Turkic/Lithuanian/Unicode cases before timed work, failsclosed on mismatch; no new endpoint/button/timeout/eventbudget. Setup remains excluded from slice metrics, included in60sec guard.",
     "remaining": [
-      "Exact-head CI and protected compatible delivery",
-      "Verified active Android update and changed native proof",
-      "Genuine Android acceptance; preserve iOS regression requirements"
-    ]
+      "Canonical staging/compatible delivery and active Android adoption",
+      "Changed native high-cardinality/differential proof",
+      "Genuine Android acceptance and applicable iPhone regression"
+    ],
+    "merge": "8df84e2e30f5a9c3749fd5b81021163700b65c9a",
+    "mergedAtUtc": "2026-12-03T19:05:31Z",
+    "ci": "11 SUCCESS, one migration-specific SKIPPED; CLEAN/current strict dev protections, no unresolved review threads; main71a893bee unchanged."
   }
 }
