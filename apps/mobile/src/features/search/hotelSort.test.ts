@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HotelResult } from "../../api/travelApi";
-import { defaultHotelSort, hotelSortLabel, sortHotelsForResults } from "./hotelSort";
+import { createHotelSortWork, defaultHotelSort, hotelSortLabel, sortHotelsForResults } from "./hotelSort";
 
 const hotel = (id: string, overrides: Partial<HotelResult> = {}): HotelResult => ({
   id, provider: "Provider", name: id, classificationStars: 4, reviewScore: 8, reviewScale: 10,
@@ -50,4 +50,30 @@ test("Top rated uses normalized reviews, classification fallback, price, and nev
   ];
   assert.deepEqual(ids(sortHotelsForResults(input, "topRated", { USD: 1 })), ["ten-scale", "five-scale", "fallback-price-low", "fallback-price-high", "fake-rating"]);
   assert.deepEqual(ids(input), ["fake-rating", "five-scale", "ten-scale", "fallback-price-high", "fallback-price-low"]);
+});
+
+
+test("direct sort cursor matches every synchronous comparator without changing frozen rates", () => {
+  const rows = Object.freeze(Array.from({ length: 257 }, (_, index) => Object.freeze(hotel(`rate-${index}`, {
+    totalPrice: index % 11 ? (index % 31) * 10 : 0, pricePerNight: index % 13 ? 20 : Number.NaN,
+    currency: index % 3 ? "USD" : "EUR", valueScore: index % 7 ? index % 5 : Number.NaN,
+    reviewScore: index % 11, classificationStars: (index % 5 + 1) as 1 | 2 | 3 | 4 | 5,
+  }))));
+  for (const mode of ["cheapest", "bestValue", "topRated"] as const) {
+    const expected = sortHotelsForResults([...rows], mode, { USD: 1, EUR: 0.8 });
+    const work = createHotelSortWork(rows, mode, { USD: 1, EUR: 0.8 });
+    let next = work.step(7); while (!next.done) next = work.step(7);
+    const published = next.value; work.dispose();
+    assert.deepEqual(published, expected); published.forEach((value, index) => assert.equal(value, expected[index]));
+    assert.throws(() => work.step(1), /disposed/);
+  }
+});
+test("no-score direct best-value uses linear copy and cancellation discards unfinished state", () => {
+  const rows = Array.from({ length: 1000 }, (_, index) => hotel(`rate-${index}`, { valueScore: Number.NaN }));
+  const work = createHotelSortWork(rows, "bestValue"); let next = work.step(1), units = 1;
+  while (!next.done) { next = work.step(1); units++; }
+  assert.ok(units <= rows.length * 2 + 1, "no unnecessary merge without usable value score");
+  const result = next.value; work.dispose(); assert.deepEqual(result, rows); assert.notEqual(result, rows);
+  const cancelled = createHotelSortWork(rows, "cheapest"); cancelled.step(10); cancelled.dispose(); cancelled.dispose();
+  assert.throws(() => cancelled.step(1), /disposed/);
 });
