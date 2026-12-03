@@ -233,7 +233,7 @@ export function AdminNotificationsPanel({ open, onToggle, onClose, headerRef, tr
       aria-controls={id}
       aria-haspopup="dialog"
       title="Notifications"
-      className={"relative flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border bg-white text-[#374151] transition-[box-shadow,border-color] duration-150 hover:border-[#E5E7EB] hover:shadow-[0_2px_8px_rgba(17,24,39,0.08)] active:shadow-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-200 motion-reduce:transition-none " + (open ? "border-[#E5E7EB] shadow-[0_2px_8px_rgba(17,24,39,0.08)]" : "border-transparent")}
+      className={"relative flex h-10 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border bg-transparent text-white transition-colors duration-150 hover:border-white/20 hover:bg-[#243447] active:shadow-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA] motion-reduce:transition-none " + (open ? "border-white/20 bg-[#243447]" : "border-transparent")}
     >
       <Bell size={19} aria-hidden="true" />
       {unreadCount !== null && unreadCount > 0 ? <span aria-hidden="true" className="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 py-0.5 text-[10px] font-semibold leading-none text-white">
