@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T17:11:55.523636+00:00
+Checkpoint: 2026-12-03T17:39:13.891603+00:00
 
 Last verified application result: **Android responsiveness FAILED**, December 3, 17:00 UTC. The current milestone is the reviewed design choice and isolated implementation of bounded presentation work; no new recovery is claimed.
 
