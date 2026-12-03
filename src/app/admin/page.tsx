@@ -44,6 +44,17 @@ async function AdminPage({ searchParams }: PageProps) {
     readOverviewSearchTrends(reporting.from, reporting.to, timeZone),
   ]);
 
+  const charts = (
+          <AdminOverviewRangeSensitive fill>
+            <PlatformOverviewSummary
+              data={platform}
+              trends={trends}
+              performance={overview.status === "ok" ? overview.data.journeys.operationalSearches : null}
+              handoffs={overview.status === "ok" ? overview.data.journeys.operationalHandoffs : null}
+            />
+          </AdminOverviewRangeSensitive>
+  );
+
   return (
     <AdminPageShell title="Operations Dashboard" hideHeader>
       <AdminOverviewRangeTransitionProvider period={reporting.period}>
@@ -67,20 +78,11 @@ async function AdminPage({ searchParams }: PageProps) {
             Choose valid dates within a 90-day range. Showing today in {timeZoneLabel}.
           </p>
         ) : null}
-        <div className="mb-3 min-w-0 lg:w-1/2">
-          <AdminOverviewRangeSensitive fill>
-            <PlatformOverviewSummary
-              data={platform}
-              trends={trends}
-              performance={overview.status === "ok" ? overview.data.journeys.operationalSearches : null}
-              handoffs={overview.status === "ok" ? overview.data.journeys.operationalHandoffs : null}
-            />
-          </AdminOverviewRangeSensitive>
-        </div>
         {overview.status === "ok" ? (
-          <AdminOverviewDashboard data={overview.data} system={system} activity={activity} incidents={incidents} />
+          <AdminOverviewDashboard data={overview.data} system={system} activity={activity} incidents={incidents} charts={charts} />
         ) : (
           <>
+            <div className="mb-3 min-w-0 lg:w-1/2">{charts}</div>
             <section role="status" className="border-b border-slate-200/90 py-5">
               <h2 className="text-base font-bold text-slate-950">Operational summary unavailable</h2>
               <p className="mt-2 text-sm leading-6 text-slate-600">
