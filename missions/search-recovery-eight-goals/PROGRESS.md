@@ -7,7 +7,7 @@ Checkpoint: 2026-12-03T11:34:52.214147+00:00; last new verified recovery: **none
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Resolve Android KAYAK flight and car rejection | NOT STARTED |
-| G2 | Resolve Android hotel responsiveness | DELIVERED — active adoption and application acceptance pending |
+| G2 | Resolve Android hotel responsiveness | APPLICATION RESPONSIVENESS FAILED — continuing G2 correction |
 | G3 | Resolve Android car-result visibility delays | NOT STARTED |
 | G4 | Make large searches and lifecycle deadlines reliable | NOT STARTED |
 | G5 | Remove unnecessary hotel persistence delays | NOT STARTED |
@@ -46,3 +46,11 @@ Next: observe canonical plan and exact updates; verify runtime/adoption before o
 Canonicalworker COMPLETE12:21:14.931UTC for23fedf43. Official Expo records: Android01a23bd9-c6f1-7edc-a433-ee6895b58074/runtime7cf9b5771cae58bd5eda70aedd0856616c7b6910; iOS01a23bd7-d1e5-7b51-9b2f-49c7d77e8343/runtime27981e57481f1ff4f79037bb8b38ad5f1ccd7739. Bothsource23fed, compatible existing runtimes. No native build or manual delivery initiated. Publication is not adoption or responsiveness acceptance.
 
 Next: Android activeupdate/native+stagingcorrelation then one genuine representative hotel journey; iPhone owner reopen requested, regression only after adoption verification. G2 incomplete; othergoals notstarted.
+
+## Actual Android result and next G2 correction — 2026-12-03T12:46:39.447213+00:00
+
+Verified AndroidOTA01a23bd9/source23fed/staging; exactNewYorkcity Dec25–29,2026/2adults/0children/1room. Nine actualKAYAKsandbox responses200; initial3722/final10203. Details handler12:36:53/response-state12:36:59 occurred before final inventorypublication12:37:03. Internalrate popup/Back/criteria passed. Pool1065 and Clear10203 passed functionally.
+
+**RESPONSIVENESS FAILED:** options3299.536/10744.987ms; selectedfacility filtering80949.797ms; Clear filtering39.886ms. Supplier/UI cohorts differ fromoldrun; no controlled percentage-speedup claim. Current server361f includes only concurrent7104admin changes (3files), nativebundle remains23fed. Full IDs/raw observations staylocal.
+
+Next specific G2 question: bounded per-calculation facility text/exclusion reuse, preserving aliases/exclusions/OR counts/order/IDs/FX. Currentfilter reconstructs and normalizes amenity maps perrate/perselectedfacility. Fresh isolated361f branchfix/android-hotel-facility-filter-g2-20261203 prepared. No newcode yet; no additional suppliersearch on unchangedcode. Initial/full facet stall also remainsunfinished. No goal switch, flags/provider/native/production changes or old supporting queue. iPhone reopen response/regression still pending.
