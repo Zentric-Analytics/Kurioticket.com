@@ -7,7 +7,7 @@ Checkpoint: 2026-12-03T11:34:52.214147+00:00; last new verified recovery: **none
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Resolve Android KAYAK flight and car rejection | NOT STARTED |
-| G2 | Resolve Android hotel responsiveness | ACTIVE — focused diagnosis |
+| G2 | Resolve Android hotel responsiveness | IMPLEMENTED / REVIEWED — combined-head CI pending; application acceptance not run |
 | G3 | Resolve Android car-result visibility delays | NOT STARTED |
 | G4 | Make large searches and lifecycle deadlines reliable | NOT STARTED |
 | G5 | Remove unnecessary hotel persistence delays | NOT STARTED |
@@ -28,3 +28,9 @@ Next: verify this public checkpoint, then inspect current source and existing me
 G2 remains active/incomplete. PR[7103](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103), commitdc560bd3, lazily reuses one local collator; no flags/supplier/persistence/dependency/native changes. Source fixture reproduced122,838 repeated localeCompare calls; candidate oneCollator. Local native2703PASS/types/24exact-output comparisons and independent10focusedPASS. These are not device recovery. Initial typecheck lacked generatedPrisma; generated locally/noDB and rerun passed. RequiredCI/merge/delivery/actualAndroid performance pending. Normal emulator startup retained existing01a23827/runtime7cf9; current buildnumber unavailable.
 
 Next: exact-head requiredCI/protection, canonical compatible delivery, activeupdate and genuineAndroid largehotel/filter/detailsduringloading/Back acceptance. No new goal started. Last verified progress is local candidate validation at this checkpoint; no new search improvement verified. Starting checkpoint readback verified at2a8466c26.
+
+## Current-dev preservation checkpoint — 2026-12-03T11:59:45.055573+00:00
+
+Originaldc560bd3 checks allpassed. Concurrent adminPR7102 advanced dev0169e052; normal expected-head update-branch producedc995b248 (parentsdc560bd3+0169). Two hotel blob identities unchanged,13owner adminfiles preserved. Combined-head CI pending; no merge/deployment/newupdate/Android recovery claimed. This is source-preservation progress, not search-performance acceptance.
+
+Pinned ReactNative0.81.5 Hermes source [localeCompare implementation](https://github.com/facebook/hermes/blob/e0fc67142ec0763c6b6153ca2bf96df815539782/lib/VM/JSLib/Intl.cpp#L1445-L1477) creates a platform collator percall. Candidate removes that repeatedsetup; exact loadedbinary and full14.113s attribution not asserted. iPhone owner-run regression available. Next remains combinedheadCI then protected delivery/actualacceptance.

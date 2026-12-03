@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T11:44:54.911181+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T11:44:54.911181+00:00",
-  "progressQualification": "Local source-level candidate validated/reviewed; no new Android speedup or recovery verified.",
+  "checkpointAtUtc": "2026-12-03T11:59:45.055573+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T11:59:45.055573+00:00",
+  "progressQualification": "Original candidate CI all passed; normal current-dev merge preserves exact two hotel blobs. Combined-head CI pending; no device improvement verified.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -65,9 +65,10 @@
     "historicalAndroidUpdate": "01a23827-c3ca-7432-b83e-e138610c8a9a",
     "historicalAndroidRuntime": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
     "currentApplicationIdentity": "Normal startup Dec3~11:38UTC verified PID13440, runtime7cf9/update01a23827/channelpreview/nonembedded; buildnumber unavailable in JS. Health success460ms; fitted existing emulator retained.",
-    "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80"
+    "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
+    "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Observe exact-head required CI, then protected delivery and active update verification before genuine Android acceptance.",
+  "currentTask": "Wait for required/all applicable checks on combined headc995b248 before protected merge and compatible Preview acceptance.",
   "question": "Does reuse of one lazy Collator remove measured Android facet cost without changing output?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -88,7 +89,8 @@
   "knownDependencies": [
     "Fresh current dev isolated checkout and exact native compatibility/delivery gates",
     "Prior cooperative real-results pending stall unresolved; feature remains off until justified reviewed correction and controlled acceptance",
-    "H1/private probe remain disabled; production/main/native-release boundaries unchanged"
+    "H1/private probe remain disabled; production/main/native-release boundaries unchanged",
+    "iPhone Preview available for owner-run regression after verified update adoption."
   ],
   "unsuccessfulAttempts": [
     {
@@ -98,12 +100,13 @@
       "historical": "PR7070 cooperative real-results pending; disabled, not accepted"
     }
   ],
-  "nextAction": "Required exact-head CI/protection, canonical compatible Preview delivery, then one authorized genuine Android hotel journey.",
+  "nextAction": "Complete combined-head CI; fresh dev/head/protection/review check; canonical delivery and actual Android acceptance.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
     "deployment": null,
-    "update": null
+    "update": null,
+    "combinedHead": "c995b24830c22e5b7582cf2c1533cebe88414cc3"
   },
   "blockers": [],
   "deferred": [
@@ -111,7 +114,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_NEXT_APPEND",
-    "lastReadBackCommit": "2a8466c260f98685202d6703bd95a9ccdb4c5694",
+    "lastReadBackCommit": "639e4f9ba608a46a616895c053a96de64eed903e",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -122,5 +125,17 @@
     "review": "Independent final source review clear;10/10 focused tests",
     "releaseClassification": "OTA only, fingerprints/delivery still require actual gates",
     "limitations": "No established causal attribution of prior14.113s or device recovery; native acceptance pending"
-  }
+  },
+  "focusedMechanismEvidence": {
+    "source": "https://github.com/facebook/hermes/blob/e0fc67142ec0763c6b6153ca2bf96df815539782/lib/VM/JSLib/Intl.cpp#L1445-L1477",
+    "repositoryDependency": "react-native0.81.5 declares Hermes tag hermes-2025-07-07-RNv0.81.0-e0fc67142ec0763c6b6153ca2bf96df815539782",
+    "finding": "Pinned localeCompare implementation normalizes locales/options and creates platform Collator each call; candidate reuses one per calculation",
+    "qualification": "Declared source mechanism, not attestation of loaded native binary nor attribution of all14.113s"
+  },
+  "materialChanges": [
+    {
+      "atUtc": "2026-12-03T11:59:45.055573+00:00",
+      "change": "Concurrent owner adminPR7102 advanced dev; normal expected-head update-branch merged it into candidate. Original mobile blobs unchanged; no old source guards/reporting projects resumed."
+    }
+  ]
 }
