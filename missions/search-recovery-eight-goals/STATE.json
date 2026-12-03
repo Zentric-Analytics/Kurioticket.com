@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T13:35:05.420482+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T13:35:05.420482+00:00",
-  "progressQualification": "PR7106 locally tested/reviewed and submitted toCI. Last actual Android responsiveness stillFAILED.",
+  "checkpointAtUtc": "2026-12-03T13:40:45.657980+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T13:40:45.657980+00:00",
+  "progressQualification": "Final combined source locally tested/reviewed; actual responsiveness not verified and last Android acceptance remainsFAILED.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -68,8 +68,8 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Exact-head CI for one-lowering facet correction PR7106; preserve unfinished facility/sort/price stalls.",
-  "question": "Can exact one-lowering-per-input remove redundant repeated locale work without changing any facet output?",
+  "currentTask": "Exact-head CI for combined measured-path G2 correction PR7106.",
+  "question": "Do single-lowering facets and direct facility-key scans remove measured redundant work while preserving complete results and responsive Android behavior?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
     "inputs": "New York city authoritative suggestion,2026-12-25 to29,2adults,0children,1room; representative roughly10k rate inventory, supplier count may vary.",
@@ -111,7 +111,7 @@
       "result": "Facilityfilter12.768s; initial/fulloptions4.760/12.034s. FunctionalPool/Clear/details/Backpass but responsivenessFAIL."
     }
   ],
-  "nextAction": "Exact-head CI and protected canonical compatible delivery, then actual Android options acceptance. Facilityfilter12.768s andotherinteractionstallsremainunfinished.",
+  "nextAction": "Fresh finalhead CI/protection/sourcepreservation, canonicalcompatiblePreview delivery, actualAndroid options/Pool/interactionacceptance. Unchangedflags off; remainG2.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -149,7 +149,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "7e3ea95a00ab94c19a343af9414a43c038ae76fc",
+    "lastReadBackCommit": "b2d861346bbadf9f266e34e3bbc9b11ab99f4cf8",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -214,12 +214,12 @@
     "baseline": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
     "branch": "fix/hotel-facet-single-lowering-g2-20261203",
     "acceptance": "Existing G2 requirements unchanged; prior options4.760/12.034s/filter12.768s fail. No synthetic or CI success may mark G2 done.",
-    "scope": "Fixed-term matching redundant locale work; no flags/provider/persistence/native changes.",
+    "scope": "Fivefiles: exactone-lowering fixedfacetmasks plus selectedfacilitypresence scan without displaymaps; existingbounded helpers/predicateorder/DTO semantics preserved.",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106",
-    "head": "1092e04e9a4496b8ce9df7b888a952af690ab5d3",
-    "reviewedTree": "c6dd753fcffc9facdd273262d184aea2e59bc606",
-    "localValidation": "2709nativePASS; types/path/secrets/diffPASS; independent19focused/reviewclear;30exactbaseline/candidateoutput+pricecomparisonsPASS",
-    "qualification": "Synthetic38496->10203meal lowerings; notdeviceimprovement",
+    "head": "f85fc3680e2bb7ce151b73e7cbf2c21867a3737a",
+    "reviewedTree": "561c63da192ea1aef3d089412f3dca344693ba7d",
+    "localValidation": "2711nativePASS;65focusedPASS;types/path/secrets/diffPASS;independent44focused/reviewclear;30facet+price actualsourcecases and84facilityselection/pricebound exactidentity/order/referencecomparisonsPASS",
+    "qualification": "Red5000irrelevantlaterfacilitylowerings ->0; saturatedmeals38496->10203 synthetic. NotAndroidspeed. Earlier1092CI superseded by legitimate additional correction beforedelivery.",
     "stages": {
       "implemented": true,
       "locallyTested": true,

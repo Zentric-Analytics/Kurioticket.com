@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T13:35:05.420482+00:00
+Checkpoint: 2026-12-03T13:40:45.657980+00:00
 
 Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a verified at 2026-12-03T13:03:08.177313+00:00. **Last application result: FAILED responsiveness**, Dec3 12:44UTC. No new verified recovery.
 
@@ -19,9 +19,11 @@ Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a ve
 
 ## Current task and decision
 
-[PR7106](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106), head1092e04e9, baselinef9ebfc6a, reviewedtreec6dd753f. One exact locale-sensitive lowering per fixed-group mask even after bounded cache saturation; fourfiles, no scheduling/flags/provider/persistence/dependency/nativechanges. Redtest17258lowerings/5000inputs; candidate5000. Full2709native/types/path/secrets/diffPASS; independent19focused/reviewclear;30actualsource baseline/candidate fullfacet+price comparisons including highcardinality/Unicode/saturation/oversizedlabels PASS. These arelocal/synthetic, **not Android recovery**. ExactheadCIpending. Remaining facility12.768s/sort/pricework stillunfinished; noG2DONEclaim.
+[PR7106](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106), finalheadf85fc3680, baselinef9ebfc6a, reviewedtree561c63da. Fivefiles: one exact locale-sensitive lowering per fixedgroup mask aftercache saturation, plus direct selectedfacility-key scan instead of per-row displaylabel/Map construction. Preserve normalizedkey/alias/exclusion/generic/OR matching, earlierpredicateorder, boundedinvocationlocal reuse, FX and originalorderedrates. Supportedstring-arrayDTO; earlyexit intentionallyskipsirrelevantlateramenities. No scheduling/flags/provider/persistence/dependency/nativechanges.
 
-Next: exact-headCI, protected canonical compatible delivery andactualAndroid optionsmeasurement. No unchangedfailedsupplierretry or goal switch.
+Full2711native/65focused/types/path/secrets/diffPASS; independent44focused/reviewclear.30actualsourcebaseline/candidatefacet+pricecases and84facilityselection/priceboundcomparisons preserve exactidentities/order/references. Redtest5000irrelevantlaterfacilitylowerings→0; syntheticmeals38496→10203. **Not Android recovery.** FinalheadCIpending; original1092checks superseded by addedactualmeasuredfacilitypath correction beforedelivery. Remaining sort/pricework stillunfinished; noG2DONEclaim.
+
+Next: finalheadCI/protection/sourcepreservation, canonicalcompatible delivery andactualAndroid options/Pool/interactionacceptance. No goal switch, flagactivation or unchangedsupplierretry.
 
 ## Latest actual acceptance — PR7105
 
