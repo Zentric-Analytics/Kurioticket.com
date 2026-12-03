@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T17:57:03.594579+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T17:57:03.594579+00:00",
-  "progressQualification": "PR7107 head777ccdeb3 includes required retry activity declarations and additive config-response assertion. 18 focused backend/config/privacy tests pass; exact-head CI restarted. No merge/deploy/flag/native acceptance claimed.",
+  "checkpointAtUtc": "2026-12-03T18:11:07.435737+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T18:11:07.435737+00:00",
+  "progressQualification": "PR7107 protected merge827bb3d66 verified with identical reviewed tree65f0efeb; all11 applicable exact-head checks passed, one migration skip. Canonical staging/compatible OTA delivery pending; all rollout controls remain off and native acceptance unfinished.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -414,11 +414,11 @@
   "g2BoundedPresentationLocal": {
     "branch": "fix/android-hotel-presentation-g2-20261203",
     "baseline": "492eeba817872de774725181143704d8e08cfdcd",
-    "status": "PR_OPEN_FINAL_HEAD_CI_PENDING",
+    "status": "MERGED_DELIVERY_PENDING",
     "behavior": "Shared resumable filter/stable-sort/visible-price/cheapest selection; coherent owned snapshots; retained facets and truthful pending labels; local retry only. Separate default-off staging Android Preview gate.",
     "verification": "2731/2731 native tests, 13/13 root policy/privacy tests, root/mobile TypeScript, path uniqueness, secret scan and diff checks pass. Root route types generated locally first. Independent integrated source review found no concrete blocker. First full native run failed six outdated source expectations and a seven-second host test wait; intended assertions updated, mounted behavior verified, unchanged probe watchdog retained, final full run passed.",
     "remaining": [
-      "Exact-head CI and protected dev/staging compatible delivery",
+      "Canonical staging/compatible OTA delivery and active software verification",
       "Controlled native fixture completion/slice proof",
       "Genuine Android acceptance and iPhone regression"
     ],
@@ -432,6 +432,9 @@
       "Next backend run passed6396, skipped21, failed one config response fixture missing the new default-off field. Exact structure assertion updated; all18 focused config/policy/privacy tests now pass. No runtime workaround or test removal."
     ],
     "independentReviewHead": "dd4762226d0f6d0c2f0ba458c91f7c200bd22053",
-    "reviewQualification": "Latest777cc changes only one expected default-off test field; runtime source remains independently reviewed."
+    "reviewQualification": "Latest777cc changes only one expected default-off test field; runtime source remains independently reviewed.",
+    "merge": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
+    "mergedAtUtc": "2026-12-03T18:10:41Z",
+    "ci": "11 applicable checks SUCCESS; one migration-specific SKIPPED; CLEAN, current strict dev protections, no unresolved threads. Main71a893bee unchanged."
   }
 }

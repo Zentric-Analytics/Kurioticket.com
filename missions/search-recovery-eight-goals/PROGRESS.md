@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T17:57:03.594579+00:00
+Checkpoint: 2026-12-03T18:11:07.435737+00:00
 
 Last verified application result: **Android responsiveness FAILED**, December 3, 17:00 UTC. The current milestone is the reviewed design choice and isolated implementation of bounded presentation work; no new recovery is claimed.
 
@@ -27,9 +27,9 @@ Direct verification dependency: the existing guarded admin probe currently uses 
 
 Local correction is implemented in [PR #7107](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7107), head `777ccdeb3`, tree `65f0efeb`: resumable filter/stable-sort/visible-price/cheapest work, atomic owned rows/prices, retained facets, truthful pending labels and local computation retry. All 2,731 native tests, 13 root policy/privacy tests, root/mobile TypeScript, path uniqueness, secret and diff checks pass. Independent integrated source review found no concrete blocker. Pure parity/high-cardinality, ownership/cancellation/projection and mounted filter-draft behavior are covered. The existing guarded probe now covers the final high-cardinality presentation inside its unchanged admin/60-second/four-job limits. Fixture setup is outside measured work slices. No staging control or supplier request changed.
 
-CI found required declarations for three local retry controls and one config-response expectation missing the new default-off field. Both are corrected without runtime changes; 18 focused config/policy/privacy tests pass. Exact-head CI is running again.
+CI found required declarations for three local retry controls and one config-response expectation missing the new default-off field. Both are corrected without runtime changes; 18 focused config/policy/privacy tests pass. All 11 applicable final-head CI checks passed; one migration-specific check skipped. Protected merge `827bb3d66` at 18:10:41 UTC has identical reviewed tree `65f0efeb`; main is unchanged.
 
-Remaining: exact-head CI, protected compatible delivery, controlled native fixture proof, then genuine Android acceptance and iPhone regression. G2 remains unfinished. No unchanged supplier request will be repeated.
+Remaining: canonical staging/compatible OTA delivery and active software verification, controlled native fixture proof, then genuine Android acceptance and iPhone regression. All rollout controls remain off. G2 remains unfinished. No unchanged supplier request will be repeated.
 
 ## Latest Android acceptance — PR7106
 
