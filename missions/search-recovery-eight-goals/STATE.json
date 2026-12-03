@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T13:03:08.177313+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T13:03:08.177313+00:00",
-  "progressQualification": "Exact-head CI passed and protected merge verified; no new Android recovery verified.",
+  "checkpointAtUtc": "2026-12-03T13:17:24.215291+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T13:17:24.215291+00:00",
+  "progressQualification": "Canonical delivery complete and Android native/staging adoption verified. No new search responsiveness result yet.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "MERGED_DELIVERY_PENDING_APPLICATION_UNVERIFIED",
+      "state": "DELIVERED_ANDROID_ADOPTED_ACCEPTANCE_PENDING",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Canonical compatible Preview delivery of protected merge PR7105; actual Android verification remains pending.",
+  "currentTask": "Genuine Android acceptance of active compatible facility correction; iPhone reopen pending.",
   "question": "Can bounded per-calculation facility normalization/exclusion reuse eliminate the measured80.950s filter without changing matching rates?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -144,7 +144,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "c9f697cdd8ef6d0a8eee1fb75c661b65e541df91",
+    "lastReadBackCommit": "b145a3b316a25661c1b51196e899b8d8d287c2f3",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -218,13 +218,35 @@
       "locallyTested": true,
       "reviewed": true,
       "merged": true,
-      "delivered": false,
+      "delivered": true,
       "applicationVerified": false
     },
     "releaseClassification": "OTA only; actualfingerprint/delivery gate stillrequired",
     "mergeCommit": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
     "reviewedTree": "da83991d8d880655b54fbefca4b2415462019caf",
     "allApplicableChecks": "PASS",
-    "unresolvedReviewThreads": 0
+    "unresolvedReviewThreads": 0,
+    "updates": [
+      {
+        "id": "01a23c0a-1ef5-780c-a4a6-07822edf251b",
+        "group": "eeed736a-8f59-4252-8a45-3b0efa56e549",
+        "platform": "android",
+        "runtimeVersion": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+        "createdAt": "2026-12-03T13:13:45.973Z",
+        "gitCommitHash": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9"
+      },
+      {
+        "id": "01a23c08-2ceb-776c-90a3-e95eb1daeb12",
+        "group": "4e06172b-c2e6-4756-b1ca-d957b6dec81f",
+        "platform": "ios",
+        "runtimeVersion": "27981e57481f1ff4f79037bb8b38ad5f1ccd7739",
+        "createdAt": "2026-12-03T13:11:38.475Z",
+        "gitCommitHash": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9"
+      }
+    ],
+    "stagingDeploy": "dep-dc8mhkflot8c73b7smc0",
+    "canonicalReleaseCompleteAtUtc": "2026-12-03T13:14:03.140644388Z",
+    "androidAdoptionAtUtc": "2026-12-03T13:16:44.513184314Z",
+    "androidAdoption": "Native PID17685 current update01a23c0a/runtime7cf9; matching staging client-reported provenance and serverf9eb. Health417ms/config346ms. Nativebinary unchanged."
   }
 }

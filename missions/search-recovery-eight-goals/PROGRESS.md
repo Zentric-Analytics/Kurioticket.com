@@ -2,14 +2,14 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T13:03:08.177313+00:00
+Checkpoint: 2026-12-03T13:17:24.215291+00:00
 
 Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a verified at 2026-12-03T13:03:08.177313+00:00. **Last application result: FAILED responsiveness**, Dec3 12:44UTC. No new verified recovery.
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Resolve Android KAYAK flight and car rejection | NOT_STARTED in thismission; historicalwork notacceptance |
-| G2 | Resolve Android hotel responsiveness | Actual acceptance FAILED; PR7105 merged, delivery/application acceptance pending |
+| G2 | Resolve Android hotel responsiveness | Actual acceptance FAILED; PR7105 delivered; Android adopted; acceptance pending |
 | G3 | Resolve Android car-result visibility delays | NOT_STARTED in thismission; historicalwork notacceptance |
 | G4 | Make large searches and lifecycle deadlines reliable | NOT_STARTED in thismission; historicalwork notacceptance |
 | G5 | Remove unnecessary hotel persistence delays | NOT_STARTED in thismission; historicalwork notacceptance |
@@ -21,7 +21,7 @@ Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a ve
 
 [PR7105](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7105), head38be94b4 on verifieddev361f18b3, targets the measured facility-filter stall. Fresh invocation-local bounded existing text/mask lookups; oneamenitymap perreachedrate; preserve aliases/exclusions/OR, predicateorder, FX and originalresultreferences. Twofiles; no scheduling/flags/provider/persistence/dependency/native changes. Local2707nativePASS; final23focused/types/paths/secrets/diffPASS and independentreviewclear. Initial test annotation inference error corrected; all applicable exact-head CI passed. Protected merge f9ebfc6a preserves reviewed tree da83991d. Synthetic35710→6localeLowerings/same5101matchedIDs hash is workevidence, **not device recovery**.
 
-Next: canonical compatible delivery and actual Android verification. G2option/otherinteraction stalls also remain unfinished. No goal switch or oldsupporting-tool queue.
+Delivery complete13:14:03UTC; stagingdep-dc8mhkflot8c73b7smc0 livef9ebfc6a. Android01a23c0a/runtime7cf9 and iOS01a23c08/runtime27981 published fromf9eb. Androidnative+staging adoption verified13:16:44UTC; health417ms/config346ms. iPhone reopen pending. Next: genuine Android acceptance. G2option/otherinteraction stalls also remain unfinished. No goal switch or oldsupporting-tool queue.
 
 ## Last actual acceptance and unsuccessful attempt
 
