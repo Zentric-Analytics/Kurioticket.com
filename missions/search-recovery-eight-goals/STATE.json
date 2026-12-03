@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T19:55:37.304185+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T19:55:37.304185+00:00",
-  "progressQualification": "PR7108 adopted Android01a23d56/source8df. Changed native proof failed unchanged 60-second/max-slice requirements. Private gate restored closed and customer controls remain false. Shared explicit cursor correction in progress; G2 unfinished.",
+  "checkpointAtUtc": "2026-12-03T20:02:15.784969+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T20:02:15.784969+00:00",
+  "progressQualification": "Reviewed G2 explicit cursor correction PR7109 head6868629; local2750native,66optionsbaseline,36presentationbaseline,types/path/activity/secrets passed. CIpending; native/staging/iOS acceptanceunfinished. Gatesremainclosed.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "FAILED_NATIVE_PROOF_EXPLICIT_CURSOR_CORRECTION_IN_PROGRESS",
+      "state": "CURSOR_CORRECTION_PR7109_CI_PENDING",
       "verifiedComplete": false
     },
     {
@@ -621,6 +621,16 @@
       },
       "qualification": "computation wall spans include GC/descheduling, not CPU measurement; scheduler wait includes concurrent jobs. Text differential passed; options incomplete in first area merge. No customer/supplier trial."
     },
-    "next": "Replace nested generator hot execution with shared explicit cursors; preserve canonical predicates/comparators, inventory, FX, cancellation, 8ms checks/2048 fallback, 60sec proof and below50ms max slice acceptance. Review/parity/CI/protected staging/native adoption before changed proof."
+    "next": "Replace nested generator hot execution with shared explicit cursors; preserve canonical predicates/comparators, inventory, FX, cancellation, 8ms checks/2048 fallback, 60sec proof and below50ms max slice acceptance. Review/parity/CI/protected staging/native adoption before changed proof.",
+    "pullRequest": 7109,
+    "head": "6868629d905bca9d0cc5538de33d5eabf24ebca8",
+    "localValidation": {
+      "nativePassed": 2750,
+      "nativeFailed": 0,
+      "baselineOptionsCases": 66,
+      "baselinePresentationCases": 36,
+      "typesPathsActivitySecretsDiff": "PASS",
+      "independentCrossReview": "No concrete blocker; native timing and sync iOS cost remain unverified"
+    }
   }
 }

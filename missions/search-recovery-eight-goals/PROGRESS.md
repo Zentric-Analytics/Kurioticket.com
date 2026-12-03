@@ -2,12 +2,12 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T19:55:37.304185+00:00
+Checkpoint: 2026-12-03T20:02:15.784969+00:00
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Android KAYAK flight/car rejection | NOT STARTED |
-| G2 | Android hotel responsiveness | Native proof FAILED; explicit cursor correction in progress |
+| G2 | Android hotel responsiveness | Native proof FAILED; cursor PR7109 in CI |
 | G3 | Android car visibility | NOT STARTED; depends on G1 |
 | G4 | Large searches and lifecycle deadlines | NOT STARTED |
 | G5 | Unnecessary hotel persistence delay | NOT STARTED |
@@ -16,6 +16,9 @@ Checkpoint: 2026-12-03T19:55:37.304185+00:00
 | G8 | Hotel total/rate breakdown | NOT STARTED; known issue retained |
 
 ## Current task and next decision
+
+[PR #7109](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7109), head `6868629d9`, replaces hot nested generator execution with explicit cursors. Local 2,750 native tests, mobile types/path checks, activity coverage, secret scan and diff checks passed. Exact previous-source comparisons passed 66 options cases and 36 presentation/sort/price cases through 10,204 rates. Independent cross-review found no concrete blocker. CI is pending. Native timing, genuine Android search acceptance and applicable iPhone regression are still required; customer controls/private gate remain off.
+
 
 [PR #7108](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7108) is protected-merged as `8df84e2e3` at 19:05:31 UTC. Reviewed head `bd7d41ff2`, identical tree `6f6259d5`; all 11 applicable exact-head checks passed, one migration-specific check skipped. Main is unchanged. Local 2,739 native tests, mobile types/path checks, activity coverage, secrets and diff checks passed; independent source review found no concrete blocker.
 
