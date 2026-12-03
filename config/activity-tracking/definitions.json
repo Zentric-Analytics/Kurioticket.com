@@ -363,6 +363,8 @@
     "customer.navigation-proposed": "Deferred account, legal, packages or in-page navigation gap. Collection requires approval."
   },
   "reviews": {
+    "src/app/admin/redirects/page.tsx#0c9e2978fcda92fa": { "exclusion": "Routes existing bookmarks to the filtered Provider Handoffs list. The redirect records no event and the destination uses the existing approved section key." },
+    "src/components/admin/ActivityDataInfo.tsx#1019b3b3604e9c0d": { "exclusion": "Shows or dismisses local information text. No activity is collected by this interaction for the Provider Handoffs filter." },
     "src/components/admin/OverviewTrendHover.tsx#54f8a5bd42993f8b": { "exclusion": "Suppresses navigation when interacting with an overflowing local chart tooltip. No employee event, query, customer identifier or additional behavioral collection occurs." },
     "src/components/results/CarResultCard.tsx#a0ae976c44c02976": { "definition": "customer.provider-handoff" },
     "src/services/providerHandoffActivity.ts#6b7b30c9f8c6d84b": { "definition": "customer.provider-handoff" },

@@ -286,6 +286,30 @@ test("the Online Users explanation is available on keyboard focus and dismisses 
   }, 390);
 });
 
+test("an Overview explanation pins on click until Escape or an outside click", async () => {
+  const setup = `const React=require('react'),{createRoot}=require('react-dom/client'),{ActivityDataInfo}=require('activityInfo');
+    createRoot(document.getElementById('root')).render(React.createElement(React.Fragment, null,
+      React.createElement(ActivityDataInfo, {label:'How Online Users are counted'}, 'Activity in the last 90 seconds.'),
+      React.createElement('button', {type:'button'}, 'Outside')));`;
+  await withComponentBrowser(bundle(), setup, async page => {
+    const trigger = page.getByRole("button", { name: "How Online Users are counted" });
+    const outside = page.getByRole("button", { name: "Outside" });
+    const tooltip = page.getByRole("tooltip");
+    await trigger.click();
+    await tooltip.waitFor();
+    await outside.hover();
+    await outside.focus();
+    assert.equal(await tooltip.isVisible(), true);
+    await page.keyboard.press("Escape");
+    await tooltip.waitFor({ state: "hidden" });
+
+    await trigger.click();
+    await tooltip.waitFor();
+    await outside.click();
+    await tooltip.waitFor({ state: "hidden" });
+  }, 390);
+});
+
 test("Overview applies complete custom UTC dates and can revise a committed custom range", async () => {
   const setup = `const React=require('react'),{createRoot}=require('react-dom/client'),{AdminOverviewRangeTransitionProvider,AdminOverviewRangeSelect}=require('overview');
     const root=createRoot(document.getElementById('root'));window.fixtureRender=period=>root.render(React.createElement(AdminOverviewRangeTransitionProvider,{period},

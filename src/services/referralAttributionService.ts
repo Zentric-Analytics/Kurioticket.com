@@ -1,12 +1,11 @@
-import { viewerTodayStart } from "@/lib/adminLocalTime";
+import { referralAttributionWindow } from "@/lib/adminReportingRanges";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { journeySourcePath } from "@/lib/search-journey";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import type { Prisma } from "@/generated/prisma/client";
 import { handoffAttributionGroupsSql, type HandoffAttributionGroup } from "./adminHandoffEvidence";
 
-export const DEFAULT_ATTRIBUTION_DAYS = 1;
-const maximumDays = 90;
+export { DEFAULT_ATTRIBUTION_DAYS, parseAttributionDays } from "@/lib/adminReportingRanges";
 
 type ReferralAttributionDatabase = {
   $queryRaw(query: Prisma.Sql): Promise<HandoffAttributionGroup[]>;
@@ -24,13 +23,6 @@ export type ReferralAttributionSummary = {
   }>;
   sourcePages: Array<{ sourcePage: string; handoffs: number }>;
 };
-
-export function parseAttributionDays(value: string | null): number | null {
-  if (value === null) return DEFAULT_ATTRIBUTION_DAYS;
-  if (!/^[1-9]\d*$/.test(value)) return null;
-  const days = Number(value);
-  return days <= maximumDays ? days : null;
-}
 
 function summarizeGroups(groups: HandoffAttributionGroup[]) {
   let total = 0;
@@ -69,16 +61,11 @@ function summarizeGroups(groups: HandoffAttributionGroup[]) {
   };
 }
 
-function emptySummary(
-  days: number,
-  environment: ReferralAttributionSummary["environment"],
-  start: Date,
-  end: Date,
-): ReferralAttributionSummary {
+function emptySummary(window: ReferralAttributionSummary["window"], environment: ReferralAttributionSummary["environment"]): ReferralAttributionSummary {
   return {
     dataAvailable: false,
     environment,
-    window: { start: start.toISOString(), end: end.toISOString(), days },
+    window,
     handoffs: { total: 0, linkedToSearch: 0, notLinkedToSearch: 0 },
     providers: [],
     sourcePages: [],
@@ -100,22 +87,19 @@ export function createReferralAttributionService(
     timeZone = "UTC",
     windowEnd?: Date,
   ): Promise<ReferralAttributionSummary> {
-    const end = windowEnd ?? now();
-    const start = period === "today"
-      ? new Date(viewerTodayStart(end, timeZone))
-      : new Date(end.getTime() - days * 86_400_000);
-    const unavailable = emptySummary(days, environment, start, end);
+    const window = referralAttributionWindow(days, period, timeZone, windowEnd ?? now());
+    const unavailable = emptySummary(window, environment);
     const db = getDatabase();
     if (!db) return unavailable;
     try {
       const groups = await db.$queryRaw(handoffAttributionGroupsSql({
-        environment, from: start.toISOString(), to: end.toISOString(), product: null, provider: null,
+        environment, from: window.start, to: window.end, product: null, provider: null,
       }));
 
       return {
         dataAvailable: true,
         environment,
-        window: { start: start.toISOString(), end: end.toISOString(), days },
+        window,
         ...summarizeGroups(groups),
       };
     } catch {

@@ -27,7 +27,7 @@ const workspaces = [
   ["Platforms", "/admin/platform-health"],
   ["Settings", "/admin/settings"],
 ];
-const searchSections = ["Search Records", "Provider Handoffs", "Unlinked Handoffs", "Referral Attribution"];
+const searchSections = ["Search Records", "Provider Handoffs", "Referral Attribution"];
 const providerSections = ["Provider Management", "Provider Health", "Hotels", "Cars"];
 const contentSections = ["Content Overview", "Homepage Destinations", "Homepage Fares", "Flight Routes", "Hotel Destinations", "FAQs"];
 const headerNavigation = page.getByRole("navigation", { name: "Admin navigation", exact: true });
@@ -211,7 +211,6 @@ try {
   const searchSidebar = await checkSidebar("Search Activity", searchSections, "Search Records");
   for (const [label, path] of [
     ["Provider Handoffs", "/admin/redirects"],
-    ["Unlinked Handoffs", "/admin/redirects?view=unlinked"],
     ["Referral Attribution", "/admin/providers?view=attribution"],
   ]) {
     await searchSidebar.getByRole("link", { name: label, exact: true }).click();
@@ -244,8 +243,9 @@ try {
     ["/admin/providers?view=attribution&days=30", "Referral Attribution"],
     ["/admin/referral-attribution?days=7", "Referral Attribution"],
     ["/admin/redirects/example123?environment=staging", "Provider Handoffs"],
-    ["/admin/redirects?view=unlinked", "Unlinked Handoffs"],
-    ["/admin/redirects/example123?origin=unlinked-handoffs", "Unlinked Handoffs"],
+    ["/admin/redirects?correlation=unavailable", "Provider Handoffs"],
+    ["/admin/redirects?view=unlinked", "Provider Handoffs"],
+    ["/admin/redirects/example123?origin=unlinked-handoffs", "Provider Handoffs"],
   ]) {
     const response = await page.goto(root + path, { waitUntil: "domcontentloaded" });
     assert.equal(response?.status(), 200, path);
@@ -257,20 +257,29 @@ try {
     await checkSidebar("Search Activity", searchSections, selected);
   }
   await expect(page.getByRole("heading", { name: "Admin navigation QA — redirects/[id]", exact: true })).toHaveAttribute("data-qa-hydrated", "true");
-  const handoffDisclosure = searchSidebar.getByRole("button", { name: "Collapse Provider Handoffs", exact: true });
-  const nestedHandoff = searchSidebar.getByRole("link", { name: "Unlinked Handoffs", exact: true });
-  await expect(handoffDisclosure).toHaveAttribute("aria-expanded", "true");
-  await handoffDisclosure.click();
-  const collapsedDisclosure = searchSidebar.getByRole("button", { name: "Expand Provider Handoffs", exact: true });
-  await expect(collapsedDisclosure).toHaveAttribute("aria-expanded", "false");
-  await expect(searchSidebar.locator("#admin-handoff-subsections")).toBeHidden();
-  await expect(nestedHandoff).toHaveCount(0);
-  await collapsedDisclosure.click();
-  await expect(handoffDisclosure).toHaveAttribute("aria-expanded", "true");
-  await expect(nestedHandoff).toBeVisible();
-  await expect(nestedHandoff).toHaveAttribute("aria-current", "page");
+  const handoffLink = searchSidebar.getByRole("link", { name: "Provider Handoffs", exact: true });
+  await expect(handoffLink).toHaveAttribute("href", "/admin/redirects");
+  await expect(searchSidebar.getByRole("button")).toHaveCount(0);
+  for (const width of [1024, 1280, 1366, 1440, 1920, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const layout = await handoffLink.evaluate(link => {
+      const label = link.querySelector("span");
+      const icon = link.querySelector("svg").getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      const lines = Array.from(text.getClientRects());
+      const bounds = link.getBoundingClientRect();
+      return {
+        horizontal: lines.length === 1 && lines[0].left >= icon.right && lines[0].right <= bounds.right,
+        sidebarWidth: link.closest("aside").getBoundingClientRect().width,
+      };
+    });
+    assert.equal(layout.horizontal, true, "Provider Handoffs fits on one line at " + width + "px");
+    if (width >= 1024) assert.ok(layout.sidebarWidth >= 190 && layout.sidebarWidth <= 201, "The sidebar stays compact at " + width + "px");
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await screenshot("search-activity-handoffs-navbar-1280");
-  checks.push("Search Activity retains subsection order and highlights handoff details and both attribution URLs across reloads");
+  checks.push("The compact Search Activity sidebar highlights one Provider Handoffs link for list, filtered and detail URLs, with no disclosure or wrapping");
 
   await headerNavigation.getByRole("link", { name: "Content", exact: true }).click();
   await waitForRoute("/admin/content");

@@ -6,7 +6,7 @@ import { AdminBehavioralPageReady } from "./AdminBehavioralObserver";
 type Values = Record<string, string | string[] | undefined>;
 
 function confirmedSection(template: string, params: Values, query: Values) {
-  // Read the same closed view values as the rendered workspaces. Filters,
+  // Map recognized workspace states to closed section keys. Raw query values,
   // search terms, record identifiers and contextual return links are omitted.
   let section: string | undefined;
   let explicitSection = false;
@@ -14,9 +14,8 @@ function confirmedSection(template: string, params: Values, query: Values) {
     section = query.view === "attribution" ? "referral-attribution" : "health";
     explicitSection = section === "referral-attribution";
   } else if (template === "/admin/redirects") {
-    // Only the exact rendered view is an approved section. Never record filters,
-    // cursor values, record identifiers or the query string itself.
-    if (query.view === "unlinked") {
+    // The consolidated list keeps the existing approved Unlinked Handoffs key.
+    if (query.correlation === "unavailable") {
       section = "unlinked-handoffs";
       explicitSection = true;
     }

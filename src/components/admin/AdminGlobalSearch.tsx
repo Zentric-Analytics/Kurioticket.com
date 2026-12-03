@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Clock3, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { getAdminNavForRole, type AdminRole } from "@/lib/adminNavigation";
+import { getAdminSearchPagesForRole, type AdminRole } from "@/lib/adminNavigation";
 
 type RecordResult = {
   id: string;
@@ -43,7 +43,7 @@ export function AdminGlobalSearch({ role, showPreviewTesters = false }: { role: 
   const [loading, setLoading] = useState(false);
   const [recordsUnavailable, setRecordsUnavailable] = useState(false);
 
-  const pages = useMemo(() => getAdminNavForRole(role, showPreviewTesters), [role, showPreviewTesters]);
+  const pages = useMemo(() => getAdminSearchPagesForRole(role, showPreviewTesters), [role, showPreviewTesters]);
   const normalized = query.trim().toLowerCase();
   const [previousQuery, setPreviousQuery] = useState(normalized);
   if (previousQuery !== normalized) {

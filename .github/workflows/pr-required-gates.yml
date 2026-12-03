@@ -180,7 +180,7 @@ jobs:
           src/services/adminSearchScopedActivityCore.test.ts
           src/components/admin/SearchDetailActivityPanel.test.ts
           src/components/admin/AdminIdentityReference.test.ts
-          src/components/admin/ReferralUnlinkedHandoffs.test.ts
+          src/components/admin/ProviderHandoffFilters.browser.test.ts
           src/lib/adminReferralHandoffNavigation.test.ts
       - name: Validate Support queue filters and loading contracts
         env:

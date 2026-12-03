@@ -30,7 +30,7 @@ async function AdminHandoffDetailPage({
   const result = await adminOperationalReads.handoffs.detail(id, query);
   if (result.status === "not_found") notFound();
 
-  const referralReturn = referralHandoffReturnHref(raw);
+  const referralReturn = referralHandoffReturnHref(raw, new Date(), timeZone);
   const backHref = referralReturn ?? handoffReturnHref(raw);
 
   return (
@@ -40,7 +40,7 @@ async function AdminHandoffDetailPage({
         <Link href={backHref}
           className="inline-flex items-center gap-2 text-[13px] font-medium text-[#475569] hover:text-[#004BB8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
           <ArrowLeft size={16} strokeWidth={2} aria-hidden="true" />
-          {referralReturn ? "Back to Unlinked Handoffs" : "Back to handoffs"}
+          Back to handoffs
         </Link>
       </div>
       {result.status === "ok" ? (

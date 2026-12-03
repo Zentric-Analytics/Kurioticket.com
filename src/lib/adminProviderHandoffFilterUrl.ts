@@ -1,4 +1,9 @@
-/** Build a standalone handoff-list URL without breaking deep-linked customer scope. */
+export const providerHandoffCorrelationOptions = [
+  { value: "", label: "All correlations" },
+  { value: "exact", label: "Linked to search" },
+  { value: "unavailable", label: "Unlinked to search" },
+] as const;
+
 export type ProviderHandoffFilterValues = {
   product: string;
   identity: string;

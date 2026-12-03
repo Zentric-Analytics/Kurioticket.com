@@ -10,6 +10,23 @@ import {
 const MAX_CUSTOM_REPORTING_DAYS = 90;
 const DAY_MS = 86_400_000;
 
+export const DEFAULT_ATTRIBUTION_DAYS = 1;
+
+export function parseAttributionDays(value: string | null): number | null {
+  if (value === null) return DEFAULT_ATTRIBUTION_DAYS;
+  if (!/^[1-9]\d*$/.test(value)) return null;
+  const days = Number(value);
+  return days <= MAX_CUSTOM_REPORTING_DAYS ? days : null;
+}
+
+export function referralAttributionWindow(days: number, period: "today" | "rolling", timeZone: string, end: Date) {
+  return {
+    start: period === "today" ? viewerTodayStart(end, timeZone) : new Date(end.getTime() - days * DAY_MS).toISOString(),
+    end: end.toISOString(),
+    days,
+  };
+}
+
 /** Consistent operator-facing vocabulary. Backend readers retain their own
  * authorization, date bounds, cursor and retention policies. */
 export const ADMIN_REPORTING_RANGE_OPTIONS = [

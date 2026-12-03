@@ -104,12 +104,6 @@ test("the current Admin workspace links and Homepage CMS variants have destinati
       assert.equal(adminBehavioralDestinationKey("/admin/providers", "referral-attribution"), "/admin/providers#referral-attribution");
       continue;
     }
-    if (href === "/admin/redirects?view=unlinked") {
-      assert.equal(adminBehavioralDestinationKey("/admin/redirects", "unlinked-handoffs"), "/admin/redirects#unlinked-handoffs");
-      assert.equal(isAdminBehavioralRuntimeDestinationKey("/admin/redirects#unlinked-handoffs"), true);
-      assert.equal(adminBehavioralDestinationKey(href), null);
-      continue;
-    }
     const cmsSection = /^\/admin\/content\/homepage\/([^/]+)$/.exec(href)?.[1];
     if (cmsSection) assert.ok(adminBehavioralDestinationKey("/admin/content/homepage/[section]", cmsSection), href);
     else assert.ok(adminBehavioralDestinationKey(href), href);
@@ -125,7 +119,9 @@ test("Unlinked Handoffs uses a closed section key and requires independent emplo
   const section = "unlinked-handoffs";
   const destinationKey = routeTemplate + "#" + section;
   const wrapper = readFileSync("src/components/admin/withAdminBehavioralPage.tsx", "utf8");
-  assert.match(wrapper, /template === "\/admin\/redirects"[\s\S]*?if \(query\.view === "unlinked"\) \{[\s\S]*?section = "unlinked-handoffs";[\s\S]*?explicitSection = true;/);
+  assert.match(wrapper, /template === "\/admin\/redirects"[\s\S]*?if \(query\.correlation === "unavailable"\) \{[\s\S]*?section = "unlinked-handoffs";[\s\S]*?explicitSection = true;/);
+  assert.equal(isAdminBehavioralRuntimeDestinationKey(destinationKey), true);
+  assert.equal(adminBehavioralDestinationKey(routeTemplate + "?correlation=unavailable"), null);
 
   const h = harness();
   const event = { ...firstVisit, routeTemplate, section };
@@ -136,6 +132,7 @@ test("Unlinked Handoffs uses a closed section key and requires independent emplo
   h.setPolicy({ ...authorizedPolicy, destinationKeys: new Set([destinationKey]) });
   const approvedProof = (await h.access.collectionScope())!.context;
   assert.equal((await h.post(request(approvedProof, { ...event, routeTemplate: routeTemplate + "?view=unlinked" }))).status, 400);
+  assert.equal((await h.post(request(approvedProof, { ...event, routeTemplate: routeTemplate + "?correlation=unavailable" }))).status, 400);
   assert.equal((await h.post(request(approvedProof, { ...event, section: section + "&provider=example" }))).status, 400);
   assert.equal((await h.post(request(approvedProof, event))).status, 201);
   assert.equal(h.events.size, 1);

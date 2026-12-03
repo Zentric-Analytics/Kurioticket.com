@@ -3,14 +3,14 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
-import { getAdminNavForRole } from "./adminNavigation";
+import { getAdminSearchPagesForRole } from "./adminNavigation";
 import { adminSearchHistoryWhere, matchesAdminProvider } from "./adminSearch";
 import type { getProviderStatuses } from "./admin-data";
 import type { getAdminSearchResults } from "./adminSearchResults";
 
 function searchFixture(providers: Awaited<ReturnType<typeof getProviderStatuses>> = []) {
   const modules: Record<string, unknown> = {
-    "@/lib/adminNavigation": { getAdminNavForRole },
+    "@/lib/adminNavigation": { getAdminSearchPagesForRole },
     "@/lib/admin-data": { getProviderStatuses: async () => providers, formatDateTime: () => "" },
     "@/lib/prisma": { withOptionalDb: async () => null },
     "@/lib/adminSearch": { adminSearchHistoryWhere, matchesAdminProvider },
@@ -47,7 +47,7 @@ test("page searches return exactly one link per consolidated admin destination",
     ["Hotels", "/admin/hotels"],
     ["Cars", "/admin/cars"],
     ["Provider Handoffs", "/admin/redirects"],
-    ["Unlinked Handoffs", "/admin/redirects?view=unlinked"],
+    ["Unlinked Handoffs", "/admin/redirects?correlation=unavailable"],
     ["Referral Attribution", "/admin/providers?view=attribution"],
     ["Homepage Fares", "/admin/homepage-fares"],
   ];

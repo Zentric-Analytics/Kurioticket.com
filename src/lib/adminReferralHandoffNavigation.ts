@@ -1,55 +1,11 @@
-/** Use the server-generated attribution boundaries, not an independently
- * recomputed "last N days" window, when drilling into handoff records. */
-export function referralHandoffHref(input: {
-  start: string;
-  end: string;
-  environment: "staging" | "production";
-  provider?: string;
-  product?: "flight" | "hotel" | "car";
-  correlation?: "exact" | "unavailable";
-  sourcePage?: string;
-}) {
-  const params = new URLSearchParams({
-    environment: input.environment,
-    from: input.start,
-    to: input.end,
-  });
-  if (input.provider) params.set("provider", input.provider);
-  if (input.product) params.set("product", input.product.toUpperCase());
-  if (input.correlation) params.set("correlation", input.correlation);
-  if (input.sourcePage) params.set("sourcePage", input.sourcePage);
-  return "/admin/redirects?" + params.toString();
-}
+import { parseAttributionDays, referralAttributionWindow } from "./adminReportingRanges";
 
-
-/** Build the read-only unlinked query. The protected handoff API continues
- * to enforce correlation and the server-defined reporting window. */
-export function referralUnlinkedRecordsParams(input: {
-  start: string;
-  end: string;
-  environment: "staging" | "production";
-  provider?: string;
-  product?: "FLIGHT" | "HOTEL" | "CAR";
-  cursor?: string | null;
-  limit?: number;
-}) {
-  const params = new URLSearchParams({
-    environment: input.environment,
-    from: input.start,
-    to: input.end,
-    correlation: "unavailable",
-    limit: String(input.limit ?? 25),
-  });
-  if (input.provider) params.set("provider", input.provider);
-  if (input.product) params.set("product", input.product);
-  if (input.cursor) params.set("cursor", input.cursor);
-  return params;
-}
+type Raw = Record<string, string | string[] | undefined>;
 
 /** Only known list-query fields return to the records page from a detail.
  * Never accept a caller-supplied URL or redirect destination. */
 const listKeys = ["environment", "product", "identity", "userId", "visitorId", "provider", "correlation", "from", "to", "cursor", "limit", "sourcePage", "pageTrail", "range"] as const;
-export function handoffListParams(raw: Record<string, string | string[] | undefined>) {
+export function handoffListParams(raw: Raw) {
   const result = new URLSearchParams();
   for (const key of listKeys) {
     const value = raw[key];
@@ -57,33 +13,18 @@ export function handoffListParams(raw: Record<string, string | string[] | undefi
   }
   return result;
 }
-export function handoffReturnHref(raw: Record<string, string | string[] | undefined>) {
+export function handoffReturnHref(raw: Raw) {
   const params = handoffListParams(raw);
   return "/admin/redirects" + (params.size ? "?" + params.toString() : "");
 }
 
 /** Detail routes inherit only validated list-state keys; the environment is
  * forced from the record, and no caller-controlled redirect URL is accepted. */
-export function handoffDetailHref(id: string, environment: "staging" | "production", raw: Record<string, string | string[] | undefined>) {
+export function handoffDetailHref(id: string, environment: "staging" | "production", raw: Raw) {
   const params = handoffListParams(raw);
   params.set("environment", environment);
   return "/admin/redirects/" + encodeURIComponent(id) + "?" + params.toString();
 }
-
-type Raw = Record<string, string | string[] | undefined>;
-type ProductFilter = "" | "FLIGHT" | "HOTEL" | "CAR";
-type ReferralPeriod = "today" | "rolling";
-
-export type ReferralHandoffRecordsState = {
-  provider: string;
-  product: ProductFilter;
-  cursor: string | null;
-  previousCursors: Array<string | null>;
-  page: number;
-};
-
-const cursorPattern = /^[A-Za-z0-9_-]{1,2048}$/;
-const firstPage = ".";
 
 export function referralReportingAsOf(raw: Raw, now: Date): Date | undefined {
   const value = raw.asOf;
@@ -92,71 +33,47 @@ export function referralReportingAsOf(raw: Raw, now: Date): Date | undefined {
   return Number.isFinite(at.getTime()) && at <= now && at.toISOString() === value ? at : undefined;
 }
 
-export function referralHandoffRecordsState(raw: Raw): ReferralHandoffRecordsState {
+/** Keep the exact report bounds, map legacy filters, and start at page one. */
+export function unlinkedHandoffsHref(raw: Raw, window?: { start: string; end: string }): string {
+  const params = handoffListParams(raw);
+  params.set("correlation", "unavailable");
+  params.delete("cursor");
+  params.delete("pageTrail");
+  params.delete("limit");
+  if (window) {
+    params.set("range", "custom");
+    params.set("from", window.start);
+    params.set("to", window.end);
+  }
   const provider = typeof raw.recordProvider === "string" ? raw.recordProvider.trim() : "";
   const product = raw.recordProduct;
-  const cursor = typeof raw.recordCursor === "string" && cursorPattern.test(raw.recordCursor) ? raw.recordCursor : null;
-  const trail = typeof raw.recordTrail === "string" && raw.recordTrail.length <= 4096
-    ? raw.recordTrail.split(",") : [];
-  const previousCursors = cursor && trail.every(token => token === firstPage || cursorPattern.test(token))
-    ? trail.map(token => token === firstPage ? null : token) : [];
-  const page = typeof raw.recordPage === "string" && /^[1-9]\d{0,8}$/.test(raw.recordPage) ? Number(raw.recordPage) : 1;
-  return {
-    provider: provider.length <= 100 && !/[\u0000-\u001f\u007f]/.test(provider) ? provider : "",
-    product: product === "FLIGHT" || product === "HOTEL" || product === "CAR" ? product : "",
-    cursor,
-    previousCursors,
-    page: cursor ? Math.max(2, page, previousCursors.length + 1) : 1,
-  };
-}
-
-function referralContextParams(
-  asOf: string,
-  period: ReferralPeriod,
-  days: number,
-  state: ReferralHandoffRecordsState,
-) {
-  const params = new URLSearchParams({ asOf });
-  if (period === "today") params.set("period", "today");
-  else params.set("days", String(days));
-  if (state.provider) params.set("recordProvider", state.provider);
-  if (state.product) params.set("recordProduct", state.product);
-  if (state.cursor) {
-    params.set("recordCursor", state.cursor);
-    params.set("recordPage", String(state.page));
-    const previous = state.previousCursors.map(cursor => cursor ?? firstPage);
-    while (previous.join(",").length > 4096) previous.shift();
-    if (previous.length) params.set("recordTrail", previous.join(","));
+  if (!params.has("provider") && provider && provider.length <= 100 && !/[\u0000-\u001f\u007f]/.test(provider)) {
+    params.set("provider", provider);
   }
-  return params;
-}
-
-export function referralHandoffDetailHref(input: {
-  id: string;
-  environment: "staging" | "production";
-  asOf: string;
-  period: ReferralPeriod;
-  days: number;
-  state: ReferralHandoffRecordsState;
-}) {
-  const params = referralContextParams(input.asOf, input.period, input.days, input.state);
-  params.set("environment", input.environment);
-  params.set("origin", "unlinked-handoffs");
-  return "/admin/redirects/" + encodeURIComponent(input.id) + "?" + params.toString();
-}
-
-export function referralUnlinkedHandoffsHref(input: { asOf: string; period: ReferralPeriod; days: number; state: ReferralHandoffRecordsState }) {
-  const params = referralContextParams(input.asOf, input.period, input.days, input.state);
-  params.set("view", "unlinked");
+  if (!params.has("product") && (product === "FLIGHT" || product === "HOTEL" || product === "CAR")) {
+    params.set("product", product);
+  }
   return "/admin/redirects?" + params.toString();
 }
 
-/** Accept historical return origins, but always return to the relocated list. */
-export function referralHandoffReturnHref(raw: Raw, now = new Date()): string | null {
+/** Translate bookmarked Referral windows to the same absolute bounds used by the report. */
+export function legacyUnlinkedHandoffsHref(raw: Raw, now: Date, timeZone: string): string | null {
+  if ([raw.range, raw.from, raw.to].some(value => typeof value === "string" && value)
+      || (raw.asOf === undefined && raw.period === undefined && raw.days === undefined)) return unlinkedHandoffsHref(raw);
+
+  const daysValue = typeof raw.days === "string" ? raw.days : null;
+  const period = raw.period === "today" || daysValue === "today" || (daysValue === null && raw.period === undefined)
+    ? "today" : "rolling";
+  const days = parseAttributionDays(daysValue === "today" ? null : daysValue);
+  if (days === null) return null;
+  return unlinkedHandoffsHref(raw, referralAttributionWindow(days, period, timeZone, referralReportingAsOf(raw, now) ?? now));
+}
+
+/** Detail bookmarks from the retired view keep their reporting context. */
+export function referralHandoffReturnHref(raw: Raw, now: Date, timeZone: string): string | null {
   if (raw.origin !== "unlinked-handoffs" && raw.origin !== "providers-attribution" && raw.origin !== "referral-attribution") return null;
-  const asOf = referralReportingAsOf(raw, now);
-  const days = typeof raw.days === "string" && /^[1-9]\d?$/.test(raw.days) ? Number(raw.days) : 0;
-  const period = raw.period === "today" && raw.days === undefined ? "today" : days >= 1 && days <= 90 && raw.period === undefined ? "rolling" : null;
-  if (!asOf || !period) return null;
-  return referralUnlinkedHandoffsHref({ asOf: asOf.toISOString(), period, days, state: referralHandoffRecordsState(raw) });
+  const today = raw.period === "today" && raw.days === undefined;
+  const rolling = raw.period === undefined && typeof raw.days === "string" && parseAttributionDays(raw.days) !== null;
+  if ((!today && !rolling) || !referralReportingAsOf(raw, now)) return null;
+  return legacyUnlinkedHandoffsHref(raw, now, timeZone);
 }
