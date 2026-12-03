@@ -11,6 +11,23 @@ const rate = (index: number): HotelResult => ({
   ...(index % 4 === 0 ? { catalogueProfile: { propertyType: " Hotel ", room: { name: " Double Room ", bedConfiguration: " Queen bed " }, travellerFeatures: ["Family friendly"], accessibilityFeatures: ["Step-free access"] } } : {}),
 } as HotelResult);
 
+test("saturated facet lookup lowers each legacy meal input at most once", t => {
+  const original = String.prototype.toLocaleLowerCase;
+  let mealLowerings = 0;
+  t.mock.method(String.prototype, "toLocaleLowerCase", function (this: string, ...args: Parameters<typeof original>) {
+    if (String(this).startsWith("Facet saturation Hotel") && String(this).includes("meal-marker-location")) mealLowerings++;
+    return original.apply(this, args);
+  });
+  const hotels = Array.from({ length: 5000 }, (_, index) => ({ ...rate(index), catalogueProfile: undefined,
+    name: `Facet saturation Hotel ${index}`, location: "meal-marker-location",
+    amenities: ["Free Wi-Fi", "Pool", "FULL BOARD", "Free cancellation"],
+  }));
+  const options = buildHotelFilterOptions(hotels, "İstanbul", { USD: 1, EUR: 0.8 });
+  assert.equal(mealLowerings, hotels.length, "fixed categories must share one lowering even after cache saturation");
+  assert.equal(options.meals.find(option => option.value === "full-board")?.count, hotels.length);
+  assert.equal(options.cancellationPolicies.find(option => option.value === "free-cancellation")?.count, hotels.length);
+});
+
 test("option normalization work scales with distinct text rather than repeated rate rows", t => {
   const original = String.prototype.toLocaleLowerCase;
   let lowerCalls = 0;

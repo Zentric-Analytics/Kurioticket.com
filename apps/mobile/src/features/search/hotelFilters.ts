@@ -29,7 +29,7 @@ const termGroups = {
 
 const normalize = (value: string) => value.trim().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ").toLocaleLowerCase();
 const includesTerms = (text: string, terms: readonly string[]) => terms.some(term => text.toLocaleLowerCase().includes(term));
-const ordinaryText: HotelFilterTextLookup = { normalize, includesTerms };
+const ordinaryText: HotelFilterTextLookup = { lower: value => value.toLocaleLowerCase(), normalize, includesTerms };
 const cleanOptionLabel = (raw: string, work?: HotelOptionWorkCache): string => work
   ? work.string("label", raw, () => raw.trim().replace(/\s+/g, " "))
   : raw.trim().replace(/\s+/g, " ");
@@ -40,8 +40,11 @@ const cleanFacilityLabel = (raw: string, work?: HotelOptionWorkCache): string =>
 // rate still increments its matching facets, including repeated provider rates.
 const matchingOptionMask = (group: keyof typeof termGroups, value: string, text: HotelFilterTextLookup, work: HotelOptionWorkCache) =>
   work.mask(group, value, () => {
+    // Bounded memo admission can saturate within a high-cardinality facet.
+    // Lower this exact input once even then; normalization changes matching.
+    const lowered = text.lower(value);
     let mask = 0;
-    termGroups[group].forEach(([, , terms], index) => { if (text.includesTerms(value, terms)) mask |= 1 << index; });
+    termGroups[group].forEach(([, , terms], index) => { if (terms.some(term => lowered.includes(term))) mask |= 1 << index; });
     return mask;
   });
 const searchable = (hotel: HotelResult) => [hotel.name, hotel.location, hotel.roomType, hotel.cancellationInfo, ...hotel.amenities].join(" ");
@@ -74,7 +77,16 @@ const excludedFacility = (v:string) => /\b(cancellation|cancel|policy|refund|ref
 const excludedOptionFacility = (value: string, work?: HotelOptionWorkCache) => work
   ? work.mask("facility-exclusion", value, () => Number(excludedFacility(value))) !== 0
   : excludedFacility(value);
-const facilitiesFor = (hotel: HotelResult, text: HotelFilterTextLookup = ordinaryText, work?: HotelOptionWorkCache) => new Map(hotel.amenities.flatMap(raw => { const label=cleanFacilityLabel(raw,work),n=text.normalize(label); if (!n || excludedOptionFacility(n,work)) return []; const value=facilityAliasValues[n]; return [[value ?? `generic-${n}`,value ? facilityLabels[value] : label] as [string,string]]; }));
+function hasSelectedFacility(hotel: HotelResult, selected: readonly string[], text: HotelFilterTextLookup = ordinaryText, work?: HotelOptionWorkCache) {
+  // Filtering consumes keys only. The display-label cleanup is already part of
+  // normalize; building every label/map entry cannot affect key presence.
+  for (const raw of hotel.amenities) {
+    const normalized = text.normalize(raw);
+    if (normalized && !excludedOptionFacility(normalized, work)
+      && selected.includes(facilityAliasValues[normalized] ?? `generic-${normalized}`)) return true;
+  }
+  return false;
+}
 const optionSort=(a:HotelFilterOption,b:HotelFilterOption)=>b.count-a.count||a.label.localeCompare(b.label);
 const facilityPriority=["petFriendly","parking","evCharging","pool","spa","fitness"];
 const facilitySort=(a:HotelFilterOption,b:HotelFilterOption)=>{const ai=facilityPriority.indexOf(a.value),bi=facilityPriority.indexOf(b.value);if(ai>=0||bi>=0){if(ai<0)return 1;if(bi<0)return -1;return ai-bi;}return optionSort(a,b);};
@@ -138,7 +150,7 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
   locale?: string, cooperative = true): Generator<void, HotelFilterOptions, void> {
   const work = createHotelOptionWorkCache();
   const baseText = createHotelFilterTextLookup(locale);
-  const text: HotelFilterTextLookup = { normalize: value => work.string("normalized", value, () => baseText.normalize(value)), includesTerms: baseText.includesTerms };
+  const text: HotelFilterTextLookup = { lower: baseText.lower, normalize: value => work.string("normalized", value, () => baseText.normalize(value)), includesTerms: baseText.includesTerms };
   // Each facet consumes the same bounded scratch maps. High-cardinality areas
   // must not prevent later facets from reusing their repeated text/masks.
   // Clearing changes memoization only; no accumulated options are discarded.
@@ -341,8 +353,7 @@ function matchesHotelFilters(hotel: HotelResult, filters: HotelFilters, options:
   for(const group of ["meals","cancellationPolicies"] as const)if(filters[group].length&&!filters[group].some(value=>{const term=termGroups[group].find(x=>x[0]===value);return term?includesTerms(legacyText(hotel,group),term[2]):false;}))return false;
   if (filters.facilities.length) {
     const context = facilityEvaluation?.();
-    const available = facilitiesFor(hotel, context?.text, context?.work);
-    if (!filters.facilities.some(value => available.has(value))) return false;
+    if (!hasSelectedFacility(hotel, filters.facilities, context?.text, context?.work)) return false;
   }
   if(filters.travellerFeatures.length&&!matchesStructured(hotel.catalogueProfile?.travellerFeatures,filters.travellerFeatures))return false;
   if(filters.accessibility.length&&!matchesStructured(hotel.catalogueProfile?.accessibilityFeatures,filters.accessibility))return false;
@@ -359,6 +370,7 @@ export function filterHotels(hotels: readonly HotelResult[], filters: HotelFilte
     if (!context) {
       const work = createHotelOptionWorkCache(), baseText = createHotelFilterTextLookup();
       context = { work, text: {
+        lower: baseText.lower,
         normalize: value => work.string("normalized", value, () => baseText.normalize(value)),
         includesTerms: baseText.includesTerms,
       } };

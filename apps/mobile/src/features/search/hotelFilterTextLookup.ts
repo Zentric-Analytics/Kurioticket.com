@@ -1,4 +1,5 @@
 export type HotelFilterTextLookup = {
+  lower: (value: string) => string;
   normalize: (value: string) => string;
   includesTerms: (text: string, terms: readonly string[]) => boolean;
 };
@@ -22,6 +23,7 @@ export function createHotelFilterTextLookup(locale?: string): HotelFilterTextLoo
     return result;
   };
   return {
+    lower,
     clear: () => { lowered.clear(); admittedCodeUnits = 0; },
     normalize: value => lower(value.trim().replace(/[‐‑‒–—]/g, "-").replace(/\s+/g, " ")),
     includesTerms: (text, terms) => {
