@@ -2,12 +2,12 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T20:02:15.784969+00:00
+Checkpoint: 2026-12-03T20:54:50.133844+00:00
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Android KAYAK flight/car rejection | NOT STARTED |
-| G2 | Android hotel responsiveness | Native proof FAILED; cursor PR7109 in CI |
+| G2 | Android hotel responsiveness | Merged/staging live; Preview adoption and native acceptance pending |
 | G3 | Android car visibility | NOT STARTED; depends on G1 |
 | G4 | Large searches and lifecycle deadlines | NOT STARTED |
 | G5 | Unnecessary hotel persistence delay | NOT STARTED |
@@ -17,8 +17,15 @@ Checkpoint: 2026-12-03T20:02:15.784969+00:00
 
 ## Current task and next decision
 
-[PR #7109](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7109), head `6868629d9`, replaces hot nested generator execution with explicit cursors. Local 2,750 native tests, mobile types/path checks, activity coverage, secret scan and diff checks passed. Exact previous-source comparisons passed 66 options cases and 36 presentation/sort/price cases through 10,204 rates. Independent cross-review found no concrete blocker. CI is pending. Native timing, genuine Android search acceptance and applicable iPhone regression are still required; customer controls/private gate remain off.
+[PR #7109](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7109), reviewed head `6868629d9`, is protected-merged as `3fa9705a2`. All 11 applicable exact-head CI checks passed, one migration-specific check skipped. Local 2,750 native tests, mobile types/path, activity coverage, secret scan and diff checks passed. Previous-source comparisons passed 66 options cases and 36 presentation/sort/price cases through 10,204 rates. Independent cross-review found no concrete blocker.
 
+**Recovery verified:** GitHub comparison of reviewed head `6868629d9` to merge `3fa9705a2` has no file differences. All 11 applicable exact-head checks passed; one migration-specific check skipped. Current dev is `3fa9705a2`; main remains `71a893bee`. Staging is already live on `3fa9705a2` via `dep-dc8sr2pksfps73afe1ug`, finished 20:19:38 UTC. This recovery did not initiate or duplicate that deployment.
+
+**G2 remains unfinished.** Compatible OTA delivery, actual Android update adoption, the unchanged 60-second/below-50-ms native proof and genuine application acceptance remain to be verified. Customer activation is contingent on the proof passing; preserve complete inventory, prices, variants, filtering/sorting, details/rate popup and Back/criteria. Applicable iPhone regression remains required.
+
+Direct Git connectivity still fails, but GitHub connector reads work. The latest remote documentation head is still `33b5e14fa`; both remote files were read and reconciled with retained local merge/failure records. No newer concurrent remote content was found. Publish this recovery checkpoint through the connector on the same docs-only branch using an expected-head lease and read it back before engineering continuation. Local unpublished commits remain preserved. No new mission, reporting system, audit, implementation or test rerun was started.
+
+Next: verify existing canonical compatible Preview delivery/source/runtime and actual Android adoption, then one changed native proof under the existing guards. No reset/reinstall/emulator relaunch, native binary publication, production/main change, supplier identity change or unchanged failed supplier/probe repetition.
 
 [PR #7108](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7108) is protected-merged as `8df84e2e3` at 19:05:31 UTC. Reviewed head `bd7d41ff2`, identical tree `6f6259d5`; all 11 applicable exact-head checks passed, one migration-specific check skipped. Main is unchanged. Local 2,739 native tests, mobile types/path checks, activity coverage, secrets and diff checks passed; independent source review found no concrete blocker.
 
@@ -47,3 +54,5 @@ Earlier cache corrections PR7103/7105/7106 removed redundant work but failed act
 H1, old options control and customer presentation control remain false; private probe gate is restored false after the failed changed proof. Flight identity remains reverted. Main/production, supplier permissions, privacy/security, native binaries and unrelated work are preserved. No old source-guard/catalog/history/security/recovery queue is active. The earlier missed checkpoint cadence remains recorded honestly.
 
 [Structured state](STATE.json) contains exact references, test scope, rollback and unfinished acceptance. Raw/private evidence stays local. [Previous cancellation handover](../../MISSION-CLOSEOUT.md) remains unchanged.
+
+Publication failed: the postmerge checkpoint push could not connect to GitHub on443 (21.176 seconds). Last successfully published/read-back checkpoint is `33b5e14fa`; newer checkpoint `b52234924` and this failure record are local only. That pause is superseded by the owner’s explicit resumption; the publication failure remains historical evidence.

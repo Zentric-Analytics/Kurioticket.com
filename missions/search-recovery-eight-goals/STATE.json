@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T20:02:15.784969+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T20:02:15.784969+00:00",
-  "progressQualification": "Reviewed G2 explicit cursor correction PR7109 head6868629; local2750native,66optionsbaseline,36presentationbaseline,types/path/activity/secrets passed. CIpending; native/staging/iOS acceptanceunfinished. Gatesremainclosed.",
+  "checkpointAtUtc": "2026-12-03T20:54:50.133844+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T20:54:50.133844+00:00",
+  "progressQualification": "Existing mission resumed by owner. Connector verified PR7109 merged3fa9705a, reviewed-head comparison has no file differences; all11applicable exact-head checks passed/1skip. dev3fa/main71a unchanged. Staging alreadylive dep-dc8sr2pksfps73afe1ug on3fa; no duplicate deploy. DirectGit remains unavailable; connector documentation recovery checkpoint preparing with expected remotehead33b5e14.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "CURSOR_CORRECTION_PR7109_CI_PENDING",
+      "state": "MERGED_STAGING_LIVE_DELIVERY_ADOPTION_PENDING",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Implement resumable Android hotel presentation using shared helpers and existing runner; no rollout yet.",
+  "currentTask": "Verify existing PR7109 compatible Preview delivery and Android adoption, then unchanged native proof before genuine acceptance.",
   "question": "Can bounded resumable facets/filtering/stable sorting/visible prices preserve exact inventory while keeping actual Android interactions responsive?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -116,7 +116,7 @@
       "result": "Functionalpass;options3.773/8.609s,Pool9.681s,Clear sort620ms/prices574ms. ResponsivenessFAIL."
     }
   ],
-  "nextAction": "Finishsharedresumablecore+owner-safeAndroidhook/UI, exactparity/lifecycletests andindependentreview; protecteddelivery; boundednativefixtureproof beforecontrolledstagingtrial. No furtherunchangedsuppliersearch.",
+  "nextAction": "After recovery checkpoint readback, verify canonical compatible OTA delivery/source/runtime, actual Android adoption and control states; one changed native proof under established guards. No customer rollout before pass.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -153,10 +153,11 @@
     "Old source-guard/catalog/history/security/recovery/capacity/UI projects; old PR7098 not resumed"
   ],
   "synchronization": {
-    "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "a5cabc07b552b33c4ecf5b0d944ddaf14a30de42",
+    "status": "RECOVERY_CHECKPOINT_PREPARED",
+    "lastReadBackCommit": "33b5e14faf23832c8f04bb7ab58fee21f0559724",
     "branch": "mission/kurioticket-production-readiness",
-    "path": "missions/search-recovery-eight-goals"
+    "path": "missions/search-recovery-eight-goals",
+    "transport": "GitHub connector; preserve existing docs-only branch and expected-head update"
   },
   "localValidation": {
     "nativeTests": "2703/2703 PASS",
@@ -621,7 +622,7 @@
       },
       "qualification": "computation wall spans include GC/descheduling, not CPU measurement; scheduler wait includes concurrent jobs. Text differential passed; options incomplete in first area merge. No customer/supplier trial."
     },
-    "next": "Replace nested generator hot execution with shared explicit cursors; preserve canonical predicates/comparators, inventory, FX, cancellation, 8ms checks/2048 fallback, 60sec proof and below50ms max slice acceptance. Review/parity/CI/protected staging/native adoption before changed proof.",
+    "next": "Verify compatible canonical OTA and actualAndroid adoption, then changed60sec native proof/<50ms slices; only pass permits controlled customer acceptance. Applicable iPhone regression remains.",
     "pullRequest": 7109,
     "head": "6868629d905bca9d0cc5538de33d5eabf24ebca8",
     "localValidation": {
@@ -631,6 +632,50 @@
       "baselinePresentationCases": 36,
       "typesPathsActivitySecretsDiff": "PASS",
       "independentCrossReview": "No concrete blocker; native timing and sync iOS cost remain unverified"
+    },
+    "merge": "3fa9705a2297eb948dc43a05ed9aa1d937826c87",
+    "ci": {
+      "applicableSuccess": 11,
+      "migrationSpecificSkipped": 1,
+      "exactHead": "6868629d905bca9d0cc5538de33d5eabf24ebca8"
+    },
+    "accessBlocker": {
+      "observedAtUtc": "2026-12-03T20:14:22.893168+00:00",
+      "directGitHubGraphql": "TCP connect timeout",
+      "gitFetch": "github.com443 connect failed after21129ms",
+      "connector": "PR merge/dev/main confirmed; compare endpoint RemoteProtocolError",
+      "next": "Restore normal approved PC connectivity, verify identical merged tree and publish/readback checkpoint, then authorized staging/compatible OTA and changed native proof. No network/security/emulator modifications authorized or attempted."
+    },
+    "reviewedTree": "2ca7404f815c07e85d21470b7967eaa10ccd682c",
+    "mergeTreeVerification": {
+      "method": "GitHub compare reviewed head6868629 to merge3fa9705a",
+      "filesChanged": 0,
+      "status": "ahead1 mergecommit,behind0",
+      "conclusion": "Merged content matches reviewed source"
+    },
+    "deploy": {
+      "id": "dep-dc8sr2pksfps73afe1ug",
+      "source": "3fa9705a2297eb948dc43a05ed9aa1d937826c87",
+      "createdAtUtc": "2026-12-03T20:14:03.598447Z",
+      "liveAtUtc": "2026-12-03T20:19:38.2531Z",
+      "trigger": "api",
+      "qualification": "Observed existing live deployment during recovery; not initiated again or attributed to this recovery"
     }
+  },
+  "publicationFailure": {
+    "localCheckpoint": "b522349240e9e58df5f2be9abb3c4bda96aead9f",
+    "lastSuccessfullyPublished": "33b5e14faf23832c8f04bb7ab58fee21f0559724",
+    "failure": "git push github.com443 connect failed after21176ms",
+    "outcome": "Paused under mission section6; no automatic resumption or publication repair project"
+  },
+  "recovery": {
+    "atUtc": "2026-12-03T20:54:50.133844+00:00",
+    "authorization": "Owner explicitly resumed same mission; no new mission created",
+    "remoteDocumentationHead": "33b5e14faf23832c8f04bb7ab58fee21f0559724",
+    "localUnpublishedHeadsPreserved": [
+      "b522349240e9e58df5f2be9abb3c4bda96aead9f",
+      "f7d2a8d9e"
+    ],
+    "reconciliation": "Remote two files match last successful33b checkpoint; local retained later merge/failure records. No newer remote content found. Publish only these two files through GitHub connector with expected-head lease, retaining branch tree and other paths. DirectGit connect failed21111ms; connector reads work."
   }
 }
