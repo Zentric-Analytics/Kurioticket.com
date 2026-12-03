@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T12:54:27.388718+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T12:54:27.388718+00:00",
-  "progressQualification": "Current facility correction locally tested/reviewed; last actual Android acceptance remains failed. No device recovery from PR7105 verified.",
+  "checkpointAtUtc": "2026-12-03T13:03:08.177313+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T13:03:08.177313+00:00",
+  "progressQualification": "Exact-head CI passed and protected merge verified; no new Android recovery verified.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "FAILED_APPLICATION_ACCEPTANCE_NEXT_CORRECTION_CI_PENDING",
+      "state": "MERGED_DELIVERY_PENDING_APPLICATION_UNVERIFIED",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Required CI and protected delivery for bounded facility-filter correction PR7105.",
+  "currentTask": "Canonical compatible Preview delivery of protected merge PR7105; actual Android verification remains pending.",
   "question": "Can bounded per-calculation facility normalization/exclusion reuse eliminate the measured80.950s filter without changing matching rates?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -143,8 +143,8 @@
     "Old source-guard/catalog/history/security/recovery/capacity/UI projects; old PR7098 not resumed"
   ],
   "synchronization": {
-    "status": "PREPARING_NEXT_APPEND",
-    "lastReadBackCommit": "152f81ccd19e1f48d180aa26826652f179f76071",
+    "status": "PREPARING_CHECKPOINT",
+    "lastReadBackCommit": "c9f697cdd8ef6d0a8eee1fb75c661b65e541df91",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -217,10 +217,14 @@
       "implemented": true,
       "locallyTested": true,
       "reviewed": true,
-      "merged": false,
+      "merged": true,
       "delivered": false,
       "applicationVerified": false
     },
-    "releaseClassification": "OTA only; actualfingerprint/delivery gate stillrequired"
+    "releaseClassification": "OTA only; actualfingerprint/delivery gate stillrequired",
+    "mergeCommit": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
+    "reviewedTree": "da83991d8d880655b54fbefca4b2415462019caf",
+    "allApplicableChecks": "PASS",
+    "unresolvedReviewThreads": 0
   }
 }
