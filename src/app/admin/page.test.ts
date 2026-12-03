@@ -279,7 +279,7 @@ test("Preview keeps Attention Required and account cards before a shared Visitor
   assert.ok(attentionPair >= 0 && activityPair > attentionPair);
   const attention = snapshot.slice(attentionPair, activityPair);
   const activity = snapshot.slice(activityPair);
-  assert.match(attention, /grid min-w-0 grid min-w-0 gap-2/);
+  assert.match(attention, /grid min-w-0 gap-2/);
   assert.ok(attention.indexOf('aria-label="Attention Required"') < attention.indexOf('aria-label="Account snapshot"'));
   assert.equal((attention.match(/<SnapshotLink /g) ?? []).length, 3);
   assert.match(activity, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
