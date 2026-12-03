@@ -192,7 +192,7 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
           {/* Official Kurioticket mark stays in the top-left header beside the title at every width. */}
           <Link href="/admin" aria-label="Kurioticket Admin overview"
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60A5FA]">
-            <KurioticketLogo variant="mark" className="h-11 w-11" markClassName="h-11 w-11 brightness-0 invert" />
+            <KurioticketLogo variant="mark" className="h-11 w-11" markClassName="h-11 w-11" />
           </Link>
           <div className="min-w-0">
             <p className="truncate text-base font-semibold tracking-[-0.01em] text-white">Kurioticket Admin</p>
