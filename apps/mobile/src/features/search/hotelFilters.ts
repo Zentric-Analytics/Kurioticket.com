@@ -77,7 +77,16 @@ const excludedFacility = (v:string) => /\b(cancellation|cancel|policy|refund|ref
 const excludedOptionFacility = (value: string, work?: HotelOptionWorkCache) => work
   ? work.mask("facility-exclusion", value, () => Number(excludedFacility(value))) !== 0
   : excludedFacility(value);
-const facilitiesFor = (hotel: HotelResult, text: HotelFilterTextLookup = ordinaryText, work?: HotelOptionWorkCache) => new Map(hotel.amenities.flatMap(raw => { const label=cleanFacilityLabel(raw,work),n=text.normalize(label); if (!n || excludedOptionFacility(n,work)) return []; const value=facilityAliasValues[n]; return [[value ?? `generic-${n}`,value ? facilityLabels[value] : label] as [string,string]]; }));
+function hasSelectedFacility(hotel: HotelResult, selected: readonly string[], text: HotelFilterTextLookup = ordinaryText, work?: HotelOptionWorkCache) {
+  // Filtering consumes keys only. The display-label cleanup is already part of
+  // normalize; building every label/map entry cannot affect key presence.
+  for (const raw of hotel.amenities) {
+    const normalized = text.normalize(raw);
+    if (normalized && !excludedOptionFacility(normalized, work)
+      && selected.includes(facilityAliasValues[normalized] ?? `generic-${normalized}`)) return true;
+  }
+  return false;
+}
 const optionSort=(a:HotelFilterOption,b:HotelFilterOption)=>b.count-a.count||a.label.localeCompare(b.label);
 const facilityPriority=["petFriendly","parking","evCharging","pool","spa","fitness"];
 const facilitySort=(a:HotelFilterOption,b:HotelFilterOption)=>{const ai=facilityPriority.indexOf(a.value),bi=facilityPriority.indexOf(b.value);if(ai>=0||bi>=0){if(ai<0)return 1;if(bi<0)return -1;return ai-bi;}return optionSort(a,b);};
@@ -344,8 +353,7 @@ function matchesHotelFilters(hotel: HotelResult, filters: HotelFilters, options:
   for(const group of ["meals","cancellationPolicies"] as const)if(filters[group].length&&!filters[group].some(value=>{const term=termGroups[group].find(x=>x[0]===value);return term?includesTerms(legacyText(hotel,group),term[2]):false;}))return false;
   if (filters.facilities.length) {
     const context = facilityEvaluation?.();
-    const available = facilitiesFor(hotel, context?.text, context?.work);
-    if (!filters.facilities.some(value => available.has(value))) return false;
+    if (!hasSelectedFacility(hotel, filters.facilities, context?.text, context?.work)) return false;
   }
   if(filters.travellerFeatures.length&&!matchesStructured(hotel.catalogueProfile?.travellerFeatures,filters.travellerFeatures))return false;
   if(filters.accessibility.length&&!matchesStructured(hotel.catalogueProfile?.accessibilityFeatures,filters.accessibility))return false;

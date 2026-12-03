@@ -134,6 +134,36 @@ test("large facility filtering reuses repeated text without dropping rate identi
   assert.ok(calls <= 16, `repeated facility lowerings must be bounded by distinct text, observed ${calls}`);
 });
 
+test("facility presence stops before irrelevant later display labels", t => {
+  const rows = Array.from({ length: 5000 }, (_, i) => hotel(`short-${i}`, { amenities: ["Outdoor pool", `Later amenity ${i}`] }));
+  const original = String.prototype.toLocaleLowerCase;
+  let irrelevantLowerings = 0;
+  t.mock.method(String.prototype, "toLocaleLowerCase", function (this: string, ...args: Parameters<typeof original>) {
+    if (String(this).startsWith("Later amenity")) irrelevantLowerings++;
+    return original.apply(this, args);
+  });
+  const actual = filterHotels(rows, { ...emptyHotelFilters(), facilities: ["pool"] }, { price: null });
+  assert.equal(actual.length, rows.length);
+  assert.ok(actual.every((row, i) => row === rows[i]));
+  assert.equal(irrelevantLowerings, 0, "filtering needs selected-key presence, not later display labels");
+});
+
+test("facility presence preserves exact normalized keys aliases exclusions and OR matching", () => {
+  const rows = [
+    ...["‐", "‑", "‒", "–", "—"].map((dash, i) => hotel(`dash-${i}`, { amenities: [`  Wi${dash}Fi  `] })),
+    hotel("pool-last", { amenities: ["", "  ", "Free cancellation", "Outdoor\u00a0  pool"] }),
+    hotel("unicode", { amenities: [" İSTANBUL—Terrace ", "E\u0301", "GROSSẞ Σ"] }),
+    hotel("duplicate", { amenities: ["Free Wi-Fi", "Wi-Fi", "Pool", "Swimming pool"] }),
+    hotel("excluded", { amenities: ["Room only", "City centre", "Verified partner inventory", "Cancellation policy available"] }),
+    hotel("oversized", { amenities: ["X".repeat(262145), "Parking"] }),
+  ];
+  const run = (facilities: string[]) => filterHotels(rows, { ...emptyHotelFilters(), facilities }, { price: null }).map(row => row.id);
+  assert.deepEqual(run(["wifi"]), ["dash-0", "dash-1", "dash-2", "dash-3", "dash-4", "duplicate"]);
+  assert.deepEqual(run(["pool", "parking"]), ["pool-last", "duplicate", "oversized"]);
+  for (const key of ["generic-i\u0307stanbul-terrace", "generic-e\u0301", "generic-grossß σ"]) assert.deepEqual(run([key]), ["unicode"]);
+  assert.deepEqual(run(["generic-room only", "generic-city centre", "generic-verified partner inventory", "generic-cancellation policy available", "missing"]), []);
+});
+
 test("facility matching remains exact across aliases exclusions high cardinality mutation and multiple selections", () => {
   const rows = Array.from({ length: 5000 }, (_, i) => hotel(`rate-${i}`, { amenities: [`Custom facility ${i}`, i % 2 ? " Outdoor pool " : "Fitness centre", "Free Wi-Fi", "Free wifi", "Cancellation policy available", "İSTANBUL – Terrace"] }));
   const evaluation = { price: null };
