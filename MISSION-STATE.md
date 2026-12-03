@@ -1,3 +1,9 @@
+# CANCELLED BY OWNER — INCOMPLETE — NO AUTOMATIC RESUMPTION
+
+Owner cancellation supersedes every earlier continuation instruction below. All original objectives incomplete; no automatic resumption. [Complete mission closeout](MISSION-CLOSEOUT.md).
+
+## Historical snapshot — not current instructions
+
 
 
 ## Continuation — 2026-12-01 PR7070 protected merge

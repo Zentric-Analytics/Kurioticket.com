@@ -1,3 +1,9 @@
+# CANCELLED BY OWNER — INCOMPLETE — NO AUTOMATIC RESUMPTION
+
+Owner cancellation supersedes every earlier continuation instruction below. All original objectives incomplete; no automatic resumption. [Complete mission closeout](MISSION-CLOSEOUT.md).
+
+## Historical snapshot — not current instructions
+
 # Current PR7096 diagnostic checkpoint
 
 PR7095 protected merge d40f8bd/treea9a, both staging LIVE, health200/canonical COMPLETE. Fresh runtime profiles and false H1/cooperative/private-probe verified. Corrected no-connect checks still reject safely on both services, original indexes unchanged/noDB. Narrow web metadata/external/format/early predicates PASS; remaining actor/privatecontext cause unestablished. PR7096 bbb2e306/tree0553bf opens diagnostic-only fixed actor categories; dualLinux66PASS each/reviews/lint/diff/secrets PASS; exact-head CI not yet observed. Android hotel90a71bc7 functionalPASS/performanceOPEN; no denial retries.

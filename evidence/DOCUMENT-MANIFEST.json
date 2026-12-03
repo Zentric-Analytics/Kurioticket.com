@@ -94,21 +94,15 @@
     },
     {
       "path": "MISSION-STATE.json",
-      "sanitizedSha256": "6a8e1b4f95673a7aee4d17964b5b805e4abdb19385a6afd9d200c0e7df251a75",
-      "bytes": 20290,
-      "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
-      "sourceRelativePath": "MISSION-STATE.json",
-      "sourceSha256": "ba8aa9d9dfadd5049b4f0f8ca2bfe2ba4cb8dcfd6c88e0a8b469e58afb15541b",
-      "sourceLastWriteUtc": "2026-12-02T17:46:57.881613+00:00"
+      "sanitizedSha256": "38372964450287c8ff2b5b807efd18c4ce50daa9526549faf38bb7f7bd5f633c",
+      "bytes": 19029,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "MISSION-STATE.md",
-      "sanitizedSha256": "fef211e46da768f3e714c1ee2412e9562b37b9dbd75c1e104fa38f76f8e52c50",
-      "bytes": 1443,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "MISSION-STATE.md",
-      "sourceSha256": "fef211e46da768f3e714c1ee2412e9562b37b9dbd75c1e104fa38f76f8e52c50",
-      "sourceLastWriteUtc": "2026-12-01T18:29:36.148500+00:00"
+      "sanitizedSha256": "31118771c2dd7c4f418f6a4f3fab1cecee513211b224ee77910dbd94ea814b77",
+      "bytes": 1762,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "MISSION-TIMELINE.md",
@@ -121,21 +115,15 @@
     },
     {
       "path": "MISSION.md",
-      "sanitizedSha256": "1cec785ac7c28c474b9a89d42e79886d8ca25790c4e2af486a47649295d20e52",
-      "bytes": 1990,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "MISSION.md",
-      "sourceSha256": "e5970fc1bc71b34e00de2ead88a6dec50ee2140955f82c155b4645b2004e1b8c",
-      "sourceLastWriteUtc": "2026-12-02T17:26:51.806628+00:00"
+      "sanitizedSha256": "3a1f7916145d5a5449c0956cb601a402e54d66bf797b53994d4afdf5a4020eb8",
+      "bytes": 2313,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "NEXT-ACTIONS.md",
-      "sanitizedSha256": "0c778a47aa0a4ccc7e5b309b1407aabfd4cfced876406a6c590140331c3b9dd3",
-      "bytes": 97159,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "NEXT-ACTIONS.md",
-      "sourceSha256": "ddd12b3a4f7c527b424ad2ede3c5ed91eedb17295e09685e0609e6590d4b9f2d",
-      "sourceLastWriteUtc": "2026-12-02T17:00:14.488357+00:00"
+      "sanitizedSha256": "7987547778238a153a39bb8c9f58ace103b11574842b25925c4a049201162de6",
+      "bytes": 98165,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "OBJECTIVE-ACCOUNTABILITY.json",
@@ -166,21 +154,15 @@
     },
     {
       "path": "PROGRESS.md",
-      "sanitizedSha256": "5d37233327b5ae69dcd0515ab7093e7f383419971d852ef725f7ebcbfc4487c8",
-      "bytes": 41663,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "PROGRESS.md",
-      "sourceSha256": "590c38d0966de4bb2612430b244e053ad202b5924a2481be8c196271390b49c3",
-      "sourceLastWriteUtc": "2026-12-02T17:00:14.491321+00:00"
+      "sanitizedSha256": "2d9b9d1fafad7c251083d47bd8fa7c6e0b921a50714b5523c238327f2e809e23",
+      "bytes": 42056,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "README.md",
-      "sanitizedSha256": "439ab02ee4fa30d95ea5e93590586adc4d4fb6c2900a911398f2807f1503b4c5",
-      "bytes": 2474,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "README.md",
-      "sourceSha256": "ecc71c1fe8490a37af5a4430afbe627a733c2f2b395760ec89407fa8afd948a3",
-      "sourceLastWriteUtc": "2026-12-02T17:26:52.084123+00:00"
+      "sanitizedSha256": "49c6fdbb5482112d6626bc7c69e349e6a14f66332980335bd99736e0011fb05e",
+      "bytes": 2808,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "ROLLBACK-REGISTER.md",
@@ -202,21 +184,15 @@
     },
     {
       "path": "SYNC-STATUS.json",
-      "sanitizedSha256": "92aba2e7decd47bde2ddc1c93c97a2b7c3001931c078fcff471eae785ea63b96",
-      "bytes": 2967,
-      "transform": "Explicit post-publication verification/status metadata; independently reviewed delta",
-      "sourceRelativePath": "SYNC-STATUS.json",
-      "sourceSha256": "92aba2e7decd47bde2ddc1c93c97a2b7c3001931c078fcff471eae785ea63b96",
-      "sourceLastWriteUtc": "2026-12-02T17:46:57.899635+00:00"
+      "sanitizedSha256": "96bdd69aae892a697f7d54ef957cefb9c522ff31d17a69eda0e4366aa110740c",
+      "bytes": 2566,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "TASK-REGISTER.md",
-      "sanitizedSha256": "cb729889cbb3464caf02bcee6955291c7280bb73ec4971f81b9628a99ae0cd98",
-      "bytes": 27329,
-      "transform": "Content-screened prose; bounded line redactions/aliases where recorded",
-      "sourceRelativePath": "TASK-REGISTER.md",
-      "sourceSha256": "2602ec34a35de33860a2aa3174c2235fb8f903a0bb095382b43c50df86584fab",
-      "sourceLastWriteUtc": "2026-12-02T17:00:14.496291+00:00"
+      "sanitizedSha256": "34b61bfd84177ff18d30e96444541f48022d839f263db861afb808a5546135f5",
+      "bytes": 27877,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "TEST-REGISTER.md",
@@ -247,9 +223,9 @@
     },
     {
       "path": "evidence/EVIDENCE-AVAILABILITY.md",
-      "sanitizedSha256": "1f29b54d2b045dc53a801b72bd335f7a2e38d06b98437c74cb577fcc2baf2b0f",
-      "bytes": 15868,
-      "transform": "Reviewed documentation copy"
+      "sanitizedSha256": "87bcf11630041d32b09dc6fcdf39ccd6ffdd1de7d369e4c3982c5708e8cfba9a",
+      "bytes": 16357,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     },
     {
       "path": "evidence/MF020-PR7095-PROTECTED-MERGE.json",
@@ -1438,6 +1414,12 @@
       "sourceRelativePath": "reports/SECURITY-TOOLCHAIN-REMEDIATION.md",
       "sourceSha256": "740106fefaba569d9d605c1f3a354b5d8a97fa74e57f0d3ca2a7ebff255a06b4",
       "sourceLastWriteUtc": "2026-12-01T06:15:59.324838+00:00"
+    },
+    {
+      "path": "MISSION-CLOSEOUT.md",
+      "sanitizedSha256": "de153b46fa842ea8d1bf945bae3ba5f0606ef70f672f001c83d22d678639fbd1",
+      "bytes": 75457,
+      "transform": "Final cancellation-only screened prose/explicit-state update; prior safe snapshot preserved"
     }
   ],
   "redactions": [
@@ -1628,5 +1610,6 @@
   ],
   "selfExcludedFromFileHashes": true,
   "baselineRootCommit": "2d324c489edc482a2eab8553ce2161628cee2e05",
-  "verificationCheckpointAtUtc": "2026-12-02T18:36:28.974686+00:00"
+  "verificationCheckpointAtUtc": "2026-12-02T18:36:28.974686+00:00",
+  "closeoutPreparedAtUtc": "2026-12-03T06:06:09.796852+00:00"
 }

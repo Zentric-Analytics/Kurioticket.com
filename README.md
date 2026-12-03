@@ -1,3 +1,9 @@
+# CANCELLED BY OWNER — INCOMPLETE — NO AUTOMATIC RESUMPTION
+
+Owner cancellation supersedes every earlier continuation instruction below. All original objectives incomplete; no automatic resumption. [Complete mission closeout](MISSION-CLOSEOUT.md).
+
+## Historical snapshot — not current instructions
+
 # Kurioticket mission oversight
 
 This branch is a sanitized, version-controlled oversight copy of the ongoing search architecture, reliability, security and production-readiness mission. The mission remains **ACTIVE and incomplete**. Its goal is one authoritative flight/hotel/car search system across website, Android and iOS. Production authorization remains separate.

@@ -2,33 +2,19 @@
   "missionId": "kurioticket-production-readiness",
   "missionCommencementDateLocal": "2026-11-30 America/Los_Angeles",
   "exactMissionCommencementUtc": "UNKNOWN",
-  "latestLocalDocumentationCheckpoint": "pr7096-staging-timeout-20261202T183628Z",
+  "latestLocalDocumentationCheckpoint": "owner-cancellation-closeout-20261202",
   "latestSynchronizedDocumentationCheckpoint": "pr7096-staging-timeout-20261202T183628Z",
   "synchronizationTimestampUtc": "2026-12-02T18:39:19.632806+00:00",
-  "status": "STAGING_TIMEOUT_MILESTONE_REMOTE_VERIFIED",
-  "missionState": "ACTIVE",
-  "latestVerifiedDevCommit": "6e7144710df0f74724f5b1adcee44383831df87d",
+  "status": "FINAL_CLOSEOUT_PREPARED_PUBLICATION_NOT_YET_VERIFIED",
+  "missionState": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION",
+  "latestVerifiedDevCommit": "cc1a3784828427d6e8d3ad9e71a76d979df5fb19",
   "latestVerifiedMainCommit": "71a893bee24f53f2ab5c037f05e33f12f012becc",
   "implementationBranches": [
     "fix/hotel-option-cache-isolation-20261202"
   ],
-  "activeCorrectionUnits": [
-    "R01",
-    "R02",
-    "R03",
-    "R04",
-    "R05",
-    "R06",
-    "R07",
-    "R08",
-    "R09",
-    "R10",
-    "R11"
-  ],
+  "activeCorrectionUnits": [],
   "blockedWork": [
-    "PR7097 exact-head CI during GitHub incident",
-    "Unchanged Android flight/car denial experiments stopped",
-    "R10/R11 guard timeout; internal phase unknown; full capture/report held"
+    "Original objectives incomplete; complete state in MISSION-CLOSEOUT.md"
   ],
   "staging": {
     "web": "dep-dc8610e7bikc738i9ue0",
@@ -45,15 +31,13 @@
     "Raw/source/private evidence retained locally and indexed",
     "GitHub Actions/Webhooks incident limits event timing; source and actual deployment isolation were independently checked"
   ],
-  "nextEligibleActions": [
-    "Implement/review/test bounded latest-observed-phase diagnostics before any changed live source-guard trial. Keep2000ms budget/cleanup/security unchanged; no unchanged no-connect repeat.",
-    "PR7097 ready/current dev merged normally; exact headde9 CI required before protected staging integration and later compatible Preview acceptance.",
-    "Maintain separate R10/R11 DB/resource/artifact/quiescence gates; neither full operator report nor catalog capture is accepted."
-  ],
+  "nextEligibleActions": [],
   "initialDocumentationCommit": "2d324c489edc482a2eab8553ce2161628cee2e05",
   "verifiedRootFiles": 158,
   "documentationFilesIncludingStatusVerification": 162,
   "verificationEvidence": "Every162 fetched Git blob SHA256 matched reviewed copy; expected parent6d68a2fc61eb786ddf5140fd229ab5be2419119d verified. Containing receipt commit is checked separately; no self-reference.",
   "commitReferenceConvention": "The initial root is independently verified; the containing append-only status commit is resolved from branch history and verified externally, avoiding a fabricated self-reference.",
-  "verifiedMilestoneCommit": "e3c02f55b0bcb5649f037c2e26171e5c63bec5d3"
+  "verifiedMilestoneCommit": "e3c02f55b0bcb5649f037c2e26171e5c63bec5d3",
+  "finalSnapshotConvention": "Containing append commit resolved from orphan branch history; actual remote verification receipt retained locally, no fabricated self-reference",
+  "automaticResumption": false
 }

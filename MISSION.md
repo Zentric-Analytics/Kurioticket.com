@@ -1,3 +1,9 @@
+# CANCELLED BY OWNER — INCOMPLETE — NO AUTOMATIC RESUMPTION
+
+Owner cancellation supersedes every earlier continuation instruction below. All original objectives incomplete; no automatic resumption. [Complete mission closeout](MISSION-CLOSEOUT.md).
+
+## Historical snapshot — not current instructions
+
 # Kurioticket production readiness mission
 
 Authorized by the owner assignment preserved in evidence/owner-mission-assignment.txt. Mission is ACTIVE and incomplete. Read MISSION-STATE.json, findings/tasks, blockers and approvals before resuming. Verify current branches/worktree/deployments before acting.

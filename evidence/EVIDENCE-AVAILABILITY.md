@@ -190,3 +190,8 @@ Local inventory at this checkpoint: 1795 files. Extension counts: {".apk": 1, ".
 - reports/R11-BOUNDED-COLLECTION-NEXT-UNIT.md [7, 13]: Replace executable SQL fence with prose describing read-only transaction and bounded execution settings.
 - FINDINGS-REGISTER.json ['/original/2/remainingLimitations/0', '/original/7/remainingLimitations/0']: Supplier client identity and selected property identity generalized; original passages retained locally.
 - OBJECTIVE-ACCOUNTABILITY.json ['/originalFindings/2/remainingLimitations/0', '/originalFindings/7/remainingLimitations/0']: Supplier client identity and selected property identity generalized; original passages retained locally.
+
+
+## Final closeout omissions
+
+Cancellation raw workspace/status/index snapshot, full native measurements/requestlogs, private account/supplier details, source/prototype scripts and binaries remain local. MISSION-CLOSEOUT.md publishes only names/HEADs/status categories and qualified aggregate outcomes. Unknown/missing evidence is identified, not considered acceptance. Local cancellation receipt holds final remote SHA/byte verification. No unsafe raw artifact was newly published.

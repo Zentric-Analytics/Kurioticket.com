@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "objective": "Production-grade centralized website/Android/iOS flight, hotel and car search within the owner mission boundaries.",
-  "status": "ACTIVE",
+  "status": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION",
   "startedDate": "2026-11-30 America/Los_Angeles",
   "originalFindingIds": [
     "F01",
@@ -64,15 +64,8 @@
     "next": "Verify actual PR7096 check links/direct run records after one CLI reopen; no further lifecycle retries based on empty filtered listings. Require exact-head CI/protected integration/fresh staging runtime before one changed-diagnostics no-connect check. Preserve full R01-R11 scope and all main/production/supplier/mobile/feature/emulator boundaries.",
     "report": "reports/MF020-PRIVATE-FAILURE-CATEGORY-DIAGNOSTICS.md"
   },
-  "activeWork": "PR7095 protected merge d40f8bd/treea9a, both staging LIVE, health200/canonical COMPLETE. Fresh runtime profiles and false H1/cooperative/private-probe verified. Corrected no-connect checks still reject safely on both services, original indexes unchanged/noDB. Narrow web metadata/external/format/early predicates PASS; remaining actor/privatecontext cause unestablished. PR7096 bbb2e306/tree0553bf opens diagnostic-only fixed actor categories; dualLinux66PASS each/reviews/lint/diff/secrets PASS; exact-head CI not yet observed. Android hotel90a71bc7 functionalPASS/performanceOPEN; no denial retries.",
-  "validationInFlight": {
-    "7082": "SourceintegrationandWEBdeliveryverified. No COWstagingtimingclaim (productionhostonly). Actualsupplier/native/operator/fullcatalogacceptance notestablished.",
-    "R10": "Actual worker d40f8bd LIVE tjksg; exact Node24.14.0/Git profile verified. First committed historical no-connect check exit1/generic rejection, index unchanged/no lock/noDB. Full historical CLI NOT_RUN; no ledger repair or inference of missing delivery.",
-    "MF015": "Androidadmin/OTA01a2371c/build53 independently correlated; one genuine hotel journey90a71bc7 functionalPASS/performanceOPEN. H1/cooperative/privateprobe all freshly false on d40/r45n2; no syntheticprobeRun. Emulator preserved.",
-    "iOS": "Last01a23364 adoptionowner-reopen/servercorrelated; earlier8421hotels~16s/details-rate-popupBackcriteriaownerPASS iscohortqualifiedhistoricalevidence, notacceptanceofnewsource.",
-    "R11": "Actual web d40f8bd LIVE r45n2/health200/canonicalCOMPLETE;7095 artifact exact mergedtree correspondence/all7CI PASS. First corrected committed no-connectcheck fails CATALOG_GUARD_FAILED, index unchanged/noDB. Earlypredicates/metadata/external/formats isolated checksPASS. Remaining source actor/privatecontext stage unknown; no unchanged retry. Fullcapture/summary NOT_RUN.",
-    "7084": "Complete scoped QA-only integration; no delivered runtime source/native change. Measurement establishes isolated current-pathSQL/PG timing and atomicity only."
-  },
+  "activeWork": "NONE \u2014 CANCELLED",
+  "validationInFlight": "No mission-owned operation",
   "missionId": "kurioticket-production-readiness",
   "units": [
     {
@@ -210,12 +203,12 @@
       ],
       "phase": 4,
       "status": "IN_PROGRESS",
-      "implementation": "7070DELIVERED_EXPERIMENTFLAG_ROLLED_BACK_FALSE_MF015",
+      "implementation": "PR7097 protected mergea1d45fc3; staging and compatible Android OTA01a23827 adopted; insufficient for responsiveness outcome",
       "tests": "Fresh6348root/2625native/types/build/secrets/allapplicableCI_PASS;independentreviewsPASS",
       "review": "INDEPENDENT_REVIEWS_PASS",
       "merged": true,
       "deployed": true,
-      "acceptance": "December2request90a71bc7:3710\u219210204/9KAYAKsandbox200/details/internalratepopup/Back/criteriapass;firstviewport31.128s/finalpublication54.621s/options8.335s; PERFORMANCE_OPEN. Cooperative/H1 unchangeddisabled;privateprobe notrun.",
+      "acceptance": "NOT_FIXED: genuine hotel10204/details/internalrate/Back/criteria PASS; synchronous options5.676s/14.113s and event-loop lag persist; progressive-prefinal details NOT proven",
       "exceptions": []
     },
     {
@@ -411,5 +404,12 @@
     "liveCatalog": "NOT_RUN; source/runtime/no-connect/DB/quiescence gates remain",
     "deploymentCorrespondence": "Protected merge tree exact; target serving source still being followed",
     "externalReview": "R01_INDEPENDENT_PASS"
+  },
+  "cancelledByOwner": {
+    "recordedEndUtc": "2026-12-03T05:57:13Z",
+    "objectivesComplete": false,
+    "automaticResumption": false,
+    "handover": "MISSION-CLOSEOUT.md",
+    "goalLifecycle": "paused; cancellation action unavailable"
   }
 }
