@@ -91,6 +91,10 @@ test("Operations Snapshot account metrics stack beneath Attention Required", () 
 
 test("compact snapshot links keep cards equal height and explanatory text readable", () => {
   const card = dashboard.slice(dashboard.indexOf("function SnapshotLink("), dashboard.indexOf("function AttentionLink("));
+  assert.match(card, /bg-white/);
+  assert.doesNotMatch(card, /hover:(?:bg|border)-/);
+  assert.match(card, /group-hover:underline/);
+  assert.match(card, /focus-ring/);
   assert.match(card, /flex h-full min-w-0 flex-col/);
   assert.match(card, /px-3 py-2/);
   assert.match(card, /mt-1 min-w-0 break-words/);
