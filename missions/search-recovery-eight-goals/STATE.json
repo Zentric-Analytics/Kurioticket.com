@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T12:46:39.447213+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T12:46:39.447213+00:00",
-  "progressQualification": "Actual Android acceptance FAILED responsiveness. Functional inventory/details/Back/filter/Clear passed; no controlled speedup claim. Continue same G2 with measured facility-filter stall.",
+  "checkpointAtUtc": "2026-12-03T12:54:27.388718+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T12:54:27.388718+00:00",
+  "progressQualification": "Current facility correction locally tested/reviewed; last actual Android acceptance remains failed. No device recovery from PR7105 verified.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "APPLICATION_RESPONSIVENESS_FAILED_CONTINUING_SAME_GOAL",
+      "state": "FAILED_APPLICATION_ACCEPTANCE_NEXT_CORRECTION_CI_PENDING",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Reproduce repeated facility-normalization work in current filterHotels and implement only bounded calculation-local reuse with exact matching parity.",
+  "currentTask": "Required CI and protected delivery for bounded facility-filter correction PR7105.",
   "question": "Can bounded per-calculation facility normalization/exclusion reuse eliminate the measured80.950s filter without changing matching rates?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -106,7 +106,7 @@
       "nextEvidence": "Current facility matching path rebuilds/normalizes all amenities perrate and perselectedfacility, unlike bounded options helpers."
     }
   ],
-  "nextAction": "Failing work regression/current361f branch, smallest facility-only cache correction, independent review/full applicable checks, then authorized compatible delivery and actual acceptance.",
+  "nextAction": "Exact-head required CI/protection/source preservation; canonical compatible delivery; genuine Android verification. Continue remaining option/interaction stall within G2.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -144,7 +144,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_NEXT_APPEND",
-    "lastReadBackCommit": "409f22f4ae48994915e34e208ab2fa6f5fbc0e01",
+    "lastReadBackCommit": "152f81ccd19e1f48d180aa26826652f179f76071",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -200,6 +200,27 @@
       "g2-supplier-phases.json",
       "g2-published-updates.json",
       "g2-android-adoption.log"
-    ]
+    ],
+    "viewportCallbackMs": 33814.6895,
+    "viewportQualification": "Firstviewabilitycallback, notnativepaint measurement; initial3722 visiblyobserved before12:36:52detailstap."
+  },
+  "lastVerifiedApplicationResultAtUtc": "2026-12-03T12:44:07.463Z",
+  "currentCandidate": {
+    "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7105",
+    "head": "38be94b4894c0e53eabe0c36410b04ab22c567a5",
+    "baseline": "361f18b340ff4f071fd032f43665215df6bad9b0",
+    "scope": "Twofiles: calculation-local lazy bounded facility text/mask reuse and oneamenitymap/reachedrate; existing3argpredicate remains",
+    "localValidation": "2707nativePASS; final23focused/types/pathsPASS; secrets/diffPASS; independent23focused/reviewclear",
+    "testQualification": "Fullsuite beforefinal test-onlyannotation/inplacemutation refinement; finalfocused/types verifyrefinement; requiredCI stillpending",
+    "workEvidence": "Synthetic35710->6localeLowerings; same5101matchedIDs/hash. Notdeviceperformance.",
+    "stages": {
+      "implemented": true,
+      "locallyTested": true,
+      "reviewed": true,
+      "merged": false,
+      "delivered": false,
+      "applicationVerified": false
+    },
+    "releaseClassification": "OTA only; actualfingerprint/delivery gate stillrequired"
   }
 }
