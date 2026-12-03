@@ -53,7 +53,7 @@ async function checkHeader(selected) {
   if (selected) {
     await expect(current).toHaveText([selected]);
     await expect.poll(() => current.evaluate(link => getComputedStyle(link, "::after").backgroundColor))
-      .toBe("rgb(0, 75, 184)");
+      .toBe("rgb(96, 165, 250)");
   } else {
     await expect(current).toHaveCount(0);
   }
