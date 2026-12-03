@@ -23,11 +23,11 @@ test("official logo stays beside Admin title at every width, never in the naviga
   assert.equal((shell.match(/<KurioticketLogo\b/g) || []).length, 1);
 });
 
-test("selected workspaces use the public Hotel navbar palette and underline", () => {
-  assert.match(shell, /text-\[#021C2B\]\/85/);
-  assert.match(shell, /hover:bg-\[#004BB8\]\/5/);
+test("selected workspaces use the dark admin navbar palette and underline", () => {
+  assert.match(shell, /text-white/);
+  assert.match(shell, /hover:bg-\[#243447\]/);
   assert.match(shell, /const underline = selected/);
-  assert.match(shell, /after:h-0\.5 after:rounded-full after:bg-\[#004BB8\]/);
+  assert.match(shell, /after:h-0\.5 after:rounded-full after:bg-\[#60A5FA\]/);
   assert.match(shell, /text-\[13px\] font-semibold/);
   const document = ts.createSourceFile("AdminHorizontalShell.tsx", shell, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const headers: ts.JsxOpeningElement[] = [];
@@ -39,7 +39,7 @@ test("selected workspaces use the public Hotel navbar palette and underline", ()
   assert.equal(headers.length, 1, "one admin header surface");
   const className = headers[0].attributes.properties.find((attribute) => ts.isJsxAttribute(attribute) && attribute.name.getText(document) === "className");
   assert.ok(className && ts.isJsxAttribute(className) && className.initializer && ts.isStringLiteral(className.initializer));
-  assert.ok(className.initializer.text.split(/\s+/).includes("bg-white/95"));
+  assert.ok(className.initializer.text.split(/\s+/).includes("bg-[#0C1B2B]"));
   const functions = document.statements.filter((node) =>
     ts.isFunctionDeclaration(node) && ["HeaderNavLink", "Navigation"].includes(node.name?.text ?? "")
   );
@@ -77,7 +77,7 @@ test("selected workspaces use the public Hotel navbar palette and underline", ()
     const html = renderToStaticMarkup(exports.render({ groups, pathname }));
     assert.equal((html.match(/<a\b/g) || []).length, 10, url);
     assert.equal((html.match(/aria-current=/g) || []).length, 1, url);
-    assert.equal((html.match(/after:bg-\[#004BB8\]/g) || []).length, 1, url);
+    assert.equal((html.match(/after:bg-\[#60A5FA\]/g) || []).length, 1, url);
     assert.ok(html.includes('href="' + activeHref + '" aria-current="' + current + '"'), url);
   }
 });

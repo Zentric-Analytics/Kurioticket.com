@@ -19,7 +19,7 @@ export async function verifyNotificationPanel({ page, output, width }) {
   await expect(dialog.getByRole("button", { name: "Mark as read", exact: true })).toHaveCount(2);
   await expect(dialog.getByRole("link", { name: "View details", exact: true })).toHaveCount(3);
   await expect(dialog).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  await expect(bell).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(bell).toHaveCSS("background-color", "rgb(36, 52, 71)");
   const firstCard = dialog.locator("[data-notification-card]").first();
   await expect(firstCard).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(firstCard.locator("h3")).toHaveCSS("font-size", "13px");

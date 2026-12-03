@@ -142,7 +142,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   const start = Date.parse(times[0]), end = Date.parse(times[times.length - 1]);
   const xs = times.map(time => (Date.parse(time) - start) / (end - start) * plotWidth);
   const max = Math.max(...lines.map(item => item.value));
-  const { ceiling, ticks } = trendAxis(max);
+  const { ceiling, ticks } = trendAxis(max === 0 ? 5 : max);
   const height = fullWidth ? (comparison ? 144 : 96) : (comparison ? 208 : plotHeight);
   const y = (value: number) => height * (1 - value / ceiling);
   const id = "overview-trend-" + label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -190,9 +190,6 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
     <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
       <figcaption className={fullWidth ? "sr-only" : "mb-2 text-xs font-medium text-slate-600"}>{heading}</figcaption>
       {startIndex > 0 && <p className="sr-only">No recorded activity before {exactTime.format(new Date(times[0]))} in the selected period.</p>}
-      {firstActiveIndex < 0 ? (
-        <p role="status" aria-label={description} className="rounded-md bg-slate-50 px-2 py-2 text-center text-xs text-slate-600">No recorded activity.</p>
-      ) : (
       <div role="img" aria-label={description} data-trend-start={times[0]} data-trend-end={times[times.length - 1]} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
         <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative text-right text-[10px] leading-3 tabular-nums text-slate-500"
           style={{ width: axisWidth + "ch", height }}>
@@ -212,6 +209,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 " + height + " L 0 " + height + " Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
             <path data-trend-axes="true" d={`M 0 0 V ${height} H ${plotWidth}`} fill="none"
               stroke="#94A3B8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+            {firstActiveIndex < 0 && <path data-trend-zero-baseline="true" d={`M 0 ${height} H ${plotWidth}`} fill="none" stroke="#64748B" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
@@ -255,12 +253,12 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               </span>
             );
           })}
-          <OverviewTrendHover xs={xs} times={times}
+          {firstActiveIndex < 0 ? <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-500">No recorded activity.</p> : <OverviewTrendHover xs={xs} times={times}
             timeLabels={times.map(time => exactTime.format(new Date(time)))}
             ceiling={ceiling}
             lines={plotLines.map(item => ({
               category: item.category, label: item.label, color: item.color, values: item.values.slice(startIndex),
-            }))} />
+            }))} />}
         </div>
         <div aria-hidden="true" className="relative col-start-2 h-4 @container text-[10px] leading-3 text-slate-500">
           {timeAxisLayouts.map(layout => (
@@ -272,7 +270,6 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
           ))}
         </div>
       </div>
-      )}
       {/* Clip the entire table wrapper, including the CSS table caption box. Keep the full selected reporting window. */}
       <div className="sr-only" data-testid="overview-trend-accessible-data">
         <table>

@@ -17,14 +17,14 @@ type HeaderItem = HeaderGroup["links"][number]["item"];
 
 function HeaderNavLink({ item, pathname, selected }: { item: HeaderItem; pathname: string; selected: boolean }) {
   const Icon = item.icon;
-  // Match the public Hotel navbar: white surface, compact semibold type and dark navy copy.
-  const style = "text-[#021C2B]/85 hover:bg-[#004BB8]/5 hover:text-[#021C2B]";
+  // Dark admin header with high-contrast navigation.
+  const style = "text-white hover:bg-[#243447] hover:text-white";
   const underline = selected
-    ? " after:absolute after:-bottom-1 after:left-1 after:right-1 after:h-0.5 after:rounded-full after:bg-[#004BB8]"
+    ? " after:absolute after:-bottom-1 after:left-1 after:right-1 after:h-0.5 after:rounded-full after:bg-[#60A5FA]"
     : "";
   return (
     <Link href={item.href} aria-current={selected ? (pathname === item.href || pathname === item.href + "/" ? "page" : "location") : undefined}
-      className={"relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-semibold leading-none tracking-[-0.005em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/25 " + style + underline}>
+      className={"relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-semibold leading-none tracking-[-0.005em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA] " + style + underline}>
       <Icon size={13} aria-hidden="true" className="h-[13px] w-[13px] shrink-0" />
       <span>{item.label}</span>
     </Link>
@@ -35,7 +35,7 @@ function Navigation({ groups, pathname }: { groups: HeaderGroup[]; pathname: str
   const searchParams = useSearchParams();
   const activeHref = getActiveAdminHeaderEntry(groups, pathname, searchParams)?.item.href;
   return (
-    <nav aria-label="Admin navigation" className="flex w-max min-w-full flex-nowrap items-center justify-start gap-2 whitespace-nowrap lg:gap-1 xl:gap-2">
+    <nav aria-label="Admin navigation" className="flex w-max min-w-full flex-nowrap items-center justify-between gap-2 whitespace-nowrap lg:gap-1 xl:gap-2">
       {groups.flatMap(group => group.links).map(entry =>
         <HeaderNavLink key={entry.item.href} item={entry.item} pathname={pathname} selected={entry.item.href === activeHref} />
       )}
@@ -113,9 +113,9 @@ function AdminHeaderMenus({ adminEmail, adminName, role, headerRef }: {
     /> : null}
     <div className="relative">
       <button ref={profileTriggerRef} type="button" onClick={() => setOpenMenu(value => value === "profile" ? null : "profile")} aria-expanded={openMenu === "profile"} aria-label="Admin profile"
-        className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6D28D9]/30">
+        className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-[#243447] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#60A5FA]">
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">{initial}</span>
-        <ChevronDown size={15} className="text-slate-500" aria-hidden="true" />
+        <ChevronDown size={15} className="text-[#CBD5E1]" aria-hidden="true" />
       </button>
       {openMenu === "profile" ? <div className="absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
         <div className="border-b border-slate-100 px-3 py-2"><p className="truncate text-sm font-semibold">{name}</p><p className="truncate text-xs text-slate-500">{adminEmail || role}</p><p className="mt-1 text-xs font-semibold text-indigo-700">{role}</p></div>
@@ -185,18 +185,18 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
   const whiteWorkspace = userActivity || pathname === "/admin/platform-health" || pathname === "/admin/platform-health/" || pathname === "/admin/system" || pathname === "/admin/system/" || pathname === "/admin/system/cms-health" || pathname === "/admin/system/cms-health/" || auditLogsWorkspace || emailDeliveryWorkspace || settingsWorkspace || usersDirectory || visitorJourneysWorkspace || searchesWorkspace || supportWorkspace
     || providersWorkspace || providerReportingWorkspace || hotelCarsWorkspace || accountDeletionWorkspace || accountDeletionDetail || contentWorkspace || notificationsWorkspace || homepageFaresWorkspace || !isOverview;
   return <AdminWorkspaceSearchProvider account={adminEmail || "admin"}><div ref={workspaceRef} className={"min-h-screen text-slate-950 " + (whiteWorkspace ? "bg-white" : "bg-[#f1f5fb]") + (isOverview ? " admin-overview-shell" : "")}>
-    <header ref={headerRef} className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
+    <header ref={headerRef} className="sticky top-0 z-40 border-b border-[#243447] bg-[#0C1B2B] shadow-sm">
       <AdminSearchHeader>
       <div className="mx-auto flex h-16 w-full max-w-[1920px] items-center justify-between gap-4 pl-2 pr-4 sm:pr-6 lg:pr-10">
         <div className="flex min-w-0 items-center gap-2">
           {/* Official Kurioticket mark stays in the top-left header beside the title at every width. */}
           <Link href="/admin" aria-label="Kurioticket Admin overview"
-            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60A5FA]">
             <KurioticketLogo variant="mark" className="h-11 w-11" markClassName="h-11 w-11" />
           </Link>
           <div className="min-w-0">
-            <p className="truncate text-base font-semibold tracking-[-0.01em] text-[#021C2B]">Kurioticket Admin</p>
-            <p className="truncate text-xs font-medium text-[#475569]">Secure internal workspace</p>
+            <p className="truncate text-base font-semibold tracking-[-0.01em] text-white">Kurioticket Admin</p>
+            <p className="truncate text-xs font-medium text-[#CBD5E1]">Secure internal workspace</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -204,9 +204,9 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
           <AdminHeaderMenus key={pathname} adminEmail={adminEmail} adminName={adminName} role={role} headerRef={headerRef} />
         </div>
       </div>
-      <div className="min-w-0 border-t border-slate-100">
+      <div className="min-w-0">
         <div role="region" aria-label="Admin navigation links" tabIndex={0}
-          className="mx-auto w-full max-w-[1920px] overflow-x-auto overscroll-x-contain px-2 pb-2 pt-2 sm:px-3 xl:px-5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#004BB8]">
+          className="mx-auto w-full max-w-[1920px] overflow-x-auto overscroll-x-contain px-2 pb-2 pt-2 sm:px-3 xl:px-5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#60A5FA]">
           <Navigation groups={groups} pathname={pathname} />
         </div>
       </div>

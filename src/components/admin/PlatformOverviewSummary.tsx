@@ -110,8 +110,8 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
             <p role="status" className="text-xs text-slate-600">Combined trend unavailable.</p>
           )}
         </div>
-        <div data-testid="overview-search-footer" className="flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1">
-          <div className="flex min-w-0 max-w-full flex-wrap items-start gap-x-6 gap-y-1.5">
+        <div data-testid="overview-search-footer" className="grid min-w-0 grid-cols-2 items-end gap-y-1">
+          <div className="col-span-2 grid min-w-0 grid-cols-2 items-start gap-y-1.5">
             <div role="region" aria-label="Platform search activity by application" className="min-w-0 max-w-full">
               {searches ? <MetricLegend label="By Platform" total={searches.combined.total} segments={chartSegments} stacked /> : (
                 <p role="status" className="text-xs text-slate-600">Platform activity monitoring is unavailable. No platform totals are shown.</p>
@@ -122,7 +122,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
             )}
           </div>
           <Link href={searchInvestigationHref(window, "ALL")} prefetch={false}
-            className="focus-ring ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#004BB8] hover:text-[#003A8F] hover:underline"
+            className="focus-ring col-start-2 ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#004BB8] hover:text-[#003A8F] hover:underline"
             aria-label="View Search Activity details">
             View details <ChevronRight size={14} aria-hidden="true" />
           </Link>

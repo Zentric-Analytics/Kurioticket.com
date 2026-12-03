@@ -2906,11 +2906,11 @@ textarea {
   }
 }
 
-/* Give the Overview its own off-white canvas and compact edge gutters,
+/* Give the Overview its own navy canvas and compact edge gutters,
    without restoring an enclosing card or affecting global search.
    The visible-controls guard also excludes the database-outage view. */
 .admin-overview-shell:has(> .admin-overview-workspace > div:not([hidden]) [data-admin-overview-controls]) {
-  background-color: #fafafa;
+  background-color: #0c1b2b;
 }
 
 .admin-overview-workspace:has(> div:not([hidden]) [data-admin-overview-controls]) {
