@@ -329,7 +329,9 @@ const matchesCanonicalRoomOrBed = (hotel:HotelResult,group:"roomTypes"|"bedTypes
   return term?includesTerms(roomOrBedText(hotel,group),term[2]):false;
 });
 const matchesStructured = (values:readonly string[]|undefined,selected:string[]) => selected.some(value=>(values??[]).some(raw=>normalize(raw)===value));
-export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, options: HotelFilterEvaluation): boolean {
+type FacilityEvaluation = { text: HotelFilterTextLookup; work: HotelOptionWorkCache };
+function matchesHotelFilters(hotel: HotelResult, filters: HotelFilters, options: HotelFilterEvaluation,
+  facilityEvaluation?: () => FacilityEvaluation): boolean {
   if(filters.propertyNameQuery.trim()&&!normalize(hotel.name).includes(normalize(filters.propertyNameQuery)))return false;
   if(filters.minimumPrice!==null||filters.maximumPrice!==null){const total=options.price?.valueForResult(hotel);if(total===null||total===undefined)return false;if(filters.minimumPrice!==null&&total<filters.minimumPrice)return false;if(filters.maximumPrice!==null&&total>filters.maximumPrice)return false;}
   if(filters.starRatings.length&&!filters.starRatings.includes(hotel.classificationStars as HotelStarRating))return false;
@@ -337,10 +339,32 @@ export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, o
   if(filters.propertyTypes.length&&!matchesPropertyType(hotel,filters.propertyTypes))return false;
   for(const group of ["roomTypes","bedTypes"] as const)if(filters[group].length&&!matchesCanonicalRoomOrBed(hotel,group,filters[group]))return false;
   for(const group of ["meals","cancellationPolicies"] as const)if(filters[group].length&&!filters[group].some(value=>{const term=termGroups[group].find(x=>x[0]===value);return term?includesTerms(legacyText(hotel,group),term[2]):false;}))return false;
-  if(filters.facilities.length&&!filters.facilities.some(v=>facilitiesFor(hotel).has(v)))return false;
+  if (filters.facilities.length) {
+    const context = facilityEvaluation?.();
+    const available = facilitiesFor(hotel, context?.text, context?.work);
+    if (!filters.facilities.some(value => available.has(value))) return false;
+  }
   if(filters.travellerFeatures.length&&!matchesStructured(hotel.catalogueProfile?.travellerFeatures,filters.travellerFeatures))return false;
   if(filters.accessibility.length&&!matchesStructured(hotel.catalogueProfile?.accessibilityFeatures,filters.accessibility))return false;
   return true;
 }
-export const filterHotels=(hotels:readonly HotelResult[],filters:HotelFilters,options:HotelFilterEvaluation)=>hotels.filter(h=>hotelMatchesFilters(h,filters,options));
+export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, options: HotelFilterEvaluation): boolean {
+  return matchesHotelFilters(hotel, filters, options);
+}
+export function filterHotels(hotels: readonly HotelResult[], filters: HotelFilters, options: HotelFilterEvaluation) {
+  // Scratch strings/masks belong to this invocation, never a hotel or search.
+  // Allocate only when an active facility predicate survives the earlier checks.
+  let context: FacilityEvaluation | undefined;
+  const facilityEvaluation = () => {
+    if (!context) {
+      const work = createHotelOptionWorkCache(), baseText = createHotelFilterTextLookup();
+      context = { work, text: {
+        normalize: value => work.string("normalized", value, () => baseText.normalize(value)),
+        includesTerms: baseText.includesTerms,
+      } };
+    }
+    return context;
+  };
+  return hotels.filter(hotel => matchesHotelFilters(hotel, filters, options, facilityEvaluation));
+}
 export const activeHotelFilterCount=(filters:HotelFilters,options?:HotelFilterOptions)=>(filters.propertyNameQuery.trim()?1:0)+((filters.minimumPrice!==null&&filters.minimumPrice>(options?.price?.minimum??0))||(filters.maximumPrice!==null&&filters.maximumPrice<(options?.price?.maximum??Infinity))?1:0)+filters.starRatings.length+groups.reduce((n,k)=>n+filters[k].length,0);
