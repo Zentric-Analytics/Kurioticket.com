@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T18:49:35.246900+00:00
+Checkpoint: 2026-12-03T18:55:58.699225+00:00
 
 Last verified application result: **Android responsiveness FAILED**, December 3, 17:00 UTC. The current milestone is the reviewed design choice and isolated implementation of bounded presentation work; no new recovery is claimed.
 
@@ -43,7 +43,7 @@ Customer presentation was never enabled and no Android supplier search was submi
 
 Focused next question: source/fixture stepping locates the options timeout in area accumulation, before facility work/final sorting, after about7475 locale-lower calls. Assess a narrow locale-safe ASCII path for cooperative work with native fallback for uppercaseI/non-ASCII, parity/error tests and target-runtime verification. This is a justified correction candidate, not a proven native root cause; clock/iterator/GC/scheduling contributions remain unmeasured. Do not repeat the unchanged probe or supplier search. G2 remains unfinished.
 
-Next correction starts from verified `827bb3d66` on isolated `fix/android-hotel-textwork-g2-20261203`: opt-in cooperative ASCII lowering with same-locale native capability checks, native fallback for Unicode/sensitive cases, and unchanged synchronous/iOS behavior. Validate parity/error/cache bounds and repeat only after changed compatible delivery. This is not yet a verified native correction.
+Next correction starts from verified `827bb3d66` on isolated `fix/android-hotel-textwork-g2-20261203`: opt-in cooperative ASCII lowering with same-locale native capability checks, native fallback for Unicode/sensitive cases, and unchanged synchronous/iOS behavior. Validate parity/error/cache bounds and repeat only after changed compatible delivery. Implemented in [PR #7108](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7108), head `bd7d41ff2`, tree `6f6259d5`. All2739native tests/mobile types, activity coverage, path/secrets/diff checks pass; independent source review found no concrete blocker. Existing guarded probe now requires target-native differential parity before timed work. Exact-head CI, compatible delivery and changed native proof remain. This is not yet a verified native correction.
 
 ## Latest Android acceptance — PR7106
 

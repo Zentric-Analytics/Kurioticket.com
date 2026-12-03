@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T18:49:35.246900+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T18:49:35.246900+00:00",
-  "progressQualification": "PR7107 native high-cardinality staged proof FAILED: presentation completed46.5sec/max103.8ms; options60sec timeout/max207.8ms. Customer rollout withheld. Private gate restoredfalse withlive same-source deploy; no unchanged repeat or Android supplier search. Focused next correction assesses repeated locale text conversions before facet sorting.",
+  "checkpointAtUtc": "2026-12-03T18:55:58.699225+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T18:55:58.699225+00:00",
+  "progressQualification": "Focused cooperative text correction implemented in PR7108, locally tested and independently source-reviewed. 2739 native tests/mobile types pass; exact-head CI pending. Earlier native proof remainsFAILED; controls remainoff and no unchanged native/supplier retry.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -528,7 +528,7 @@
     }
   },
   "g2TextCorrection": {
-    "status": "IMPLEMENTATION_START",
+    "status": "PR_OPEN_CI_PENDING",
     "baseline": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
     "branch": "fix/android-hotel-textwork-g2-20261203",
     "failure": "Prior native staged proof60sec timeout and >50ms slices; customer rollout withheld, private gate restoredclosed.",
@@ -541,6 +541,17 @@
       "Changed native high-cardinality proof before customertrial",
       "No unchanged supplier/probe repeat, timeoutincrease or supportingtools project"
     ],
-    "liveControls": "probeclosed; oldoptionsfalse; customerpresentationfalse; H1false; flightidentityreverted"
+    "liveControls": "probeclosed; oldoptionsfalse; customerpresentationfalse; H1false; flightidentityreverted",
+    "head": "bd7d41ff204c8a71a87ee7b87b39a841b74ece12",
+    "tree": "6f6259d57879de0f9c13082cd1bad80eb468ab3d",
+    "pr": 7108,
+    "localVerification": "2739/2739 native tests, mobile types/path uniqueness, activity coverage, secrets and diff checks pass. Ignored Prisma client generated locally; no database operation. Independent integrated source review found no concrete blocker.",
+    "semanticProof": "Original synchronous/default tests unchanged. New explicit en/tr/az/lt Unicode/I/combining/error/capability/cachebound tests pass;10000ASCIIarea/room source samples use3nativecalls rather than per-input calls. These areNode/output/operation-count proofs, not native cost or application acceptance.",
+    "nativeDifferential": "Existing guarded probe now compares fixed target-native ASCII/Turkic/Lithuanian/Unicode cases before timed work, failsclosed on mismatch; no new endpoint/button/timeout/eventbudget. Setup remains excluded from slice metrics, included in60sec guard.",
+    "remaining": [
+      "Exact-head CI and protected compatible delivery",
+      "Verified active Android update and changed native proof",
+      "Genuine Android acceptance; preserve iOS regression requirements"
+    ]
   }
 }
