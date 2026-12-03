@@ -2,47 +2,56 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T16:49:17.675847+00:00
+Checkpoint: 2026-12-03T17:11:55.523636+00:00
 
-Last verified progress: Android newupdate01a23cc6/native+staging adoption and startup verified16:47:55UTC. iPhone owner reports~20s/8421 and requestedfunctionalchecks pass on01a23cc4; server8421matches. CurrentAndroidresponsiveness stillunverified; priorAndroidacceptanceFAILED.
+Last verified application result: **Android responsiveness FAILED**, December 3, 17:00 UTC. The current milestone is the reviewed design choice and isolated implementation of bounded presentation work; no new recovery is claimed.
 
 | Goal | Outcome | Actual state |
 |---|---|---|
-| G1 | Resolve Android KAYAK flight and car rejection | NOT_STARTED in thismission; historicalwork notacceptance |
-| G2 | Resolve Android hotel responsiveness | PR7106 delivered/adopted; currentAndroidacceptancepending, priorrunFAILED |
-| G3 | Resolve Android car-result visibility delays | NOT_STARTED in thismission; historicalwork notacceptance |
-| G4 | Make large searches and lifecycle deadlines reliable | NOT_STARTED in thismission; historicalwork notacceptance |
-| G5 | Remove unnecessary hotel persistence delays | NOT_STARTED in thismission; historicalwork notacceptance |
-| G6 | Reduce unnecessary response processing and data transfer | NOT_STARTED in thismission; historicalwork notacceptance |
-| G7 | Complete consistent search lifecycle behavior | NOT_STARTED in thismission; historicalwork notacceptance |
-| G8 | Resolve hotel total and rate-breakdown inconsistencies | NOT_STARTED in thismission; historicalwork notacceptance |
+| G1 | Android KAYAK flight/car rejection | NOT STARTED in this mission |
+| G2 | Android hotel responsiveness | Functional checks pass; responsiveness fails; bounded correction in progress |
+| G3 | Android car visibility | NOT STARTED; depends on G1 |
+| G4 | Large searches and lifecycle deadlines | NOT STARTED |
+| G5 | Unnecessary hotel persistence delay | NOT STARTED |
+| G6 | Response processing/transfer | NOT STARTED |
+| G7 | Cross-platform search lifecycle | NOT STARTED |
+| G8 | Hotel total/rate breakdown | NOT STARTED; known issue retained |
 
-## Current task and decision
+## Current correction and decision
 
-[PR7106](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106), finalheadf85fc3680, baselinef9ebfc6a, reviewedtree561c63da. Fivefiles: one exact locale-sensitive lowering per fixedgroup mask aftercache saturation, plus direct selectedfacility-key scan instead of per-row displaylabel/Map construction. Preserve normalizedkey/alias/exclusion/generic/OR matching, earlierpredicateorder, boundedinvocationlocal reuse, FX and originalorderedrates. Supportedstring-arrayDTO; earlyexit intentionallyskipsirrelevantlateramenities. No scheduling/flags/provider/persistence/dependency/nativechanges.
+Fresh baseline `492eeba81`; isolated branch `fix/android-hotel-presentation-g2-20261203`. Move Android presentation out of synchronous render calculations using the existing runner and shared predicates/comparators. Resumable filtering, stable sorting, visible prices and cheapest-ID selection must publish a coherent current-owner result, preserve complete original rate objects/order/FX, and keep pending state truthful. Preserve synchronous compatibility and working iOS/web paths. Independent design review supports this direction; implementation review and all delivery/device gates remain required.
 
-Full2711native/65focused/types/path/secrets/diffPASS; independent44focused/reviewclear.30actualsourcebaseline/candidatefacet+pricecases and84facilityselection/priceboundcomparisons preserve exactidentities/order/references. Redtest5000irrelevantlaterfacilitylowerings→0; syntheticmeals38496→10203. **Not Android recovery.** All applicable finalheadCIpassed; protectedmerge492eeba81 preserves reviewedtree561c63da. CanonicaldeliveryCOMPLETE16:40:19UTC; stagingdep-dc8piaavcj2c73fcjadg LIVE16:35:32 on492eeba81. AndroidOTA01a23cc6/runtime7cf9 andiOS01a23cc4/runtime27981 published; no nativebuild. original1092checks superseded by addedactualmeasuredfacilitypath correction beforedelivery. Remaining sort/pricework stillunfinished; noG2DONEclaim.
+The cache-only alternatives removed proven redundant work but actual spans remain multi-second. No timeout increase, inventory truncation or supplier change is proposed. A separate default-off presentation control will avoid silently widening the old options-only flag. **No flag has changed.**
 
-Next: verifyactualAndroidnewupdateadoption then genuineoptions/Pool/interactionacceptance; correlateiPhone separately. No goal switch, flagactivation or unchangedsupplierretry.
+Direct verification dependency: the existing guarded admin probe currently uses repeated low-cardinality data. One fixed high-cardinality case using the proposed hook is needed to validate native completion, slices and ownership before customer activation. Reuse its staging/Android/Preview/admin guards, 60-second cap and bounded scalar metrics; do not create another tools/reporting project.
 
-OwnerreopenednewiPhone: matching16:40UTC stagingprovenance verifies01a23cc4/runtime27981/source492e. Ownerreports~20s/8421 andrequestedfunctionalcheckspass; eightmatchedKAYAKsandboxresponsesall200/server8421match. ExactPoolcountnotprovided; ownerreportedregressionnotindependentcapture. Androidfirstforegroundupdate/configtimedout beforedownloadconfirmation; nextappconfig388mssuccess supportsone normalforegroundretry. Androidnew01a23cc6/runtime7cf9/PID26497/native0.3.0build53 nowverified16:47:55; updatecurrent1696ms/health348ms/config321ms. Downloadlatecompletion30465ms thennormalappreopen; noAVDrestart/reset/reinstall. No currentcandidateAndroidsuppliersearchyet. Publiccheckpoint cadence exceeded duringfinalCIwait; no newAndroidsuppliersearchorconfigurationchange duringthatwait.
+Next: shared core/hook/UI implementation, exact parity and lifecycle tests, independent review, protected compatible delivery, native fixture proof, then controlled genuine acceptance. No unchanged supplier request will be repeated.
 
-## Latest actual acceptance — PR7105
+## Latest Android acceptance — PR7106
 
-Same exact city/dates/occupancy; active01a23c0a and servingf9eb correlated. Eight matching KAYAKsandbox phase responses all200. Initial3722/final10203; Pool1065 matches visiblefacet; details/internal rate popup/Back preservePool andcriteria; Clear restores10203. **ResponsivenessFAIL:** initial/fulloptions4759.750/12033.942ms; Poolfilter12767.733ms; Clearfilter26.415ms butsort2349.996ms and24visibleprices955.981ms. Pooldraft attempt overlappedcontinuation; successduringloading notproved. Separate run, notcontrolledpercentagecomparison. No further suppliersearch needed for evidence capture. Next: one source-backed G2 correction forremaining measuredwork; existingcooperative/H1 gatesstayoff. iPhonecurrentupdateadoption/regression stillpending.
+[PR #7106](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106): reviewed head `f85fc3680`, merge `492eeba81`, identical tree `561c63da`. All applicable exact-head checks passed. Staging `dep-dc8piaavcj2c73fcjadg` live 16:35:32 UTC; canonical release COMPLETE 16:40:19 UTC. Android update `01a23cc6`, runtime `7cf9`; actual native/staging adoption verified 16:47:55 UTC. Installed 0.3.0/build 53 unchanged; no native build/reset/reinstall/AVD restart.
 
-## Earlier actual acceptance and unsuccessful attempt
+One genuine New York city, December 25–29, 2026, 2 adults/0 children/1 room search: 9 matching KAYAK sandbox responses, all HTTP 200. Initial 3,720, final 10,203; Pool 1,065; Clear restored 10,203. Hotel details/internal rate popup open/close, Back and criteria preservation passed. Pre-final filter/details responsiveness remains unverified in this run.
 
-[PR7103](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103) protectedmerge23fedf43, reviewedtree0f5e659a. CanonicalworkerCOMPLETE12:21:14UTC. Androidupdate01a23bd9/runtime7cf9; iOS01a23bd7/runtime27981; bothsource23fed. Androidactualupdate/native+stagingprovenance verified; iPhone reopen/regression response pending.
+| Measured work | Duration |
+|---|---:|
+| Initial/full options | 3,772.657 / 8,608.948 ms |
+| Pool filtering | 9,681.373 ms |
+| Clear filtering | 18.985 ms |
+| Clear sorting / visible 24 price rows | 620.117 / 574.320 ms |
 
-One genuine NewYorkcity Dec25–29,2026,2adults,0children,1room: 9matchingKAYAKsandbox responses200; initial3722/final10203. Source atsearch361f18b3 includes only3concurrent adminfiles beyond23fed. Details handler12:36:53 andresponse/state12:36:59 precede finalinventorypublication12:37:03. Internalratepopup,Back/criteria,Pool1065 andClear10203 functionallypass. Exactfacetcountdigits were small; nativefilteredcount1065 verified. Filtersduringloading notproven. Originalrate-breakdown issue remains deferredG8.
+Initial HTTP response 23,623 ms; initial state publication 24,718 ms; first viewport callback 32,199 ms; final state publication 62,295 ms. State/callback is not native paint. Inventory/source/emulator conditions differ between runs; no controlled percentage speedup or complete live inventory fingerprint is claimed. **G2 is not DONE.**
 
-**PerformanceFAILED:** options3299.536/10744.987ms; facilityfilter80949.797ms; Clearfilter39.886ms. Viewportcallback33814.690ms is notpixelpaint. Differentinventory/software/runtimeconditions prevent controlledspeedup claims. No unchangedsupplierrequest repeated. Existingcollation correction retained; no completedG2claim.
+## iPhone regression and earlier attempts
 
-## Fixed acceptance and boundaries
+Owner-correlated iPhone update `01a23cc4`/runtime `27981`, source `492eeba81`: approximately 20 seconds, 8,421 displayed offers; server supplier count 8,421 and 8 matching KAYAK sandbox responses all 200. Owner confirms requested Pool/Clear/details/internal popup/Back/criteria checks. Exact Pool count was not supplied. This is owner-reported functional regression, not independent device capture or Android performance acceptance.
 
-ActualAndroidPreview representative roughly10khotelrates with completeinventory/prices/variants/selection/FX; initial/continuation usable; filters/counts/Clear and details/internalrates/Back duringloading. Existing localengineering target near8ms work slices/below50ms; no multi-secondsynchronousstall. Separatesupplier/network, applicationprocessing, publication/viewability and actualinteraction. Relevant iOS/webregressions required. Tests/CI/merge/publication cannot override failedapplicationacceptance.
+Earlier [PR7103](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103) actual Android options 3.300/10.745 s and facility filter 80.950 s failed responsiveness. [PR7105](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7105) options 4.760/12.034 s and filter 12.768 s also failed; functional journeys passed. Exact commits, updates and local/synthetic validation are retained in STATE.json and local evidence. Passing CI/merge/publication did not override these failures.
 
-Cooperative/H1/privateprobe remain off; noflagchange made. Supplierpermissions, revertedflightidentity, privacy/security, production/main andnativebinary boundaries preserved. Originalcancelled sourceguard/catalog/history/security/recovery/capacity projects are not resumed. Underlyingcauses notfullyresolved; no blocker claimed merelybecause workcontinues. If verification/access/publication trulyblocks, pause/reportratherthanswitchgoals.
+## Acceptance and boundaries
 
-[Structuredstate](STATE.json) contains exactreferences andremainingrequirements. Private/rawevidence remainslocal. [Previouscancelledmission handover](../../MISSION-CLOSEOUT.md). This checkpoint extends only the newmission's two paths; earlierrecords remainunchanged.
+Keep the original representative roughly 10k hotel-rate inputs and complete inventory/prices/variants/selection/FX. Initial/continuation, filters/counts/Clear, details/internal rates/Back during loading must be responsive. Existing engineering target remains near 8 ms slices and below 50 ms, with no multi-second synchronous stall; separate network/supplier waiting, processing, publication and actual interaction. Required application acceptance cannot be replaced with synthetic counts or CI.
+
+H1, options experiment and private probe remain off. Reverted flight identity, supplier permissions, security/privacy, main/production and native-release boundaries remain enforced. No old source-guard/catalog/history/security/recovery/capacity queue is reactivated. Checkpoint cadence was previously missed during CI waiting and is recorded honestly in structured state.
+
+[Structured state](STATE.json) contains exact references and remaining requirements. Raw/private evidence stays local. [Previous cancelled mission handover](../../MISSION-CLOSEOUT.md) remains unchanged.

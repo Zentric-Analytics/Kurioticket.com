@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T16:49:17.675847+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T16:47:55.892566375Z",
-  "progressQualification": "Androidnewupdate native+stagingidentity/startupverified; iPhoneownerfunctionalregression/server8421matched. No currentcandidateAndroidperformancepassyet.",
+  "checkpointAtUtc": "2026-12-03T17:11:55.523636+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T17:11:55.523636+00:00",
+  "progressQualification": "Current492e Android acceptance FAILED responsiveness; next architecture selected from measured costs, fresh baseline and design review. No new correction/device success claimed.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "DELIVERED_ANDROID_ADOPTED_ACCEPTANCE_PENDING",
+      "state": "FAILED_RESPONSIVENESS_NEXT_BOUNDED_CORRECTION_IN_PROGRESS",
       "verifiedComplete": false
     },
     {
@@ -68,8 +68,8 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Genuine Android acceptance on adopted PR7106 update; latest iPhone functional regression owner-confirmed.",
-  "question": "Do single-lowering facets and direct facility-key scans remove measured redundant work while preserving complete results and responsive Android behavior?",
+  "currentTask": "Implement resumable Android hotel presentation using shared helpers and existing runner; no rollout yet.",
+  "question": "Can bounded resumable facets/filtering/stable sorting/visible prices preserve exact inventory while keeping actual Android interactions responsive?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
     "inputs": "New York city authoritative suggestion,2026-12-25 to29,2adults,0children,1room; representative roughly10k rate inventory, supplier count may vary.",
@@ -109,9 +109,14 @@
       "atUtc": "2026-12-03T13:27:34.638611+00:00",
       "attempt": "PR7105 actualAndroid",
       "result": "Facilityfilter12.768s; initial/fulloptions4.760/12.034s. FunctionalPool/Clear/details/Backpass but responsivenessFAIL."
+    },
+    {
+      "atUtc": "2026-12-03T17:00:06.447Z",
+      "attempt": "PR7106actualAndroid",
+      "result": "Functionalpass;options3.773/8.609s,Pool9.681s,Clear sort620ms/prices574ms. ResponsivenessFAIL."
     }
   ],
-  "nextAction": "ExactNYcityDec25-29,2adults0children1room genuineAndroidsearch; measureinitial/fulloptions,Pool/Clear,details/rate/Back/criteriawithmatchingserverrequests.",
+  "nextAction": "Finishsharedresumablecore+owner-safeAndroidhook/UI, exactparity/lifecycletests andindependentreview; protecteddelivery; boundednativefixtureproof beforecontrolledstagingtrial. No furtherunchangedsuppliersearch.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -149,7 +154,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "72d8995e19138b05c82f9386d64930c309ca54a8",
+    "lastReadBackCommit": "a5cabc07b552b33c4ecf5b0d944ddaf14a30de42",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -209,7 +214,7 @@
     "viewportCallbackMs": 33814.6895,
     "viewportQualification": "Firstviewabilitycallback, notnativepaint measurement; initial3722 visiblyobserved before12:36:52detailstap."
   },
-  "lastVerifiedApplicationResultAtUtc": "2026-12-03T13:26:02.545Z",
+  "lastVerifiedApplicationResultAtUtc": "2026-12-03T17:00:06.447Z",
   "currentCandidate": {
     "baseline": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
     "branch": "fix/hotel-facet-single-lowering-g2-20261203",
@@ -254,7 +259,8 @@
     "canonicalReleaseCompleteAtUtc": "2026-12-03T16:40:19.732004984Z",
     "nativeBuildInitiated": false,
     "androidAdoptionAtUtc": "2026-12-03T16:47:55.892566375Z",
-    "androidAdoption": "PID26497, active01a23cc6/runtime7cf9/channelpreview/OTA; matchingserver492e; updatecurrent1696ms,health348ms,config321ms. Native0.3.0/build53/lastinstalledNov24unchanged."
+    "androidAdoption": "PID26497, active01a23cc6/runtime7cf9/channelpreview/OTA; matchingserver492e; updatecurrent1696ms,health348ms,config321ms. Native0.3.0/build53/lastinstalledNov24unchanged.",
+    "applicationResult": "FUNCTIONAL_PASS_RESPONSIVENESS_FAIL"
   },
   "facilityAcceptance": {
     "submittedAtUtc": "2026-12-03T13:21:12.925Z",
@@ -354,5 +360,55 @@
     "functional": "OwnerconfirmsrequestedPool/Clear/details/internalpopup/Back/criteriawork",
     "qualification": "Ownerreportedfunctionalregression, notindependentdevicecaptureorAndroidperformance. ExactPoolcountnotprovided.",
     "evidence": "g2-pr7106-ios-acceptance.json"
+  },
+  "latestAndroidAcceptance": {
+    "submittedAtUtc": "2026-12-03T16:54:21.454Z",
+    "source": "492eeba817872de774725181143704d8e08cfdcd",
+    "update": "01a23cc6-f2d1-741c-91b8-f665c4a4c0e3",
+    "runtime": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+    "counts": {
+      "initial": 3720,
+      "final": 10203,
+      "pool": 1065,
+      "afterClear": 10203
+    },
+    "optionsMs": [
+      3772.6571,
+      8608.9475
+    ],
+    "poolFilterMs": 9681.3727,
+    "clearFilterMs": 18.9849,
+    "clearSortMs": 620.1173,
+    "clearVisiblePricesMs": 574.3202,
+    "initialHttpResponseMs": 23623.3902,
+    "initialStatePublicationMs": 24717.9694,
+    "viewportCallbackMs": 32199.0933,
+    "finalStatePublicationMs": 62294.7055,
+    "supplier": "9matchingactualKAYAKsandboxresponsesall200;completephasequery",
+    "functional": "VisiblePool1065;details/internalratepopupopen-close;BackpreservesPool/results/criteria;Clearvisiblyrestores10203. Facilitiesopenoverlappedfinalwork; pre-finalfilter/detailsresponsivenessnotverifiedinthisrun.",
+    "qualification": "Viewportcallback/statepublicationnotpaint. Initialinventorydiffersfrompreviouscohort; nocontrolledspeeduppercentageorfullactualinventoryhashclaimed.",
+    "evidence": [
+      "g2-pr7106-android-run-events.json",
+      "g2-pr7106-android-supplier.json",
+      "g2-pr7106-android-adoption.log",
+      "g2-pr7106-published-updates.json"
+    ]
+  },
+  "nextCorrection": {
+    "baseline": "492eeba817872de774725181143704d8e08cfdcd",
+    "branch": "fix/android-hotel-presentation-g2-20261203",
+    "scope": "CoreG2 resumable filtering/stable sorting/visibleprice/cheapest-ID work fromexistingauthoritativehelpers andexistingfinite-unit8msrunner; coherentownedpublication/pendingUI; iOSsynccompatibility. Separatedefault-offbroaderpresentationcontrol; do notsilentlywidenoptionsonlyflag.",
+    "alternatives": "Repeated bounded-cache/source redundancy corrections preservedmatching butactualspansremainmulti-second; furthercache-onlyguessesinsufficient. No timeoutraising/truncation/providerchanges.",
+    "designReview": "IndependentR01 narrowdesignrecommendation supportsboundedpresentation; implementationrequiresindependentreview.",
+    "necessaryVerificationDependency": "Existingadmin-onlyAndroidPreviewstagingprobe hasrepeatedlowcardfixture. Onefixedhighcardmode exercisingproposedhook isneededbeforeanycustomeractivation; reuseguards/cap60s/boundedmetrics, nonewmonitoring/reportingsystem.",
+    "stages": {
+      "implemented": false,
+      "locallyTested": false,
+      "reviewed": false,
+      "merged": false,
+      "delivered": false,
+      "applicationVerified": false
+    },
+    "activation": "No flagchanged. Compatibility/security/integrity/regression+review andactualguardednativeproof requiredbeforecontrolledreversiblestagingactivation. H1/revertedflightidentity/production/main/nativebinaryboundariesunchanged."
   }
 }
