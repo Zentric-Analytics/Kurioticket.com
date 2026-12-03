@@ -1,0 +1,117 @@
+{
+  "missionId": "kurioticket-search-recovery-eight-goals",
+  "status": "ACTIVE",
+  "activeGoal": "G2",
+  "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
+  "checkpointAtUtc": "2026-12-03T11:34:52.214147+00:00",
+  "lastVerifiedProgressAtUtc": null,
+  "progressQualification": "Starting checkpoint; no new recovery verified. Historical final hotel run2026-12-02T19:30Z remains failed acceptance.",
+  "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
+  "goals": [
+    {
+      "id": "G1",
+      "title": "Resolve Android KAYAK flight and car rejection",
+      "state": "NOT_STARTED",
+      "verifiedComplete": false
+    },
+    {
+      "id": "G2",
+      "title": "Resolve Android hotel responsiveness",
+      "state": "ACTIVE_DIAGNOSIS",
+      "verifiedComplete": false
+    },
+    {
+      "id": "G3",
+      "title": "Resolve Android car-result visibility delays",
+      "state": "NOT_STARTED",
+      "verifiedComplete": false
+    },
+    {
+      "id": "G4",
+      "title": "Make large searches and lifecycle deadlines reliable",
+      "state": "NOT_STARTED",
+      "verifiedComplete": false
+    },
+    {
+      "id": "G5",
+      "title": "Remove unnecessary hotel persistence delays",
+      "state": "NOT_STARTED",
+      "verifiedComplete": false
+    },
+    {
+      "id": "G6",
+      "title": "Reduce unnecessary response processing and data transfer",
+      "state": "NOT_STARTED",
+      "verifiedComplete": false
+    },
+    {
+      "id": "G7",
+      "title": "Complete consistent search lifecycle behavior",
+      "state": "NOT_STARTED",
+      "verifiedComplete": false
+    },
+    {
+      "id": "G8",
+      "title": "Resolve hotel total and rate-breakdown inconsistencies",
+      "state": "NOT_STARTED",
+      "verifiedComplete": false
+    }
+  ],
+  "baseline": {
+    "verifiedAtUtc": "2026-12-03T11:34:52.214147+00:00",
+    "dev": "cc1a3784828427d6e8d3ad9e71a76d979df5fb19",
+    "main": "71a893bee24f53f2ab5c037f05e33f12f012becc",
+    "documentationHead": "84a8b6989ab046f924695e8b9e747795805ce193",
+    "historicalAndroidUpdate": "01a23827-c3ca-7432-b83e-e138610c8a9a",
+    "historicalAndroidRuntime": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+    "currentApplicationIdentity": "NOT_YET_VERIFIED",
+    "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80"
+  },
+  "currentTask": "Identify which existing hotel-options operation accounts for the measured multi-second synchronous work on Android; compare the current dev path before choosing a correction.",
+  "question": "Is remaining cost repeated locale-dependent comparison/normalization, traversal, or scheduling? Only evidence deciding an actual correction is admitted.",
+  "acceptance": {
+    "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
+    "inputs": "New York city authoritative suggestion,2026-12-25 to29,2adults,0children,1room; representative roughly10k rate inventory, supplier count may vary.",
+    "timing": "Existing local engineering target near8ms work slices/below50ms; no multi-second synchronous stalls. Separate supplier/network, parse/preparation/state, first-visible callback and UI observation; no publication-as-paint claim.",
+    "behavior": "Initial/continuation usable; filters/current counts/Clear exact; details and internal rate popup during continuation; Back retains complete results/criteria/selection; cancellation/generation correctness on affected path.",
+    "integrity": "Complete inventory/prices/variants/IDs/security/FX preserved; no truncation or synthetic-only pass.",
+    "stages": [
+      "IMPLEMENTED",
+      "LOCALLY_TESTED",
+      "REVIEWED",
+      "MERGED",
+      "DELIVERED",
+      "APPLICATION_VERIFIED"
+    ],
+    "doneRequires": "Actual compatible active update/source correlation and genuine required Android journey, original responsiveness and integrity checks pass. CI cannot override failed acceptance."
+  },
+  "knownDependencies": [
+    "Fresh current dev isolated checkout and exact native compatibility/delivery gates",
+    "Prior cooperative real-results pending stall unresolved; feature remains off until justified reviewed correction and controlled acceptance",
+    "H1/private probe remain disabled; production/main/native-release boundaries unchanged"
+  ],
+  "unsuccessfulAttempts": [
+    {
+      "historical": "PR7097 cache phase reset; actual initial5.676s/full14.113s, not fixed"
+    },
+    {
+      "historical": "PR7070 cooperative real-results pending; disabled, not accepted"
+    }
+  ],
+  "nextAction": "Publish/read back starting checkpoint, then focused current source and operation-cost comparison.",
+  "delivery": {
+    "newCommit": null,
+    "pr": null,
+    "deployment": null,
+    "update": null
+  },
+  "blockers": [],
+  "deferred": [
+    "Old source-guard/catalog/history/security/recovery/capacity/UI projects; old PR7098 not resumed"
+  ],
+  "synchronization": {
+    "status": "PREPARED_NOT_PUBLISHED",
+    "branch": "mission/kurioticket-production-readiness",
+    "path": "missions/search-recovery-eight-goals"
+  }
+}
