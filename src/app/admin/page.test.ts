@@ -119,7 +119,8 @@ test("Overview shared sections and metric cards are compact without sacrificing 
   assert.match(donut, /text-xs font-semibold leading-4 tabular-nums/);
   assert.doesNotMatch(donut, /truncate|overflow-hidden|whitespace-nowrap/);
   assert.doesNotMatch(dashboard, /function MiniMetric\(/);
-  assert.match(snapshot, /px-3 py-2 transition/);
+  assert.match(snapshot, /px-3 py-2\b/);
+  assert.doesNotMatch(snapshot, /hover:(?:bg|border)-/);
   assert.match(snapshot, /text-\[22px\] font-semibold leading-\[26px\]/);
   assert.match(display, /className="min-w-0 space-y-3"/);
   assert.match(display, /grid min-w-0 items-stretch gap-3 lg:grid-cols-3/);
