@@ -3,8 +3,8 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T18:44:02.340118+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T18:44:02.340118+00:00",
+  "checkpointAtUtc": "2026-12-03T18:49:35.246900+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T18:49:35.246900+00:00",
   "progressQualification": "PR7107 native high-cardinality staged proof FAILED: presentation completed46.5sec/max103.8ms; options60sec timeout/max207.8ms. Customer rollout withheld. Private gate restoredfalse withlive same-source deploy; no unchanged repeat or Android supplier search. Focused next correction assesses repeated locale text conversions before facet sorting.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
@@ -526,5 +526,21 @@
       "restoreDeploy": "dep-dc8rdqijnfac73e3jj50",
       "probeOutcome": "FAILED_TIMEOUT_AND_SLICE_LIMIT"
     }
+  },
+  "g2TextCorrection": {
+    "status": "IMPLEMENTATION_START",
+    "baseline": "827bb3d66870a8fe82555ca8b8cdb00b0025292c",
+    "branch": "fix/android-hotel-textwork-g2-20261203",
+    "failure": "Prior native staged proof60sec timeout and >50ms slices; customer rollout withheld, private gate restoredclosed.",
+    "correction": "Opt-in cooperative-only ASCII lowering validated against native same-locale alphabet probes after first successful actual call; explicit captured locale may accelerateASCII I onlyif fullprobe matches; implicit default keepsuppercaseI native. NonASCII remainsnative. Sync/iOS defaultfalse; boundedcache/errorcontracts preserved.",
+    "basis": "Exact-factory stepping localizes options at21413units toarea accumulation with~7475locale-lowercalls, before finalsorting. SupportedUnicode/ICU ASCII casing rules and read-only parity support hypothesis; native cost rootcause notyetproven.",
+    "requirements": [
+      "Same native60sec guard and near8ms/<50ms work target",
+      "Exact output/Unicode/TurkicI/Lithuaniancombining/error/cachecap parity",
+      "Independent review and protected delivery",
+      "Changed native high-cardinality proof before customertrial",
+      "No unchanged supplier/probe repeat, timeoutincrease or supportingtools project"
+    ],
+    "liveControls": "probeclosed; oldoptionsfalse; customerpresentationfalse; H1false; flightidentityreverted"
   }
 }
