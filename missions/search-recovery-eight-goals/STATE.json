@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T16:30:44.640521+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T16:30:44.640521+00:00",
-  "progressQualification": "All applicable finalheadCI passed and merge/treeverified. Last actualAndroid responsiveness remainsFAILED; latest iPhoneoldcandidateadoption verified, notnewcandidateacceptance.",
+  "checkpointAtUtc": "2026-12-03T16:44:20.307338+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T16:44:20.307338+00:00",
+  "progressQualification": "Canonicalcompatible delivery complete and newiPhoneupdateadoption verified. Androidforegroundfirstcheck timedout, subsequentconfig388ms recovery supports one normalforegroundretry. No newAndroidsearchyet.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "MERGED_DELIVERY_PENDING_APPLICATION_UNVERIFIED",
+      "state": "DELIVERED_IOS_ADOPTED_ANDROID_ACCEPTANCE_PENDING",
       "verifiedComplete": false
     },
     {
@@ -68,7 +68,7 @@
     "historicalServingSource": "c6bfeddb69a428b000dc8393cf298d8509d8cb80",
     "latestDev": "0169e05265d0e7e55e5c8922fcecafbe766f0680"
   },
-  "currentTask": "Canonical compatible Preview delivery of protected merged PR7106; actual Android acceptance pending.",
+  "currentTask": "Verify Android adoption of deliveredPR7106; owner-run iPhonehotel regression pending.",
   "question": "Do single-lowering facets and direct facility-key scans remove measured redundant work while preserving complete results and responsive Android behavior?",
   "acceptance": {
     "platform": "Android Preview staging; emulator measured separately from physical devices. Regression iOS/web where affected.",
@@ -111,7 +111,7 @@
       "result": "Facilityfilter12.768s; initial/fulloptions4.760/12.034s. FunctionalPool/Clear/details/Backpass but responsivenessFAIL."
     }
   ],
-  "nextAction": "FollowcanonicalcompatiblePreviewdelivery, verifyactualAndroidactiveupdate/source, thensamecriteria genuineAndroidoptions/Pool/details/Back/Clear measurements. iOSlatestcandidateacceptanceafterdelivery.",
+  "nextAction": "Verifydownload/newactiveAndroidupdate andsourcebeforegenuineNYhotelacceptance. Correlateowner-run iPhone regression separately.",
   "delivery": {
     "newCommit": "dc560bd3f3cb24e49c323167f770c7feeba27d1c",
     "pr": "https://github.com/Zentric-Analytics/Kurioticket.com/pull/7103",
@@ -149,7 +149,7 @@
   ],
   "synchronization": {
     "status": "PREPARING_CHECKPOINT",
-    "lastReadBackCommit": "049e76a2ac2a7dc98d8dc9767b5efd44d05a5700",
+    "lastReadBackCommit": "34b96ddfefac02cd87d5250aae52d4ef9212ae95",
     "branch": "mission/kurioticket-production-readiness",
     "path": "missions/search-recovery-eight-goals"
   },
@@ -225,12 +225,34 @@
       "locallyTested": true,
       "reviewed": true,
       "merged": true,
-      "delivered": false,
+      "delivered": true,
       "applicationVerified": false
     },
     "mergeCommit": "492eeba817872de774725181143704d8e08cfdcd",
     "allApplicableChecks": "PASS",
-    "unresolvedReviewThreads": 0
+    "unresolvedReviewThreads": 0,
+    "updates": [
+      {
+        "id": "01a23cc6-f2d1-741c-91b8-f665c4a4c0e3",
+        "group": "d03d2dce-84be-4806-8d15-7a24526eed46",
+        "platform": "android",
+        "runtimeVersion": "7cf9b5771cae58bd5eda70aedd0856616c7b6910",
+        "createdAt": "2026-12-03T16:40:00.977Z",
+        "gitCommitHash": "492eeba817872de774725181143704d8e08cfdcd"
+      },
+      {
+        "id": "01a23cc4-fd94-7ffa-b453-c30c6715b6b0",
+        "group": "7a331ada-86a5-4e0c-ba23-c53455008269",
+        "platform": "ios",
+        "runtimeVersion": "27981e57481f1ff4f79037bb8b38ad5f1ccd7739",
+        "createdAt": "2026-12-03T16:37:52.660Z",
+        "gitCommitHash": "492eeba817872de774725181143704d8e08cfdcd"
+      }
+    ],
+    "stagingDeploy": "dep-dc8piaavcj2c73fcjadg",
+    "stagingLiveAtUtc": "2026-12-03T16:35:32.233013Z",
+    "canonicalReleaseCompleteAtUtc": "2026-12-03T16:40:19.732004984Z",
+    "nativeBuildInitiated": false
   },
   "facilityAcceptance": {
     "submittedAtUtc": "2026-12-03T13:21:12.925Z",
@@ -305,12 +327,18 @@
     "applicationResult": "FUNCTIONAL_PASS_RESPONSIVENESS_FAIL"
   },
   "iosAdoption": {
-    "verifiedAtUtc": "2026-12-03T16:29:20.985035882Z",
+    "verifiedAtUtc": "2026-12-03T16:40:07.011781283Z",
     "ownerReport": "Previewreopened",
-    "updateId": "01a23c08-2ceb-776c-90a3-e95eb1daeb12",
+    "updateId": "01a23cc4-fd94-7ffa-b453-c30c6715b6b0",
     "runtime": "27981e57481f1ff4f79037bb8b38ad5f1ccd7739",
-    "sourceCommit": "f9ebfc6a8a349c1142ea63cc86374306b2a1a2c9",
-    "qualification": "Owner-correlatedclientreportedstagingprovenance; prior7105candidate, no7106adoptionorsearchacceptance."
+    "sourceCommit": "492eeba817872de774725181143704d8e08cfdcd",
+    "qualification": "Owner-correlatedclientreportedstagingprovenance. Newcandidatehotelregression requested; resultpending."
   },
-  "reportingNote": "Publiccheckpoint cadence exceeded during finalCIwait; no additionalAndroidsuppliersearchorconfigurationchange inthatwait. Currentcheckpointdistinguisheslastactualapplicationfailurefromnewmerge."
+  "reportingNote": "Publiccheckpoint cadence exceeded during finalCIwait; no additionalAndroidsuppliersearchorconfigurationchange inthatwait. Currentcheckpointdistinguisheslastactualapplicationfailurefromnewmerge.",
+  "androidAdoptionAttempt": {
+    "oldUpdate": "01a23c0a-1ef5-780c-a4a6-07822edf251b",
+    "firstForeground": "updatechecktimeout11290ms/configtimeout10571ms beforeconfirmeddownload; notsupplier403",
+    "newEvidence": "Nextactualappconfigread succeeded388ms; hosthealth200",
+    "nextStep": "One normalbackground/foregroundcheckafternewconnectivityevidence; noreset/reinstall/AVDrestart."
+  }
 }

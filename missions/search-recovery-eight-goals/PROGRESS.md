@@ -2,7 +2,7 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T16:30:44.640521+00:00
+Checkpoint: 2026-12-03T16:44:20.307338+00:00
 
 Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a verified at 2026-12-03T13:03:08.177313+00:00. **Last application result: FAILED responsiveness**, Dec3 12:44UTC. No new verified recovery.
 
@@ -21,11 +21,11 @@ Last verified progress: exact-head CI passed; PR7105 protected merge f9ebfc6a ve
 
 [PR7106](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7106), finalheadf85fc3680, baselinef9ebfc6a, reviewedtree561c63da. Fivefiles: one exact locale-sensitive lowering per fixedgroup mask aftercache saturation, plus direct selectedfacility-key scan instead of per-row displaylabel/Map construction. Preserve normalizedkey/alias/exclusion/generic/OR matching, earlierpredicateorder, boundedinvocationlocal reuse, FX and originalorderedrates. Supportedstring-arrayDTO; earlyexit intentionallyskipsirrelevantlateramenities. No scheduling/flags/provider/persistence/dependency/nativechanges.
 
-Full2711native/65focused/types/path/secrets/diffPASS; independent44focused/reviewclear.30actualsourcebaseline/candidatefacet+pricecases and84facilityselection/priceboundcomparisons preserve exactidentities/order/references. Redtest5000irrelevantlaterfacilitylowerings→0; syntheticmeals38496→10203. **Not Android recovery.** All applicable finalheadCIpassed; protectedmerge492eeba81 preserves reviewedtree561c63da. Canonicalworkerfingerprinting at16:29UTC; delivery/applicationacceptancepending. original1092checks superseded by addedactualmeasuredfacilitypath correction beforedelivery. Remaining sort/pricework stillunfinished; noG2DONEclaim.
+Full2711native/65focused/types/path/secrets/diffPASS; independent44focused/reviewclear.30actualsourcebaseline/candidatefacet+pricecases and84facilityselection/priceboundcomparisons preserve exactidentities/order/references. Redtest5000irrelevantlaterfacilitylowerings→0; syntheticmeals38496→10203. **Not Android recovery.** All applicable finalheadCIpassed; protectedmerge492eeba81 preserves reviewedtree561c63da. CanonicaldeliveryCOMPLETE16:40:19UTC; stagingdep-dc8piaavcj2c73fcjadg LIVE16:35:32 on492eeba81. AndroidOTA01a23cc6/runtime7cf9 andiOS01a23cc4/runtime27981 published; no nativebuild. original1092checks superseded by addedactualmeasuredfacilitypath correction beforedelivery. Remaining sort/pricework stillunfinished; noG2DONEclaim.
 
-Next: canonicalcompatible delivery andactualAndroid options/Pool/interactionacceptance. No goal switch, flagactivation or unchangedsupplierretry.
+Next: verifyactualAndroidnewupdateadoption then genuineoptions/Pool/interactionacceptance; correlateiPhone separately. No goal switch, flagactivation or unchangedsupplierretry.
 
-Ownerreopened iPhone: matching16:29UTC stagingprovenance verifies01a23c08/runtime27981/sourcef9eb (prior7105candidate); no7106adoption/searchpass claimed. Publiccheckpoint cadence exceeded duringfinalCIwait; no newAndroidsuppliersearchorconfigurationchange duringthatwait.
+OwnerreopenednewiPhone: matching16:40UTC stagingprovenance verifies01a23cc4/runtime27981/source492e. Owner-run samehotel/Pool/Clear/details/Backregression requested, resultpending. Androidfirstforegroundupdate/configtimedout beforedownloadconfirmation; nextappconfig388mssuccess supportsone normalforegroundretry. No newAndroidsuppliersearchyet. Publiccheckpoint cadence exceeded duringfinalCIwait; no newAndroidsuppliersearchorconfigurationchange duringthatwait.
 
 ## Latest actual acceptance — PR7105
 
