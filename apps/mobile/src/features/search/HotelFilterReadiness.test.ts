@@ -148,3 +148,25 @@ test("price-filtered inventory uses current evaluation without waiting for facet
   assert.equal(filtersModel.filterHotels(hotels, filters, { price: { valueForResult: filtersModel.createHotelPriceEvaluator({ USD: 1, EUR: 0.5 }) } }).length, 0);
   assert.deepEqual(hotels.map(hotel => hotel.id), Array.from({ length: 8 }, (_, index) => `rate-${index}`));
 });
+
+test("presentation continuation preserves a non-price draft but new search and FX invalidate old Apply", async () => mounted("facilities", async value => {
+  const generation = {};
+  await value.render({ options: options(), generation, preserveFacetDraft: true });
+  const pool = [...value.document.querySelectorAll("button")].find(node => node.textContent?.startsWith("Pool")); assert.ok(pool);
+  await value.press(pool);
+  await value.render({ options: options(), optionsUpdating: true });
+  assert.match(value.text(), /Updating filter counts/);
+  await value.press(value.button("Apply")); assert.deepEqual(Array.from(value.filters().facilities), ["pool"]);
+  const oldApply = value.handler(value.button("Apply"));
+  await value.render({ generation: {} }); await value.invoke(oldApply); assert.equal(value.changes(), 1);
+  const beforeFx = value.handler(value.button("Apply"));
+  await value.render({ rates: { USD: 1, EUR: .5 } }); await value.invoke(beforeFx); assert.equal(value.changes(), 1);
+}));
+
+test("pending presentation never labels old matches as a current zero-count result", async () => mounted("full", async value => {
+  await value.render({ options: options(), matchingCount: 0, matchingPending: true, optionsUpdating: true });
+  assert.equal(value.button("View results").disabled, false);
+  assert.doesNotMatch(value.text(), /View 0|No matching stays/);
+  await value.render({ matchingPending: false });
+  assert.equal(value.button("No matching stays").disabled, true);
+}));

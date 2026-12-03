@@ -362,7 +362,7 @@ function matchesHotelFilters(hotel: HotelResult, filters: HotelFilters, options:
 export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, options: HotelFilterEvaluation): boolean {
   return matchesHotelFilters(hotel, filters, options);
 }
-export function filterHotels(hotels: readonly HotelResult[], filters: HotelFilters, options: HotelFilterEvaluation) {
+export function* filterHotelSteps(hotels: readonly HotelResult[], filters: HotelFilters, options: HotelFilterEvaluation, cooperative = true): Generator<void, HotelResult[], void> {
   // Scratch strings/masks belong to this invocation, never a hotel or search.
   // Allocate only when an active facility predicate survives the earlier checks.
   let context: FacilityEvaluation | undefined;
@@ -377,6 +377,19 @@ export function filterHotels(hotels: readonly HotelResult[], filters: HotelFilte
     }
     return context;
   };
-  return hotels.filter(hotel => matchesHotelFilters(hotel, filters, options, facilityEvaluation));
+  const filtered: HotelResult[] = [];
+  for (let index = 0; index < hotels.length; index++) {
+    // Array.filter skips absent slots; preserve that compatibility contract.
+    if (index in hotels && matchesHotelFilters(hotels[index], filters, options, facilityEvaluation)) filtered.push(hotels[index]);
+    if (cooperative) yield;
+  }
+  return filtered;
+}
+/** Synchronous compatibility entry point uses the same predicates and per-call scratch caches. */
+export function filterHotels(hotels: readonly HotelResult[], filters: HotelFilters, options: HotelFilterEvaluation) {
+  const steps = filterHotelSteps(hotels, filters, options, false);
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
 }
 export const activeHotelFilterCount=(filters:HotelFilters,options?:HotelFilterOptions)=>(filters.propertyNameQuery.trim()?1:0)+((filters.minimumPrice!==null&&filters.minimumPrice>(options?.price?.minimum??0))||(filters.maximumPrice!==null&&filters.maximumPrice<(options?.price?.maximum??Infinity))?1:0)+filters.starRatings.length+groups.reduce((n,k)=>n+filters[k].length,0);

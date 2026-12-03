@@ -12,7 +12,7 @@ import type { HotelFilterOptions, HotelFilters, HotelStarRating } from "./hotelF
 import { defaultHotelSort, hotelSortOptions, type HotelSortMode } from "./hotelSort";
 
 export type HotelResultsQuickFilterKind = "sort" | "price" | "stars" | "facilities" | "roomTypes";
-type Props={generation?:object;onResetPending?:()=>void;kind:HotelResultsQuickFilterKind;sort:HotelSortMode;filters:HotelFilters;options:HotelFilterOptions|null;optionsError?:boolean;onRetryOptions?:()=>void;displayCurrency:string;rates:ExchangeRates;stayNights:number;onSortChange:(next:HotelSortMode)=>void;onChange:Dispatch<SetStateAction<HotelFilters>>;onClose:()=>void};
+type Props={generation?:object;onResetPending?:()=>void;kind:HotelResultsQuickFilterKind;sort:HotelSortMode;filters:HotelFilters;options:HotelFilterOptions|null;optionsError?:boolean;optionsUpdating?:boolean;preserveFacetDraft?:boolean;onRetryOptions?:()=>void;displayCurrency:string;rates:ExchangeRates;stayNights:number;onSortChange:(next:HotelSortMode)=>void;onChange:Dispatch<SetStateAction<HotelFilters>>;onClose:()=>void};
 
 const quickFilterTitle=(kind:HotelResultsQuickFilterKind)=>kind==="sort"?"Sort":kind==="price"?"Total price":kind==="stars"?"Hotel class":kind==="facilities"?"Facilities":"Room & bed";
 
@@ -22,7 +22,7 @@ export function HotelResultsQuickFilterSheet(props:Props){
  // retaining an obsolete inventory generation just to identify the sort sheet.
  const inputs=props.kind==="sort"
   ?{options:null,rates:null,filters:null,kind:props.kind,currency:null,generation:null}
-  :{options:props.options,rates:props.rates,filters:props.filters,kind:props.kind,currency:props.displayCurrency,generation:props.generation};
+  :{options:props.preserveFacetDraft&&props.kind!=="price"?null:props.options,rates:props.rates,filters:props.filters,kind:props.kind,currency:props.displayCurrency,generation:props.generation};
  const [owner,setOwner]=useState({...inputs,revision:0});
  if(owner.options!==inputs.options||owner.rates!==inputs.rates||owner.filters!==inputs.filters||owner.kind!==inputs.kind||owner.currency!==inputs.currency||owner.generation!==inputs.generation)
   setOwner({...inputs,revision:owner.revision+1});
@@ -38,7 +38,7 @@ export function HotelResultsQuickFilterSheet(props:Props){
  return <ReadyHotelQuickFilter key={owner.revision} {...props}/>;
 }
 
-function ReadyHotelQuickFilter({kind,sort,filters,options,displayCurrency,rates,onSortChange,onChange,onClose}:Props){
+function ReadyHotelQuickFilter({kind,sort,filters,options,optionsUpdating=false,optionsError=false,onRetryOptions,displayCurrency,rates,onSortChange,onChange,onClose}:Props){
  const {theme}=useAppTheme(),price=options?.price;
  const filterCanvas=theme.dark?theme.background:FLIGHT_FILTER_LIGHT_CANVAS;
  const filterOutline=theme.dark?theme.border:FLIGHT_FILTER_LIGHT_OUTLINE;
@@ -67,6 +67,8 @@ function ReadyHotelQuickFilter({kind,sort,filters,options,displayCurrency,rates,
  const footer=<View style={styles.footerActions}><Pressable accessibilityRole="button" onPress={reset} style={[styles.reset,{borderColor:filterOutline}]}><Text style={[styles.buttonText,{color:theme.textPrimary}]}>Reset</Text></Pressable><Pressable accessibilityRole="button" onPress={apply} style={styles.apply}><Text style={[styles.buttonText,{color:"white"}]}>Apply</Text></Pressable></View>;
  return <FlightResultsSheetShell visible title={title} closeLabel="Close filters" onClose={onClose} insetFlightQuickSheet flightFilterAppearance quickBackdropVariant="flight" footer={footer}>
      <ScrollView style={[styles.body,{backgroundColor:filterCanvas}]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={kind==="facilities"||kind==="roomTypes"}>
+       {optionsError?<View><Text style={{color:theme.textSecondary}}>Filter counts could not be refreshed.</Text>{onRetryOptions?<Pressable accessibilityRole="button" onPress={onRetryOptions}><Text style={{color:ui.blue}}>Retry filters</Text></Pressable>:null}</View>:null}
+       {optionsUpdating?<Text accessibilityLiveRegion="polite" style={{color:theme.textSecondary}}>Updating filter counts…</Text>:null}
       {kind==="sort"?<View accessibilityRole="radiogroup" style={styles.sortOptions}>{hotelSortOptions.map(option=>{const selected=sortMode===option.value;return <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{selected}} onPress={()=>selectSortMode(option.value)} style={styles.sortOption}><View style={styles.sortCopy}><Text style={[styles.sortLabel,{color:theme.textPrimary}]}>{option.label}</Text><Text style={[styles.sortDescription,{color:theme.textSecondary}]}>{option.description}</Text></View>{selected?<Check size={17} strokeWidth={1.3} color={theme.dark?"#8FB5FF":ui.blue}/>:null}</Pressable>})}</View>:null}
       {kind==="price"&&price?<View style={styles.priceCard}><View style={styles.inputs}><PriceInput label="Minimum" value={minimumText} filterOutline={filterOutline} onChange={setMinimumText} onEnd={()=>commitText("min",minimumText)}/><PriceInput label="Maximum" value={maximumText} filterOutline={filterOutline} onChange={setMaximumText} onEnd={()=>commitText("max",maximumText)}/></View><FlightRangeSlider available={{min:price.minimum,max:price.maximum}} selected={range} step={25} accessibilityLabel="Estimated stay total range" formatValue={value=>formatMarketCurrency(toDisplay(value),visibleCurrency)} onChange={syncText}/><View style={styles.endpoints}><Text style={[styles.endpoint,{color:theme.textSecondary}]}>{formatMarketCurrency(toDisplay(range.min),visibleCurrency)}</Text><Text style={[styles.endpoint,{color:theme.textSecondary}]}>{formatMarketCurrency(toDisplay(range.max),visibleCurrency)}</Text></View></View>:null}
       {kind==="stars"&&options?([5,4,3,2,1] as HotelStarRating[]).filter(star=>options.starCounts[star]>0).map(star=><Choice key={star} label={`${star}-star hotel`} count={options.starCounts[star]} selected={stars.includes(star)} onPress={()=>toggleStar(star)}/>):null}

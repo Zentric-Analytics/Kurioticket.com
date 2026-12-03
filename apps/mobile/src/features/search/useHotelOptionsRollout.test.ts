@@ -12,8 +12,8 @@ const rootRequire = createRequire(path.resolve("../../package.json"));
 const React = rootRequire("react") as typeof import("react");
 const { createRoot } = rootRequire("react-dom/client") as typeof import("react-dom/client");
 const { JSDOM } = rootRequire("jsdom") as typeof import("jsdom");
-const config = (enabled: boolean) => ({ ok: true, data: { data: { apiVersion: "v1", environment: "staging", maintenanceMode: false,
-  clientExecution: { version: 1, androidHotelOptionsCooperative: enabled } } } });
+const config = (enabled: boolean, presentation = false) => ({ ok: true, data: { data: { apiVersion: "v1", environment: "staging", maintenanceMode: false,
+  clientExecution: { version: 1, androidHotelOptionsCooperative: enabled, androidHotelPresentationCooperative: presentation } } } });
 
 async function fixture(context: { platform?: string; variant?: string; channel?: string; api?: string; hotelResults?: boolean } = {}) {
   const dom = new JSDOM("<main></main>");
@@ -102,3 +102,12 @@ test("iOS, production, wrong channel/API and non-hotel surfaces never start conf
     await mounted(context, async value => { assert.equal(value.calls(), 0); assert.equal(value.value().enabled, false); assert.equal(value.timers.size, 0); assert.equal(value.listeners.size, 0); });
   }
 });
+
+test("presentation policy has independent activation and fails closed on expired or late config", async () => mounted({}, async value => {
+  assert.equal(value.value().presentationEnabled, false);
+  await value.resolve(config(false, true)); assert.equal(value.value().presentationEnabled, true); assert.equal(value.value().enabled, false);
+  await value.tick(); await value.tick(8000); assert.equal(value.value().presentationEnabled, false);
+  await value.resolve(config(false, true)); assert.equal(value.value().presentationEnabled, false);
+  await value.tick(); await value.resolve(config(true, false)); assert.equal(value.value().enabled, true); assert.equal(value.value().presentationEnabled, false);
+  await value.render(false); assert.equal(value.value().presentationEnabled, false);
+}));

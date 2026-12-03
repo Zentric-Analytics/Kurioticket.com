@@ -12,7 +12,7 @@ import { HotelFilterOptionsStatus } from "./HotelFilterOptionsStatus";
 import { activeHotelFilterCount, emptyHotelFilters, type HotelFilterGroup, type HotelFilterOptions, type HotelFilters, type HotelStarRating } from "./hotelFilters";
 
 export type HotelFilterSectionName = "all" | "price" | "rating" | "facilities";
-type Props={visible:boolean;section:HotelFilterSectionName;filters:HotelFilters;options:HotelFilterOptions|null;optionsError?:boolean;onRetryOptions?:()=>void;displayCurrency:string;rates:ExchangeRates;stayNights:number;totalCount:number;matchingCount:number;onChange:(filters:HotelFilters)=>void;onClose:()=>void};
+type Props={visible:boolean;section:HotelFilterSectionName;filters:HotelFilters;options:HotelFilterOptions|null;optionsError?:boolean;optionsUpdating?:boolean;onRetryOptions?:()=>void;displayCurrency:string;rates:ExchangeRates;stayNights:number;totalCount:number;matchingCount:number;matchingPending?:boolean;onChange:(filters:HotelFilters)=>void;onClose:()=>void};
 type PostPriceSection={kind:"group";group:HotelFilterGroup;title:string;limit:number;minimum?:number}|{kind:"hotelClass";title:"Hotel class"};
 const postPriceSections:PostPriceSection[]=[
  {kind:"group",group:"travellerFeatures",title:"Good for your trip",limit:4},
@@ -25,7 +25,7 @@ const postPriceSections:PostPriceSection[]=[
  {kind:"group",group:"bedTypes",title:"Bed options",limit:5,minimum:2},
 ];
 
-export function HotelFilterSheet({visible,section,filters,options,optionsError=false,onRetryOptions,displayCurrency,rates,stayNights,totalCount,matchingCount,onChange,onClose}:Props){
+export function HotelFilterSheet({visible,section,filters,options,optionsError=false,optionsUpdating=false,matchingPending=false,onRetryOptions,displayCurrency,rates,stayNights,totalCount,matchingCount,onChange,onClose}:Props){
  const {theme}=useAppTheme(),inset=useSafeAreaInsets(),scroll=useRef<ScrollView>(null),price=options?.price;
  const filterCanvas=theme.dark?theme.background:FLIGHT_FILTER_LIGHT_CANVAS,filterOutline=theme.dark?theme.border:FLIGHT_FILTER_LIGHT_OUTLINE;
  const iconColor=theme.dark?theme.icon:"#1A1A1A";
@@ -47,8 +47,8 @@ export function HotelFilterSheet({visible,section,filters,options,optionsError=f
  const commitPrice=(edge:"min"|"max",draft:string)=>{if(!price)return;const parsed=Number(draft);if(!Number.isFinite(parsed))return;const usd=fromDisplay(parsed);if(usd===null)return;if(edge==="min"){const value=Math.min(Math.max(price.minimum,usd),selectedMax);update({...filters,minimumPrice:value<=price.minimum?null:value});}else{const value=Math.max(Math.min(price.maximum,usd),selectedMin);update({...filters,maximumPrice:value>=price.maximum?null:value});}};
  const formatPrice=(usd:number)=>formatMarketCurrency(toDisplay(usd),visibleCurrency);
  const anchor=(name:string)=>(event:{nativeEvent:{layout:{y:number}}})=>{if(visible&&section===name)scroll.current?.scrollTo({y:Math.max(0,event.nativeEvent.layout.y-12),animated:false});};
- const footerLabel=!options?(optionsError?"Filters unavailable":"Updating filters"):matchingCount===0?"No matching stays":activeCount===0?`View all ${totalCount} stays`:`View ${matchingCount} matching ${matchingCount===1?"stay":"stays"}`;
- const viewDisabled=!options||matchingCount===0;
+ const footerLabel=!options?(optionsError?"Filters unavailable":"Updating filters"):matchingPending?"View results":matchingCount===0?"No matching stays":activeCount===0?`View all ${totalCount} stays`:`View ${matchingCount} matching ${matchingCount===1?"stay":"stays"}`;
+ const viewDisabled=!options||(!matchingPending&&matchingCount===0);
  const viewAction=<Pressable accessibilityRole="button" accessibilityState={{disabled:viewDisabled}} disabled={viewDisabled} onPress={onClose} style={[styles.viewButton,activeCount>0&&styles.viewButtonFlexible,viewDisabled&&styles.viewButtonDisabled]}><Text style={styles.viewText}>{footerLabel}</Text></Pressable>;
  return <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} accessibilityViewIsModal>
   <KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":"height"} style={[styles.screen,{backgroundColor:filterCanvas,paddingTop:inset.top}]}>
@@ -58,6 +58,8 @@ export function HotelFilterSheet({visible,section,filters,options,optionsError=f
    </View>
    <ScrollView ref={scroll} style={[styles.scroll,{backgroundColor:filterCanvas}]} contentContainerStyle={styles.content} alwaysBounceVertical={false} bounces={false} overScrollMode="never" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}>
     <View style={styles.section}><Text style={[styles.propertyTitle,{color:theme.textPrimary}]}>Property name</Text><View style={[styles.searchWrap,{borderColor:filterOutline,backgroundColor:theme.surface}]}><TextInput accessibilityLabel="Search properties by name" placeholder="Search properties" placeholderTextColor={theme.textMuted} value={filters.propertyNameQuery} onChangeText={value=>update({...filters,propertyNameQuery:value})} returnKeyType="search" style={[styles.searchInput,{color:theme.textPrimary}]}/>{filters.propertyNameQuery?<Pressable accessibilityRole="button" accessibilityLabel="Clear property search" onPress={()=>update({...filters,propertyNameQuery:""})} style={styles.inputClear}><X size={16} strokeWidth={1.3} color={iconColor}/></Pressable>:null}</View></View>
+    {optionsUpdating?<Text accessibilityLiveRegion="polite" style={{color:theme.textSecondary}}>Updating filter counts…</Text>:null}
+    {options&&optionsError?<View><Text style={{color:theme.textSecondary}}>Filter counts could not be refreshed.</Text>{onRetryOptions?<Pressable accessibilityRole="button" onPress={onRetryOptions}><Text style={styles.resetText}>Retry filters</Text></Pressable>:null}</View>:null}
     {!options?<HotelFilterOptionsStatus error={optionsError} onRetry={onRetryOptions}/>:null}
     {price?<Section title="Budget / Price" onLayout={anchor("price")}>
       <Text style={[styles.help,{color:theme.textSecondary}]}>Estimated total for {stayNights} {stayNights===1?"night":"nights"}.</Text>

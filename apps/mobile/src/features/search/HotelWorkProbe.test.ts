@@ -9,6 +9,7 @@ import * as engine from "./hotelFilters";
 import * as runner from "./hotelFilterOptionsWorkRunner";
 import * as controller from "./hotelWorkProbeController";
 import * as fixture from "./hotelFilterWork.fixture";
+import * as presentationEngine from "./hotelPresentationWork";
 const rootRequire = createRequire(path.resolve("../../package.json"));
 const React = rootRequire("react") as typeof import("react");
 const { createRoot } = rootRequire("react-dom/client") as typeof import("react-dom/client");
@@ -31,6 +32,7 @@ async function mount(options: { android?: boolean; approved?: boolean; deferred?
   let revision = 0, calls = 0; let resolveGate: ((value: unknown) => void) | undefined;
   const appState = { currentState: "active", addEventListener(_name: string, listener: (state: string) => void) { appListeners.add(listener); return { remove() { appListeners.delete(listener); } }; } };
   const hook = load("src/features/search/useHotelFilterOptions.ts", { react: React, "./hotelFilters": engine, "./hotelFilterOptionsWorkRunner": runner });
+  const presentationHook = load("src/features/search/useHotelPresentation.ts", { react: React, "./hotelPresentationWork": presentationEngine, "./hotelFilterOptionsWorkRunner": runner });
   const host = (tag: string) => ({ children, onPress, disabled }: { children?: unknown; onPress?: () => void; disabled?: boolean }) => React.createElement(tag, { onClick: onPress, disabled }, children as never);
   const component = load("src/features/search/HotelWorkProbe.tsx", {
     react: React, "react/jsx-runtime": rootRequire("react/jsx-runtime"),
@@ -44,6 +46,7 @@ async function mount(options: { android?: boolean; approved?: boolean; deferred?
     "../../storage/sessionStorage": { readSession: async () => ({ token: "fixture-only", user: { id: "test-admin" } }), subscribeSession: (listener: () => void) => { sessionListeners.add(listener); return () => sessionListeners.delete(listener); } },
     "../../storage/sessionEvents": { getSessionRevision: () => revision },
     "./hotelFilterWork.fixture": fixture, "./useHotelFilterOptions": hook, "./hotelWorkProbeController": controller,
+    "./useHotelPresentation": presentationHook, "./hotelFilters": engine,
   }, { console: { info: (...values: unknown[]) => observations.push(values) },
     setTimeout(callback: () => void, delay: number) { const timer = setTimeout(callback, delay); watchdogs.add(timer); return timer; },
     clearTimeout(timer: ReturnType<typeof setTimeout>) { clearTimeout(timer); watchdogs.delete(timer); } });
@@ -82,7 +85,7 @@ test("fixed staged probe replaces the real hook inventory and completes only the
   const f = await mount();
   try {
     await f.click("Run staged 3,710 to 10,204 offers");
-    for (let i = 0; i < 7 && !f.dom.window.document.body.textContent?.includes("terminal: complete"); i++) await f.wait();
+    for (let i = 0; i < 30 && !f.dom.window.document.body.textContent?.includes("terminal: complete"); i++) await f.wait();
     assert.match(f.dom.window.document.body.textContent ?? "", /terminal: complete/);
     const events = f.observations.map(values => JSON.parse(String(values[1])) as { phase: string; inputCount: number; outcome: string });
     assert.ok(events.some(event => event.phase === "started" && event.inputCount === 3710));

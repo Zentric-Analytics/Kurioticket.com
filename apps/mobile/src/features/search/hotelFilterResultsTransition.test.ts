@@ -11,7 +11,7 @@ test("Hotel filter controls no longer block local draft changes behind timed fee
   for (const source of [full, quick]) {
     assert.doesNotMatch(source, /filterUpdating|markUpdating|NATIVE_FILTER_SELECTION_FEEDBACK_MS|Updating filters…|ActivityIndicator/);
   }
-  assert.match(full, /const viewDisabled=!options\|\|matchingCount===0/);
+  assert.match(full, /const viewDisabled=!options\|\|\(!matchingPending&&matchingCount===0\)/);
   assert.match(full, /disabled=\{viewDisabled\}/);
   assert.match(quick, /accessibilityRole="button" onPress=\{apply\}/);
 });
@@ -26,8 +26,8 @@ test("Hotel filter Apply keeps the existing results shell mounted without a time
   assert.doesNotMatch(screen, /hotelFilterApplying|hotelFilterFeedbackTimerRef|startHotelFilterFeedback|NATIVE_FILTER_RESULTS_TRANSITION_MS/);
   assert.match(screen, /if \(status === "loading" \|\| hotelCurrencyPending\) return <NativeBrandedSearchLoading product=\{product\} includeTopInset=\{false\} \/>/);
   assert.match(screen, /const \[hotelFilterPending, startHotelFilterTransition\] = useTransition\(\)/);
-  assert.match(screen, /accessibilityState=\{\{ busy: hotelFilterPending \}\}/);
-  assert.match(screen, /updating=\{hotelFilterPending\}/);
+  assert.match(screen, /accessibilityState=\{\{ busy: hotelFilterPending \|\| hotelPresentationStale \}\}/);
+  assert.match(screen, /updating=\{hotelFilterPending \|\| \(hotelAsyncPresentation && hotelPresentation.status === "pending"\)\}/);
   assert.match(screen, /accessibilityLabel="Updating hotel results"/);
 });
 

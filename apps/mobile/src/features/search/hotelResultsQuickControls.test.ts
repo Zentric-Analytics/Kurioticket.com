@@ -51,7 +51,7 @@ test("Hotel rail keeps Filter Price Stars Facilities Room & bed while Sort lives
   assert.match(summary, /accessibilityLabel=\{`Sort, \$\{sortLabel\}`\}/);
   assert.match(summary, /onPress=\{onSort\}/);
   assert.match(summary, /<ChevronDown/);
-  assert.match(screen, /sortLabel=\{hotelSortLabel\(hotelSort\)\}/);
+  assert.match(screen, /sortLabel=\{hotelSortLabel\(hotelAsyncPresentation \? hotelPresentation.snapshot\?\.owner.sort \?\? hotelSort : hotelSort\)\}/);
   assert.match(screen, /onSort=\{\(\) => openHotelQuickFilter\("sort"\)\}/);
 });
 

@@ -29,8 +29,8 @@ test("Hotel results use one continuous virtualized list with bounded result reve
   assert.match(x, /removeClippedSubviews=\{false\}/);
 
   const data = s.slice(s.indexOf("const hotelResultsListData"), s.indexOf("const hotelCurrencyPending"));
-  assert.match(data, /data\.push\(HOTEL_RESULTS_SUMMARY_ITEM, \.\.\.\(sorted as HotelResult\[\]\)\.slice\(0, hotelScrolling\.limit\)\)/);
-  assert.match(data, /\[product, sorted, status, hotelScrolling\.limit\]/);
+  assert.match(data, /data\.push\(HOTEL_RESULTS_SUMMARY_ITEM, \.\.\.\(sorted as HotelResult\[\]\)\.slice\(0, renderedHotelLimit\)\)/);
+  assert.match(data, /\[product, sorted, status, renderedHotelLimit\]/);
   assert.match(x, /onEndReached=\{hotelScrolling\.revealMore\}/);
   assert.doesNotMatch(s, /HotelResultsPagination|paginateHotelResults|HOTEL_RESULTS_PAGE_SIZE|clampedHotelPage|hotelPage|setHotelPage|changeHotelPage/);
 });
