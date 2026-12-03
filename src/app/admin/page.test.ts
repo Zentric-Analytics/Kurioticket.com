@@ -607,7 +607,7 @@ test("Search Activity stacks both compact metric lists beneath the graph and ret
   assert.equal((platformSummary.match(/<MetricLegend /g) ?? []).length, 3);
   assert.match(platformSummary, /<MetricLegend label="By Platform" total=\{searches\.combined\.total\} segments=\{chartSegments\} stacked/);
   assert.match(platformSummary, /<MetricLegend label="By Performance" total=\{performance\.total\} segments=\{performanceSegments\} stacked/);
-  assert.match(platformSummary, /data-testid="overview-search-footer"[^>]*>\s*<div className="[^"]*\bgap-x-6\b/);
+  assert.match(platformSummary, /data-testid="overview-search-footer"[^>]*grid-cols-2[^>]*>\s*<div className="col-span-2 grid min-w-0 grid-cols-2 items-start gap-y-1\.5"/);
   assert.match(platformSummary, /text-base font-semibold leading-none tabular-nums/);
   for (const [name, heading, details] of [
     ["search", "Search activity trend", "View Search Activity details"],
@@ -620,7 +620,7 @@ test("Search Activity stacks both compact metric lists beneath the graph and ret
     assert.ok(platformSummary.slice(footer, link).includes("<MetricLegend"));
   }
   assert.match(platformSummary, /flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1/);
-  assert.equal((platformSummary.match(/focus-ring ml-auto inline-flex shrink-0/g) ?? []).length, 2);
+  assert.equal((platformSummary.match(/focus-ring (?:col-start-2 )?ml-auto inline-flex shrink-0/g) ?? []).length, 2);
   assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
   assert.match(platformSummary, /comparison=\{\{ total: performance\.total, segments: performanceSegments, series: scopedTrends\?\.performance \?\? null \}\}/);
   assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
