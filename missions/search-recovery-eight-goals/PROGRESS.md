@@ -2,12 +2,12 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T19:24:50.412190+00:00
+Checkpoint: 2026-12-03T19:55:37.304185+00:00
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Android KAYAK flight/car rejection | NOT STARTED |
-| G2 | Android hotel responsiveness | Native proof FAILED; changed update adopted, proof pending |
+| G2 | Android hotel responsiveness | Native proof FAILED; explicit cursor correction in progress |
 | G3 | Android car visibility | NOT STARTED; depends on G1 |
 | G4 | Large searches and lifecycle deadlines | NOT STARTED |
 | G5 | Unnecessary hotel persistence delay | NOT STARTED |
@@ -23,22 +23,13 @@ The correction reduces locale conversion only in cooperative work, with native c
 
 Staging `dep-dc8rrr5g1s2s73cof1m0` is live on `8df84e2e3` (19:12:09 UTC); canonical release COMPLETE 19:16:52 UTC. Compatible Android `01a23d56`/runtime `7cf9` and iOS `01a23d54`/runtime `27981` are officially verified. Health/config returned 200 in 278/229 ms; both customer controls remain false and the private gate returns 404.
 
-Android emulator adoption of `01a23d56` is verified at 19:22:36 UTC (runtime `7cf9`, PID31540); startup update/health/config succeeded in 956/401/433 ms. Home/admin panel is ready. Only the private gate was requested true, triggering same-source deploy `dep-dc8s3hl9el5s7380icn0`; it is pending, and no test has run. Customer controls remain false.
+Android update `01a23d56`/runtime `7cf9` was adopted and correlated with source `8df84e2e3` at 19:22:36 UTC. One changed staged synthetic proof began 19:31:23 UTC. Target-runtime text differential passed, but the unchanged 60-second watchdog expired. Presentation completed with a 205.452 ms maximum slice; options remained incomplete with a 153.334 ms maximum slice. Both failed the below-50-ms requirement.
 
-Next: after the private gate is live and authentication is verified, run the changed staged 3,710-to-10,204 proof once. Only a passing proof permits a reversible customer presentation trial. Preserve the same 60-second watchdog, near-8-ms/below-50-ms work target, complete inventory/prices/variants and actual initial/continuation/filter/details/Back requirements. No unchanged supplier request or probe will be repeated.
+The private gate was restored false by `dep-dc8s9g61egvs73a0ug4g`, live 19:41:06 UTC. Config verified both customer controls false and private endpoint404. Customer presentation was never enabled and no new Android supplier search was submitted.
 
-## Latest native proof — FAILED
+Source replay places options at 189,128 units in the first area merge; full options require about770,486 generator resumptions. These are operation counts, not native timing attribution. Computation metrics are wall spans including possible GC/descheduling; scheduler waits include concurrent work. No exclusive root cause is established.
 
-[PR #7107](https://github.com/Zentric-Analytics/Kurioticket.com/pull/7107), source `827bb3d66`, reached verified Android update `01a23d24`/runtime `7cf9`. Installed 0.3.0/build 53 was unchanged. Native startup health/config succeeded in 520/363 ms. One staged synthetic run began 18:35:34 UTC and hit its 60-second watchdog. Initial owner cancellation worked; scrolling was observed, but neither overrides the failed timing/completion requirements.
-
-| Work | Outcome | Computation | Scheduler wait | Maximum slice |
-|---|---|---:|---:|---:|
-| Presentation | Complete after about 46.5 s | 14.218 s | 32.308 s | 103.781 ms |
-| Facets | Incomplete at timeout | 21.567 s | 36.404 s | 207.788 ms |
-
-Timing was valid. Exact-source stepping localized facets at 21,413 units to area accumulation with about 7,475 locale-lower calls, before facilities/final sorting. Native cost attribution among conversion, clocks, iterators, GC and scheduling is not yet established. PR7108 is a justified correction candidate, not a verified root cause or recovery.
-
-Customer presentation was **never enabled**, and no new Android supplier search was submitted. The private gate was restored false by same-source deploy `dep-dc8rdqijnfac73e3jj50`, live 18:42:10 UTC; unauthenticated endpoint returned 404 and both customer controls were false. New activation is contingent on source8df delivery/adoption and the recorded safeguards in STATE.json.
+Next correction: shared explicit resumable cursors on `fix/android-hotel-cursors-g2-20261203`, baseline `8df84e2e3`, to reduce nested resumptions and transient result allocation while preserving canonical predicates, comparison order, complete inventory/FX and cancellation. Existing 8-ms clock checks, 2,048-unit fallback, 60-second native watchdog and below-50-ms requirement remain. Parity tests, independent review, protected CI/delivery and actual native verification are required. No unchanged proof or supplier request will be repeated.
 
 ## Last genuine application evidence
 
@@ -50,6 +41,6 @@ Earlier cache corrections PR7103/7105/7106 removed redundant work but failed act
 
 ## Boundaries
 
-H1, old options control and customer presentation control remain false; private probe gate change is pending; it has not been used for this update. Flight identity remains reverted. Main/production, supplier permissions, privacy/security, native binaries and unrelated work are preserved. No old source-guard/catalog/history/security/recovery queue is active. The earlier missed checkpoint cadence remains recorded honestly.
+H1, old options control and customer presentation control remain false; private probe gate is restored false after the failed changed proof. Flight identity remains reverted. Main/production, supplier permissions, privacy/security, native binaries and unrelated work are preserved. No old source-guard/catalog/history/security/recovery queue is active. The earlier missed checkpoint cadence remains recorded honestly.
 
 [Structured state](STATE.json) contains exact references, test scope, rollback and unfinished acceptance. Raw/private evidence stays local. [Previous cancellation handover](../../MISSION-CLOSEOUT.md) remains unchanged.

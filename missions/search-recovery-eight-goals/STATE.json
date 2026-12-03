@@ -3,9 +3,9 @@
   "status": "ACTIVE",
   "activeGoal": "G2",
   "startedAtUtc": "2026-12-03T11:34:52.214147+00:00",
-  "checkpointAtUtc": "2026-12-03T19:24:50.412190+00:00",
-  "lastVerifiedProgressAtUtc": "2026-12-03T19:24:50.412190+00:00",
-  "progressQualification": "Android01a23d56 native/server adoption and admin panel verified on source8df; updatecurrent956ms/health401ms/config433ms. Only private probe gate requestedtrue, same-source deploypending. No changed native run/customer trial yet; original limits unchanged.",
+  "checkpointAtUtc": "2026-12-03T19:55:37.304185+00:00",
+  "lastVerifiedProgressAtUtc": "2026-12-03T19:55:37.304185+00:00",
+  "progressQualification": "PR7108 adopted Android01a23d56/source8df. Changed native proof failed unchanged 60-second/max-slice requirements. Private gate restored closed and customer controls remain false. Shared explicit cursor correction in progress; G2 unfinished.",
   "previousMission": "CANCELLED BY OWNER \u2014 INCOMPLETE \u2014 NO AUTOMATIC RESUMPTION; no old queue reactivated",
   "goals": [
     {
@@ -17,7 +17,7 @@
     {
       "id": "G2",
       "title": "Resolve Android hotel responsiveness",
-      "state": "FAILED_NATIVE_PROOF_FOCUSED_TEXT_COST_CORRECTION_ASSESSMENT",
+      "state": "FAILED_NATIVE_PROOF_EXPLICIT_CURSOR_CORRECTION_IN_PROGRESS",
       "verifiedComplete": false
     },
     {
@@ -594,5 +594,33 @@
     "startupHealthMs": 401,
     "startupConfigMs": 433,
     "downloadQualification": "Foreground budget elapsed; downloaded-after-deadline45280ms. One normal Preview task close/reopen, no emulator reset/reinstall/relaunch."
+  },
+  "g2CursorCorrection": {
+    "baseline": "8df84e2e30f5a9c3749fd5b81021163700b65c9a",
+    "branch": "fix/android-hotel-cursors-g2-20261203",
+    "privateGateRestoration": {
+      "deploy": "dep-dc8s9g61egvs73a0ug4g",
+      "liveAtUtc": "2026-12-03T19:41:06.770164Z",
+      "verified": "customer options/presentation false; private endpoint404"
+    },
+    "nativeProof": {
+      "update": "01a23d56-4640-713b-a13b-72fd505445aa",
+      "startedAtUtc": "2026-12-03T19:31:23.843Z",
+      "outcome": "FAILED_60_SECOND_WATCHDOG",
+      "presentation": {
+        "units": 148168,
+        "computationMs": 14156.891300290823,
+        "schedulerWaitMs": 31828.729200035334,
+        "maximumSliceMs": 205.4515999853611
+      },
+      "options": {
+        "units": 189128,
+        "computationMs": 17405.803900033236,
+        "schedulerWaitMs": 40145.139200001955,
+        "maximumSliceMs": 153.33370000123978
+      },
+      "qualification": "computation wall spans include GC/descheduling, not CPU measurement; scheduler wait includes concurrent jobs. Text differential passed; options incomplete in first area merge. No customer/supplier trial."
+    },
+    "next": "Replace nested generator hot execution with shared explicit cursors; preserve canonical predicates/comparators, inventory, FX, cancellation, 8ms checks/2048 fallback, 60sec proof and below50ms max slice acceptance. Review/parity/CI/protected staging/native adoption before changed proof."
   }
 }
