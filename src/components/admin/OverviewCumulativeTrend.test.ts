@@ -72,7 +72,7 @@ test("shared axis gutter follows the widest formatted tick across all three inde
   assert.equal(overviewTrendAxisWidth([[{ value: Number.NaN }], [{ value: -1 }], []]), 2);
 });
 
-test("a valid all-zero trend shows a clear empty state and keeps exact accessible zero counts", () => {
+test("a valid all-zero trend retains axes and a zero baseline and keeps exact accessible zero counts", () => {
   const zero = buildOverviewSearchTrends("staging", window, []);
   const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
     total: 0, segments: segments.map(item => ({ ...item, value: 0 })), trends: zero, series: zero.platforms,
@@ -81,14 +81,18 @@ test("a valid all-zero trend shows a clear empty state and keeps exact accessibl
   assert.match(html, /data-testid="overview-cumulative-trend"/);
   assert.match(html, /<figcaption[^>]*>Platform trend<\/figcaption>/);
   assert.match(html, /No recorded activity/);
-  assert.doesNotMatch(html, /<svg|data-trend-start=/);
+  assert.match(html, /<svg/);
+  assert.match(html, /data-trend-axes="true"/);
+  assert.match(html, /data-trend-zero-baseline="true"/);
+  assert.match(html, /data-trend-start="2026-11-30T08:00:00.000Z"/);
+  assert.match(html, /data-trend-end="2026-11-30T10:00:00.000Z"/);
   assert.match(html, /aria-label="Accumulated searches by platform: Website 0, iOS 0, Android 0, Bots 0; total 0"/);
   // A zero-only trend intentionally has no plotted hover regions. The
   // accessible summary and full table retain every category and count.
   for (const name of ["Website", "iOS", "Android", "Bots"]) assert.ok(html.includes('<th scope="col">' + name + '</th>'));
   assert.doesNotMatch(html, /data-testid="overview-trend-hover-area"|data-testid="overview-trend-tooltip"/);
   assert.match(html, /<td>0<\/td><td>0<\/td><td>0<\/td><td>0<\/td><\/tr><\/tbody><\/table>/);
-  assert.doesNotMatch(html, /data-trend-category=|data-trend-marker=|<path\b|Trend unavailable|NaN|Infinity/);
+  assert.doesNotMatch(html, /data-trend-category=|data-trend-marker=|Trend unavailable|NaN|Infinity/);
 });
 
 test("one shared graph reconciles both search partitions without doubling the total", () => {
