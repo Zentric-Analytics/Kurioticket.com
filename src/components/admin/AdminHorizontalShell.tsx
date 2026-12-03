@@ -204,7 +204,7 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
           <AdminHeaderMenus key={pathname} adminEmail={adminEmail} adminName={adminName} role={role} headerRef={headerRef} />
         </div>
       </div>
-      <div className="min-w-0 border-t border-white/10">
+      <div className="min-w-0">
         <div role="region" aria-label="Admin navigation links" tabIndex={0}
           className="mx-auto w-full max-w-[1920px] overflow-x-auto overscroll-x-contain px-2 pb-2 pt-2 sm:px-3 xl:px-5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#60A5FA]">
           <Navigation groups={groups} pathname={pathname} />
