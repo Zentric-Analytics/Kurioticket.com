@@ -184,11 +184,12 @@ export function AdminOverviewSecondary({ system, activity }: { system: SystemSta
 }
 
 
-export function AdminOverviewDashboard({ data, system, activity, incidents }: {
+export function AdminOverviewDashboard({ data, system, activity, incidents, charts }: {
   data: OverviewData;
   system: SystemStatus;
   activity: AuditActivity;
   incidents: AdminAlertSnapshot | null;
+  charts: React.ReactNode;
 }) {
   const stages = data.journeys.stages;
   // These are action-event counts, not distinct visitors or a conversion funnel.
@@ -214,11 +215,11 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
 
   return (
     <div className="min-w-0 space-y-3">
-      <section aria-label="Operations Snapshot" className="min-w-0 space-y-3">
-        <h2 className="text-[16px] font-semibold tracking-tight text-slate-950">Operations Snapshot</h2>
-
-        {/* Account and live activity totals sit beside Attention Required, not above it. */}
-        <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-2">
+      <div data-testid="overview-top-layout" className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
+        <div className="min-w-0">{charts}</div>
+        <section aria-label="Operations Snapshot" className="min-w-0">
+        {/* Account and live activity totals stack beneath Attention Required. */}
+        <div className="grid min-w-0 gap-2">
           <section aria-label="Attention Required" className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
             <h2 className="mb-2 text-[15px] font-semibold text-slate-950">Attention Required</h2>
             <div className="grid gap-1.5">
@@ -228,7 +229,7 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
               <AttentionLink href="/admin/account-deletions" label="Deletion reviews" value={attention.deletionReviews} icon={Trash2} tone="warn" />
             </div>
           </section>
-          <div aria-label="Account snapshot" className="grid min-w-0 grid-cols-1 grid-rows-2 items-stretch gap-2">
+          <div aria-label="Account snapshot" className="grid min-w-0 grid-cols-1 items-stretch gap-2">
             <SnapshotLink href="/admin/users" label="Total accounts" value={data.users.total} icon={Users} hint="Current account records" />
             <div aria-label="Live activity snapshot" className="grid min-w-0 grid-cols-2 items-stretch gap-2">
               <SnapshotLink href="/admin/users/online" label="Online Users" value={<OnlineUsersValue initial={data.onlinePresence} />} icon={Activity}
@@ -252,6 +253,8 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
             </div>
           </div>
         </div>
+        </section>
+      </div>
 
         {/* Visitor Activity remains date-sensitive; workloads are current status counts. */}
         <div className="grid min-w-0 items-stretch gap-3 lg:grid-cols-3">
@@ -278,7 +281,6 @@ export function AdminOverviewDashboard({ data, system, activity, incidents }: {
             </Section>
           </div>
         </div>
-      </section>
 
       <AdminOverviewSecondary system={system} activity={activity} />
     </div>
