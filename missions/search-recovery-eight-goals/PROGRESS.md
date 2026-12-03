@@ -2,12 +2,12 @@
 
 Mission `kurioticket-search-recovery-eight-goals` — **ACTIVE**, primary **G2**. Previous mission remains cancelled. No time cap.
 
-Checkpoint: 2026-12-03T19:19:52.636527+00:00
+Checkpoint: 2026-12-03T19:24:50.412190+00:00
 
 | Goal | Outcome | Actual state |
 |---|---|---|
 | G1 | Android KAYAK flight/car rejection | NOT STARTED |
-| G2 | Android hotel responsiveness | Native proof FAILED; follow-up delivered, adoption/proof pending |
+| G2 | Android hotel responsiveness | Native proof FAILED; changed update adopted, proof pending |
 | G3 | Android car visibility | NOT STARTED; depends on G1 |
 | G4 | Large searches and lifecycle deadlines | NOT STARTED |
 | G5 | Unnecessary hotel persistence delay | NOT STARTED |
@@ -23,7 +23,9 @@ The correction reduces locale conversion only in cooperative work, with native c
 
 Staging `dep-dc8rrr5g1s2s73cof1m0` is live on `8df84e2e3` (19:12:09 UTC); canonical release COMPLETE 19:16:52 UTC. Compatible Android `01a23d56`/runtime `7cf9` and iOS `01a23d54`/runtime `27981` are officially verified. Health/config returned 200 in 278/229 ms; both customer controls remain false and the private gate returns 404.
 
-Next: verify actual Android emulator adoption, then run the changed staged 3,710-to-10,204 proof once. Only a passing proof permits a reversible customer presentation trial. Preserve the same 60-second watchdog, near-8-ms/below-50-ms work target, complete inventory/prices/variants and actual initial/continuation/filter/details/Back requirements. No unchanged supplier request or probe will be repeated.
+Android emulator adoption of `01a23d56` is verified at 19:22:36 UTC (runtime `7cf9`, PID31540); startup update/health/config succeeded in 956/401/433 ms. Home/admin panel is ready. Only the private gate was requested true, triggering same-source deploy `dep-dc8s3hl9el5s7380icn0`; it is pending, and no test has run. Customer controls remain false.
+
+Next: after the private gate is live and authentication is verified, run the changed staged 3,710-to-10,204 proof once. Only a passing proof permits a reversible customer presentation trial. Preserve the same 60-second watchdog, near-8-ms/below-50-ms work target, complete inventory/prices/variants and actual initial/continuation/filter/details/Back requirements. No unchanged supplier request or probe will be repeated.
 
 ## Latest native proof — FAILED
 
@@ -48,6 +50,6 @@ Earlier cache corrections PR7103/7105/7106 removed redundant work but failed act
 
 ## Boundaries
 
-H1, old options control and customer presentation control remain false; private probe gate is closed. Flight identity remains reverted. Main/production, supplier permissions, privacy/security, native binaries and unrelated work are preserved. No old source-guard/catalog/history/security/recovery queue is active. The earlier missed checkpoint cadence remains recorded honestly.
+H1, old options control and customer presentation control remain false; private probe gate change is pending; it has not been used for this update. Flight identity remains reverted. Main/production, supplier permissions, privacy/security, native binaries and unrelated work are preserved. No old source-guard/catalog/history/security/recovery queue is active. The earlier missed checkpoint cadence remains recorded honestly.
 
 [Structured state](STATE.json) contains exact references, test scope, rollback and unfinished acceptance. Raw/private evidence stays local. [Previous cancellation handover](../../MISSION-CLOSEOUT.md) remains unchanged.
