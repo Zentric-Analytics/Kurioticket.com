@@ -61,7 +61,7 @@ async function AdminPage({ searchParams }: PageProps) {
         <AdminOverviewAutoRefresh />
         <div data-admin-overview-controls className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <span className="self-start rounded-md bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700">
-            {platform.environment === "staging" ? "Staging" : "Production"}
+            {process.env.NODE_ENV === "development" ? "Preview" : platform.environment === "staging" ? "Staging" : "Production"}
           </span>
           <div className="ml-auto min-w-0">
             <AdminOverviewRangeSelect
