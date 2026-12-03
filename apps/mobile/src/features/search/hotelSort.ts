@@ -1,3 +1,4 @@
+import { createHotelIncrementalMerge, validateHotelWorkBudget, type HotelIncrementalWork } from "./hotelIncrementalMerge";
 import type { HotelResult } from "../../api/travelApi";
 import { convertAmount, type ExchangeRates } from "../currency/displayCurrency";
 import { getHotelComparableReviewScore } from "../../../../../src/lib/hotels/hotelRatingSemantics";
@@ -53,41 +54,60 @@ function compareHotelSortEntries(first: HotelSortEntry, second: HotelSortEntry, 
         || first.index - second.index;
 }
 
-/** Stable bottom-up merge, with no full-array native sort or copy in one work unit. */
+/** Explicit cursor shares the synchronous comparator; no generator resumption in the hot path. */
+export function createHotelSortWork(hotels: readonly HotelResult[], mode: HotelSortMode = defaultHotelSort,
+  rates?: ExchangeRates): HotelIncrementalWork<HotelResult[]> {
+  let rows: readonly HotelResult[] | null = hotels, exchange: ExchangeRates | undefined = rates;
+  let entries: HotelSortEntry[] = [], result: HotelResult[] = [];
+  let merge: HotelIncrementalWork<HotelSortEntry[]> | null = null;
+  let ordered: HotelSortEntry[] | null = null;
+  let index = 0, usableValue = false, phase: "collect" | "merge" | "unwrap" = "collect", disposed = false;
+  const pending = Object.freeze({ done: false as const });
+  let completed: { done: true; value: HotelResult[] } | undefined;
+  return {
+    step(maximumUnits) {
+      validateHotelWorkBudget(maximumUnits);
+      if (disposed) throw new Error("Hotel sort work has been disposed.");
+      if (completed) return completed;
+      for (let unit = 0; unit < maximumUnits; unit++) {
+        if (phase === "collect") {
+          if (index < rows!.length) {
+            const hotel = rows![index]; entries.push({ hotel, index }); index++;
+            if (mode === "bestValue" && hasUsableValueScore(hotel)) usableValue = true;
+            continue;
+          }
+          rows = null; index = 0;
+          if (mode === "bestValue" && !usableValue) { ordered = entries; phase = "unwrap"; }
+          else {
+            merge = createHotelIncrementalMerge(entries, (a, b) => compareHotelSortEntries(a, b, mode, exchange));
+            phase = "merge";
+          }
+        }
+        if (phase === "merge") {
+          const next = merge!.step(1);
+          if (!next.done) continue;
+          ordered = next.value; merge!.dispose(); merge = null; entries = []; phase = "unwrap";
+          continue;
+        }
+        if (index < ordered!.length) { result.push(ordered![index++].hotel); continue; }
+        ordered = null; entries = []; exchange = undefined;
+        completed = { done: true, value: result }; return completed;
+      }
+      return pending;
+    },
+    dispose() {
+      disposed = true; rows = null; exchange = undefined; entries = []; ordered = null; result = []; completed = undefined;
+      const owned = merge; merge = null; owned?.dispose();
+    },
+  };
+}
+
+/** Compatibility export; production cooperative presentation uses the cursor directly. */
 export function* sortHotelSteps(hotels: readonly HotelResult[], mode: HotelSortMode = defaultHotelSort,
   rates?: ExchangeRates): Generator<void, HotelResult[], void> {
-  let source: HotelSortEntry[] = [];
-  let usableValue = false;
-  for (let index = 0; index < hotels.length; index++) {
-    const hotel = hotels[index];
-    source.push({ hotel, index });
-    if (mode === "bestValue" && hasUsableValueScore(hotel)) usableValue = true;
-    yield;
-  }
-  if (mode !== "bestValue" || usableValue) {
-    let target: HotelSortEntry[] = [];
-    for (let width = 1; width < source.length; width *= 2) {
-      for (let start = 0; start < source.length; start += width * 2) {
-        const middle = Math.min(start + width, source.length), end = Math.min(start + width * 2, source.length);
-        let left = start, right = middle, out = start;
-        while (left < middle || right < end) {
-          let takeLeft = right >= end;
-          if (left < middle && right < end) {
-            const comparison = compareHotelSortEntries(source[left], source[right], mode, rates);
-            // Array.sort treats NaN comparator results as equality.
-            takeLeft = Number.isNaN(comparison) || comparison <= 0;
-            yield;
-          }
-          target[out++] = takeLeft ? source[left++] : source[right++];
-          yield;
-        }
-      }
-      const previous = source; source = target; target = previous;
-    }
-  }
-  const result: HotelResult[] = [];
-  for (const entry of source) { result.push(entry.hotel); yield; }
-  return result;
+  const work = createHotelSortWork(hotels, mode, rates);
+  try { let next = work.step(1); while (!next.done) { yield; next = work.step(1); } return next.value; }
+  finally { work.dispose(); }
 }
 
 function sortablePrice(hotel: HotelResult, rates?: ExchangeRates) {

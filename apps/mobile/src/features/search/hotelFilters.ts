@@ -2,6 +2,7 @@ import type { HotelResult } from "../../api/travelApi";
 import { convertAmount, type ExchangeRates } from "../currency/displayCurrency";
 import { createHotelFilterTextLookup, type HotelFilterTextLookup } from "./hotelFilterTextLookup";
 import { createHotelOptionWorkCache, type HotelOptionWorkCache } from "./hotelOptionWorkCache";
+import { createHotelIncrementalMerge, validateHotelWorkBudget, type HotelIncrementalWork } from "./hotelIncrementalMerge";
 
 export type HotelStarRating = 1 | 2 | 3 | 4 | 5;
 export type HotelFilterGroup = "areas" | "propertyTypes" | "roomTypes" | "bedTypes" | "meals" | "cancellationPolicies" | "facilities" | "travellerFeatures" | "accessibility";
@@ -122,46 +123,29 @@ const incrementOption = (found: OptionMap, value: string, label: string) => {
   else found.set(value, { value, label, count: 1 });
 };
 
-/** Stable bottom-up merge sort. Materialization and each comparison/copy can yield. */
-function* sortedOptions(found: Iterable<HotelFilterOption>, compare: typeof optionSort, cooperative: boolean,
-  include: (option: HotelFilterOption) => boolean = () => true): Generator<void, HotelFilterOption[], void> {
-  if (!cooperative) return [...found].filter(include).sort(compare);
-  let source: HotelFilterOption[] = [];
-  for (const option of found) { if (include(option)) source.push(option); yield; }
-  let target: HotelFilterOption[] = [];
-  for (let width = 1; width < source.length; width *= 2) {
-    for (let start = 0; start < source.length; start += width * 2) {
-      const middle = Math.min(start + width, source.length), end = Math.min(start + width * 2, source.length);
-      let left = start, right = middle, out = start;
-      while (left < middle || right < end) {
-        // <= preserves original insertion order for equal comparator results.
-        target[out++] = right >= end || (left < middle && compare(source[left], source[right]) <= 0)
-          ? source[left++] : source[right++];
-        yield;
-      }
-    }
-    const swap = source; source = target; target = swap;
-  }
-  return source;
-}
+export type HotelFilterOptionsWork = HotelIncrementalWork<HotelFilterOptions>;
+const pendingHotelOptions = Object.freeze({ done: false as const });
+type OptionsPhase = "stars" | "areas" | "area-segment" | "facilities" | "facility-values" | "price"
+  | "properties" | "terms" | "provider-rooms" | "provider-values" | "legacy" | "legacy-header"
+  | "legacy-amenities" | "legacy-count" | "structured" | "structured-values" | "sort" | "complete";
+type SortedFacet = "areas" | "propertyTypes" | "roomTypes" | "bedTypes" | "meals" | "cancellationPolicies"
+  | "facilities" | "travellerFeatures" | "accessibility";
 
-/** One engine for synchronous compatibility and cooperative consumers. No partial options escape. */
-function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: string, rates: ExchangeRates,
-  locale?: string, cooperative = true): Generator<void, HotelFilterOptions, void> {
-  const work = createHotelOptionWorkCache();
-  const baseText = createHotelFilterTextLookup(locale, cooperative);
-  const text: HotelFilterTextLookup = { lower: baseText.lower, normalize: value => work.string("normalized", value, () => baseText.normalize(value)), includesTerms: baseText.includesTerms };
-  // Each facet consumes the same bounded scratch maps. High-cardinality areas
-  // must not prevent later facets from reusing their repeated text/masks.
-  // Clearing changes memoization only; no accumulated options are discarded.
+/** Explicit cursor shared by sync and cooperative callers. Each cooperative unit
+ * visits one row, amenity, segment, unique per-rate value, or merge comparison/copy.
+ * A string/Intl operation itself is indivisible; this is not a wall-clock guarantee. */
+function createHotelOptionsCursor(input: readonly HotelResult[], inputDestination: string, rates: ExchangeRates,
+  locale: string | undefined, cooperative: boolean): HotelFilterOptionsWork {
+  let hotels: readonly HotelResult[] | null = input, destination = inputDestination;
+  const count = input.length;
+  const work = createHotelOptionWorkCache(), baseText = createHotelFilterTextLookup(locale, cooperative);
+  const text: HotelFilterTextLookup = { lower: baseText.lower,
+    normalize: value => work.string("normalized", value, () => baseText.normalize(value)), includesTerms: baseText.includesTerms };
   const nextFacet = () => { work.clear(); baseText.clear(); };
-  // One locale owner per calculation, including cooperative timer turns. Avoid
-  // entering String.localeCompare for every tie in high-cardinality facets.
-  // Keep the existing comparison if a supported client has no usable Collator.
   let compareLabels: ((a: string, b: string) => number) | undefined;
   const compare: typeof optionSort = (a, b) => {
-    const countOrder = b.count - a.count;
-    if (countOrder) return countOrder;
+    const order = b.count - a.count;
+    if (order) return order;
     if (!compareLabels) {
       try { compareLabels = new Intl.Collator(locale || undefined).compare; }
       catch { compareLabels = locale ? (left, right) => left.localeCompare(right, locale) : (left, right) => left.localeCompare(right); }
@@ -173,162 +157,246 @@ function* hotelFilterOptionsSteps(hotels: readonly HotelResult[], destination: s
     if (ai >= 0 || bi >= 0) { if (ai < 0) return 1; if (bi < 0) return -1; return ai - bi; }
     return compare(a, b);
   };
-  const starCounts: HotelFilterOptions["starCounts"] = { 0: hotels.length, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  for (const hotel of hotels) {
-    if (Number.isInteger(hotel.classificationStars) && hotel.classificationStars! >= 1 && hotel.classificationStars! <= 5)
-      starCounts[hotel.classificationStars as HotelStarRating]++;
-    if (cooperative) yield;
+  let valueForResult: ReturnType<typeof createHotelPriceEvaluator> | null = createHotelPriceEvaluator(rates);
+  let starCounts: HotelFilterOptions["starCounts"] = { 0: count, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let areasMap: OptionMap = new Map(), facilityMap: OptionMap = new Map(), properties: OptionMap = new Map();
+  let providerOptions: OptionMap = new Map(), structuredOptions: OptionMap = new Map();
+  let perRate = new Map<string, string>();
+  let values: Iterator<[string, string]> | null = null, providerValues: Iterator<HotelFilterOption> | null = null;
+  let current: HotelResult | null = null, row = 0, item = 0;
+  let phase: OptionsPhase = "stars", sortFacet: SortedFacet = "areas";
+  let merge: HotelIncrementalWork<HotelFilterOption[]> | null = null;
+  let areas: HotelFilterOption[] = [], propertyTypes: HotelFilterOption[] = [], roomTypes: HotelFilterOption[] = [];
+  let bedTypes: HotelFilterOption[] = [], meals: HotelFilterOption[] = [], cancellationPolicies: HotelFilterOption[] = [];
+  let facilities: HotelFilterOption[] = [], travellerFeatures: HotelFilterOption[] = [], accessibility: HotelFilterOption[] = [];
+  let counts: HotelFilterOption[] = [], roomGroup: "roomTypes" | "bedTypes" = "roomTypes";
+  let legacyGroup: "meals" | "cancellationPolicies" = "meals";
+  let structuredGroup: "travellerFeatures" | "accessibility" = "travellerFeatures";
+  let primaryCity = "", areaClean = "", areaValue = "", segmentStart = 0, includesCity = false;
+  let joined = "", first = true;
+  let priceMaximum: number | null = null, price: HotelPriceContext | null = null;
+  let completed: { done: true; value: HotelFilterOptions } | undefined, disposed = false;
+
+  function startTerms(group: typeof roomGroup) {
+    nextFacet(); roomGroup = group; row = 0;
+    counts = termGroups[group].map(([value, label]) => ({ value, label, count: 0 }));
+    phase = "terms";
   }
-  const primaryCity = text.normalize(destination.split(",")[0] || ""), areasMap: OptionMap = new Map();
-  for (const hotel of hotels) {
-    if (hotel.neighbourhood) {
-      const clean = cleanOptionLabel(hotel.neighbourhood, work), value = text.normalize(clean);
-      if (value) {
-        const prior = areasMap.get(value);
-        if (prior) prior.count++;
+  function startLegacy(group: typeof legacyGroup) {
+    nextFacet(); legacyGroup = group; row = 0;
+    counts = termGroups[group].map(([value, label]) => ({ value, label, count: 0 }));
+    phase = "legacy";
+  }
+  function startStructured(group: typeof structuredGroup) {
+    nextFacet(); structuredGroup = group; row = 0; item = 0;
+    structuredOptions = new Map(); perRate = new Map(); phase = "structured";
+  }
+  function acceptSorted(facet: SortedFacet, sorted: HotelFilterOption[]) {
+    switch (facet) {
+      case "areas": areas = sorted; nextFacet(); row = 0; phase = "properties"; break;
+      case "propertyTypes": propertyTypes = sorted; startTerms("roomTypes"); break;
+      case "roomTypes": roomTypes = sorted; startTerms("bedTypes"); break;
+      case "bedTypes": bedTypes = sorted; startLegacy("meals"); break;
+      case "meals": meals = sorted; startLegacy("cancellationPolicies"); break;
+      case "cancellationPolicies": cancellationPolicies = sorted; startSort("facilities", facilityMap.values(), compareFacility); break;
+      case "facilities": facilities = sorted; startStructured("travellerFeatures"); break;
+      case "travellerFeatures": travellerFeatures = sorted; startStructured("accessibility"); break;
+      case "accessibility": accessibility = sorted; phase = "complete"; break;
+    }
+  }
+  function startSort(facet: SortedFacet, source: Iterable<HotelFilterOption>, comparator = compare,
+    accept: (option: HotelFilterOption) => boolean = () => true) {
+    sortFacet = facet;
+    if (cooperative) { merge = createHotelIncrementalMerge(source, comparator, accept); phase = "sort"; }
+    else acceptSorted(facet, [...source].filter(accept).sort(comparator));
+  }
+  function countMask(group: keyof typeof termGroups, value: string) {
+    const mask = matchingOptionMask(group, value, text, work);
+    counts.forEach((option, index) => { if (mask & (1 << index)) option.count++; });
+  }
+  function release() {
+    hotels = null; current = null; destination = ""; values = null; providerValues = null;
+    merge?.dispose(); merge = null; compareLabels = undefined; valueForResult = null;
+    areasMap = new Map(); facilityMap = new Map(); properties = new Map(); providerOptions = new Map(); structuredOptions = new Map(); perRate = new Map();
+    nextFacet(); areaClean = ""; areaValue = ""; primaryCity = ""; joined = "";
+    // Drop references, never clear arrays/options already published to consumers.
+    areas = []; propertyTypes = []; roomTypes = []; bedTypes = []; meals = []; cancellationPolicies = [];
+    facilities = []; travellerFeatures = []; accessibility = []; counts = []; price = null;
+  }
+  function advance() {
+    switch (phase) {
+      case "stars": {
+        if (row < count) {
+          const hotel = hotels![row++];
+          if (Number.isInteger(hotel.classificationStars) && hotel.classificationStars! >= 1 && hotel.classificationStars! <= 5)
+            starCounts[hotel.classificationStars as HotelStarRating]++;
+        } else {
+          const comma = destination.indexOf(",");
+          primaryCity = text.normalize(comma < 0 ? destination : destination.slice(0, comma));
+          row = 0; phase = "areas";
+        }
+        break;
+      }
+      case "areas": {
+        if (row === count) { nextFacet(); row = 0; item = 0; phase = "facilities"; break; }
+        const hotel = hotels![row];
+        if (hotel.neighbourhood) {
+          areaClean = cleanOptionLabel(hotel.neighbourhood, work); areaValue = text.normalize(areaClean);
+          if (areaValue) {
+            const prior = areasMap.get(areaValue);
+            if (prior) prior.count++;
+            else { segmentStart = 0; includesCity = false; phase = "area-segment"; break; }
+          }
+        }
+        row++; break;
+      }
+      case "area-segment": {
+        const comma = areaClean.indexOf(",", segmentStart);
+        if (text.normalize(comma < 0 ? areaClean.slice(segmentStart) : areaClean.slice(segmentStart, comma)) === primaryCity) includesCity = true;
+        if (comma < 0) {
+          areasMap.set(areaValue, { value: areaValue, label: primaryCity && includesCity ? areaClean : `${areaClean}, ${cleanOptionLabel(destination, work)}`, count: 1 });
+          row++; phase = "areas";
+        } else segmentStart = comma + 1;
+        break;
+      }
+      case "facilities": {
+        if (row === count) { row = 0; phase = "price"; break; }
+        current = hotels![row];
+        if (item < current.amenities.length) {
+          const label = cleanFacilityLabel(current.amenities[item++], work), normalized = text.normalize(label);
+          if (normalized && !excludedOptionFacility(normalized, work)) {
+            const alias = facilityAliasValues[normalized];
+            perRate.set(alias ?? `generic-${normalized}`, alias ? facilityLabels[alias] : label);
+          }
+        } else { values = perRate.entries(); phase = "facility-values"; }
+        break;
+      }
+      case "facility-values": {
+        const entry = values!.next();
+        if (!entry.done) incrementOption(facilityMap, entry.value[0], entry.value[1]);
+        else { values = null; perRate = new Map(); row++; item = 0; current = null; phase = "facilities"; }
+        break;
+      }
+      case "price": {
+        if (row < count) {
+          const value = valueForResult!(hotels![row++]);
+          if (value !== null && Number.isFinite(value)) priceMaximum = priceMaximum === null ? value : Math.max(priceMaximum, value);
+        } else {
+          price = priceMaximum === null ? null : { currency: "USD", minimum: 0, maximum: Math.max(300, Math.ceil(priceMaximum / 100) * 100), valueForResult: valueForResult! };
+          startSort("areas", areasMap.values());
+        }
+        break;
+      }
+      case "properties": {
+        if (row === count) { startSort("propertyTypes", properties.values()); break; }
+        const hotel = hotels![row++], raw = structuredText(hotel, "propertyTypes");
+        if (raw?.trim()) { const label = cleanOptionLabel(raw, work); incrementOption(properties, text.normalize(label), label); }
         else {
-          let includesCity = false;
-          for (const segment of clean.split(",")) { if (text.normalize(segment) === primaryCity) includesCity = true; if (cooperative) yield; }
-          areasMap.set(value, { value, label: primaryCity && includesCity ? clean : `${clean}, ${cleanOptionLabel(destination, work)}`, count: 1 });
+          const mask = matchingOptionMask("propertyTypes", legacyText(hotel, "propertyTypes"), text, work);
+          termGroups.propertyTypes.forEach(([value, label], index) => { if (mask & (1 << index)) incrementOption(properties, value, label); });
         }
+        break;
       }
-    }
-    if (cooperative) yield;
-  }
-  nextFacet();
-  const facilityMap: OptionMap = new Map();
-  for (const hotel of hotels) {
-    // Last label within a rate, first label across rates; aliases count once/rate.
-    const perRate = new Map<string, string>();
-    for (const raw of hotel.amenities) {
-      const label = cleanFacilityLabel(raw, work), normalized = text.normalize(label);
-      if (normalized && !excludedOptionFacility(normalized, work)) {
-        const alias = facilityAliasValues[normalized];
-        perRate.set(alias ?? `generic-${normalized}`, alias ? facilityLabels[alias] : label);
+      case "terms": {
+        if (row < count) { countMask(roomGroup, roomOrBedText(hotels![row++], roomGroup)); break; }
+        counts = counts.filter(option => option.count > 0 && (roomGroup === "roomTypes" || option.count < count));
+        if (roomGroup === "roomTypes") { row = 0; phase = "provider-rooms"; }
+        else startSort("bedTypes", counts);
+        break;
       }
-      if (cooperative) yield;
-    }
-    for (const [value, label] of perRate) { incrementOption(facilityMap, value, label); if (cooperative) yield; }
-    if (cooperative) yield;
-  }
-  const valueForResult = createHotelPriceEvaluator(rates);
-  let priceMaximum: number | null = null;
-  for (const hotel of hotels) {
-    const value = valueForResult(hotel);
-    if (value !== null && Number.isFinite(value)) priceMaximum = priceMaximum === null ? value : Math.max(priceMaximum, value);
-    if (cooperative) yield;
-  }
-  const price: HotelPriceContext | null = priceMaximum === null ? null
-    : { currency: "USD", minimum: 0, maximum: Math.max(300, Math.ceil(priceMaximum / 100) * 100), valueForResult };
-  const areas = yield* sortedOptions(areasMap.values(), compare, cooperative);
-  nextFacet();
-  const properties: OptionMap = new Map();
-  for (const hotel of hotels) {
-    const raw = structuredText(hotel, "propertyTypes");
-    if (raw?.trim()) {
-      const label = cleanOptionLabel(raw, work); incrementOption(properties, text.normalize(label), label);
-    } else {
-      const mask = matchingOptionMask("propertyTypes", legacyText(hotel, "propertyTypes"), text, work);
-      termGroups.propertyTypes.forEach(([value, label], index) => { if (mask & (1 << index)) incrementOption(properties, value, label); });
-    }
-    if (cooperative) yield;
-  }
-  const propertyTypes = yield* sortedOptions(properties.values(), compare, cooperative);
-  function* roomOrBed(group: "roomTypes" | "bedTypes"): Generator<void, HotelFilterOption[], void> {
-    nextFacet();
-    const counts: HotelFilterOption[] = termGroups[group].map(([value, label]) => ({ value, label, count: 0 }));
-    for (const hotel of hotels) {
-      const mask = matchingOptionMask(group, roomOrBedText(hotel, group), text, work);
-      counts.forEach((option, index) => { if (mask & (1 << index)) option.count++; }); if (cooperative) yield;
-    }
-    const options = counts.filter(option => option.count > 0 && (group === "roomTypes" || option.count < hotels.length));
-    if (group === "roomTypes") {
-      const providerOptions: OptionMap = new Map();
-      for (const hotel of hotels) {
-        const label = providerRoomName(hotel, work);
-        if (label) incrementOption(providerOptions, `provider-room:${text.normalize(label)}`, label);
-        if (cooperative) yield;
+      case "provider-rooms": {
+        if (row < count) {
+          const label = providerRoomName(hotels![row++], work);
+          if (label) incrementOption(providerOptions, `provider-room:${text.normalize(label)}`, label);
+        } else { providerValues = providerOptions.values(); phase = "provider-values"; }
+        break;
       }
-      for (const option of providerOptions.values()) { options.push(option); if (cooperative) yield; }
-    }
-    return yield* sortedOptions(options, compare, cooperative);
-  }
-  const roomTypes = yield* roomOrBed("roomTypes"), bedTypes = yield* roomOrBed("bedTypes");
-  function* legacyOptions(group: "meals" | "cancellationPolicies"): Generator<void, HotelFilterOption[], void> {
-    nextFacet();
-    const counts: HotelFilterOption[] = termGroups[group].map(([value, label]) => ({ value, label, count: 0 }));
-    for (const hotel of hotels) {
-      // Build the exact join text incrementally so a large amenities list also yields.
-      if (!cooperative) {
-        const mask = matchingOptionMask(group, legacyText(hotel, group), text, work);
-        counts.forEach((option, index) => { if (mask & (1 << index)) option.count++; });
-        continue;
+      case "provider-values": {
+        const entry = providerValues!.next();
+        if (!entry.done) counts.push(entry.value);
+        else { providerValues = null; startSort("roomTypes", counts); }
+        break;
       }
-      let joined = ""; let first = true;
-      if (group === "meals") {
-        for (const value of [hotel.name, hotel.location, hotel.roomType, hotel.cancellationInfo]) {
-          joined += `${first ? "" : " "}${value ?? ""}`; first = false; if (cooperative) yield;
+      case "legacy": {
+        if (row === count) { startSort(legacyGroup, counts, compare, option => option.count > 0); break; }
+        current = hotels![row];
+        if (!cooperative) { countMask(legacyGroup, legacyText(current, legacyGroup)); row++; break; }
+        joined = ""; first = true; item = 0;
+        phase = legacyGroup === "meals" ? "legacy-header" : "legacy-amenities";
+        break;
+      }
+      case "legacy-header": {
+        const hotel = current!;
+        const value = item === 0 ? hotel.name : item === 1 ? hotel.location : item === 2 ? hotel.roomType : hotel.cancellationInfo;
+        joined += `${first ? "" : " "}${value ?? ""}`; first = false;
+        if (++item === 4) { item = 0; phase = "legacy-amenities"; }
+        break;
+      }
+      case "legacy-amenities": {
+        if (item < current!.amenities.length) {
+          joined += `${first ? "" : " "}${current!.amenities[item++] ?? ""}`; first = false;
+        } else phase = "legacy-count";
+        break;
+      }
+      case "legacy-count": {
+        countMask(legacyGroup, legacyGroup === "meals" ? joined : `${current!.cancellationInfo} ${joined}`);
+        row++; current = null; joined = ""; phase = "legacy"; break;
+      }
+      case "structured": {
+        if (row === count) {
+          startSort(structuredGroup, structuredOptions.values(), compare, option => option.count >= 2 && option.count < count); break;
         }
+        current = hotels![row];
+        const rawValues = (structuredGroup === "travellerFeatures" ? current.catalogueProfile?.travellerFeatures
+          : current.catalogueProfile?.accessibilityFeatures) ?? [];
+        if (item < rawValues.length) {
+          const label = cleanOptionLabel(rawValues[item++], work), value = text.normalize(label);
+          if (value) perRate.set(value, label);
+        } else { values = perRate.entries(); phase = "structured-values"; }
+        break;
       }
-      for (const value of hotel.amenities) { joined += `${first ? "" : " "}${value ?? ""}`; first = false; if (cooperative) yield; }
-      const value = group === "meals" ? joined : `${hotel.cancellationInfo} ${joined}`;
-      const mask = matchingOptionMask(group, value, text, work);
-      counts.forEach((option, index) => { if (mask & (1 << index)) option.count++; }); if (cooperative) yield;
-    }
-    return yield* sortedOptions(counts, compare, cooperative, option => option.count > 0);
-  }
-  const meals = yield* legacyOptions("meals"), cancellationPolicies = yield* legacyOptions("cancellationPolicies");
-  const facilities = yield* sortedOptions(facilityMap.values(), compareFacility, cooperative);
-  function* structured(getValues: (hotel: HotelResult) => readonly string[]): Generator<void, HotelFilterOption[], void> {
-    nextFacet();
-    const found: OptionMap = new Map();
-    for (const hotel of hotels) {
-      const perRate = new Map<string, string>();
-      for (const raw of getValues(hotel)) {
-        const label = cleanOptionLabel(raw, work), value = text.normalize(label);
-        if (value) perRate.set(value, label); if (cooperative) yield;
+      case "structured-values": {
+        const entry = values!.next();
+        if (!entry.done) incrementOption(structuredOptions, entry.value[0], entry.value[1]);
+        else { values = null; perRate = new Map(); current = null; row++; item = 0; phase = "structured"; }
+        break;
       }
-      for (const [value, label] of perRate) { incrementOption(found, value, label); if (cooperative) yield; }
-      if (cooperative) yield;
+      case "sort": {
+        const result = merge!.step(1);
+        if (result.done) { merge!.dispose(); merge = null; acceptSorted(sortFacet, result.value); }
+        break;
+      }
+      case "complete": {
+        completed = { done: true, value: { starCounts, price, areas, propertyTypes, roomTypes, bedTypes, meals, cancellationPolicies, facilities, travellerFeatures, accessibility } };
+        release(); starCounts = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }; break;
+      }
     }
-    return yield* sortedOptions(found.values(), compare, cooperative, option => option.count >= 2 && option.count < hotels.length);
   }
-  const travellerFeatures = yield* structured(hotel => hotel.catalogueProfile?.travellerFeatures ?? []);
-  const accessibility = yield* structured(hotel => hotel.catalogueProfile?.accessibilityFeatures ?? []);
-  return { starCounts, price, areas, propertyTypes, roomTypes, bedTypes, meals, cancellationPolicies, facilities, travellerFeatures, accessibility };
-}
-
-export type HotelFilterOptionsWork = {
-  step: (maximumUnits: number) => { done: false } | { done: true; value: HotelFilterOptions };
-  dispose: () => void;
-};
-
-/** Inputs belong to one immutable results/FX generation. Consumers must dispose superseded work. */
-export function createHotelFilterOptionsWork(hotels: readonly HotelResult[], destination: string, rates: ExchangeRates = {}, locale?: string): HotelFilterOptionsWork {
-  let iterator: Generator<void, HotelFilterOptions, void> | null = hotelFilterOptionsSteps(hotels, destination, rates, locale);
-  let completed: HotelFilterOptions | undefined;
   return {
     step(maximumUnits) {
-      if (!Number.isSafeInteger(maximumUnits) || maximumUnits < 1) throw new RangeError("Hotel work budget must be a positive safe integer.");
-      if (completed) return { done: true, value: completed };
-      if (!iterator) throw new Error("Hotel options work has been disposed.");
-      for (let unit = 0; unit < maximumUnits; unit++) {
-        const next = iterator.next();
-        if (next.done) { completed = next.value; iterator = null; return { done: true, value: completed }; }
-      }
-      return { done: false };
+      validateHotelWorkBudget(maximumUnits);
+      if (disposed) throw new Error("Hotel options work has been disposed.");
+      if (completed) return completed;
+      for (let unit = 0; unit < maximumUnits; unit++) { advance(); if (completed) return completed; }
+      return pendingHotelOptions;
     },
-    dispose() { if (iterator) iterator.return(undefined as never); iterator = null; completed = undefined; },
+    dispose() { if (disposed) return; disposed = true; completed = undefined; release(); },
   };
 }
 
+/** Inputs belong to one immutable results/FX generation. Consumers dispose superseded work. */
+export function createHotelFilterOptionsWork(hotels: readonly HotelResult[], destination: string, rates: ExchangeRates = {}, locale?: string): HotelFilterOptionsWork {
+  return createHotelOptionsCursor(hotels, destination, rates, locale, true);
+}
+
+/** Same cursor/business rules; synchronous compatibility retains native facet sorting. */
 export function buildHotelFilterOptions(hotels: readonly HotelResult[], destination: string, rates: ExchangeRates = {}): HotelFilterOptions {
-  const iterator = hotelFilterOptionsSteps(hotels, destination, rates, undefined, false);
-  // Compatibility mode shares accumulation semantics but retains native sorting
-  // and does not allocate an iterator result for every cooperative work unit.
-  const next = iterator.next();
-  if (!next.done) throw new Error("Synchronous hotel options unexpectedly yielded.");
-  return next.value;
+  const cursor = createHotelOptionsCursor(hotels, destination, rates, undefined, false);
+  try {
+    const result = cursor.step(Number.MAX_SAFE_INTEGER);
+    if (!result.done) throw new Error("Synchronous hotel options unexpectedly pending.");
+    return result.value;
+  } finally { cursor.dispose(); }
 }
 
 const matchesPropertyType = (hotel:HotelResult,selected:string[]) => {const structured=structuredText(hotel,"propertyTypes");if(structured?.trim())return selected.includes(normalize(structured));return selected.some(value=>{const term=termGroups.propertyTypes.find(x=>x[0]===value);return term?includesTerms(legacyText(hotel,"propertyTypes"),term[2]):false;});};
@@ -362,7 +430,7 @@ function matchesHotelFilters(hotel: HotelResult, filters: HotelFilters, options:
 export function hotelMatchesFilters(hotel: HotelResult, filters: HotelFilters, options: HotelFilterEvaluation): boolean {
   return matchesHotelFilters(hotel, filters, options);
 }
-export function* filterHotelSteps(hotels: readonly HotelResult[], filters: HotelFilters, options: HotelFilterEvaluation, cooperative = true): Generator<void, HotelResult[], void> {
+export function createHotelFilterPredicate(filters: HotelFilters, options: HotelFilterEvaluation, cooperative = false): (hotel: HotelResult) => boolean {
   // Scratch strings/masks belong to this invocation, never a hotel or search.
   // Allocate only when an active facility predicate survives the earlier checks.
   let context: FacilityEvaluation | undefined;
@@ -377,10 +445,15 @@ export function* filterHotelSteps(hotels: readonly HotelResult[], filters: Hotel
     }
     return context;
   };
+  return hotel => matchesHotelFilters(hotel, filters, options, facilityEvaluation);
+}
+
+export function* filterHotelSteps(hotels: readonly HotelResult[], filters: HotelFilters, options: HotelFilterEvaluation, cooperative = true): Generator<void, HotelResult[], void> {
+  const matches = createHotelFilterPredicate(filters, options, cooperative);
   const filtered: HotelResult[] = [];
   for (let index = 0; index < hotels.length; index++) {
     // Array.filter skips absent slots; preserve that compatibility contract.
-    if (index in hotels && matchesHotelFilters(hotels[index], filters, options, facilityEvaluation)) filtered.push(hotels[index]);
+    if (index in hotels && matches(hotels[index])) filtered.push(hotels[index]);
     if (cooperative) yield;
   }
   return filtered;

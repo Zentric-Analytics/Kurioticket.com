@@ -1,10 +1,11 @@
 import type { HotelResult } from "../../api/travelApi";
 import type { ExchangeRates } from "../currency/displayCurrency";
 import type { HotelDisplayPriceSnapshot } from "./hotelDetailCurrency";
-import { createHotelPriceEvaluator, filterHotelSteps, type HotelFilters } from "./hotelFilters";
-import { sortHotelSteps, type HotelSortMode } from "./hotelSort";
+import { createHotelPriceEvaluator, createHotelFilterPredicate, type HotelFilters } from "./hotelFilters";
+import { createHotelSortWork, type HotelSortMode } from "./hotelSort";
 import { getComparableHotelTotalUsd } from "../../../../../src/lib/hotels/hotelResultAvailability";
-import { hotelVisiblePriceSteps } from "./hotelVisiblePrices";
+import { createHotelVisiblePriceWork } from "./hotelVisiblePrices";
+import { validateHotelWorkBudget, type HotelIncrementalWork } from "./hotelIncrementalMerge";
 
 export type HotelPresentationInput = {
   hotels: readonly HotelResult[];
@@ -25,55 +26,82 @@ export type HotelPresentationWork = {
   dispose: () => void;
 };
 
-function* presentationSteps(input: HotelPresentationInput): Generator<void, HotelPresentationResult, void> {
-  const { hotels, filters, sort, rates, currency, visibleLimit } = input;
-  const filtered = yield* filterHotelSteps(hotels, filters, { price: { valueForResult: createHotelPriceEvaluator(rates) } });
-  let cheapestHotelId: string | null = null, lowestTotal: number | null = null;
-  for (const hotel of filtered) {
-    const total = getComparableHotelTotalUsd(hotel, rates);
-    if (total !== null && (lowestTotal === null || total < lowestTotal)) { lowestTotal = total; cheapestHotelId = hotel.id; }
-    yield;
-  }
-  const sorted = yield* sortHotelSteps(filtered, sort, rates);
-  const prices = yield* hotelVisiblePriceSteps(sorted, visibleLimit, currency, rates);
-  return { filtered, sorted, prices, cheapestHotelId };
-}
+const pending = Object.freeze({ done: false as const });
 
-/** One immutable results/filter/FX generation. No scheduling, publication or cross-call cache.
- * The owner must dispose replacement work; each step bounds rows/comparisons/copies/cards,
- * not the duration of one predicate, string operation or Intl formatter. */
+/** Immutable owner generation. Each unit handles one row or one cursor transition.
+ * No scheduling, cross-call cache, or hard duration bound for a predicate/Intl call. */
 export function createHotelPresentationWork(input: HotelPresentationInput): HotelPresentationWork {
-  return adaptPresentationSteps(presentationSteps(input));
+  let owner: HotelPresentationInput | null = input;
+  let predicate: ((hotel: HotelResult) => boolean) | null = null;
+  let filtered: HotelResult[] = [], sorted: HotelResult[] = [];
+  let cheapestHotelId: string | null = null, lowestTotal: number | null = null, index = 0;
+  let sorting: HotelIncrementalWork<HotelResult[]> | null = null;
+  let pricing: HotelIncrementalWork<Map<string, HotelDisplayPriceSnapshot>> | null = null;
+  let phase: "filter" | "cheapest" | "sort" | "prices" = "filter", disposed = false;
+  let completed: { done: true; value: HotelPresentationResult } | undefined;
+  return {
+    step(maximumUnits) {
+      validateHotelWorkBudget(maximumUnits);
+      if (disposed) throw new Error("Hotel presentation work has been disposed.");
+      if (completed) return completed;
+      for (let unit = 0; unit < maximumUnits; unit++) {
+        if (phase === "filter") {
+          predicate ??= createHotelFilterPredicate(owner!.filters, { price: { valueForResult: createHotelPriceEvaluator(owner!.rates) } }, true);
+          if (index < owner!.hotels.length) {
+            if (index in owner!.hotels && predicate(owner!.hotels[index])) filtered.push(owner!.hotels[index]);
+            index++; continue;
+          }
+          predicate = null; index = 0; phase = "cheapest";
+        }
+        if (phase === "cheapest") {
+          if (index < filtered.length) {
+            const hotel = filtered[index++], total = getComparableHotelTotalUsd(hotel, owner!.rates);
+            if (total !== null && (lowestTotal === null || total < lowestTotal)) { lowestTotal = total; cheapestHotelId = hotel.id; }
+            continue;
+          }
+          sorting = createHotelSortWork(filtered, owner!.sort, owner!.rates); phase = "sort";
+        }
+        if (phase === "sort") {
+          const next = sorting!.step(1);
+          if (!next.done) continue;
+          sorted = next.value; sorting!.dispose(); sorting = null;
+          pricing = createHotelVisiblePriceWork(sorted, owner!.visibleLimit, owner!.currency, owner!.rates); phase = "prices";
+          continue;
+        }
+        const next = pricing!.step(1);
+        if (!next.done) continue;
+        const prices = next.value; pricing!.dispose(); pricing = null; owner = null;
+        completed = { done: true, value: { filtered, sorted, prices, cheapestHotelId } }; return completed;
+      }
+      return pending;
+    },
+    dispose() {
+      disposed = true; owner = null; predicate = null; filtered = []; sorted = []; cheapestHotelId = null; lowestTotal = null; completed = undefined;
+      const sortWork = sorting, priceWork = pricing; sorting = null; pricing = null;
+      try { sortWork?.dispose(); } finally { priceWork?.dispose(); }
+    },
+  };
 }
 
 export type HotelPriceProjectionInput = Pick<HotelPresentationInput, "rates" | "currency" | "visibleLimit">;
-
-function* priceProjectionSteps(input: HotelPriceProjectionInput, prepared: HotelPresentationResult): Generator<void, HotelPresentationResult, void> {
-  const prices = yield* hotelVisiblePriceSteps(prepared.sorted, input.visibleLimit, input.currency, input.rates, true, prepared.prices);
-  return { filtered: prepared.filtered, sorted: prepared.sorted, cheapestHotelId: prepared.cheapestHotelId, prices };
-}
-
-/** Caller must verify the same immutable hotels/filter/sort/FX/attempt owner before reuse.
- * Only currency/reveal-window projection may change. This helper does not validate that
- * ownership, cache results globally, or authorize reuse across generations. */
+/** Caller validates identical immutable hotels/filter/sort/FX/attempt ownership.
+ * Only currency/reveal projection may change; this does not authorize cross-generation reuse. */
 export function createHotelPriceProjectionWork(input: HotelPriceProjectionInput, prepared: HotelPresentationResult): HotelPresentationWork {
-  return adaptPresentationSteps(priceProjectionSteps(input, prepared));
-}
-
-function adaptPresentationSteps(steps: Generator<void, HotelPresentationResult, void>): HotelPresentationWork {
-  let iterator: Generator<void, HotelPresentationResult, void> | null = steps;
-  let completed: HotelPresentationResult | undefined;
+  let previous: HotelPresentationResult | null = prepared;
+  let pricing: HotelIncrementalWork<Map<string, HotelDisplayPriceSnapshot>> | null = createHotelVisiblePriceWork(
+    prepared.sorted, input.visibleLimit, input.currency, input.rates, prepared.prices);
+  let completed: { done: true; value: HotelPresentationResult } | undefined, disposed = false;
   return {
     step(maximumUnits) {
-      if (!Number.isSafeInteger(maximumUnits) || maximumUnits < 1) throw new RangeError("Hotel work budget must be a positive safe integer.");
-      if (completed) return { done: true, value: completed };
-      if (!iterator) throw new Error("Hotel presentation work has been disposed.");
-      for (let unit = 0; unit < maximumUnits; unit++) {
-        const next = iterator.next();
-        if (next.done) { completed = next.value; iterator = null; return { done: true, value: completed }; }
-      }
-      return { done: false };
+      validateHotelWorkBudget(maximumUnits);
+      if (disposed) throw new Error("Hotel presentation work has been disposed.");
+      if (completed) return completed;
+      const next = pricing!.step(maximumUnits);
+      if (!next.done) return pending;
+      completed = { done: true, value: { filtered: previous!.filtered, sorted: previous!.sorted,
+        cheapestHotelId: previous!.cheapestHotelId, prices: next.value } };
+      pricing!.dispose(); pricing = null; previous = null; return completed;
     },
-    dispose() { if (iterator) iterator.return(undefined as never); iterator = null; completed = undefined; },
+    dispose() { disposed = true; previous = null; completed = undefined; const owned = pricing; pricing = null; owned?.dispose(); },
   };
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HotelResult } from "../../api/travelApi";
-import { activeHotelFilterCount, buildHotelFilterOptions, emptyHotelFilters, filterHotels, hotelMatchesFilters } from "./hotelFilters";
+import { activeHotelFilterCount, buildHotelFilterOptions, createHotelFilterOptionsWork, emptyHotelFilters, filterHotels, hotelMatchesFilters } from "./hotelFilters";
 
 const profile=(overrides:Record<string,unknown>={})=>({propertyType:"Hotel",amenities:[],accessibilityFeatures:[],travellerFeatures:[],room:{name:"Deluxe room",bedConfiguration:"King bed"},...overrides});
 const hotel=(id:string,overrides:Partial<HotelResult>={}):HotelResult=>({id,provider:"Provider",name:`Hotel ${id}`,rating:9,classificationStars:4,reviewScore:9,reviewScale:10,reviewCount:1,neighbourhood:"Le  Marais",location:"Paris",amenities:["Free Wi-Fi"],roomType:"Deluxe king room, room only",cancellationInfo:"Free cancellation",valueScore:5,travelConfidenceScore:5,arrivalSuitabilityScore:5,recommendationReasons:[],badges:[],pricePerNight:100,totalPrice:200,currency:"USD",bookingUrl:"https://example.com",partnerRedirectUrl:"https://example.com",...overrides} as HotelResult);
@@ -205,4 +205,69 @@ test("bounded facility reuse preserves combined predicates current FX and long u
   const next = buildHotelFilterOptions(rows, "Paris", { USD: 1, EUR: 0.5 });
   assert.deepEqual(filterHotels(rows, filters, first).map(row => row.id), ["a", "b"]);
   assert.deepEqual(filterHotels(rows, filters, next).map(row => row.id), ["a"]);
+});
+
+test("facet cursor publishes the complete frozen Unicode cohort once and disposal preserves its result", () => {
+  const rows = Array.from({ length: 257 }, (_, i) => Object.freeze(hotel(`cursor-${i}`, {
+    neighbourhood: i % 3 ? `District ${i}, PARIS, ` : "École, Montréal",
+    roomType: i % 2 ? `Independent İ Room ${i}` : "Deluxe king room",
+    amenities: Object.freeze(["Free Wi-Fi", "Wi-Fi", "Outdoor pool", `Terrace—${i}`, "FULL BOARD", "I\u0307Σẞ"]) as unknown as string[],
+    catalogueProfile: profile({
+      travellerFeatures: Object.freeze(i % 2 ? ["Family Friendly", "family friendly"] : ["Quiet"]),
+      accessibilityFeatures: Object.freeze(i % 3 ? ["Step-free access", "STEP-FREE ACCESS"] : ["Lift"]),
+    }) as HotelResult["catalogueProfile"],
+    currency: i % 2 ? "EUR" : "USD", totalPrice: 50 + i,
+  })));
+  Object.freeze(rows);
+  const rates = Object.freeze({ USD: 1, EUR: 0.8 });
+  const expected = buildHotelFilterOptions(rows, "Paris", rates);
+  const work = createHotelFilterOptionsWork(rows, "Paris", rates);
+  const first = work.step(1), second = work.step(1);
+  assert.equal(first.done, false);
+  assert.equal(second, first, "pending observations reuse one immutable object");
+  assert.ok(Object.isFrozen(first));
+  let result: ReturnType<typeof work.step> = second, turns = 2;
+  while (!result.done) { result = work.step(7); assert.ok(++turns < 100000); }
+  const actual = result.value;
+  for (const key of ["areas", "propertyTypes", "roomTypes", "bedTypes", "meals", "cancellationPolicies", "facilities", "travellerFeatures", "accessibility", "starCounts"] as const)
+    assert.deepEqual(actual[key], expected[key], key);
+  assert.equal(actual.price?.maximum, expected.price?.maximum);
+  for (const row of rows) assert.equal(actual.price?.valueForResult(row), expected.price?.valueForResult(row));
+  assert.equal(work.step(1), result, "completed publication is stable");
+  const serialized = JSON.stringify(actual);
+  work.dispose(); work.dispose();
+  assert.equal(JSON.stringify(actual), serialized, "cleanup cannot clear published arrays, counts or price metadata");
+  assert.equal(actual.price?.valueForResult(rows[1]), expected.price?.valueForResult(rows[1]));
+  assert.throws(() => work.step(1), /disposed/);
+});
+
+test("facet cursor charges long amenity collections incrementally and rejects invalid budgets without reads", () => {
+  let reads = 0;
+  const source = Array.from({ length: 2049 }, (_, i) => `Amenity ${i}`);
+  const amenities = new Proxy(source, { get(target, key, receiver) {
+    if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+    if (key === "join") throw new Error("cooperative work must not join the full amenity array");
+    return Reflect.get(target, key, receiver);
+  } });
+  const rows = [hotel("nested", { amenities }), hotel("other", { amenities: ["Pool"] })];
+  const work = createHotelFilterOptionsWork(rows, "Paris");
+  for (const budget of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) assert.throws(() => work.step(budget), RangeError);
+  assert.equal(reads, 0);
+  let turns = 0;
+  for (;;) {
+    const before: number = reads;
+    const next = work.step(1);
+    assert.ok(reads - before <= 1, "one cursor operation must not scan a nested amenity collection");
+    assert.ok(++turns < 100000);
+    if (next.done) { assert.equal(next.value.facilities.length, source.length + 1); break; }
+  }
+  work.dispose();
+  for (const consumed of [0, 1, 65, 4096]) {
+    const cancelled = createHotelFilterOptionsWork(rows, "Paris");
+    if (consumed) assert.equal(cancelled.step(consumed).done, false);
+    const before: number = reads;
+    cancelled.dispose();
+    assert.throws(() => cancelled.step(1), /disposed/);
+    assert.equal(reads, before, "cancelled work cannot read producer inventory");
+  }
 });
