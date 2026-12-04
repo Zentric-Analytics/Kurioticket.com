@@ -405,6 +405,9 @@ export function createSearchJourneyService(
             const previous = existing.query && typeof existing.query === "object" && !Array.isArray(existing.query) ? existing.query : {};
             const oldParts = readPackageComponents(previous.packageComponents);
             const newParts = readPackageComponents(input.query.packageComponents);
+            // Older writers retried without component evidence. Acknowledge the
+            // existing record for the same owner without changing its outcome.
+            if (!oldParts.length && !newParts.length) return sameOwner ? existing : null;
             const sameSession = typeof previous.operationalSessionId === "string"
               && previous.operationalSessionId === input.query.operationalSessionId && existing.userId === userId;
             if ((!sameOwner && !sameSession) || !oldParts.length || previous.environment !== getPublicEnvironment()
