@@ -73,16 +73,31 @@ try{
   }
   await searchTrigger.click();
   await expect(input).toBeFocused();
+  await expect(suggestions.getByText('No recent searches.',{exact:true})).toBeVisible();
   const expanded=await searchField.boundingBox();
   expect(expanded.width).toBeGreaterThan(collapsed.width);
   expect(expanded.x).toBeLessThan(collapsed.x);
   expect(expanded.x+expanded.width).toBeCloseTo(collapsed.x+collapsed.width,0);
   expect(await Promise.all(headerControls.map(control=>control.boundingBox()))).toEqual(headerPositions);
   await input.fill('Platform Health');
-  await expect(suggestions.getByRole('link',{name:/Platform Health.*Workspace/})).toBeVisible();
+  const match=suggestions.getByRole('link',{name:'Platform Health',exact:true});
+  await expect(match).toBeVisible();
+  await expect(match).toHaveAttribute('href','/admin/platform-health');
+  await expect(suggestions.getByText('Combined operational health',{exact:true})).toHaveCount(0);
+  await expect(suggestions.getByText('Workspace',{exact:true})).toHaveCount(0);
   const panel=await suggestions.boundingBox();
-  expect(panel.x+panel.width).toBeCloseTo(expanded.x+expanded.width,0);
-  expect(panel.y).toBeGreaterThanOrEqual(expanded.y+expanded.height);
+  expect(panel.x).toBeCloseTo(expanded.x,0);
+  expect(panel.width).toBeCloseTo(expanded.width,0);
+  expect(panel.y-(expanded.y+expanded.height)).toBeCloseTo(4,0);
+  const navBox=await navigation.boundingBox();
+  const overlapTop=Math.max(navBox.y,panel.y);
+  const overlapBottom=Math.min(navBox.y+navBox.height,panel.y+panel.height);
+  expect(overlapBottom).toBeGreaterThan(overlapTop);
+  expect(await suggestions.evaluate((node,y)=>{
+   const box=node.getBoundingClientRect();
+   return node.contains(document.elementFromPoint((box.left+box.right)/2,y));
+  },(overlapTop+overlapBottom)/2)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
   expect(await page.locator('main').evaluate(node=>node.getBoundingClientRect().top)).toBe(mainTop);
   await expect(page.getByText('Search operations',{exact:true})).toBeVisible();
   await page.keyboard.press('Escape');
