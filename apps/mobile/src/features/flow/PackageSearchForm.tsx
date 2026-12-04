@@ -1,7 +1,8 @@
 import { Text, TextInput } from "../home/HomePresentation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Switch, View, type KeyboardEvent } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
+import { randomUUID } from "expo-crypto";
 import { ArrowRightLeft, Baby, BedDouble, Minus, PersonStanding, Plus, UserRound, type LucideIcon } from "lucide-react-native";
 import { CompactSearchField, PickerSheetHeader, PrimaryButton } from "./FlowPrimitives";
 import { useFlowTheme } from "./flowStyles";
@@ -59,10 +60,16 @@ export function PackageSearchForm({ presentation }: { presentation: "home" | "st
     userControlsOrigin.current = true;
     setSearch(current => swapPackageAirports(current));
   };
+  const submitting = useRef(false);
+  useFocusEffect(useCallback(() => {
+    submitting.current = false;
+  }, []));
   const submit = () => {
+    if (submitting.current) return;
     if (!validatePackageSearch(search)) { setValidationError("Complete every required package detail before searching."); return; }
     setValidationError("");
-    router.push({ pathname: "/package-results", params: packageRouteParams(search) });
+    submitting.current = true;
+    router.push({ pathname: "/package-results", params: { ...packageRouteParams(search), submissionId: randomUUID() } });
   };
   return <>
     <View accessibilityRole="radiogroup" accessibilityLabel="Choose package type">

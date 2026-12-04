@@ -1,3 +1,4 @@
+import { readPackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import { recordedSearchNetwork } from "@/lib/searchNetworkObservation";
 import { applicationMetadata } from "@/lib/application-source";
@@ -387,7 +388,7 @@ function exactSearchDiagnostic(row: SearchRow, providers: AdminSearchProviderDia
 
 type ProviderExecution = { provider: string; status: "SUCCESS" | "DEGRADED" | "FAILED" | "DISABLED" };
 type ProviderExecutionLog = ProviderExecution & { service: string; metadata: Prisma.JsonValue | null; createdAt: Date };
-function exactProviderSummary(logs: readonly ProviderExecution[]): NonNullable<AdminSearchRead["providerTelemetry"]> | null {
+function exactProviderSummary(logs: readonly Pick<ProviderExecution, "provider" | "status">[]): NonNullable<AdminSearchRead["providerTelemetry"]> | null {
   const latest = new Map<string, ProviderExecution["status"]>();
   for (const log of logs) {
     const name = text(log.provider, 100);
@@ -403,6 +404,13 @@ function exactProviderSummary(logs: readonly ProviderExecution[]): NonNullable<A
     disabled: statuses.filter(status => status === "DISABLED").length,
   };
 }
+const legacyPackageServices = ["package-flight-search", "package-hotel-search", "package-car-search"];
+
+function providerSearchServices(product: SearchRow["type"]) {
+  const service = providerSearchService(product);
+  return product === "PACKAGE" ? [service, ...legacyPackageServices] : [service];
+}
+
 function correlatedProviderLogs(rows: readonly SearchRow[], logs: readonly ProviderExecutionLog[], environment: PublicEnvironment) {
   const requests = new Map<string, { product: SearchRow["type"]; createdAt: Date }>();
   for (const row of rows) if (row.requestId) requests.set(row.requestId, { product: row.type, createdAt: row.createdAt });
@@ -414,7 +422,7 @@ function correlatedProviderLogs(rows: readonly SearchRow[], logs: readonly Provi
       : meta.progressive === true && typeof meta.trackId === "string" ? meta.trackId : null;
     if (!requestId || meta.environment !== environment) continue;
     const row = requests.get(requestId);
-    if (!row || log.service !== providerSearchService(row.product)) continue;
+    if (!row || !providerSearchServices(row.product).includes(log.service)) continue;
     if (meta.requestId === undefined && (row.product !== "HOTEL" || meta.progressive !== true)) continue;
     const entries = correlated.get(requestId) ?? [];
     entries.push(log);
@@ -474,14 +482,14 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
     Prisma.sql`s."query"->>'environment' = ${scope.environment}`,
     Prisma.sql`s."countAsSearch" = TRUE`,
     ...(scope.provider ? [Prisma.sql`s."requestId" IS NOT NULL`,
-    Prisma.sql`EXISTS (
+    Prisma.sql`(EXISTS (
       SELECT 1 FROM "ApiProviderLog" p
-      WHERE p."service" = CASE s."type"::text
+      WHERE (p."service" = CASE s."type"::text
         WHEN 'FLIGHT' THEN 'flight-search'
         WHEN 'HOTEL' THEN 'hotel-search'
         WHEN 'CAR' THEN 'car-search'
         WHEN 'PACKAGE' THEN 'package-search'
-      END
+      END OR (s."type"::text = 'PACKAGE' AND p."service" IN ('package-flight-search', 'package-hotel-search', 'package-car-search')))
         AND p."metadata"->>'environment' = ${scope.environment}
         AND lower(p."provider") = lower(${scope.provider})
         AND (
@@ -493,7 +501,13 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
             AND p."metadata"->>'trackId' = s."requestId"
           )
         )
-    )`] : []),
+    ) OR (s."type"::text = 'PACKAGE' AND EXISTS (
+      SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(s."query"->'packageComponents') = 'object'
+        THEN s."query"->'packageComponents' ELSE '{}'::jsonb END) part
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(part.value->'providers') = 'array'
+        THEN part.value->'providers' ELSE '[]'::jsonb END) evidence
+      WHERE lower(evidence->>'provider') = lower(${scope.provider})
+    )))`] : []),
   ];
   if (scope.applicationSource) clauses.push(Prisma.sql`(CASE WHEN s."query"->>'applicationSource' IN ('WEB','IOS','ANDROID','BOT','UNKNOWN') THEN s."query"->>'applicationSource' ELSE 'UNKNOWN' END) = ${scope.applicationSource}`);
   if (scope.product) clauses.push(Prisma.sql`s."type"::text = ${scope.product}`);
@@ -582,7 +596,13 @@ function usesExactSearchFilter(scope: SearchScope) {
 function searchDto(row: SearchRow, environment: PublicEnvironment, exactLogs: readonly ProviderExecution[] = [], activityInCurrentEnvironment = false): AdminSearchRead {
   const query = jsonRecord(row.query);
   const webPlatform = recordedOperationalWebPlatform(query);
-  const providers = [...new Set(exactLogs.map(log => text(log.provider, 100)).filter((value): value is string => Boolean(value)))].slice(0, 10);
+  const packageSearch = row.type === "PACKAGE" ? readPackageSearchRecord(query) : undefined;
+  const componentLogs = packageSearch?.components.flatMap(part => part.providers.map(provider => ({
+    provider: provider.provider,
+    status: provider.status === "success" ? "SUCCESS" as const : provider.status === "failed" ? "FAILED" as const : "DISABLED" as const,
+  }))) ?? [];
+  const evidence = componentLogs.length ? componentLogs : exactLogs;
+  const providers = [...new Set(evidence.map(log => text(log.provider, 100)).filter((value): value is string => Boolean(value)))].slice(0, 10);
   return {
     ...applicationMetadata(query),
     ...(webPlatform ? { webPlatform } : {}),
@@ -600,7 +620,8 @@ function searchDto(row: SearchRow, environment: PublicEnvironment, exactLogs: re
     latencyMs: row.latencyMs,
     status: row.status,
     providers,
-    providerTelemetry: exactProviderSummary(exactLogs),
+    providerTelemetry: exactProviderSummary(evidence),
+    ...(packageSearch ? { packageSearch } : {}),
     market: text(query.market ?? query.country ?? query.region, 80),
     currency: text(query.currency, 12),
     environment,
@@ -764,7 +785,7 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             });
           const page = nextCursor("searches", scope, records, limit);
           const requestIds = page.page.map(row => row.requestId).filter((id): id is string => Boolean(id));
-          const services = [...new Set(page.page.map(row => providerSearchService(row.type)))];
+          const services = [...new Set(page.page.flatMap(row => providerSearchServices(row.type)))];
           const logs = requestIds.length
             ? await db.$queryRaw<ProviderExecutionLog[]>(providerLogsForPageSql(requestIds, services, scope.environment))
             : [];
@@ -832,8 +853,7 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           if (row.requestId) {
             const logs = await db.apiProviderLog.findMany({
               where: {
-                service: providerSearchService(row.type),
-                ...providerLogWhere([row.requestId], [providerSearchService(row.type)], env.data),
+                ...providerLogWhere([row.requestId], providerSearchServices(row.type), env.data),
               },
               select: {
                 provider: true,

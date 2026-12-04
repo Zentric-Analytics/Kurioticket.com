@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { guidedPackageStage } from "@/lib/deals/guidedPackageSearchClient";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { CarDetailsExperience } from "@/components/results/CarDetailsClient";
 import { useLocale } from "@/components/layout/LocaleProvider";
@@ -10,7 +11,6 @@ import type { TravelSearchResponse } from "@/lib/travel/searchContract";
 import { translations as en } from "@/lib/i18n/en";
 import {
   buildDealsCarRequestIdentity,
-  buildDealsCarRequestPayload,
 } from "@/lib/deals/dealsCarResults";
 import type { DealsSearch } from "@/lib/deals/dealsSearchParams";
 import type {
@@ -48,9 +48,7 @@ export function DealsCarDetailsStage({
   );
   const effectiveCarId = getEffectiveDealsCarDetailsId(carId, plan?.car?.id);
   const carRequestIdentity = buildDealsCarRequestIdentity(search);
-  const carRequestPayload = buildDealsCarRequestPayload(search);
-  const payloadJson = JSON.stringify(carRequestPayload);
-  const requestIdentity = `${carRequestIdentity}::${effectiveCarId ?? ""}`;
+  const requestIdentity = `${search.submissionId ?? ""}::${carRequestIdentity}::${effectiveCarId ?? ""}`;
   const [retryGeneration, setRetryGeneration] = useState(0);
   const [state, setState] = useState<LoadState>("loading");
   const [car, setCar] = useState<NormalizedCarResult | null>(null);
@@ -64,6 +62,8 @@ export function DealsCarDetailsStage({
   const modelRef = useRef<HTMLHeadingElement | null>(null);
   const unavailableRef = useRef<HTMLHeadingElement | null>(null);
   const errorRef = useRef<HTMLHeadingElement | null>(null);
+
+  const fetchPackageCars = useEffectEvent((retry: boolean) => guidedPackageStage(search, "car", retry));
 
   useEffect(() => {
     selectionSearchRef.current = search;
@@ -93,15 +93,7 @@ export function DealsCarDetailsStage({
       if (retryFocusRef.current)
         loadingRef.current?.focus({ preventScroll: true });
     });
-    fetch("/api/cars/search", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-search-request-id": `guided-car-details-${retryGeneration}`,
-      },
-      body: payloadJson,
-      signal: controller.signal,
-    })
+    fetchPackageCars(retryGeneration > 0)
       .then(async (response) => {
         let data: TravelSearchResponse<NormalizedCarResult> | null = null;
         try {
@@ -163,7 +155,7 @@ export function DealsCarDetailsStage({
         setState("error");
       });
     return () => controller.abort();
-  }, [effectiveCarId, payloadJson, requestIdentity, retryGeneration]);
+  }, [effectiveCarId, requestIdentity, retryGeneration]);
 
   useEffect(() => {
     if (!retryFocusRef.current || state === "loading") return;

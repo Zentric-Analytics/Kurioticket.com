@@ -73,8 +73,10 @@ test("results render one mix-and-match trip-option list after the shared search 
 });
 
 test("package results use one canonical package request instead of client-side child orchestration", () => {
-  assert.match(results, /fetch\("\/api\/packages\/search"/);
+  assert.match(results, /loadPackageSearch\(search/);
   assert.doesNotMatch(results, /fetch\("\/api\/(?:flights|hotels|cars)\/search"/);
+  const client = readFileSync("src/lib/deals/guidedPackageSearchClient.ts", "utf8");
+  assert.match(client, /fetch\("\/api\/packages\/search"/);
   assert.match(results, /const components = record\.components/);
 });
 

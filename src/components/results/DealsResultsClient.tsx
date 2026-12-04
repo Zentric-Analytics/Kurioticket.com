@@ -27,6 +27,7 @@ import { useCurrencyRates } from "@/components/currency/CurrencyRatesProvider";
 import { buildCarDetailsHref, getPrimaryCarOffer } from "@/lib/cars/carResults";
 import { buildDealsHotelPropertyOptions, buildDealsHotelRoomOptions, confirmDealsHotelRoom, getStagedHotelProgress, type DealsHotelJourneyPhase, type DealsHotelPropertyOption } from "@/lib/deals/dealsHotelJourney";
 import { DealsHotelCompleteStage, DealsHotelPropertyStage, DealsHotelRoomStage } from "./deals/DealsHotelJourneyStage";
+import { loadPackageSearch } from "@/lib/deals/guidedPackageSearchClient";
 import { PackageAccountActions } from "./PackageAccountActions";
 
 type Status = "idle" | "loading" | "success" | "empty" | "error";
@@ -81,8 +82,8 @@ export function DealsResultsClient({ initialSearch: search, invalid, stagedReque
     if (buildDealsSearchFingerprint(draft) === fingerprint) { setAnnouncement(t("deals.results.editor.unchanged")); closeEditor(); return; }
     const nextFingerprint = buildDealsSearchFingerprint(draft);
     startRouteProgress(); setPendingFingerprint(nextFingerprint); setAnnouncement(t("deals.results.editor.updatingAnnouncement"));
-    if (stagedHotelJourneyActive) router.push(`${buildDealsResultsUrl(draft)}&journey=staged`, { scroll: false });
-    else router.push(buildDealsResultsUrl(draft), { scroll: false });
+    if (stagedHotelJourneyActive) router.push(`${buildDealsResultsUrl({ ...draft, submissionId: crypto.randomUUID() })}&journey=staged`, { scroll: false });
+    else router.push(buildDealsResultsUrl({ ...draft, submissionId: crypto.randomUUID() }), { scroll: false });
   }, [closeEditor, fingerprint, router, stagedHotelJourneyActive, startRouteProgress, t]);
   const warningKey = [plan?.flight, plan?.hotel, plan?.car].filter(Boolean).length > 1 ? "deals.results.editor.clearMultiple" : plan?.flight ? "deals.results.editor.clearFlight" : plan?.hotel ? "deals.results.editor.clearStay" : plan?.car ? "deals.results.editor.clearCar" : null;
   const editor = editorOpen ? <DealsModifySearchDialog key={fingerprint} search={search} locale={locale} t={t} onSubmit={submitSearch} onClose={closeEditor} onDraftChange={updateDraft} pending={Boolean(pendingFingerprint)} warning={draftChanged && warningKey ? <p role="status" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-bold text-amber-950">{t(warningKey)}</p> : undefined} /> : null;
@@ -90,22 +91,19 @@ export function DealsResultsClient({ initialSearch: search, invalid, stagedReque
   const request = useCallback((_product?: "flight" | "hotel" | "car", signal?: AbortSignal) => {
     const requested = (["flight", "hotel", "car"] as const).filter((product) => included[product] && !(stagedHotelJourneyActive && product !== "hotel"));
     requested.forEach((product) => dispatch({ product, value: { ...empty(), status: "loading" } } as Action));
-    const requestBody = stagedHotelJourneyActive ? { ...search, journey: "staged" } : search;
-    void fetch("/api/packages/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(requestBody), signal }).then(async response => {
-      const payload: unknown = await response.json();
-      const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
-      if (!response.ok) throw new Error(response.status === 429 ? "rate" : "provider");
-      const components = record.components && typeof record.components === "object" ? record.components as Record<string, Record<string, unknown>> : {};
+    void loadPackageSearch(search, undefined, !signal, stagedHotelJourneyActive).then(record => {
+      if (signal?.aborted) return;
+      const components = record.components;
       requested.forEach((product) => {
-        const component = components[product] ?? {};
-        const results = Array.isArray(component.results) ? component.results : [];
-        const componentStatus = component.status;
+        const component = components[product];
+        const results = component?.results ?? [];
+        const componentStatus = component?.status;
         dispatch({ product, value: componentStatus === "unavailable"
           ? { ...empty(), status: "error", errorKey: product === "car" ? "deals.results.carUnavailable" : "deals.results.providerUnavailable" }
-          : { status: results.length ? "success" : "empty", results, ...(results.length ? { receivedAt: Date.now() } : {}), warnings: Array.isArray(component.warnings) ? component.warnings.filter((item): item is string => typeof item === "string") : [], ...(typeof component.source === "string" ? { source: component.source } : {}) } } as Action);
+          : { status: results.length ? "success" : "empty", results, ...(results.length ? { receivedAt: Date.now() } : {}), warnings: component?.warnings ?? [], ...(component?.source ? { source: component.source } : {}) } } as Action);
       });
     }).catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (signal?.aborted) return;
       const reason = error instanceof Error ? error.message : "provider";
       requested.forEach((product) => dispatch({ product, value: { ...empty(), status: "error", errorKey: reason === "rate" ? "deals.results.rateLimited" : product === "car" ? "deals.results.carUnavailable" : "deals.results.providerUnavailable" } } as Action));
     });

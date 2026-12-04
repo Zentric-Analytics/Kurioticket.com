@@ -80,6 +80,7 @@ export const mobileSharedRuntime = new Set([
   "src/shared/search/diagnostics.ts",
   "src/shared/search/nativeHotelPerformance.ts",
   "src/shared/search/presentationDiagnostics.ts",
+  "src/shared/search/submissionResults.ts",
   "src/shared/search/freshness.ts",
   "src/shared/search/inventory.ts",
   "src/shared/search/lifecycle.ts"

@@ -1,3 +1,4 @@
+import { createSubmissionResults } from "../../../../../src/shared/search/submissionResults";
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../../src/shared/search/diagnostics";
 import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
@@ -75,6 +76,7 @@ function native(
     "expo-crypto": {},
     "./exploreCatalogueContract": {},
     "../features/search/flightSearchDiagnostics": {},
+    "../../../../src/shared/search/submissionResults": { createSubmissionResults },
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => { throw Error("Non-hotel auth flow must not start hotel diagnostics"); } },

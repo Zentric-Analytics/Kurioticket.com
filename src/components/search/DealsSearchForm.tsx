@@ -854,6 +854,20 @@ export function DealsSearchForm({
     {},
   );
   const [submitting, setSubmitting] = useState(false);
+  const submissionPending = useRef(false);
+  useEffect(() => {
+    const resetSubmission = () => {
+      submissionPending.current = false;
+      setSubmitting(false);
+    };
+    const restorePage = (event: PageTransitionEvent) => { if (event.persisted) resetSubmission(); };
+    window.addEventListener("pageshow", restorePage);
+    window.addEventListener("popstate", resetSubmission);
+    return () => {
+      window.removeEventListener("pageshow", restorePage);
+      window.removeEventListener("popstate", resetSubmission);
+    };
+  }, []);
   const [productSelectionMessage, setProductSelectionMessage] = useState("");
   const [airportLists, setAirportLists] = useState<
     Record<"origin" | "destination", AirportOption[]>
@@ -2232,7 +2246,7 @@ export function DealsSearchForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submissionPending.current || pending) return;
     const submittedSearch =
       variant === "results" ? normalizeUnifiedResultsSearch(search) : search;
     if (!validateCurrentDealsSearch(submittedSearch)) return;
@@ -2241,22 +2255,24 @@ export function DealsSearchForm({
       return;
     }
     removeDealsStagedJourneyPlan();
+    submissionPending.current = true;
     setSubmitting(true);
     start();
     recordPackageSearchSubmission(submittedSearch.mode);
     router.push(
       buildDealsJourneyUrl(
         getFirstDealsJourneyStage(submittedSearch.mode),
-        submittedSearch,
+        { ...submittedSearch, submissionId: crypto.randomUUID() },
       ),
     );
   };
 
   const previewGuidedJourney = () => {
-    if (submitting || pending) return;
+    if (submissionPending.current || pending) return;
     if (!validateCurrentDealsSearch()) return;
     const firstStage = getFirstDealsJourneyStage(search.mode);
-    const destination = buildDealsJourneyUrl(firstStage, search);
+    const destination = buildDealsJourneyUrl(firstStage, { ...search, submissionId: crypto.randomUUID() });
+    submissionPending.current = true;
     setSubmitting(true);
     start();
     recordPackageSearchSubmission(search.mode);

@@ -1,5 +1,6 @@
 "use client";
 
+import { guidedPackageStage } from "@/lib/deals/guidedPackageSearchClient";
 import { useCallback, useMemo } from "react";
 import { FlightResultsClient } from "@/components/results/FlightResultsClient";
 import { useLocale } from "@/components/layout/LocaleProvider";
@@ -41,10 +42,12 @@ export function DealsStableFlightResultsStage({
     [onSelectFlight, search],
   );
 
+  const fetchSearch = useCallback((retry: boolean) => guidedPackageStage(search, "flight", retry), [search]);
   return (
     <FlightResultsClient
       presentationMode="deals-guided"
       searchInput={searchInput}
+      fetchSearch={fetchSearch}
       actionLabel={t("deals.guided.flightDetails.choose")}
       actionAriaLabel={(flight) =>
         t("deals.guided.flightResults.viewDetailsAria")

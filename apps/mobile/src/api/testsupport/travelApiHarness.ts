@@ -4,6 +4,7 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {URL as NodeURL} from "node:url";
 import ts from "typescript";
+import { createSubmissionResults } from "../../../../../src/shared/search/submissionResults";
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../../src/shared/search/diagnostics";
 import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
@@ -19,6 +20,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
   const dependencies: Record<string, unknown> = {
     "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: (requestId: string, operation: "results" | "details" | "request", signal?: AbortSignal) => createNativeHotelPerformance(requestId, { platform, apiBaseUrl: baseUrl, operation, active: Boolean(options.performanceSink), sink: options.performanceSink, signal }) },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
+    "../../../../src/shared/search/submissionResults": { createSubmissionResults },
     "../../../../src/shared/search/diagnostics": { measureSearchPreparation, createSearchDiagnostics: (...args: Parameters<typeof createSearchDiagnostics>) => createSearchDiagnostics(args[0],args[1],args[2],{...args[3],sink:event=>{diagnostics.push(event);if(args[3]?.sink)args[3].sink(event);else console.info("[search:lifecycle]",JSON.stringify(event));}}) },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },
     "../config/apiUrl": { getApiBaseUrl: () => ({ ok: true, baseUrl }) },

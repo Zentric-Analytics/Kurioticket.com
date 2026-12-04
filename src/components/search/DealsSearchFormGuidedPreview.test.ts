@@ -120,10 +120,10 @@ test("preview action uses shared validation and canonical guided route helpers",
   const preview =
     form.match(/const previewGuidedJourney = \(\) => \{[\s\S]*?\n  \};/)?.[0] ??
     "";
-  assert.match(preview, /if \(submitting \|\| pending\) return/);
+  assert.match(preview, /if \(submissionPending\.current \|\| pending\) return/);
   assert.match(preview, /if \(!validateCurrentDealsSearch\(\)\) return/);
   assert.match(preview, /getFirstDealsJourneyStage\(search\.mode\)/);
-  assert.match(preview, /buildDealsJourneyUrl\(firstStage, search\)/);
+  assert.match(preview, /buildDealsJourneyUrl\(firstStage, \{ \.\.\.search, submissionId: crypto\.randomUUID\(\) \}\)/);
   assert.match(preview, /setSubmitting\(true\)/);
   assert.match(preview, /start\(\)/);
   assert.match(preview, /router\.push\(destination\)/);

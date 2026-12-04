@@ -1,3 +1,4 @@
+import { createSubmissionResults } from "../../../../src/shared/search/submissionResults";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "./travelTransportFailure";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -45,6 +46,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
   coordinator.rememberSearch(searchId, coordinator.captureContext());
   const dependencies: Record<string, unknown> = {
     "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => createNativeHotelPerformance(undefined, { platform, apiBaseUrl: "", operation: "request" }) },
+    "../../../../src/shared/search/submissionResults": { createSubmissionResults },
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },

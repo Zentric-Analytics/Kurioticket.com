@@ -20,6 +20,7 @@ for (const platform of ["android", "ios"]) {
     assert.equal(h.journeyResponses[0], completed);
     assert.equal(completed.requestId, requestId);
     assert.equal(new Headers(h.calls[0].init.headers).get("x-mobile-platform"), platform);
+    assert.equal(new Headers(h.calls[0].init.headers).get("x-kt-search-protocol"), "v2");
     assert.equal(new Headers(h.calls[0].init.headers).get("x-kt-visitor"), token);
     assert.equal(new Headers(h.calls[0].init.headers).get("x-kt-search-session"), null);
 
@@ -89,3 +90,21 @@ test("withdrawal and a queued action from an earlier consent generation leave th
     assert.equal(init.method, "PATCH");
   }
 });
+
+for (const platform of ["android", "ios"]) {
+  test(`${platform}: guest package retry and results return reuse the submission ID`, async () => {
+    const credential = `v2.${eventId}.${Date.now() + 60_000}.staging.${platform}.${token}`;
+    const h = nativeTravelApiHarness(platform, "0.3.0", base, async () => Response.json({
+      requestId, components: { flight: { status: "empty", results: [] } }, packageOffers: [], status: "empty",
+    }, { headers: { "X-Kt-Search-Session": credential } }), { registered: false });
+    const search = {};
+    await Promise.all([h.api.searchPackages(search, { requestId }), h.api.searchPackages(search, { requestId })]);
+    await h.api.searchPackages(search, { requestId });
+    assert.equal(h.calls.length, 1);
+    await h.api.searchPackages(search, { requestId, retry: true });
+    await h.api.searchPackages(search, { requestId: eventId });
+    assert.deepEqual(h.calls.map(call => new Headers(call.init.headers).get("x-search-request-id")), [requestId, requestId, eventId]);
+    assert.deepEqual(h.calls.map(call => new Headers(call.init.headers).get("x-kt-search-session")), [null, credential, credential]);
+    assert.ok(h.calls.every(call => !new Headers(call.init.headers).has("x-kt-visitor") && !new Headers(call.init.headers).has("authorization")));
+  });
+}
