@@ -19,6 +19,11 @@ import {
   buildDealsCarRequestIdentity,
 } from "@/lib/deals/dealsCarResults";
 
+type GuidedCarResponse = TravelSearchResponse<NormalizedCarResult> & {
+  correlationProof?: string;
+  correlationProofExpiresAt?: number;
+};
+
 type LoadState = "loading" | "available" | "empty" | "error";
 
 function isNormalizedCarResult(value: unknown): value is NormalizedCarResult {
@@ -83,10 +88,10 @@ export function DealsCarResultsStage({
     const rememberProof = captureProof();
     fetchPackageCars(retryGeneration > 0)
       .then(async (response) => {
-        let data: TravelSearchResponse<NormalizedCarResult> | null = null;
+        let data: GuidedCarResponse | null = null;
         try {
           data =
-            (await response.json()) as TravelSearchResponse<NormalizedCarResult>;
+            (await response.json()) as GuidedCarResponse;
         } catch {
           data = null;
         }
