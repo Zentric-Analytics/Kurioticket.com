@@ -224,7 +224,7 @@ test("all recorded searches are separate from consented search events in one Sea
   }
   assert.match(platformSummary, /searchInvestigationHref\(window, "ALL"\)/);
   assert.match(platformSummary, /grid min-w-0 grid-cols-1 gap-y-2/);
-  assert.match(platformSummary, /bg-white p-2 sm:p-3/);
+  assert.match(platformSummary, /border-\[#334155\] bg-\[#0C1B2B\] p-2 sm:p-3/);
   assert.equal((platformSummary.match(/data-testid="overview-(?:search|handoff)-footer"/g) ?? []).length, 2);
   assert.doesNotMatch(platformSummary, /Includes unattributed searches|success does not guarantee offers|partialWithResults|partialWithoutResults/);
   assert.match(readFileSync("src/app/admin/searches/activity/page.tsx", "utf8"), /AdminPageShell/);
@@ -485,15 +485,29 @@ test("loading state covers the unified Search Activity card and Visitor Activity
   assert.match(controls, /data-range-updating=\{updating \? "true" : "false"\}/);
   assert.match(controls, /inert=\{updating\}/);
   assert.match(controls, /motion-safe:animate-pulse/);
+  assert.match(controls, /navy = false/);
+  assert.match(controls, /navy \? "opacity-80" : "opacity-45"/);
+  assert.match(controls, /navy \? " rounded-xl bg-\[#0C1B2B\]" : ""/);
+  assert.match(controls, /navy \? "bg-\[#0C1B2B\]\/10" : "bg-slate-100\/20"/);
   assert.equal((display.match(/<AdminOverviewRangeSensitive(?: fill)?>/g) ?? []).length, 1);
-  assert.equal((page.match(/<AdminOverviewRangeSensitive fill>/g) ?? []).length, 1);
-  assert.match(page, /<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
+  assert.equal((page.match(/<AdminOverviewRangeSensitive fill navy>/g) ?? []).length, 1);
+  assert.match(page, /<AdminOverviewRangeSensitive fill navy>\s*<PlatformOverviewSummary/);
   assert.match(display, /<AdminOverviewRangeSensitive fill>\s*<Section title="Visitor Activity"/);
   assert.doesNotMatch(display, /<AdminOverviewRangeSensitive fill>\s*<Section title="Workload"/);
   assert.ok(display.indexOf("</AdminOverviewRangeSensitive>") < display.indexOf('<Section title="Workload"'));
   assert.doesNotMatch(display, /<AdminOverviewRangeSensitive fill>\s*<SnapshotLink/);
   assert.match(platformSummary, /Search performance is unavailable/);
   assert.match(platformSummary, /Provider handoffs are unavailable/);
+});
+
+test("the graph tooltip uses the same navy surface and preserves readable category details", () => {
+  const tooltip = readFileSync("src/components/admin/OverviewTrendHover.tsx", "utf8");
+  assert.match(tooltip, /data-testid="overview-trend-tooltip"[\s\S]*?role="tooltip"[\s\S]*?border border-\[#334155\] bg-\[#0C1B2B\]/);
+  assert.match(tooltip, /text-\[#FFFFFF\]">\{timeLabels\[active\.selection\.index\]\}/);
+  assert.match(tooltip, /text-\[#CBD5E1\]">Cumulative through this boundary/);
+  assert.match(tooltip, /border-t border-\[#334155\]/);
+  assert.match(tooltip, /backgroundColor: item\.color/);
+  assert.match(tooltip, /text-\[#E2E8F0\]">\{numberFormat\.format\(item\.value\)\}/);
 });
 
 test("reporting presets and custom UTC dates resolve to their exact bounds", () => {
@@ -603,7 +617,7 @@ test("Active Bot shares the live row, uses existing named bot evidence, and refr
 });
 
 test("the two cumulative graphs share the left half of the workspace on desktop", () => {
-  assert.match(page, /const charts = \(\s*<AdminOverviewRangeSensitive fill>\s*<PlatformOverviewSummary/);
+  assert.match(page, /const charts = \(\s*<AdminOverviewRangeSensitive fill navy>\s*<PlatformOverviewSummary/);
   assert.match(page, /<AdminOverviewDashboard[^>]*charts=\{charts\}/);
   assert.match(display, /data-testid="overview-top-layout" className="grid min-w-0 items-start gap-3 lg:grid-cols-2"/);
   assert.ok(display.indexOf("{charts}") < display.indexOf('aria-label="Operations Snapshot"'));
@@ -631,11 +645,11 @@ test("Search Activity stacks both compact metric lists beneath the graph and ret
     assert.ok(platformSummary.slice(footer, link).includes("<MetricLegend"));
   }
   assert.match(platformSummary, /flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1/);
-  assert.equal((platformSummary.match(/focus-ring (?:col-start-2 )?ml-auto inline-flex shrink-0/g) ?? []).length, 2);
+  assert.equal((platformSummary.match(/focus-visible:outline-\[#93C5FD\] (?:col-start-2 )?ml-auto inline-flex shrink-0[^"\n]*text-\[#93C5FD\]/g) ?? []).length, 2);
   assert.match(platformSummary, /trends\.environment === data\.environment && trends\.window\.from === window\.from && trends\.window\.to === window\.to/);
   assert.match(platformSummary, /comparison=\{\{ total: performance\.total, segments: performanceSegments, series: scopedTrends\?\.performance \?\? null \}\}/);
   assert.equal((platformSummary.match(/<hr\b/g) ?? []).length, 1);
-  assert.match(platformSummary, /<hr className="-mx-2 border-0 border-t border-\[#CBD5E1\] sm:-mx-3" \/>/);
+  assert.match(platformSummary, /<hr className="-mx-2 border-0 border-t border-\[#334155\] sm:-mx-3" \/>/);
   assert.ok(platformSummary.indexOf('aria-label="View Search Activity details"') < platformSummary.indexOf("<hr "));
   assert.ok(platformSummary.indexOf("<hr ") < platformSummary.indexOf(">Provider Handoffs</h3>"));
   assert.doesNotMatch(platformSummary, /ArrowUpRight/);

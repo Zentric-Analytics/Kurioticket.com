@@ -130,7 +130,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
       primary.reduce((sum, item) => sum + item.values[i], 0) === secondary.reduce((sum, item) => sum + item.values[i], 0)));
   const lines = primary && consistent ? [...primary, ...(secondary || [])] : null;
   if (!lines || !trends) {
-    return <p role="status" className="text-xs text-slate-600">Trend unavailable.</p>;
+    return <p role="status" className="text-xs text-[#CBD5E1]">Trend unavailable.</p>;
   }
   // Reconcile the complete reporting window before cropping the visual domain.
   // Keep the zero boundary immediately before the first positive observation;
@@ -188,10 +188,10 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
   }
   return (
     <figure data-testid="overview-cumulative-trend" className="relative min-w-0">
-      <figcaption className={fullWidth ? "sr-only" : "mb-2 text-xs font-medium text-slate-600"}>{heading}</figcaption>
+      <figcaption className={fullWidth ? "sr-only" : "mb-2 text-xs font-medium text-[#CBD5E1]"}>{heading}</figcaption>
       {startIndex > 0 && <p className="sr-only">No recorded activity before {exactTime.format(new Date(times[0]))} in the selected period.</p>}
       <div role="img" aria-label={description} data-trend-start={times[0]} data-trend-end={times[times.length - 1]} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-1 gap-y-1">
-        <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative text-right text-[10px] leading-3 tabular-nums text-slate-500"
+        <div aria-hidden="true" data-testid="overview-trend-axis-gutter" className="relative text-right text-[10px] leading-3 tabular-nums text-[#CBD5E1]"
           style={{ width: axisWidth + "ch", height }}>
           {ticks.map(tick => <span key={tick} className="absolute right-0 -translate-y-1/2" style={{ top: y(tick) }}>{axisLabel(tick)}</span>)}
         </div>
@@ -200,16 +200,16 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             <defs>
               {plotLines.map(item => (
                 <linearGradient key={item.category} id={id + "-" + item.index} x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor={item.color} stopOpacity="0.16" />
-                  <stop offset="100%" stopColor={item.color} stopOpacity="0.015" />
+                  <stop offset="0%" stopColor={item.color} stopOpacity="0.08" />
+                  <stop offset="100%" stopColor={item.color} stopOpacity="0.008" />
                 </linearGradient>
               ))}
             </defs>
-            {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
+            {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke="#334155" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
             {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 " + height + " L 0 " + height + " Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
             <path data-trend-axes="true" d={`M 0 0 V ${height} H ${plotWidth}`} fill="none"
               stroke="#94A3B8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-            {firstActiveIndex < 0 && <path data-trend-zero-baseline="true" d={`M 0 ${height} H ${plotWidth}`} fill="none" stroke="#64748B" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+            {firstActiveIndex < 0 && <path data-trend-zero-baseline="true" d={`M 0 ${height} H ${plotWidth}`} fill="none" stroke="#94A3B8" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
@@ -241,7 +241,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             const categories = group.map(member => member.category).join(" ");
             const top = item.ys[item.ys.length - 1];
             if (group.length === 1) return (
-              <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-white"
+              <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-[#0C1B2B]"
                 style={{ left: "100%", top, borderColor: item.color }} />
             );
             const stops = group.map((member, index) => member.color + " " + 360 * index / group.length + "deg " + 360 * (index + 1) / group.length + "deg");
@@ -249,18 +249,18 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               <span key={categories} data-trend-marker={categories} data-trend-shared-endpoint="true"
                 className="pointer-events-none absolute flex size-[7px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
                 style={{ left: "100%", top, background: "conic-gradient(" + stops.join(", ") + ")" }}>
-                <span className="size-[3px] rounded-full bg-white" />
+                <span className="size-[3px] rounded-full bg-[#0C1B2B]" />
               </span>
             );
           })}
-          {firstActiveIndex < 0 ? <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-500">No recorded activity.</p> : <OverviewTrendHover xs={xs} times={times}
+          {firstActiveIndex < 0 ? <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-[#CBD5E1]">No recorded activity.</p> : <OverviewTrendHover xs={xs} times={times}
             timeLabels={times.map(time => exactTime.format(new Date(time)))}
             ceiling={ceiling}
             lines={plotLines.map(item => ({
               category: item.category, label: item.label, color: item.color, values: item.values.slice(startIndex),
             }))} />}
         </div>
-        <div aria-hidden="true" className="relative col-start-2 h-4 @container text-[10px] leading-3 text-slate-500">
+        <div aria-hidden="true" className="relative col-start-2 h-4 @container text-[10px] leading-3 text-[#CBD5E1]">
           {timeAxisLayouts.map(layout => (
             <div key={layout.density} data-trend-axis-density={layout.density} className={layout.className}>
               {layout.indices.map(index => <span key={times[index]} data-trend-time-index={startIndex + index}
