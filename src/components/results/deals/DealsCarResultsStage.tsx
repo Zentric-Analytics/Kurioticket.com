@@ -1,5 +1,6 @@
 "use client";
 
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import { guidedPackageStage } from "@/lib/deals/guidedPackageSearchClient";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
@@ -39,6 +40,7 @@ export function DealsCarResultsStage({
   onSelectCar: (car: DealsTripPlanCar, requestId?: string | null, offerId?: string) => void;
 }) {
   const journeyEvents = useJourneyEvents();
+  const { captureProof } = useOperationalHandoff();
   const { t: dictionary } = useLocale();
   const t = useCallback(
     (key: string) => dictionary[key] ?? en[key] ?? key,
@@ -78,6 +80,7 @@ export function DealsCarResultsStage({
       if (retryFocusRef.current)
         loadingRef.current?.focus({ preventScroll: true });
     });
+    const rememberProof = captureProof();
     fetchPackageCars(retryGeneration > 0)
       .then(async (response) => {
         let data: TravelSearchResponse<NormalizedCarResult> | null = null;
@@ -95,6 +98,7 @@ export function DealsCarResultsStage({
         if (!response.ok || !data || !Array.isArray(data.results))
           throw new Error("unavailable");
         const validResults = data.results.filter(isNormalizedCarResult);
+        rememberProof("car", validResults, data);
         setSearchReceipt({ lifecycleId, requestId: journeyRequestId(data.requestId) });
         setResults(validResults);
         setResultReceivedAt(validResults.length ? Date.now() : null);
@@ -112,7 +116,7 @@ export function DealsCarResultsStage({
         setState("error");
       });
     return () => controller.abort();
-  }, [lifecycleId, retryGeneration]);
+  }, [captureProof, lifecycleId, retryGeneration]);
 
   useEffect(() => {
     if (results.length) journeyEvents.resultsViewed(searchRequestId);

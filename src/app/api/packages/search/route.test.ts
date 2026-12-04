@@ -1,3 +1,5 @@
+import * as handoffBinding from "@/services/handoffSearchBinding";
+import * as sandboxPolicy from "@/lib/productionSandboxPolicy";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -44,12 +46,24 @@ const query = {
   stayDestinationLinked: false, stayDatesLinked: false, carPickupLinked: false, carDatesLinked: false,
 };
 
-function packageRouteFixture(options: { bot?: boolean; registered?: boolean } = {}) {
+function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked" } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const recorded: Array<import("@/services/searchJourneyService").SearchHistoryInput> = [];
   const logs: Array<Record<string, unknown>> = [];
   let reservations = 0;
+  let policyReads = 0;
   const modules: Record<string, unknown> = {
+    "@/lib/productionSandboxPolicy": {
+      ...sandboxPolicy,
+      withProductionSandboxRequest: (request: Request, task: () => Promise<Response>) =>
+        sandboxPolicy.withProductionSandboxRequest(request, task, async () => ({
+          enabled: options.sandbox === "enabled" || ++policyReads === 1,
+          revision: "fixture-revision", available: true,
+        })),
+    },
+    "@/services/handoffSearchBinding": handoffBinding,
+    "@/services/travel/hotelOperationalBinding": { returnedKayakHotelSnapshot: () => undefined },
+
     "@/lib/deals/dealsSearchParams": searchParams,
     "./packageSearchRecord": packageRecord,
     "@/lib/operationalSearchSession": {
@@ -60,13 +74,13 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean } = 
     "@/lib/searchNetworkObservation": { searchNetworkObservation: () => ({}) },
     "@/services/travel/packageOrchestrator": {
       searchPackage: async (search: searchParams.DealsSearch, id: string, _: unknown, scope: string,
-        observe: (product: searchParams.DealsProduct, providers: packageRecord.PackageProviderEvidence[]) => void) => {
+        observe: (product: searchParams.DealsProduct, providers: packageRecord.PackageProviderEvidence[]) => void, _failure: unknown, _kayak: unknown, binding?: handoffBinding.HandoffSearchBinding) => {
         const components = Object.fromEntries(searchParams.dealsProductOrder.filter(product =>
           searchParams.getIncludedProducts(search.mode)[product] && (scope === "all" || scope === product)).map(product => {
           observe(product, [{ provider: product === "flight" ? "Duffel" : "KAYAK", status: product === "car" ? "failed" : "success",
             latencyMs: 20, ...(product === "car" ? { errorReason: "provider_timeout" } : {}) }]);
           return [product, { status: product === "hotel" ? "empty" : product === "car" ? "unavailable" : "success",
-            results: product === "flight" ? [1, 2] : [], requestId: id + ":" + product }];
+            results: product === "flight" ? options.sandbox ? [{ sandboxDisplayOnly: true, sandboxRevision: "fixture-revision" }] : [1, 2] : [], requestId: binding?.originProduct === product ? binding.requestId : id + ":" + product }];
         }));
         return { status: components.car ? "partial" : "success", mode: search.mode, query: search, components, packageOffers: [] };
       },
@@ -96,7 +110,7 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean } = 
   }).outputText;
   const exports: { POST?: (request: Request) => Promise<Response> } = {};
   runInNewContext(compiled, {
-    exports, Response, URLSearchParams, performance, require: (name: string) => {
+    exports, Response, URLSearchParams, performance, crypto, require: (name: string) => {
       assert.ok(name in modules, name);
       return modules[name];
     },
@@ -186,4 +200,43 @@ test("verified bot search preserves the reservation and writes a single bot pare
   assert.equal(fixture.recorded[0].applicationSource, "BOT");
   assert.equal(fixture.logs.length, 2);
   assert.deepEqual(fixture.logs.map(log => log.service).sort(), ["package-flight-search", "package-hotel-search"]);
+});
+
+test("guided sandbox stages use final admission for the response and counted history", async () => {
+  const previous = process.env.NEXT_PUBLIC_APP_URL;
+  process.env.NEXT_PUBLIC_APP_URL = "https://kurioticket.com";
+  try {
+    for (const state of ["enabled", "revoked"] as const) {
+      const fixture = packageRouteFixture({ sandbox: state });
+      const { payload } = await fixture.run("hotel-flight", { "x-sandbox-results-policy": "1" }, "flight");
+      assert.equal(payload.components.flight.results.length, state === "enabled" ? 1 : 0);
+      assert.equal(fixture.recorded[0].resultCount, state === "enabled" ? 1 : 0);
+      assert.equal(payload.status, state === "enabled" ? "success" : "unavailable");
+    }
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+    else process.env.NEXT_PUBLIC_APP_URL = previous;
+  }
+});
+
+test("guided handoff evidence uses an uncounted component record and leaves the parent counted", async () => {
+  const previous = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "package-route-test-handoff-secret-at-least-32-characters";
+  try {
+    const fixture = packageRouteFixture({ registered: true });
+    const { payload, id } = await fixture.run("hotel-flight", { "sec-fetch-site": "same-origin" }, "flight");
+    assert.equal(fixture.recorded.length, 2);
+    assert.equal(fixture.recorded[0].requestId, id);
+    assert.equal(fixture.recorded[0].countAsSearch, undefined);
+    const component = fixture.recorded[1];
+    assert.equal(component.countAsSearch, false);
+    assert.equal(component.type, "FLIGHT");
+    assert.notEqual(component.requestId, id);
+    assert.equal(component.requestId, payload.components.flight.requestId);
+    assert.match(payload.components.flight.correlationProof, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(typeof component.query.handoffBindingId, "string");
+  } finally {
+    if (previous === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previous;
+  }
 });

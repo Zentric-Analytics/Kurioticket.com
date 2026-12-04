@@ -1847,7 +1847,7 @@ test("Deals landing package values and destination card data remain unchanged wh
   assert.match(dealsPageSource, /formatFlightsDateSummary/);
   assert.match(dealsPageSource, /const connectedSegment =/);
   assert.match(dealsPageSource, /\{flightDatesSummary\}/);
-  assert.match(dealsPageSource, /buildDealsJourneyUrl\(\s*getFirstDealsJourneyStage\(submittedSearch.mode\),\s*submittedSearch,/);
+  assert.match(dealsPageSource, /buildDealsJourneyUrl\(\s*getFirstDealsJourneyStage\(submittedSearch.mode\),\s*\{ \.\.\.submittedSearch, submissionId: crypto\.randomUUID\(\) \},/);
   assert.match(dealsPageSource, /search\.hotelDestination = city/);
   assert.match(dealsPageSource, /search\.carPickupLocation = city/);
   assert.match(dealsPageSource, /\[\s*"tokyo",\s*"Tokyo"[\s\S]*\[\s*"rome",\s*"Rome"/);

@@ -74,6 +74,7 @@ export type SearchHistoryInput = ApplicationAttribution & {
   status: "SUCCESS" | "PARTIAL" | "FAILED";
   /** Package accounting does not create new anonymous operational histories. */
   requiresActivityOwner?: boolean;
+  countAsSearch?: false;
   progressive?: boolean;
   completed?: boolean;
 };
@@ -466,6 +467,7 @@ export function createSearchJourneyService(
           visitorId,
           requestId: input.requestId || undefined,
           type: input.type,
+          countAsSearch: input.countAsSearch,
           origin: input.origin || undefined,
           destination: input.destination || undefined,
           checkIn: input.checkIn || undefined,
@@ -476,7 +478,7 @@ export function createSearchJourneyService(
           status: input.completed === false ? "PARTIAL" : input.status,
         } });
       });
-      if (history?.visitorId && input.completed !== false) {
+      if (history?.visitorId && input.countAsSearch !== false && input.completed !== false) {
         await recordJourneyEvent({
           visitorId: history.visitorId,
           userId,
@@ -488,7 +490,7 @@ export function createSearchJourneyService(
         });
       }
       if (history) await enrichRecordedSearchCountry(db, history, countryLookup);
-      if (history && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);
+      if (history && input.countAsSearch !== false && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);
       return history ? { id: history.id } : null;
     } catch {
       return null;

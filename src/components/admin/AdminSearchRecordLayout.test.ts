@@ -31,8 +31,8 @@ test("Search Records fits its workspace with all ten fields visible and compact 
   assert.equal((searchTable.match(/<th scope="col"/g) || []).length, 10);
   assert.equal((searchTable.match(/<td data-label=/g) || []).length, 10);
   assert.match(searchTable, /searchRoutePreview\(routeLabel\(search.origin, search.destination\)\)/);
-  assert.match(searchTable, /title=\{routeLabel\(search.origin, search.destination\)\}/);
-  assert.match(searchTable, /aria-label=\{routeLabel\(search.origin, search.destination\)\}/);
+  assert.match(searchTable, /title=\{routeLabel\(search.origin, search.destination, search.product === "PACKAGE"\)\}/);
+  assert.match(searchTable, /aria-label=\{routeLabel\(search.origin, search.destination, search.product === "PACKAGE"\)\}/);
   assert.doesNotMatch(searchTable, /data-label="Duration"/);
   assert.match(searchTable, /data-label="Status"[\s\S]*?data-label="Action"[\s\S]*?View details <ChevronRight/);
   assert.match(searchTable, /detailHref\(search, detailQuery\)/);

@@ -1,3 +1,7 @@
+import { productionSandboxHost, withProductionSandboxRequest } from "@/lib/productionSandboxPolicy";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
+import { returnedKayakHotelSnapshot, rememberHotelOperationalBinding } from "@/services/travel/hotelOperationalBinding";
+import type { CanonicalPackageSearchResponse, PackageComponent } from "@/services/travel/packageOrchestrator";
 import { withBotSearch } from "@/lib/botSecurity";
 import {
   buildCarApiPayload, buildFlightApiPayload, buildHotelApiPayload,
@@ -17,6 +21,12 @@ import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { searchNetworkObservation } from "@/lib/searchNetworkObservation";
 import { packageSearchStatus, type PackageRecordedComponent, type PackageProviderEvidence } from "./packageSearchRecord";
 
+type PublishedPackage = Omit<CanonicalPackageSearchResponse, "components"> & {
+  components: Partial<Record<DealsProduct, Omit<PackageComponent, "status"> & {
+    status: PackageComponent["status"] | "partial";
+  }>>;
+};
+
 const noStore = { "Cache-Control": "no-store" };
 const products = ["hotel", "flight", "car"] as const;
 const safeProviderReason = (reason: string | undefined) =>
@@ -25,7 +35,8 @@ const date = (value: string | undefined) => value ? new Date(value) : null;
 
 export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnabled) {
   return async function POST(request: Request) {
-    return withBotSearch(request, async bot => {
+    let published: PublishedPackage | undefined;
+    const response = await withBotSearch(request, async bot => withProductionSandboxRequest(request, async () => {
       const crawler = bot?.crawler ?? null;
       const requestId = bot?.requestId ?? resolveSearchRequestId(request.headers.get("x-search-request-id"));
       const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: noStore });
@@ -56,6 +67,11 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       const botDenial = await bot?.reserve();
       if (botDenial) return botDenial;
       const operationalSession = crawler ? null : prepareOperationalSearchSession(request);
+      const resolveIdentity = () => resolveRequestActivityIdentity(request, undefined, operationalSession);
+      const guidedOwner = stage !== undefined && stageProduct && operationalSession ? await resolveIdentity() : undefined;
+      const binding = guidedOwner && stageProduct ? createHandoffSearchBinding({
+        requestId: crypto.randomUUID(), originProduct: stageProduct, identity: guidedOwner, session: operationalSession, request,
+      }) : undefined;
       const providerEvidence: Partial<Record<DealsProduct, PackageProviderEvidence[]>> = {};
       const failureReasons: Partial<Record<DealsProduct, string>> = {};
       const result = await searchPackage(query, requestId, {}, journey === "staged" ? stageProduct : "all", (product, providers) => {
@@ -68,7 +84,21 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         trackId: operationalSession?.reference.id,
         clientIp: getKayakClientIp(request),
         userAgent: request.headers.get("user-agent") || undefined,
-      });
+      }, binding);
+      let publishedBinding = binding;
+      let hotelSnapshotId: string | undefined;
+      if (binding?.originProduct === "hotel") {
+        const hotelResults = result.components.hotel?.results as Array<{ id: string; provider: string }> | undefined;
+        hotelSnapshotId = operationalSession?.reference.environment === "staging" && hotelResults
+          ? returnedKayakHotelSnapshot(hotelResults) : undefined;
+        if (!hotelSnapshotId || !operationalSession || !(await rememberHotelOperationalBinding(
+          hotelSnapshotId, binding.requestId, operationalSession.reference, binding.userId, binding,
+        ))) publishedBinding = undefined;
+      }
+      if (publishedBinding) {
+        const component = result.components[publishedBinding.originProduct];
+        if (component?.results.length) Object.assign(component, handoffSearchProof(publishedBinding));
+      }
       bot?.outcome(result.status.toUpperCase());
 
       const flight = included.flight ? buildFlightApiPayload(query) : null;
@@ -81,11 +111,11 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       };
       const latencyMs = Math.max(0, Math.round(performance.now() - started));
       const observedAtMs = Date.now();
-      const components: PackageRecordedComponent[] = products.filter(product => included[product]).map(product => {
-        const component = result.components[product];
+      const describeComponents = (publicResult: PublishedPackage): PackageRecordedComponent[] => products.filter(product => included[product]).map(product => {
+        const component = publicResult.components[product];
         const location = locations[product];
         const providers = providerEvidence[product] ?? [];
-        const partial = component?.status === "success"
+        const partial = component?.status === "partial" || component?.status === "success"
           && (failureReasons[product] === "incomplete_results" || providers.some(provider => provider.status === "failed"));
         return {
           product, origin: "origin" in location ? location.origin ?? null : null,
@@ -98,9 +128,10 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       });
       const network = searchNetworkObservation(request);
       after(async () => {
+        const components = describeComponents(published ?? result);
         const identity = crawler
           ? { applicationSource: "BOT" as const, userId: null, visitorId: null }
-          : await resolveRequestActivityIdentity(request, undefined, operationalSession);
+          : guidedOwner ?? await resolveIdentity();
         await logSearchHistory(withOperationalGuestDevice(request, {
           ...identity, requestId, type: "PACKAGE",
           origin: flight?.origin ?? car?.pickupLocation,
@@ -116,6 +147,25 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
           resultCount: components.reduce((sum, component) => sum + (component.resultCount ?? 0), 0),
           latencyMs, status: packageSearchStatus(components),
         }));
+        const stageRecord = publishedBinding && components.find(part => part.product === publishedBinding.originProduct);
+        if (publishedBinding && stageRecord?.resultCount) await logSearchHistory({
+          ...identity,
+          countAsSearch: false,
+          type: publishedBinding.originProduct === "flight" ? "FLIGHT" : publishedBinding.originProduct === "hotel" ? "HOTEL" : "CAR",
+          requestId: publishedBinding.requestId,
+          origin: stageRecord.origin,
+          destination: stageRecord.destination,
+          checkIn: date(stageRecord.start ?? undefined),
+          checkOut: date(stageRecord.end ?? undefined),
+          resultCount: stageRecord.resultCount,
+          latencyMs,
+          status: stageRecord.outcome === "partial" ? "PARTIAL" : "SUCCESS",
+          query: {
+            ...handoffSearchHistoryMetadata(publishedBinding),
+            ...(hotelSnapshotId ? { operationalHotelSnapshotId: hotelSnapshotId } : {}),
+            ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+          },
+        });
         if (crawler) await Promise.all(components.flatMap(component => component.providers.map(provider => logProviderCall({
           provider: provider.provider,
           service: "package-" + component.product + "-search",
@@ -126,7 +176,25 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         }))));
       });
       return attachOperationalSearchSession(reply({ ...result, requestId }), operationalSession);
-    });
+    }));
+    if (productionSandboxHost() && response.ok) {
+      published = await response.clone().json() as PublishedPackage;
+      const parts = Object.values(published.components);
+      if (parts.some(part => part.status === "partial" || part.status === "unavailable")) {
+        const available = parts.filter(part => part.status !== "unavailable");
+        const status = available.length === 0 ? "unavailable" : available.length !== parts.length ||
+          available.some(part => part.status === "partial") ? "partial" : published.status;
+        const components = Object.fromEntries(Object.entries(published.components).map(([product, part]) => {
+          if (part.status === "unavailable") {
+            const { correlationProof: _proof, correlationProofExpiresAt: _expires, ...unavailable } = part;
+            return [product, unavailable];
+          }
+          return [product, part.status === "partial" ? { ...part, status: "success" } : part];
+        }));
+        return Response.json({ ...published, status, components }, { headers: response.headers });
+      }
+    }
+    return response;
   };
 }
 export const POST = createPackageSearchHandler();

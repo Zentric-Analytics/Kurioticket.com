@@ -29,7 +29,7 @@ export function loadPackageSearch(search: DealsSearch, stage?: DealsProduct, ret
   return results.get(`${id}:${scope}`, async () => {
     const response = await fetch("/api/packages/search", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-search-request-id": id },
+      headers: { "Content-Type": "application/json", "x-search-request-id": id, ...(stage || hotelOnly ? { "x-sandbox-results-policy": "1" } : {}) },
       body: JSON.stringify(stage || hotelOnly ? { ...query, journey: "staged", stage } : query),
       signal: AbortSignal.timeout(60_000),
     });
@@ -43,6 +43,6 @@ export function guidedPackageStage(search: DealsSearch, product: DealsProduct, r
   return loadPackageSearch(search, product, retry).then(data => {
     const component = data.components[product];
     const ok = component && component.status !== "unavailable";
-    return Response.json({ ...component, requestId: data.requestId }, { status: ok ? 200 : 503 });
+    return Response.json({ ...component, requestId: component?.correlationProof ? component.requestId : data.requestId }, { status: ok ? 200 : 503 });
   });
 }

@@ -164,6 +164,20 @@ test("package accounting persists one parent and a consented exact-search journe
   assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: registeredRow.id } }), 0);
 });
 
+test("package component handoff evidence does not count as a separate search", async () => {
+  const guest = await visitor();
+  const requestId = randomUUID();
+  const stored = await journey.recordSearchHistory({
+    requestId, type: "FLIGHT", countAsSearch: false, visitorId: guest.id,
+    applicationSource: "WEB", query: { handoffBindingId: randomUUID() },
+    resultCount: 2, latencyMs: 10, status: "SUCCESS",
+  });
+  assert.ok(stored);
+  const row = await db.searchHistory.findUniqueOrThrow({ where: { requestId } });
+  assert.equal(row.countAsSearch, false);
+  assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: row.id } }), 0);
+});
+
 async function waitForBlockedAccountWriters(expected: number) {
   const deadline = Date.now() + 1500;
   do {
