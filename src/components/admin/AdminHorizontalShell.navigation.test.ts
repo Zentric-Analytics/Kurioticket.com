@@ -119,11 +119,12 @@ test("Hotel and Car Operations use the same full-white workspace as Homepage Far
   assert.doesNotMatch(shell, /pathname\.startsWith\("\/admin\/cars\/"\)/);
 });
 
-test("navbar search opens the dedicated global-search workspace", () => {
-  assert.equal(jsxOpening(shell, 'AdminWorkspaceSearchProvider').length, 1);
-  assert.equal(jsxOpening(shell, 'AdminSearchTrigger').length, 1);
-  assert.equal(jsxOpening(shell, 'AdminSearchHeader').length, 1);
-  assert.equal(jsxOpening(shell, 'AdminSearchContent').length, 1);
+test("navbar search remains inline beside the other Admin controls", () => {
+  const header = shell.slice(shell.indexOf("<header ref={headerRef}"), shell.indexOf("</header>"));
+  assert.equal(jsxOpening(shell, "AdminWorkspaceSearch").length, 1);
+  assert.match(header, /<AdminWorkspaceSearch\b[^>]*account=\{adminEmail \|\| "admin"\}[^>]*\/>\s*<AdminHeaderMenus/);
+  assert.match(header, /<Navigation groups=\{groups\} pathname=\{pathname\}/);
+  assert.doesNotMatch(shell, /<AdminSearch(?:Header|Content|Trigger)\b|<AdminWorkspaceSearchProvider\b/);
   assert.doesNotMatch(shell, /Search navigation only|aria-label="Search admin pages"/);
   assert.doesNotMatch(shell, /router\.push\("\/admin\/search"\)/);
 });

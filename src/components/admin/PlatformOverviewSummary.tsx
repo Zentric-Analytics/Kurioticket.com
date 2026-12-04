@@ -54,7 +54,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
   const scopedTrends = trends && trends.environment === data.environment && trends.window.from === window.from && trends.window.to === window.to ? trends : null;
   const displayedPlatforms = platformOptions.filter(option => option.value !== "UNKNOWN" && option.value !== "ALL");
   const unverifiedSearches = searches?.applications.UNKNOWN.total ?? 0;
-  const colors = { WEB: "#2563EB", IOS: "#8B5CF6", ANDROID: "#16A34A", BOT: "#EA580C" } as const;
+  const colors = { WEB: "#2563EB", IOS: "#9333EA", ANDROID: "#0891B2", BOT: "#171717" } as const;
   const segments = searches ? displayedPlatforms.map(option => ({
     category: option.value,
     label: applicationLabel(option.value),
@@ -69,10 +69,10 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
   })) : [];
   // Unverified platform searches are part of All Platforms, not Bots.
   const chartSegments = unverifiedSearches > 0
-    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: "#64748B" }]
+    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: "#9CA3AF" }]
     : segments;
   const performanceSegments = performance ? [
-    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: "#0891B2" },
+    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: "#16A34A" },
     { category: "FAILED" as const, label: "Failed", value: performance.failed, color: "#DC2626" },
     { category: "PARTIAL" as const, label: "Partial", value: performance.partial, color: "#EAB308" },
   ] : [];

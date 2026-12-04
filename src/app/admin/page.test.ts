@@ -441,9 +441,9 @@ test("Overview fills its workspace while preserving the shared header and summar
 
 test("Overview uses an off-white canvas and compact gutters only while its controls are visible", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
-  const search = readFileSync("src/components/admin/AdminWorkspaceSearch.tsx", "utf8");
+  const shell = readFileSync("src/components/admin/AdminHorizontalShell.tsx", "utf8");
   assert.match(page, /<div data-admin-overview-controls\b[^>]*>[\s\S]*?<AdminOverviewRangeSelect/);
-  assert.match(search, /<div hidden=\{open\}>\{children\}<\/div>\{open \? <SearchResults \/> : null\}/);
+  assert.match(shell, /<main\b[^>]*>\s*<div>\s*\{!isOverview[\s\S]*?: \(\s*<>\{children\}<\/>\s*\)\}/);
   const workspace = css.match(/\.admin-overview-workspace:has\(> div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{([^}]+)\}/)?.[1];
   assert.ok(workspace);
   assert.match(workspace, /max-width:\s*none;/);
@@ -459,9 +459,9 @@ test("Overview uses an off-white canvas and compact gutters only while its contr
   assert.match(css, new RegExp(String.raw`body:has\(${visibleOverview}\) \.admin-overview-shell\s*\{\s*flex: 1 0 auto;\s*min-height: 100dvh;\s*\}`));
   assert.match(css, /body:has\(\.admin-overview-shell\) \[data-staging-build\]\[hidden\]\s*\{\s*display: none !important;\s*\}/);
   assert.match(css, /@media \(min-width: 640px\)\s*\{\s*\.admin-overview-workspace:has\(> div:not\(\[hidden\]\) \[data-admin-overview-controls\]\)\s*\{\s*padding:\s*12px;\s*\}\s*\}/);
-  // Keep the original max-width, centered search inset and background
-  // fallback when the search provider hides the Overview content.
-  assert.match(readFileSync("src/components/admin/AdminHorizontalShell.tsx", "utf8"), /isOverview \? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10" : "px-4 py-5 sm:px-5 lg:px-6"/);
+  // Keep the original max-width, centered inset and background fallback
+  // for shell views without the Overview controls.
+  assert.match(shell, /isOverview \? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10" : "px-4 py-5 sm:px-5 lg:px-6"/);
   assert.doesNotMatch(page, /AdminSectionCard|<Card\b/);
 });
 

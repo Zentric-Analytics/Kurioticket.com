@@ -118,7 +118,7 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /data-trend-marker="WEB IOS ANDROID UNKNOWN" data-trend-shared-endpoint="true"/);
     assert.equal((overview.match(/data-trend-overlap="WEB IOS ANDROID UNKNOWN"/g) ?? []).length, 3);
     assert.match(overview, /data-trend-category="BOT" data-trend-final="7"/);
-    assert.match(overview, /data-trend-marker="BOT"[^>]*border-color:#EA580C/);
+    assert.match(overview, /data-trend-marker="BOT"[^>]*border-color:#171717/);
     assert.match(overview, /data-trend-category="UNKNOWN" data-trend-final="12"/);
     assert.doesNotMatch(overview, /data-trend-overlap="[^"]*\bBOT\b/);
     for (const density of ["compact", "small", "medium", "wide"]) {
@@ -129,13 +129,9 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.equal(accessibleTables.length, 2);
     for (const [, table] of accessibleTables) assert.match(table, /<caption>[^<]+ — accumulated counts at bucket boundaries<\/caption>/);
     assert.doesNotMatch(overview.replace(/<div class="sr-only" data-testid="overview-trend-accessible-data">[\s\S]*?<\/div>/g, ""), /accumulated counts at bucket boundaries/);
-    for (const category of ["WEB", "IOS", "ANDROID", "BOT", "UNKNOWN", "SUCCESS", "FAILED", "PARTIAL", "FLIGHT", "HOTEL", "CAR"]) {
-      assert.ok(overview.includes('data-trend-category="' + category + '"'), category);
-    }
     assert.match(overview, /aria-label="Accumulated search activity: By Platform: [^"]+; By Performance: Successful 31, Failed 9, Partial 15; total searches 55"/);
     assert.match(overview, /viewBox="0 0 1000 144"/);
     assert.match(overview, /viewBox="0 0 1000 96"/);
-    assert.match(overview, /data-trend-category="SUCCESS"[^>]*stroke="#0891B2"/);
     assert.match(overview, /aria-label="Accumulated handoffs by product: Flights 4, Hotels 3, Cars 2; total 9"/);
     assert.doesNotMatch(overview, /Trend unavailable/);
     assert.doesNotMatch(overview, /data-testid="overview-donut-ring"/);
@@ -172,11 +168,22 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(overview, /overflow-x-auto/);
     assert.doesNotMatch(overview, /data-testid="overview-donut-ring"|data-donut-segment=/);
     assert.equal((overview.match(/data-legend-metric=/g) || []).length, 11);
-    for (const [label, count, color] of [
-        ["Website", 12, "#2563EB"], ["iOS", 12, "#8B5CF6"], ["Android", 12, "#16A34A"], ["Bots", 7, "#EA580C"], ["Unverified", 12, "#64748B"],
-        ["Successful", 31, "#0891B2"], ["Failed", 9, "#DC2626"], ["Partial", 15, "#EAB308"],
-        ["Flights", 4, "#2563EB"], ["Hotels", 3, "#8B5CF6"], ["Cars", 2, "#0891B2"],
-    ] as const) {
+    const searchMetrics = [
+        ["WEB", "Website", 12, "#2563EB"], ["IOS", "iOS", 12, "#9333EA"], ["ANDROID", "Android", 12, "#0891B2"],
+        ["BOT", "Bots", 7, "#171717"], ["UNKNOWN", "Unverified", 12, "#9CA3AF"],
+        ["SUCCESS", "Successful", 31, "#16A34A"], ["FAILED", "Failed", 9, "#DC2626"], ["PARTIAL", "Partial", 15, "#EAB308"],
+    ] as const;
+    const handoffMetrics = [
+        ["FLIGHT", "Flights", 4, "#2563EB"], ["HOTEL", "Hotels", 3, "#8B5CF6"], ["CAR", "Cars", 2, "#0891B2"],
+    ] as const;
+    const plots = Array.from(overview.matchAll(/<svg viewBox="0 0 1000 (?:144|96)"[^>]*>([\s\S]*?)<\/svg>/g), match => match[1]);
+    const markers = Array.from(overview.matchAll(/data-trend-marker="([^"]+)"[^>]*style="([^"]+)"/g));
+    assert.equal(plots.length, 2);
+    for (const [category, label, count, color] of [...searchMetrics, ...handoffMetrics]) {
+        const plot = plots[handoffMetrics.some(([product]) => product === category) ? 1 : 0];
+        assert.match(plot, new RegExp(`data-trend-category="${category}" data-trend-final="${count}"[^>]*stroke="${color}"`));
+        assert.equal((plot.match(new RegExp(`stop-color="${color}"`, "g")) ?? []).length, 2, category);
+        assert.ok(markers.find(([, keys]) => keys.split(" ").includes(category))?.[2].includes(color), category);
         const metric = overview.match(new RegExp(`data-legend-metric="${label}"[^>]*>([\\s\\S]*?)</div>`))?.[1];
         assert.ok(metric, label);
         assert.match(metric, new RegExp(`style="background-color:${color}"`));
@@ -202,6 +209,17 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.ok(links.every(url => !url.searchParams.has("tab")));
     assert.equal((overview.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).length, 9);
     assert.doesNotMatch(overview, /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?<a\b/);
+
+    const verifiedOnly = renderToStaticMarkup(createElement(PlatformOverviewSummary, {
+        data: { ...data, searches: {
+            combined: { ...data.searches.combined, total: 43 },
+            applications: { ...data.searches.applications, UNKNOWN: { ...data.searches.applications.UNKNOWN, total: 0 } },
+        } },
+        performance: { ...performance, total: 43, success: 19 }, handoffs,
+        trends: { ...trends, platforms: { ...trends.platforms, UNKNOWN: cumulativeFixture(0) }, performance: { ...trends.performance, SUCCESS: cumulativeFixture(19) } },
+    }));
+    assert.match(verifiedOnly, /data-trend-category="BOT" data-trend-final="7"/);
+    assert.doesNotMatch(verifiedOnly, /data-legend-metric="Unverified"|data-trend-category="UNKNOWN"|unverified platform searches/);
 
     const missing = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance: null, handoffs: null }));
     assert.match(missing, /Platform activity monitoring is unavailable/);

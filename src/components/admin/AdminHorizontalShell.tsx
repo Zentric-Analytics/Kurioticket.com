@@ -7,7 +7,7 @@ import type { RefObject } from "react";
 import { ChevronDown, LogOut, Settings, Building2 } from "lucide-react";
 import { getActiveAdminHeaderEntry, getAdminHeaderGroups, getAdminWorkspaceSections, isAdminWorkspaceSectionActive, type AdminRole } from "@/lib/adminNavigation";
 import { KurioticketLogo } from "@/components/brand/KurioticketLogo";
-import { AdminWorkspaceSearchProvider, AdminSearchTrigger, AdminSearchHeader, AdminSearchContent } from "./AdminWorkspaceSearch";
+import { AdminWorkspaceSearch } from "./AdminWorkspaceSearch";
 
 import { AdminNotificationsPanel } from "./AdminNotificationsPanel";
 import { useAdminBehavioralSection } from "./AdminBehavioralObserver";
@@ -184,9 +184,8 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
   const hotelCarsWorkspace = pathname === "/admin/hotels" || pathname === "/admin/hotels/" || pathname === "/admin/cars" || pathname === "/admin/cars/";
   const whiteWorkspace = userActivity || pathname === "/admin/platform-health" || pathname === "/admin/platform-health/" || pathname === "/admin/system" || pathname === "/admin/system/" || pathname === "/admin/system/cms-health" || pathname === "/admin/system/cms-health/" || auditLogsWorkspace || emailDeliveryWorkspace || settingsWorkspace || usersDirectory || visitorJourneysWorkspace || searchesWorkspace || supportWorkspace
     || providersWorkspace || providerReportingWorkspace || hotelCarsWorkspace || accountDeletionWorkspace || accountDeletionDetail || contentWorkspace || notificationsWorkspace || homepageFaresWorkspace || !isOverview;
-  return <AdminWorkspaceSearchProvider account={adminEmail || "admin"}><div ref={workspaceRef} className={"min-h-screen text-slate-950 " + (whiteWorkspace ? "bg-white" : "bg-[#f1f5fb]") + (isOverview ? " admin-overview-shell" : "")}>
+  return <div ref={workspaceRef} className={"min-h-screen text-slate-950 " + (whiteWorkspace ? "bg-white" : "bg-[#f1f5fb]") + (isOverview ? " admin-overview-shell" : "")}>
     <header ref={headerRef} className="sticky top-0 z-40 border-b border-[#243447] bg-[#0C1B2B] shadow-sm">
-      <AdminSearchHeader>
       <div className="mx-auto flex h-16 w-full max-w-[1920px] items-center justify-between gap-4 pl-2 pr-4 sm:pr-6 lg:pr-10">
         <div className="flex min-w-0 items-center gap-2">
           {/* Official Kurioticket mark stays in the top-left header beside the title at every width. */}
@@ -200,7 +199,7 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <AdminSearchTrigger />
+          <AdminWorkspaceSearch key={pathname + ":" + (adminEmail || "admin")} account={adminEmail || "admin"} />
           <AdminHeaderMenus key={pathname} adminEmail={adminEmail} adminName={adminName} role={role} headerRef={headerRef} />
         </div>
       </div>
@@ -210,10 +209,9 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
           <Navigation groups={groups} pathname={pathname} />
         </div>
       </div>
-      </AdminSearchHeader>
     </header>
     <main className={"mx-auto w-full max-w-[1920px] " + (isOverview ? "admin-overview-workspace px-4 py-5 sm:px-6 lg:px-10" : "px-4 py-5 sm:px-5 lg:px-6")}>
-      <AdminSearchContent>
+      <div>
         {!isOverview && !isSettings && role === "ADMIN" ? (
           <div className="grid min-w-0 grid-cols-1 gap-5 bg-white lg:grid-cols-[196px_minmax(0,1fr)] lg:gap-4">
             <WorkspaceSidebar pathname={pathname} role={role} />
@@ -222,8 +220,8 @@ export function AdminHorizontalShell({ children, adminEmail, adminName, adminRol
         ) : (
           <>{children}</>
         )}
-      </AdminSearchContent>
+      </div>
     </main>
 
-  </div></AdminWorkspaceSearchProvider>;
+  </div>;
 }
