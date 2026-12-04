@@ -382,7 +382,7 @@
     "src/components/admin/AdminWorkspaceSearch.tsx#6a2fc665294bd2dc": { "exclusion": "Clears account-scoped recent searches from browser session storage." },
     "src/components/admin/AdminWorkspaceSearch.tsx#addd1975662532a0": { "exclusion": "Restores a recent term to the local search field. The term is excluded from activity reporting." },
     "src/components/admin/AdminWorkspaceSearch.tsx#248ea7fe02a96d94": { "exclusion": "Removes one recent search from account-scoped browser session storage." },
-    "src/components/admin/AdminWorkspaceSearch.tsx#b94ba1a852428fa1": { "exclusion": "Retries the existing read-only admin search without recording an activity event." },
+    "src/components/admin/AdminWorkspaceSearch.tsx#f389e61d0a4fdbb2": { "exclusion": "Retries the existing read-only admin search without recording an activity event." },
     "src/components/results/CarDealPicker.tsx#5552ce316629d104": { "definition": "customer.search-decision" },
     "src/components/results/FlightResultsClient.tsx#07b90c132d499571": { "definition": "customer.search-decision" },
     "src/components/results/FlightResultsClient.tsx#91866b491c33dbf1": { "definition": "customer.search-decision" },

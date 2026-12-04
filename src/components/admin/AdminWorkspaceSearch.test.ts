@@ -84,6 +84,10 @@ test("inline search keeps the page and navigation visible and leaves browser sho
     await trigger.click();
     await suggestions.getByText("Other recent", { exact: true }).waitFor();
     assert.equal(await suggestions.getByText("Owner recent", { exact: true }).count(), 0);
+    await suggestions.getByRole("button", { name: "Clear recent", exact: true }).click();
+    assert.equal(await input.evaluate(node => node === document.activeElement), true);
+    assert.equal(await page.evaluate("sessionStorage.getItem('admin-search-recent:other')"), "[]");
+    assert.equal(await page.evaluate("sessionStorage.getItem('admin-search-recent:owner')"), '["Owner recent"]');
     await input.press("Escape");
     await suggestions.waitFor({ state: "hidden" });
     await trigger.waitFor();
@@ -127,6 +131,7 @@ test("inline search keeps scoped record categories, cancellation, retries and po
     await page.evaluate("window.requests[2].resolve({ok:false,status:403})");
     await suggestions.getByText("Your admin session has expired. Sign in again to search.", { exact: true }).last().waitFor();
     await suggestions.getByRole("button", { name: "Retry" }).click();
+    assert.equal(await input.evaluate(node => node === document.activeElement), true);
     await page.waitForFunction("window.requests.length===4");
     await page.evaluate("window.requests[3].resolve({ok:false,status:503})");
     await suggestions.getByText("Search is temporarily unavailable. Try again.", { exact: true }).last().waitFor();

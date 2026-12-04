@@ -73,6 +73,10 @@ export function AdminWorkspaceSearch({ account }: { account: string }) {
     if (term) saveRecent([term, ...recent.filter(item => item !== term)].slice(0, 5));
   }
 
+  function focusInput() {
+    inputRef.current?.focus({ preventScroll: true });
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!open || event.nativeEvent.isComposing) return;
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -120,8 +124,12 @@ export function AdminWorkspaceSearch({ account }: { account: string }) {
           className="absolute right-0 z-50 w-full min-w-[min(13.5rem,calc(100vw-8.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-2 text-slate-900 shadow-xl"
           style={{ top: "calc(var(--admin-header-height, 7.375rem) - 0.5rem)", maxHeight: "min(26rem, calc(100dvh - var(--admin-header-height, 7.375rem) - 0.75rem))" }}>
           <SearchSuggestions query={query.trim()} recent={recent}
-            onRecent={term => { setQuery(term); inputRef.current?.focus(); }}
-            onClearRecent={term => saveRecent(term ? recent.filter(item => item !== term) : [])}
+            onRecent={term => { setQuery(term); focusInput(); }}
+            onClearRecent={term => {
+              saveRecent(term ? recent.filter(item => item !== term) : []);
+              focusInput();
+            }}
+            onRetry={focusInput}
             onSelect={() => { rememberQuery(); setOpen(false); }} />
         </section>
       )}
@@ -129,11 +137,12 @@ export function AdminWorkspaceSearch({ account }: { account: string }) {
   );
 }
 
-function SearchSuggestions({ query, recent, onRecent, onClearRecent, onSelect }: {
+function SearchSuggestions({ query, recent, onRecent, onClearRecent, onRetry, onSelect }: {
   query: string;
   recent: string[];
   onRecent: (term: string) => void;
   onClearRecent: (term?: string) => void;
+  onRetry: () => void;
   onSelect: () => void;
 }) {
   const [chosenCategory, setCategory] = useState<Category | null>(null);
@@ -203,7 +212,7 @@ function SearchSuggestions({ query, recent, onRecent, onClearRecent, onSelect }:
       {error && (
         <div className="px-2 py-2 text-sm text-slate-700">{error}{" "}
           <button type="button" className="focus-ring rounded font-medium text-[#004BB8]"
-            onClick={() => { setResponse(null); setRetry(value => value + 1); }}>Retry</button>
+            onClick={() => { onRetry(); setResponse(null); setRetry(value => value + 1); }}>Retry</button>
         </div>
       )}
       {data?.databaseUnavailable && <p className="px-2 py-2 text-sm text-amber-800">User and search-log results are temporarily unavailable. Available workspace and provider results are shown below.</p>}
