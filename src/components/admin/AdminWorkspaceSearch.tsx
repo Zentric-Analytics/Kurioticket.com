@@ -6,13 +6,11 @@ import { Activity, Clock, Search, Server, Users, X } from "lucide-react";
 import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import type { AdminSearchResults } from "@/lib/adminSearchResults";
 
-const categories = ["All", "Pages", "Users", "Searches", "Providers"] as const;
-type Category = typeof categories[number];
-const groups = [
-  { name: "Pages", key: "pages", icon: Search },
-  { name: "Users", key: "users", icon: Users },
-  { name: "Searches", key: "searches", icon: Activity },
-  { name: "Providers", key: "providers", icon: Server },
+const resultSources = [
+  { key: "pages", icon: Search },
+  { key: "users", icon: Users },
+  { key: "searches", icon: Activity },
+  { key: "providers", icon: Server },
 ] as const;
 
 export function AdminWorkspaceSearch({ account }: { account: string }) {
@@ -119,10 +117,8 @@ export function AdminWorkspaceSearch({ account }: { account: string }) {
         </button>
       )}
       {open && (
-        // The field starts 12px into the header. Offset from its top to 4px below the measured navbar.
         <section id={suggestionsId} aria-label="Search suggestions"
-          className="absolute right-0 z-50 w-full min-w-[min(13.5rem,calc(100vw-8.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-2 text-slate-900 shadow-xl"
-          style={{ top: "calc(var(--admin-header-height, 7.375rem) - 0.5rem)", maxHeight: "min(26rem, calc(100dvh - var(--admin-header-height, 7.375rem) - 0.75rem))" }}>
+          className="absolute inset-x-0 top-full z-50 mt-1 max-h-[min(26rem,calc(100dvh-4rem))] overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white p-1 text-slate-900 shadow-xl">
           <SearchSuggestions query={query.trim()} recent={recent}
             onRecent={term => { setQuery(term); focusInput(); }}
             onClearRecent={term => {
@@ -145,10 +141,6 @@ function SearchSuggestions({ query, recent, onRecent, onClearRecent, onRetry, on
   onRetry: () => void;
   onSelect: () => void;
 }) {
-  const [chosenCategory, setCategory] = useState<Category | null>(null);
-  const category = chosenCategory ?? "All";
-  useAdminBehavioralSection(`workspace-search-${category.toLowerCase()}`, chosenCategory !== null);
-
   const [response, setResponse] = useState<{ query: string; data?: AdminSearchResults; error?: string } | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -167,47 +159,45 @@ function SearchSuggestions({ query, recent, onRecent, onClearRecent, onRetry, on
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, retry]);
 
+  if (!query && !recent.length) {
+    return <p className="px-2 py-2 text-sm text-slate-600">No recent searches.</p>;
+  }
+
   if (!query) return (
     <section aria-label="Recent searches">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-2 border-b border-slate-100 px-2 py-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 px-2 py-1.5">
         <h2 className="text-sm font-semibold">Recent searches</h2>
-        {recent.length > 0 && <button type="button" onClick={() => onClearRecent()} className="focus-ring rounded text-xs text-slate-600">Clear recent</button>}
+        <button type="button" onClick={() => onClearRecent()} className="focus-ring rounded text-xs text-slate-600">Clear recent</button>
       </div>
-      {recent.length > 0 ? (
-        <ul>
-          {recent.map(term => (
-            <li key={term} className="flex items-center gap-1">
-              <button type="button" data-admin-search-suggestion onClick={() => onRecent(term)}
-                className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-slate-50">
-                <Clock size={14} aria-hidden="true" className="shrink-0 text-slate-500" />
-                <span className="min-w-0 break-words">{term}</span>
-              </button>
-              <button type="button" onClick={() => onClearRecent(term)} aria-label={`Remove recent search ${term}`}
-                className="focus-ring shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-50">
-                <X size={14} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="px-2 py-3 text-sm text-slate-600">Search by name, email, route, product, provider or status. Your recent searches will appear here.</p>}
+      <ul>
+        {recent.map(term => (
+          <li key={term} className="flex items-center gap-1">
+            <button type="button" data-admin-search-suggestion onClick={() => onRecent(term)}
+              className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-slate-50">
+              <Clock size={14} aria-hidden="true" className="shrink-0 text-slate-500" />
+              <span className="min-w-0 break-words">{term}</span>
+            </button>
+            <button type="button" onClick={() => onClearRecent(term)} aria-label={`Remove recent search ${term}`}
+              className="focus-ring shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-50">
+              <X size={14} aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 
   const data = response?.query === query ? response.data : undefined;
   const error = response?.query === query ? response.error : undefined;
-  const shown = groups.filter(group => category === "All" || category === group.name);
-  const count = data ? shown.reduce((total, group) => total + (data[group.key]?.length ?? 0), 0) : 0;
+  const suggestions = data ? resultSources.flatMap(({ key, icon }) => (data[key] ?? []).map(item => {
+    const detail = key === "searches" || (key === "users" && item.detail !== item.title && item.detail !== "No email")
+      ? item.detail
+      : null;
+    return { key: `${key}:${item.id}`, icon, item, detail };
+  })) : [];
   return (
     <section aria-label="Admin search results">
-      <div role="group" aria-label="Search categories" className="mb-2 flex flex-wrap gap-1 border-b border-slate-100 pb-2">
-        {categories.map(name => (
-          <button key={name} type="button" onClick={() => { if (category !== name) setCategory(name); }} aria-pressed={category === name}
-            className={`focus-ring rounded-md px-2 py-1.5 text-xs font-medium ${category === name ? "bg-blue-50 text-[#004BB8]" : "text-slate-600 hover:bg-slate-50"}`}>
-            <span className="text-xs">{name}</span>
-          </button>
-        ))}
-      </div>
-      <p role="status" className="sr-only">{error || (!data ? "Searching" : `${count} results`)}</p>
+      <p role="status" className="sr-only">{error || (!data ? "Searching" : suggestions.length ? "Suggestions available" : "No matches")}</p>
       {!data && !error && <p className="px-2 py-2 text-sm text-slate-600">Searching…</p>}
       {error && (
         <div className="px-2 py-2 text-sm text-slate-700">{error}{" "}
@@ -216,27 +206,23 @@ function SearchSuggestions({ query, recent, onRecent, onClearRecent, onRetry, on
         </div>
       )}
       {data?.databaseUnavailable && <p className="px-2 py-2 text-sm text-amber-800">User and search-log results are temporarily unavailable. Available workspace and provider results are shown below.</p>}
-      {data && count === 0 && <p className="px-2 py-2 text-sm text-slate-600">No matches for “{query}”{category === "All" ? "" : ` in ${category.toLowerCase()}`}.</p>}
-      {data && shown.map(({ name, key, icon: Icon }) => data[key]?.length ? (
-        <section key={key} className="mb-2 last:mb-0">
-          <h2 className="px-2 py-1 text-xs font-semibold text-slate-600">{name} · {data[key].length}</h2>
-          <ul>
-            {data[key].map(item => (
-              <li key={item.id}>
-                <Link href={item.href} prefetch={false} onClick={onSelect} data-admin-search-suggestion
-                  className="focus-ring flex items-start gap-2 rounded-md px-2 py-2 text-sm hover:bg-blue-50">
-                  <Icon size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-[#004BB8]" />
-                  <span className="flex min-w-0 flex-1 flex-col gap-x-2 md:flex-row md:items-baseline">
-                    <span className="min-w-0 flex-1 break-words font-medium">{item.title}</span>
-                    <span className="hidden max-w-[35%] truncate text-xs text-slate-600 md:block">{item.detail}</span>
-                    <span className="break-words text-xs text-slate-600 md:max-w-[35%] md:text-right">{item.status}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null)}
+      {data && !suggestions.length && <p className="wrap-anywhere px-2 py-2 text-sm text-slate-600">No matches for “{query}”.</p>}
+      {suggestions.length > 0 && (
+        <ul>
+          {suggestions.map(({ key, icon: Icon, item, detail }) => (
+            <li key={key}>
+              <Link href={item.href} prefetch={false} onClick={onSelect} data-admin-search-suggestion
+                className="focus-ring flex items-start gap-1.5 rounded-md px-1.5 py-2 text-sm hover:bg-blue-50 sm:gap-2 sm:px-2">
+                <Icon size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-[#004BB8]" />
+                <span className="min-w-0 wrap-anywhere">
+                  <span className="block font-medium">{item.title}</span>
+                  {detail && <span className="block text-xs text-slate-600">{detail}</span>}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
