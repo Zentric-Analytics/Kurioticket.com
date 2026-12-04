@@ -14,6 +14,7 @@ import type { ContractResult, TravelSearchResponse } from "../../../../src/lib/t
 import type { FlightDetailsResponse } from "../../../../src/lib/flights/flightDetailsContract";
 import { parseMobileExploreCatalogue, type MobileExploreCatalogue } from "./exploreCatalogueContract";
 import { logFlightSearchCheckpoint } from "../features/search/flightSearchDiagnostics";
+import { createSubmissionResults } from "../../../../src/shared/search/submissionResults";
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../src/shared/search/diagnostics";
 import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { visitorIdentity } from "../features/privacy/visitorIdentity";
@@ -129,6 +130,7 @@ function apiErrorMessage(data: Record<string, unknown>) {
 }
 
 // Ephemeral operational search continuity; never persisted as analytics tracking.
+const packageResults = createSubmissionResults<PackageSearchResponse>(5 * 60_000);
 let operationalSearchCredential: string | null = null;
 let operationalSearchActor: string | null = null;
 const operationalCredentialListeners = new Set<() => void>();
@@ -143,7 +145,7 @@ function setOperationalSearchCredential(credential: string | null) {
     try { listener(); } catch { /* Optional presence observers cannot interrupt a search. */ }
   }
 }
-const operationalPaths = new Set(["/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/mobile/v1/hotels/progressive", "/api/redirect", "/api/cars/handoff"]);
+const operationalPaths = new Set(["/api/packages/search", "/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/mobile/v1/hotels/progressive", "/api/redirect", "/api/cars/handoff"]);
 /** Identify the real Android application and transport, never a browser. */
 export function carSearchClientHeaders(platform: string, version?: string): Record<string, string> {
   if (platform !== "android" || !version || !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(version)) return {};
@@ -248,7 +250,10 @@ const accountPath = /^\/api\/mobile\/v1\/(?:profile|email-change|saved|recent-se
 function observeTravelSession(session: StoredSession | null) {
   const token = session?.token ?? null;
   if (token === observedSessionToken) return;
-  if (observedSessionToken !== undefined) accountEpoch++;
+  if (observedSessionToken !== undefined) {
+    accountEpoch++;
+    packageResults.clear();
+  }
   observedSessionToken = token;
   observeResultHandoffOwner(session?.user?.id ?? null);
   setOperationalSearchCredential(null);
@@ -275,6 +280,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const requestStartedAt = Date.now();
   const product = path === "/api/flights/search" ? "flight" : path === "/api/cars/search" ? "car" : "hotel";
   const searchProduct = operationalSearchProducts.get(path);
+  const packageSearch = path === "/api/packages/search";
   const diagnosticId = searchProduct ? options.requestId : undefined;
   const diagnosticStartedAt = performance.now();
   let trace = createSearchDiagnostics(product, diagnosticId, "native", { platform: Platform.OS, span: "transport", startedAt: diagnosticStartedAt });
@@ -282,7 +288,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const base = getApiBaseUrl(Platform.OS, __DEV__);
   if (!base.ok) { trace("terminal", { category: "configuration" }); throw new TravelApiError(base.message, 0, "configuration"); }
   const startingEpoch = accountEpoch;
-  const preparationSignal = searchProduct ? options.signal : undefined;
+  const preparationSignal = searchProduct || packageSearch ? options.signal : undefined;
   let preparationCancellation: TravelApiError | undefined;
   const cancelledPreparation = () => {
     const reason = travelAbortReason(preparationSignal);
@@ -388,7 +394,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
     detailsObservation?.mark("response-received", "hotel-details");
     trace("response-received", { status: response.status, bytes: Number(response.headers.get("content-length")) || undefined });
     let responseOperationalCredential = sentOperationalCredential;
-    if (searchProduct && currentIdentity() && actor === operationalSearchActor) {
+    if ((searchProduct || packageSearch) && currentIdentity() && actor === operationalSearchActor) {
       const credential = response.headers.get("X-Kt-Search-Session");
       if (credential && operationalCredentialPattern.test(credential)) {
         setOperationalSearchCredential(credential);
@@ -422,7 +428,9 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       trace = createSearchDiagnostics(product, data.requestId, "native", { platform: Platform.OS, span: "transport", startedAt: diagnosticStartedAt });
       trace("correlation", { relatedRequestId: diagnosticId });
     }
-    if (response.ok && searchProduct && !Array.isArray(data.results)) {
+    if (response.ok && ((searchProduct && !Array.isArray(data.results))
+      || (packageSearch && (!data.components || typeof data.components !== "object"
+        || Array.isArray(data.components) || !Array.isArray(data.packageOffers))))) {
       throw new TravelApiError("The search provider returned an invalid response.", response.status, "invalid-schema");
     }
     if ((accountOwned || options.expectedUserId) && epoch !== accountEpoch) throw new TravelApiError("Account changed. Discarding the previous response.", 0, "cancelled");
@@ -570,7 +578,14 @@ export const travelApi = {
   carDetails: (id: string, options?: { signal?: AbortSignal; sandboxDisplay?: boolean }) => request<{results: CarResult[]}>(`/api/cars/details?id=${encodeURIComponent(id)}`, {}, options),
   recordCarHandoff,
   searchCars: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<TravelSearchResponse<NormalizedCarResult>>("/api/cars/search", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
-  searchPackages: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<PackageSearchResponse>("/api/packages/search", { method: "POST", body: JSON.stringify(body) }, options),
+  searchPackages: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean; retry?: boolean }) => {
+    const init = { method: "POST", body: JSON.stringify(body) };
+    if (!options?.requestId) return request<PackageSearchResponse>("/api/packages/search", init, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS });
+    const { requestId, signal, retry, sandboxDisplay } = options;
+    return awaitSearchPreparation(() => packageResults.get(requestId,
+      () => request<PackageSearchResponse>("/api/packages/search", init, { requestId, sandboxDisplay, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
+      () => true, retry), signal, () => new TravelApiError("Request cancelled.", 0, "cancelled"));
+  },
   trips: (status?: "upcoming" | "past" | "cancelled") => request<{ trips: MobileTrip[]; summary: Record<string, number> }>(`/api/mobile/v1/trips${status ? `?status=${status}` : ""}`),
   flightStatus: (tripId: string) => request<MobileFlightStatus>(`/api/mobile/v1/trips/${encodeURIComponent(tripId)}/flight-status`),
   hotelWorkProbeAccess: (session: StoredSession, signal: AbortSignal) => request<{ data: { allowed: true; version: 1; fixtureCounts: [3710, 10204]; maximumRunMs: 60000 } }>(

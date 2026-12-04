@@ -62,6 +62,14 @@ async function AdminSearchDetailPage({
 
 function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivityDetail; timeZone: string }) {
   const diagnostic = search.diagnostic;
+  const packageSearch = search.packageSearch;
+  const stagedPending = Boolean(packageSearch?.components.some(part => part.outcome === "not_run"));
+  const unavailableParts = packageSearch?.components.filter(part => part.outcome === "unavailable") ?? [];
+  const degradedParts = packageSearch?.components.filter(part => part.outcome === "partial") ?? [];
+  const packagePartialReason = unavailableParts.length
+    ? unavailableParts.map(part => packageComponentName(part.product)).join(", ") + " unavailable."
+    : degradedParts.length ? degradedParts.map(part => packageComponentName(part.product)).join(", ") + " returned partial results."
+    : stagedPending ? "Waiting for the remaining package stages." : "Affected component and reason were not recorded.";
   const showProviderReasons = diagnostic.providers.some(provider => provider.status !== "SUCCESS");
   const identityKind = search.identity.kind;
   const isBot = identityKind === "bot";
@@ -81,35 +89,42 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
           <div className="min-w-0">
             <h2 className="text-[14px] font-semibold text-[#111827]">Search overview</h2>
             <p className="mt-2 text-[18px] font-semibold tracking-tight text-[#111827]">
-              {searchDetailHeadline(search)}
+              {packageSearch
+                ? [packageSearch.combination ?? "Package",
+                    search.origin && search.destination && search.origin !== search.destination
+                      ? search.origin + " → " + search.destination : search.destination || search.origin || "Location not recorded"].join(" · ")
+                : searchDetailHeadline(search)}
             </p>
             <p className="mt-1 text-[12px] font-medium text-[#6B7280]">
               Searched <AdminLocalTimestamp value={search.createdAt} timeZone={timeZone} />
             </p>
           </div>
-          <StatusDot status={diagnostic.outcome === "ZERO_RESULTS" ? "ZERO_RESULTS" : search.status} label={searchDetailOutcomeLabel(diagnostic.outcome)} />
+          <StatusDot status={diagnostic.outcome === "ZERO_RESULTS" ? "ZERO_RESULTS" : search.status} label={stagedPending && !unavailableParts.length && !degradedParts.length ? "Stages pending" : diagnostic.outcome === "ZERO_RESULTS" && packageSearch ? "Zero results" : searchDetailOutcomeLabel(diagnostic.outcome)} />
         </div>
         <div className={"mt-4 grid grid-cols-2 gap-y-3 border-t border-[#E5E7EB] pt-3 " + (search.product === "HOTEL" ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
           {search.product === "HOTEL" ? <>
             <Metric label="Property groups returned" value={search.hotelPropertyCount == null ? "Not recorded" : search.hotelPropertyCount.toLocaleString()} />
             <Metric label={search.hotelPropertyCount == null ? "Recorded results" : "Individual offers returned"} value={search.resultCount.toLocaleString()} />
-          </> : <Metric label="Results found" value={search.resultCount.toLocaleString()} />}
+          </> : <Metric label={packageSearch ? "Component results" : "Results found"} value={search.resultCount.toLocaleString()} />}
           <Metric label="Duration" value={searchDetailDuration(search.latencyMs)} />
-          <Metric label="Providers" value={search.providerTelemetry ? String(search.providerTelemetry.total) : "—"} />
+          <Metric label="Providers" value={search.providerTelemetry ? String(search.providerTelemetry.total) : packageSearch ? "Not recorded" : "—"} />
         </div>
       </section>
 
       <section className="border-b border-[#E5E7EB] px-2 py-4">
         <h2 className="text-[14px] font-semibold text-[#111827]">Search information</h2>
         <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 md:grid-cols-3 lg:grid-cols-5">
-          <Field label="Platform" value={searchActivityPlatformLabel(search.applicationSource, search.webPlatform)} />
+          <Field label="Platform" value={packageSearch && (!search.applicationSource || search.applicationSource === "UNKNOWN") ? "Not recorded" : searchActivityPlatformLabel(search.applicationSource, search.webPlatform)} />
           {isBot ? <Field label="Verification" value={searchDetailCrawlerEvidenceLabel(search.crawler?.evidence)} /> : null}
           {search.appVersion?<Field label="App version" value={search.appVersion}/>:null}
-          {/* Product and locations are already identifiable in the Search overview headline. */}
-          {search.checkIn || search.checkOut ? (
+          {packageSearch ? <>
+            <Field label="Combination" value={packageSearch.combination ?? "Not recorded"} />
+            {packageSearch.staged ? <Field label="Search flow" value="Staged website search" /> : null}
+          </> : null}
+          {search.checkIn || search.checkOut || packageSearch ? (
             <Field
               label={search.product === "HOTEL" ? "Stay dates" : search.product === "CAR" ? "Rental dates" : "Travel dates"}
-              value={formatTravelDates(search.checkIn, search.checkOut)}
+              value={search.checkIn || search.checkOut ? formatTravelDates(search.checkIn, search.checkOut) : "Not recorded"}
             />
           ) : null}
           {search.market ? <Field label="Market" value={search.market} /> : null}
@@ -134,7 +149,33 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
         </div>
       </section>
 
-      <section className="border-b border-[#E5E7EB] px-2 py-4">
+      {packageSearch ? (
+        <section className="border-b border-[#E5E7EB] px-2 py-4">
+          <h2 className="text-[14px] font-semibold text-[#111827]">Package components</h2>
+          {packageSearch.components.length ? (
+            <ul className="mt-2 divide-y divide-slate-200">
+              {packageSearch.components.map(part => (
+                <li key={part.product} className="py-2 text-[13px]">
+                  <p className="font-semibold">{packageComponentName(part.product)} · {{
+                    success: "Complete", partial: "Partial", empty: "Zero results", unavailable: "Unavailable", not_run: "Not run yet",
+                  }[part.outcome]}{part.resultCount === null || part.outcome === "empty" ? "" : ` · ${part.resultCount.toLocaleString()} results`}</p>
+                  <p>{[...new Set([part.origin, part.destination].filter(Boolean))].join(" → ") || "Location not recorded"} · {part.start || part.end ? formatTravelDates(part.start, part.end) : "Dates not recorded"}</p>
+                  {part.outcome === "unavailable" || part.outcome === "partial" ? <p>Reason · {part.reason ? packageReasonLabel(part.reason) : "Not recorded"}</p> : null}
+                  {part.providers.map((provider, index) => (
+                    <p className="break-words text-slate-600" key={provider.provider + index}>
+                      {provider.provider} · {{ success: "Responded", failed: "Failed", skipped: "Skipped" }[provider.status]} · {searchDetailDuration(provider.latencyMs)}
+                      {provider.errorReason ? " · " + packageReasonLabel(provider.errorReason) : provider.status !== "success" ? " · Reason not recorded" : ""}
+                    </p>
+                  ))}
+                  {part.outcome !== "not_run" && !part.providers.length ? <p className="text-slate-600">Provider evidence · Not recorded</p> : null}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-2 text-[13px] text-slate-600">Component outcomes · Not recorded</p>}
+        </section>
+      ) : null}
+
+      {!packageSearch?.components.length ? <section className="border-b border-[#E5E7EB] px-2 py-4">
         <h2 className="text-[14px] font-semibold text-[#111827]">Provider outcomes</h2>
         {diagnostic.providers.length ? (
           <div className="mt-3 overflow-x-auto">
@@ -164,7 +205,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
             No exact provider execution records are available for this search. A provider cause cannot be confirmed.
           </p>
         )}
-      </section>
+      </section> : null}
 
       <SearchDetailActivityPanel
         key={search.environment + ":" + search.id}
@@ -176,7 +217,9 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
       {diagnostic.outcome !== "SUCCESS" ? (
         <section className="border-b border-[#E5E7EB] px-2 py-4">
           <h2 className="text-[14px] font-semibold text-[#111827]">Search diagnosis</h2>
-          {searchDetailDiagnosisSummary(diagnostic) ? (
+          {packageSearch && (search.status === "PARTIAL" || search.status === "FAILED") ? (
+            <p className="mt-2 text-[13px]">{packagePartialReason}</p>
+          ) : searchDetailDiagnosisSummary(diagnostic) ? (
             <p className="mt-2 text-[13px] leading-5 text-[#374151]">{searchDetailDiagnosisSummary(diagnostic)}</p>
           ) : null}
           {searchDetailNextChecks(diagnostic.providers).length ? (
@@ -189,10 +232,10 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
               ))}
             </div>
           ) : null}
-          <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3">
+          {!packageSearch ? <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3">
             <Field label="Retryable" value={diagnostic.retryable === null ? "Unknown" : diagnostic.retryable ? "Yes" : "No"} />
             <Field label="Provider evidence" value={diagnostic.correlation === "exact" ? "Exact provider records available" : "Exact provider records unavailable"} />
-          </div>
+          </div> : null}
         </section>
       ) : null}
 
@@ -220,6 +263,15 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
       </section>
     </div>
   );
+}
+
+function packageComponentName(product: string) {
+  return product[0].toUpperCase() + product.slice(1);
+}
+
+function packageReasonLabel(reason: string) {
+  if (reason === "provider_unavailable") return "Search unavailable";
+  return reason.replaceAll("_", " ").replace(/^./, letter => letter.toUpperCase());
 }
 
 function StatusDot({ status, label }: { status: "SUCCESS" | "PARTIAL" | "FAILED" | "DEGRADED" | "DISABLED" | "ZERO_RESULTS"; label?: string }) {

@@ -1,3 +1,4 @@
+import type { PackageProviderEvidence } from "@/lib/deals/packageSearchRecord";
 import { toPublicFlight, toPublicHotel } from "@/lib/searchCache";
 import {
   buildCarApiPayload,
@@ -8,6 +9,7 @@ import {
   type DealsSearch,
 } from "@/lib/deals/dealsSearchParams";
 import { classifyCars, classifyFlights, classifyHotels } from "@/lib/travel/searchContract";
+import type { KayakRequestContext } from "./kayakMetasearchProvider";
 import { searchCars } from "@/services/travel/carAggregator";
 import { searchFlights } from "@/services/travel/flightAggregator";
 import { searchHotels } from "@/services/travel/hotelAggregator";
@@ -42,44 +44,59 @@ export async function searchPackage(
   query: DealsSearch,
   requestId = crypto.randomUUID(),
   overrides: Partial<Record<DealsProduct, () => Promise<PackageComponent>>> = {},
-  scope: "all" | "hotel-only" = "all",
-  observeProviders?: (product: DealsProduct, statuses: readonly {
-    provider: string;
-    status: "success" | "failed" | "skipped";
-    latencyMs: number;
-  }[]) => void,
+  scope: "all" | "hotel-only" | DealsProduct = "all",
+  observeProviders?: (product: DealsProduct, statuses: readonly PackageProviderEvidence[]) => void,
+  observeFailure?: (product: DealsProduct, reason: string) => void,
+  kayak?: KayakRequestContext,
 ): Promise<CanonicalPackageSearchResponse> {
   const included = getIncludedProducts(query.mode);
-  if (scope === "hotel-only") {
-    if (!included.hotel) throw new Error("Hotel-first search requires a hotel component.");
-    included.flight = false;
-    included.car = false;
+  const productScope = scope === "hotel-only" ? "hotel" : scope;
+  if (productScope !== "all") {
+    if (!included[productScope]) throw new Error("Hotel-first search requires a hotel component or the requested stage is not included.");
+    included.flight = productScope === "flight";
+    included.hotel = productScope === "hotel";
+    included.car = productScope === "car";
   }
+  const failed = (product: DealsProduct, reason: string) => {
+    observeFailure?.(product, reason);
+    return unavailable(`${requestId}:${product}`);
+  };
+  const requestOptions = (product: DealsProduct) => {
+    const componentId = `${requestId}:${product}`;
+    return { requestId: componentId, kayak: kayak ? { ...kayak, requestId: componentId } : undefined };
+  };
   const tasks: Partial<Record<DealsProduct, Promise<PackageComponent>>> = {};
 
-  if (included.flight) tasks.flight = overrides.flight?.() ?? isFeatureEnabled("FLIGHT_SEARCH_ENABLED").then((enabled) => enabled ? searchFlights(buildFlightApiPayload(query), { requestId: `${requestId}:flight` })
+  if (included.flight) tasks.flight = overrides.flight?.() ?? isFeatureEnabled("FLIGHT_SEARCH_ENABLED").then((enabled) => enabled ? searchFlights(buildFlightApiPayload(query), requestOptions("flight"))
     .then((aggregate) => {
-    observeProviders?.("flight", aggregate.providerStatuses);
-      if (aggregate.unavailableMessage) return unavailable(`${requestId}:flight`);
+      observeProviders?.("flight", aggregate.providerStatuses);
+      if (aggregate.unavailableMessage) return failed("flight", "provider_unavailable");
       const response = classifyFlights(aggregate.results.map(toPublicFlight), buildFlightApiPayload(query), aggregate.warnings, `${requestId}:flight`);
+      if (response.status === "unavailable") return failed("flight", "provider_unavailable");
+      if (response.status === "partial") observeFailure?.("flight", "incomplete_results");
       return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
-    }) : unavailable(`${requestId}:flight`));
-  if (included.hotel) tasks.hotel = overrides.hotel?.() ?? isFeatureEnabled("HOTEL_SEARCH_ENABLED").then((enabled) => enabled ? searchHotels(buildHotelApiPayload(query)).then((aggregate) => {
+    }) : failed("flight", "search_disabled"));
+  if (included.hotel) tasks.hotel = overrides.hotel?.() ?? isFeatureEnabled("HOTEL_SEARCH_ENABLED").then((enabled) => enabled ? searchHotels(buildHotelApiPayload(query), requestOptions("hotel")).then((aggregate) => {
     observeProviders?.("hotel", aggregate.providerStatuses);
-    if (aggregate.unavailableMessage) return unavailable(`${requestId}:hotel`);
+    if (aggregate.unavailableMessage) return failed("hotel", "provider_unavailable");
     const response = classifyHotels(aggregate.results.map(toPublicHotel), aggregate.warnings, `${requestId}:hotel`);
+    if (response.status === "unavailable") return failed("hotel", "provider_unavailable");
+    if (response.status === "partial") observeFailure?.("hotel", "incomplete_results");
     return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
-  }) : unavailable(`${requestId}:hotel`));
-  if (included.car) tasks.car = overrides.car?.() ?? isFeatureEnabled("CAR_SEARCH_ENABLED").then((enabled) => enabled ? searchCars(buildCarApiPayload(query)).then((aggregate) => {
+  }) : failed("hotel", "search_disabled"));
+  if (included.car) tasks.car = overrides.car?.() ?? isFeatureEnabled("CAR_SEARCH_ENABLED").then((enabled) => enabled ? searchCars(buildCarApiPayload(query), requestOptions("car")).then((aggregate) => {
     observeProviders?.("car", aggregate.providerStatuses);
-    if (aggregate.status === "unavailable" || aggregate.status === "invalid-search") return unavailable(`${requestId}:car`);
-    const response = classifyCars(aggregate.results, buildCarApiPayload(query), `${requestId}:car`);
+    if (aggregate.unsupported || aggregate.status === "invalid-search") return failed("car", "unsupported_search");
+    if (aggregate.status === "unavailable") return failed("car", "provider_unavailable");
+    const response = classifyCars(aggregate.results, buildCarApiPayload(query), `${requestId}:car`, aggregate.warnings);
+    if (response.status === "unavailable") return failed("car", "provider_unavailable");
+    if (response.status === "partial") observeFailure?.("car", "incomplete_results");
     return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
-  }) : unavailable(`${requestId}:car`));
+  }) : failed("car", "search_disabled"));
 
   const entries = await Promise.all(Object.entries(tasks).map(async ([product, task]) => {
     try { return [product, await task] as const; }
-    catch { return [product, unavailable(`${requestId}:${product}`)] as const; }
+    catch { return [product, failed(product as DealsProduct, "search_failed")] as const; }
   }));
   const components = Object.fromEntries(entries) as CanonicalPackageSearchResponse["components"];
   const values = Object.values(components);

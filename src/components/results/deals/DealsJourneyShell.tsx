@@ -264,7 +264,7 @@ export function DealsJourneyShell({
     removeDealsStagedJourneyPlan();
     recordPackageSearchSubmission(draft.mode);
     router.push(
-      buildDealsJourneyUrl(getFirstDealsJourneyStage(draft.mode), draft),
+      buildDealsJourneyUrl(getFirstDealsJourneyStage(draft.mode), { ...draft, submissionId: crypto.randomUUID() }),
     );
   };
   const restartCurrentPreview = () => {
@@ -508,7 +508,7 @@ export function DealsJourneyShell({
               aria-label={t("deals.guided.loading")}
             />
           ) : requiredStage === stage && stage === "hotel-results" ? (
-            <DealsHotelResultsStage search={search} />
+            <DealsHotelResultsStage key={search.submissionId} search={search} />
           ) : requiredStage === stage && stage === "hotel-details" ? (
             <DealsHotelDetailsStage
               search={search}
@@ -520,11 +520,13 @@ export function DealsJourneyShell({
             />
           ) : requiredStage === stage && stage === "flight-results" ? (
             <DealsStableFlightResultsStage
+              key={search.submissionId}
               search={search}
               onSelectFlight={confirmGuidedFlightSelection}
             />
           ) : requiredStage === stage && stage === "car-results" ? (
             <DealsCarResultsStage
+              key={search.submissionId}
               search={search}
               onSelectCar={confirmGuidedCarSelection}
             />

@@ -73,7 +73,7 @@ test("changed guided Modify Search makes the new draft navigation authoritative"
   );
   assert.match(
     submit,
-    /buildDealsJourneyUrl\(getFirstDealsJourneyStage\(draft\.mode\), draft\)/,
+    /buildDealsJourneyUrl\(getFirstDealsJourneyStage\(draft\.mode\), \{ \.\.\.draft, submissionId: crypto\.randomUUID\(\) \}\)/,
   );
   assert.doesNotMatch(submit, /plan: null|unresolvedDealsPlanState/);
   assert.doesNotMatch(submit, /setEditorOpen\(false\)/);

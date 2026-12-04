@@ -931,6 +931,7 @@ export type FlightResultsClientProps = {
   actionAriaLabel?: (flight: PublicFlightResult) => string;
   onSelectFlight?: (flight: PublicFlightResult, requestId?: string | null) => void;
   externalResultsHeader?: boolean;
+  fetchSearch?: (retry: boolean) => Promise<Response>;
 };
 
 const searchInputToParams = (input: FlightResultsSearchInput) => {
@@ -950,7 +951,7 @@ const searchInputToParams = (input: FlightResultsSearchInput) => {
   return params;
 };
 
-export function FlightResultsClient({ presentationMode = "standalone", searchInput, buildDetailsHref, actionLabel, actionAriaLabel, onSelectFlight, externalResultsHeader = false }: FlightResultsClientProps = {}) {
+export function FlightResultsClient({ presentationMode = "standalone", searchInput, buildDetailsHref, actionLabel, actionAriaLabel, onSelectFlight, externalResultsHeader = false, fetchSearch }: FlightResultsClientProps = {}) {
   const journeyEvents = useJourneyEvents();
   const { captureProof } = useOperationalHandoff();
   const [journeyResponse, setJourneyResponse] = useState<{ searchKey: string; requestId: string | null } | null>(null);
@@ -2733,12 +2734,12 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       requestDeadline=searchRequestDeadline(controller.signal,35_000);
       const fareScope = currentNearbyFareScope();
       const rememberProof = captureProof();
-      fetch("/api/flights/search", {
+      (fetchSearch ? fetchSearch(mainInventoryRetryGeneration > 0) : fetch("/api/flights/search", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-sandbox-results-policy": "1" },
         body: JSON.stringify(body),
         signal: requestDeadline.signal,
-      })
+      }))
         .then(async (response) => {
           const data = await response.json();
 
@@ -2798,7 +2799,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       controller?.abort();
       requestDeadline?.dispose();
     };
-  }, [body, captureProof, dictionary.unableToSearchFlights, guidedMode, mainInventoryRetryGeneration]);
+  }, [body, captureProof, dictionary.unableToSearchFlights, fetchSearch, guidedMode, mainInventoryRetryGeneration]);
 
   const retryMainInventorySearch = useCallback(() => {
     userInitiatedRetryRef.current = true;

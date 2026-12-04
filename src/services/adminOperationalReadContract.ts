@@ -1,3 +1,4 @@
+import type { PackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import { applicationSources, type ApplicationSource } from "@/lib/application-source";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import type { HandoffCorrelationReason } from "./handoffSearchBinding";
@@ -98,6 +99,7 @@ export type AdminSearchRead = {
   resultCount: number;
   /** Validated provider-scoped property groups; null/absent for older records. */
   hotelPropertyCount?: number | null;
+  packageSearch?: PackageSearchRecord;
   latencyMs: number | null;
   status: AdminSearchStatus;
   providers: string[];

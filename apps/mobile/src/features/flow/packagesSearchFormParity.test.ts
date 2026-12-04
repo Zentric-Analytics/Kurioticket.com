@@ -105,7 +105,7 @@ test("Packages shares the compact search field presentation", () => {
 
 test("Package form hides car-time presentation while retaining times in canonical Package context", () => {
   assert.doesNotMatch(form, /label="Pick-up \/ Return time"|rentalTimesSummary|CarTimeRangeSheet|timesOpen|setTimesOpen/);
-  assert.match(form, /params: packageRouteParams\(search\)/);
+  assert.match(form, /params: \{ \.\.\.packageRouteParams\(search\), submissionId: randomUUID\(\) \}/);
   assert.match(model, /carPickupTime: search\.carPickupTime/);
   assert.match(model, /carReturnTime: search\.carReturnTime/);
 });

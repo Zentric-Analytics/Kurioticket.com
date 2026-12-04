@@ -1,3 +1,4 @@
+import { packageSearchStatus, readPackageComponents } from "@/lib/deals/packageSearchRecord";
 import { advanceHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
@@ -191,6 +192,7 @@ async function reconcileEarlierNativeGuestSource(db: SearchJourneyDatabase, hist
         JOIN verified v ON TRUE
         WHERE earlier."userId" IS NULL AND earlier."visitorId" IS NULL
           AND earlier."countAsSearch" = TRUE
+          AND earlier."type" <> 'PACKAGE'
           AND earlier.query->>'environment' = 'staging'
           AND earlier.query->>'applicationSource' = 'UNKNOWN'
           AND earlier.query->>'operationalSessionId' = ${sessionId}
@@ -398,7 +400,40 @@ export function createSearchJourneyService(
         if (existing) {
           const sameOwner = existing.visitorId === visitorId
             && (existing.userId === userId || (!existing.userId && Boolean(visitorId)));
-          if (!sameOwner || existing.type !== input.type) return null;
+          if (existing.type !== input.type) return null;
+          if (input.type === "PACKAGE") {
+            const previous = existing.query && typeof existing.query === "object" && !Array.isArray(existing.query) ? existing.query : {};
+            const oldParts = readPackageComponents(previous.packageComponents);
+            const newParts = readPackageComponents(input.query.packageComponents);
+            const sameSession = typeof previous.operationalSessionId === "string"
+              && previous.operationalSessionId === input.query.operationalSessionId && existing.userId === userId;
+            if ((!sameOwner && !sameSession) || !oldParts.length || previous.environment !== getPublicEnvironment()
+              || previous.applicationSource !== input.applicationSource
+              || previous.operationalSessionId !== input.query.operationalSessionId
+              || previous.mode !== input.query.mode || previous.packageScope !== input.query.packageScope
+              || oldParts.length !== newParts.length
+              || oldParts.some((part, index) => {
+                const next = newParts[index];
+                return part.product !== next.product || part.origin !== next.origin || part.destination !== next.destination
+                  || part.start !== next.start || part.end !== next.end;
+              })) return null;
+            const parts = oldParts.map((part, index) => {
+              const next = newParts[index];
+              return next.outcome === "not_run" || (next.observedAtMs ?? 0) < (part.observedAtMs ?? 0) ? part : next;
+            });
+            return tx.searchHistory.update({
+              where: { id: existing.id },
+              data: {
+                query: { ...previous, packageComponents: Object.fromEntries(parts.map(part => [part.product, part])) } as Prisma.InputJsonValue,
+                resultCount: parts.reduce((sum, part) => sum + (part.resultCount ?? 0), 0),
+                status: packageSearchStatus(parts),
+                latencyMs: input.query.packageScope === "staged"
+                  ? parts.reduce((sum, part) => sum + (part.latencyMs ?? 0), 0)
+                  : input.latencyMs,
+              },
+            });
+          }
+          if (!sameOwner) return null;
           // Snapshot-bound progressive rows may only be advanced by the same
           // operational owner and snapshot. A replayed cursor cannot rebind them.
           const original = existing.query && typeof existing.query === "object" && !Array.isArray(existing.query) ? existing.query : {};
@@ -450,7 +485,7 @@ export function createSearchJourneyService(
         });
       }
       if (history) await enrichRecordedSearchCountry(db, history, countryLookup);
-      if (history) await reconcileEarlierNativeGuestSource(db, history, input);
+      if (history && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);
       return history ? { id: history.id } : null;
     } catch {
       return null;

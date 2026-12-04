@@ -21,7 +21,7 @@ test("journey activity expires after thirty minutes of inactivity", () => {
 });
 
 type Visitor = { id: string; consentStatus: string; trackingDisabledAt: Date | null; currentUserId: string | null; identityLinks: Array<{ userId: string }> };
-type History = { id: string; visitorId: string | null; userId: string | null; requestId: string; type: "FLIGHT" | "HOTEL"; resultCount: number; latencyMs: number; status: "SUCCESS" | "PARTIAL" | "FAILED"; query: unknown };
+type History = { id: string; visitorId: string | null; userId: string | null; requestId: string; type: "FLIGHT" | "HOTEL" | "PACKAGE"; resultCount: number; latencyMs: number; status: "SUCCESS" | "PARTIAL" | "FAILED"; query: unknown };
 type Journey = { id: string; visitorId: string; startedAt: Date; lastActivityAt: Date };
 type Event = { journeyId: string; eventKey: string; type: string; searchHistoryId: string | null; redirectLogId: string | null; provider: string | null; metadata?: unknown };
 
@@ -489,4 +489,42 @@ test("delayed country enrichment retains the latest progressive count pair", asy
   assert.equal(f.histories[0].resultCount, 1653);
   assert.deepEqual((f.histories[0].query as Record<string, unknown>).hotelResultAccounting, { version: 1, offerCount: 1653, propertyCount: 422 });
   assert.deepEqual((f.histories[0].query as Record<string, unknown>).searchNetwork, { ipAddress: "8.8.8.8", countryCode: "NG" });
+});
+
+test("package stages, retries and delayed writes update one counted parent per submission", async () => {
+  const f = fixture();
+  const requestId = randomUUID();
+  const pending = { outcome: "not_run", resultCount: null };
+  const hotel = { outcome: "success", resultCount: 3, latencyMs: 90, observedAtMs: 100 };
+  const flight = { outcome: "empty", resultCount: 0, latencyMs: 70, observedAtMs: 200 };
+  const car = { outcome: "unavailable", resultCount: 0, latencyMs: 150, observedAtMs: 300 };
+  const stage = (product: "hotel" | "flight" | "car", evidence: typeof hotel | typeof flight | typeof car): SearchHistoryInput => ({
+    requestId, type: "PACKAGE", applicationSource: "WEB", resultCount: evidence.resultCount, latencyMs: evidence.latencyMs,
+    status: "PARTIAL", query: {
+      mode: "hotel-flight-car", operationalSessionId: "guest-session", packageScope: "staged",
+      packageComponents: { hotel: pending, flight: pending, car: pending, [product]: evidence },
+    },
+  });
+  await Promise.all([
+    f.service.recordSearchHistory(stage("car", car)),
+    f.service.recordSearchHistory(stage("hotel", hotel)),
+    f.service.recordSearchHistory(stage("flight", flight)),
+  ]);
+  await f.service.recordSearchHistory(stage("car", { ...car, observedAtMs: 50, resultCount: 44 }));
+  assert.equal(f.histories.length, 1);
+  assert.equal(f.histories[0].resultCount, 3);
+  assert.equal(f.histories[0].latencyMs, 310);
+  assert.equal(f.histories[0].status, "PARTIAL");
+
+  const recovered = stage("car", { ...car, resultCount: 2, outcome: "success", observedAtMs: 400 });
+  assert.equal(await f.service.recordSearchHistory({
+    ...recovered, query: { ...recovered.query, operationalSessionId: "other-session" },
+  }), null);
+  await f.service.recordSearchHistory(recovered);
+  assert.equal(f.histories.length, 1);
+  assert.equal(f.histories[0].resultCount, 5);
+  assert.equal(f.histories[0].status, "SUCCESS");
+
+  await f.service.recordSearchHistory({ ...stage("hotel", hotel), requestId: randomUUID() });
+  assert.equal(f.histories.length, 2);
 });

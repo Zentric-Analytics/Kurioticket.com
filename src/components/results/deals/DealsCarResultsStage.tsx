@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { guidedPackageStage } from "@/lib/deals/guidedPackageSearchClient";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { journeyRequestId } from "@/lib/journeyEventClient";
@@ -15,7 +16,6 @@ import type { TravelSearchResponse } from "@/lib/travel/searchContract";
 import type { DealsSearch } from "@/lib/deals/dealsSearchParams";
 import {
   buildDealsCarRequestIdentity,
-  buildDealsCarRequestPayload,
 } from "@/lib/deals/dealsCarResults";
 
 type LoadState = "loading" | "available" | "empty" | "error";
@@ -45,11 +45,7 @@ export function DealsCarResultsStage({
     [dictionary],
   );
   const requestIdentity = useMemo(
-    () => buildDealsCarRequestIdentity(search),
-    [search],
-  );
-  const payloadJson = useMemo(
-    () => JSON.stringify(buildDealsCarRequestPayload(search)),
+    () => `${search.submissionId ?? ""}::${buildDealsCarRequestIdentity(search)}`,
     [search],
   );
   const [retryGeneration, setRetryGeneration] = useState(0);
@@ -67,6 +63,8 @@ export function DealsCarResultsStage({
   const errorHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const retryFocusRef = useRef(false);
 
+  const fetchPackageCars = useEffectEvent((retry: boolean) => guidedPackageStage(search, "car", retry));
+
   useEffect(() => {
     const controller = new AbortController();
     latestRequestRef.current = lifecycleId;
@@ -80,15 +78,7 @@ export function DealsCarResultsStage({
       if (retryFocusRef.current)
         loadingRef.current?.focus({ preventScroll: true });
     });
-    fetch("/api/cars/search", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-search-request-id": `guided-car-${retryGeneration}`,
-      },
-      body: payloadJson,
-      signal: controller.signal,
-    })
+    fetchPackageCars(retryGeneration > 0)
       .then(async (response) => {
         let data: TravelSearchResponse<NormalizedCarResult> | null = null;
         try {
@@ -122,7 +112,7 @@ export function DealsCarResultsStage({
         setState("error");
       });
     return () => controller.abort();
-  }, [lifecycleId, payloadJson, retryGeneration]);
+  }, [lifecycleId, retryGeneration]);
 
   useEffect(() => {
     if (results.length) journeyEvents.resultsViewed(searchRequestId);

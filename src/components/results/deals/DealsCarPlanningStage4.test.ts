@@ -60,7 +60,7 @@ test("the rendered response projects directly and fails closed", () => {
     /isCarSelectable=\{\(car\) => buildSelection\(car\) !== null\}/,
   );
   assert.match(stage, /if \(selection\) onSelectCar\(selection, searchRequestId, getPrimaryCarOffer\(car\)\?\.id\)/);
-  assert.equal((stage.match(/fetch\("\/api\/cars\/search"/g) ?? []).length, 1);
+  assert.equal((stage.match(/guidedPackageStage\(search, "car"/g) ?? []).length, 1);
 });
 
 test("legacy and V2 confirm from results and enter review without a details gate", () => {

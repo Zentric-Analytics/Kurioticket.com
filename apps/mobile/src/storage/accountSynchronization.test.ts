@@ -1,3 +1,4 @@
+import { createSubmissionResults } from "../../../../src/shared/search/submissionResults";
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../src/shared/search/diagnostics";
 import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
@@ -40,6 +41,7 @@ test("saved transport refuses wrong-owner work and discards a response after sig
     "../storage/sessionStorage": { readSession: async () => actor, subscribeSession: (fn: typeof onSession) => { onSession = fn; } },
     "react-native": { Platform: { OS: "ios" } }, "expo-constants": { default: { expoConfig: { version: "0.3.0" } } }, "expo-crypto": { randomUUID: () => "request" },
     "./exploreCatalogueContract": {}, "../features/search/flightSearchDiagnostics": {},
+    "../../../../src/shared/search/submissionResults": { createSubmissionResults },
     "../../../../src/shared/search/diagnostics": { createSearchDiagnostics, measureSearchPreparation },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => { throw Error("Non-hotel account flow must not start hotel diagnostics"); } },

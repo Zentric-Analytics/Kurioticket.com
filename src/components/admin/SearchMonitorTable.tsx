@@ -137,37 +137,39 @@ function SearchMonitorTableState({
             {items.map((search) => (
               <tr key={search.id} className="group relative cursor-pointer border-b border-[#E5E7EB] text-[13px] text-[#374151] hover:bg-[#FAFAFA] focus-within:bg-[#F8FAFC]">
                 <td data-label="Created" className="px-2 py-3 align-top">{formatViewerTimestamp(search.createdAt, timeZone, referenceNow)}</td>
-                <td data-label="Product" className="px-2 py-3 align-top font-semibold text-[#111827]">{productLabel(search.product)}</td>
+                <td data-label="Product" className="px-2 py-3 align-top font-semibold text-[#111827]">{search.packageSearch?.combination ?? productLabel(search.product)}</td>
                 <td data-label="Platform" className="break-words px-2 py-3 align-top">
-                  {searchActivityPlatformLabel(search.applicationSource, search.webPlatform)}
+                  {search.product === "PACKAGE" && (!search.applicationSource || search.applicationSource === "UNKNOWN") ? "Not recorded" : searchActivityPlatformLabel(search.applicationSource, search.webPlatform)}
                   {search.appVersion ? <span className="mt-0.5 block text-[11px] text-slate-500">v{search.appVersion}</span> : null}
                 </td>
                 <td data-label="Route / stay" className="min-w-0 px-2 py-3 align-top">
-                  <p data-search-route-preview className="overflow-hidden text-ellipsis whitespace-nowrap font-semibold text-[#111827]"
-                     title={routeLabel(search.origin, search.destination)}
-                     aria-label={routeLabel(search.origin, search.destination)}>
-                    {searchRoutePreview(routeLabel(search.origin, search.destination))}
+                  <p data-search-route-preview className={"font-semibold text-[#111827] " + (search.product === "PACKAGE" ? "whitespace-normal break-words" : "overflow-hidden text-ellipsis whitespace-nowrap")}
+                     title={routeLabel(search.origin, search.destination, search.product === "PACKAGE")}
+                     aria-label={routeLabel(search.origin, search.destination, search.product === "PACKAGE")}>
+                    {search.product === "PACKAGE" ? routeLabel(search.origin, search.destination, true) : searchRoutePreview(routeLabel(search.origin, search.destination))}
                   </p>
                   {formatSearchDates(search.checkIn, search.checkOut) ? (
-                    <p data-search-route-dates className="mt-0.5 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] leading-4 text-[#6B7280]"
+                    <p data-search-route-dates className={"mt-0.5 text-[11px] leading-4 text-[#6B7280] " + (search.product === "PACKAGE" ? "whitespace-normal break-words" : "overflow-hidden text-ellipsis whitespace-nowrap")}
                        title={formatSearchDates(search.checkIn, search.checkOut)}>
                       {formatSearchDates(search.checkIn, search.checkOut)}
                     </p>
                   ) : null}
                 </td>
                 <td data-label="Currency" className="px-2 py-3 align-top">{search.currency || "—"}</td>
-                <td data-label="Results" className="px-2 py-3 align-top">{search.product === "HOTEL" ? <span className="block whitespace-normal break-words leading-4">{hotelResultSummary(search.resultCount, search.hotelPropertyCount)}</span> : formatNumber(search.resultCount)}</td>
+                <td data-label="Results" className="px-2 py-3 align-top">{search.product === "HOTEL" ? <span className="block whitespace-normal break-words leading-4">{hotelResultSummary(search.resultCount, search.hotelPropertyCount)}</span> : search.product === "PACKAGE" ? <span className="block whitespace-normal break-words leading-4">{formatNumber(search.resultCount)} component results</span> : formatNumber(search.resultCount)}</td>
                 <td data-label="Providers" className="px-2 py-3 align-top" title={search.providerTelemetry ? [search.providers.join(", "), search.providerTelemetry.successful + " successful", search.providerTelemetry.failed + " failed", search.providerTelemetry.degraded + " degraded", search.providerTelemetry.disabled + " disabled"].filter(Boolean).join(" · ") : "No exact provider telemetry recorded"}>{search.providerTelemetry ? search.providerTelemetry.total : "—"}</td>
                 <td data-label="Identity" className="min-w-0 px-2 py-3 align-top">
                   {searchActivityIdentityLabels[search.identity.kind]}
                   {search.identity.kind === "bot" ? <span className="block break-words text-[11px] text-slate-600">{searchDetailCrawlerName(search.crawlerName)}</span>
                     : <div className="relative z-10 mt-1 min-w-0 whitespace-normal"><AdminRecordedIdentity identity={search.identity} /></div>}
                 </td>
-                <td data-label="Status" className="px-2 py-3 align-top"><MonitorStatus status={search.status} /></td>
+                <td data-label="Status" className="px-2 py-3 align-top"><MonitorStatus status={search.status} label={search.packageSearch?.components.some(part => part.outcome === "not_run")
+                  && !search.packageSearch.components.some(part => part.outcome === "unavailable" || part.outcome === "partial")
+                  ? "Stages pending" : search.product === "PACKAGE" && search.status === "SUCCESS" && search.resultCount === 0 ? "Zero results" : undefined} /></td>
                 <td data-label="Action" className="px-2 py-3 align-top">
                   <Link
                     href={detailHref(search, detailQuery)}
-                    aria-label={`View details for ${productLabel(search.product)} search ${routeLabel(search.origin, search.destination)} at ${formatViewerTimestamp(search.createdAt, timeZone, referenceNow)}`}
+                    aria-label={`View details for ${productLabel(search.product)} search ${routeLabel(search.origin, search.destination, search.product === "PACKAGE")} at ${formatViewerTimestamp(search.createdAt, timeZone, referenceNow)}`}
                     className="inline-flex items-center gap-0.5 font-medium text-[#004BB8] underline-offset-2 after:absolute after:inset-0 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     View details <ChevronRight size={14} aria-hidden="true" />
@@ -196,7 +198,7 @@ function SearchMonitorTableState({
   );
 }
 
-function MonitorStatus({ status }: { status: "SUCCESS" | "PARTIAL" | "FAILED" }) {
+function MonitorStatus({ status, label }: { label?: string; status: "SUCCESS" | "PARTIAL" | "FAILED" }) {
   const value = {
     SUCCESS: { label: "Complete", dot: "bg-emerald-500", text: "text-emerald-700" },
     PARTIAL: { label: "Partial", dot: "bg-amber-400", text: "text-amber-700" },
@@ -206,7 +208,7 @@ function MonitorStatus({ status }: { status: "SUCCESS" | "PARTIAL" | "FAILED" })
   return (
     <span className={"inline-flex items-center gap-1.5 font-semibold " + value.text}>
       <span className={"h-1.5 w-1.5 rounded-full " + value.dot} />
-      {value.label}
+      {label ?? value.label}
     </span>
   );
 }
@@ -219,9 +221,9 @@ function productLabel(product: string) {
   return product === "FLIGHT" ? "Flight" : product === "HOTEL" ? "Hotel" : product === "CAR" ? "Car" : product === "PACKAGE" ? "Package" : product;
 }
 
-function routeLabel(origin: string | null, destination: string | null) {
-  if (origin && destination) return origin + " → " + destination;
-  return destination || origin || "Search request";
+function routeLabel(origin: string | null, destination: string | null, packageSearch = false) {
+  if (origin && destination && (!packageSearch || origin !== destination)) return origin + " → " + destination;
+  return destination || origin || (packageSearch ? "Not recorded" : "Search request");
 }
 
 function formatSearchDates(checkIn: string | null, checkOut: string | null) {

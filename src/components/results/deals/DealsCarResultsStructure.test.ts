@@ -10,11 +10,10 @@ const translations = readFileSync("src/lib/i18n/en.ts", "utf8");
 
 test("guided Car results use the shared Cars results experience inside the journey shell", () => {
   assert.match(carsClient, /export function CarsResultsExperience/);
-  assert.match(shell, /<DealsCarResultsStage\s+search=\{search\}/);
+  assert.match(shell, /<DealsCarResultsStage\s+key=\{search.submissionId\}\s+search=\{search\}/);
   assert.match(stage, /<CarsResultsExperience/);
   assert.doesNotMatch(stage, /<main|<h1|action="\/cars\/results"|desktopStickySearchSection|mobileSearchOpen|Breadcrumb/);
-  assert.match(stage, /POST/);
-  assert.match(stage, /\/api\/cars\/search/);
+  assert.match(stage, /guidedPackageStage\(search, "car"/);
     assert.match(stage, /buildDealsCarRequestIdentity/);
   assert.match(stage, /AbortController/);
   assert.doesNotMatch(stage, /replaceDealsCarSelection|writeDealsStagedJourneyPlan|writeDealsTripPlan|removeDealsStagedJourneyPlan|markDealsProviderOpened|api\/redirect|bookingUrl|searchPolicy\.action\.href|cars\/details/);
@@ -37,7 +36,7 @@ test("guided structure provides accessible results and direct car selection with
 
 test("guided lifecycle source contract excludes filter and sort from request dependencies", () => {
   assert.match(stage, /useEffect\(\(\) => \{/);
-  assert.match(stage, /\}, \[lifecycleId, payloadJson, retryGeneration\]\)/);
+  assert.match(stage, /\}, \[lifecycleId, retryGeneration\]\)/);
   assert.doesNotMatch(stage, /selectedCarFilters|setSort\(/);
   assert.match(carsClient, /setSelectedCarFilters/);
   assert.match(carsClient, /setSort\(option.value\)/);
@@ -122,7 +121,7 @@ test("source-contract: Retry focus has distinct loading, success, empty, error t
 });
 
 test("source-contract: filters and sorting do not issue guided Cars requests while Retry does", () => {
-  assert.match(stage, /\}, \[lifecycleId, payloadJson, retryGeneration\]\)/);
+  assert.match(stage, /\}, \[lifecycleId, retryGeneration\]\)/);
   assert.match(stage, /setRetryGeneration\(\(value\) => value \+ 1\)/);
   assert.doesNotMatch(stage, /selectedCarFilters|setSort\(/);
   assert.match(carsClient, /setSelectedCarFilters/);

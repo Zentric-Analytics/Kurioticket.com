@@ -77,7 +77,7 @@ test("guided shell uses breadcrumbs as primary navigation without changing share
   );
   assert.match(source, /data-deals-guided-journey-foundation/);
   assert.equal((source.match(/<h1/g) ?? []).length, 1);
-  assert.match(source, /<DealsHotelResultsStage search=\{search\} \/>/);
+  assert.match(source, /<DealsHotelResultsStage key=\{search.submissionId\} search=\{search\} \/>/);
   for (const forbidden of [
     "DealsSearchForm",
     "/api/hotels",
@@ -145,7 +145,7 @@ test("Hotel, Flight, and Car results journey stages hide redundant shell heading
     source,
     /headingRef\.current\?\.focus\(\{ preventScroll: true \}\)/,
   );
-  assert.match(source, /<DealsHotelResultsStage search=\{search\} \/>/);
+  assert.match(source, /<DealsHotelResultsStage key=\{search.submissionId\} search=\{search\} \/>/);
   assert.match(source, /<DealsHotelDetailsStage/);
   assert.doesNotMatch(source, /DealsFlightDetailsStage|flightId/);
   assert.match(source, /<DealsCarResultsStage/);
@@ -307,7 +307,7 @@ test("unavailable storage still renders either canonical first results stage wit
   );
   assert.match(
     shellSource,
-    /requiredStage === stage && stage === "hotel-results" \? \(\s*<DealsHotelResultsStage search=\{search\} \/>/,
+    /requiredStage === stage && stage === "hotel-results" \? \(\s*<DealsHotelResultsStage key=\{search.submissionId\} search=\{search\} \/>/,
   );
   assert.match(
     shellSource,

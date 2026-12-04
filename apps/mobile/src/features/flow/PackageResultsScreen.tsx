@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -46,6 +46,9 @@ export function PackageResultsScreen() {
   const search = useMemo(() => readSearch(params), [JSON.stringify(params)]);
   const [presentation, setPresentation] = useState<{ search: PackageSearch; response: PackageSearchResponse }>();
   const response = presentation?.search === search ? presentation.response : undefined;
+  const fallbackSubmissionId = useRef<string>(null);
+  const submissionId = one(params.submissionId) ?? (fallbackSubmissionId.current ??= randomUUID());
+  const [retry, setRetry] = useState(0);
   const [error, setError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
   const included = includedProducts(search.mode);
@@ -56,7 +59,7 @@ export function PackageResultsScreen() {
     if (!validatePackageSearch(search)) { router.replace({ pathname: "/packages", params: { destination: search.destination } }); return; }
     const controller = new AbortController();
     setError("");
-    void travelApi.searchPackages(packageApiPayload(search), { signal: controller.signal, requestId: randomUUID() }).then(value => {
+    void travelApi.searchPackages(packageApiPayload(search), { requestId: submissionId, retry: retry > 0 }).then(value => {
       if (controller.signal.aborted) return;
       journeyEvents.rememberSearch(value.requestId, journeyResponseContext(value));
       setPresentation({ search, response: value });
@@ -65,7 +68,7 @@ export function PackageResultsScreen() {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Package search failed.");
     });
     return () => controller.abort();
-  }, [search]);
+  }, [search, submissionId, retry]);
   useFocusEffect(useCallback(() => {
     const recordDisplayedResults = () => {
       if (AppState.currentState !== "active" || !response?.requestId) return;
@@ -88,7 +91,10 @@ export function PackageResultsScreen() {
   return <SafeAreaView style={ft.styles.safe}><ScreenHeader title="Package results" back /><ScrollView contentContainerStyle={styles.content}>
     <Text style={ft.styles.meta}>{search.origin ? `${search.origin} → ` : ""}{search.destination} · {formatMobileDateOnly(search.startDate, locale)} — {formatMobileDateOnly(search.endDate, locale)}</Text>
     {!response && !error ? <ActivityIndicator accessibilityLabel="Searching package components" /> : null}
-    {error ? <Text accessibilityRole="alert" style={{ color: ft.colors.red }}>{error}</Text> : null}
+    {error ? <View>
+      <Text accessibilityRole="alert" style={{ color: ft.colors.red }}>{error}</Text>
+      <Pressable accessibilityRole="button" onPress={() => setRetry(value => value + 1)}><Text style={ft.styles.value}>Retry search</Text></Pressable>
+    </View> : null}
     {response ? <>
       {response.status === "partial" ? <Text accessibilityRole="alert" style={{ color: ft.colors.secondaryText }}>Some package components are temporarily unavailable. Available results are preserved below.</Text> : null}
       {visibleProducts.map((product) => {

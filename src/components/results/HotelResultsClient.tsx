@@ -276,7 +276,7 @@ export function HotelResultsClient() {
 
   return <HotelResultsExperience searchInput={searchInput} />;
 }
-export function HotelResultsExperience({ searchInput, guided = false, buildDetailsHref }: { searchInput: HotelResultsSearchInput; guided?: boolean; buildDetailsHref?: (hotelId: string) => string | null }) {
+export function HotelResultsExperience({ searchInput, guided = false, buildDetailsHref, fetchSearch }: { searchInput: HotelResultsSearchInput; guided?: boolean; fetchSearch?: (retry: boolean) => Promise<Response>; buildDetailsHref?: (hotelId: string) => string | null }) {
   const journeyEvents = useJourneyEvents();
   const { captureProof } = useOperationalHandoff();
   const [journeyResponse, setJourneyResponse] = useState<{ searchKey: string; requestId: string | null } | null>(null);
@@ -622,7 +622,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
     let timedOut = false;
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 60_000);
     const rememberProof = captureProof();
-    const request = snapshot ? Promise.resolve(snapshot) : fetch("/api/hotels/search", {
+    const request = snapshot ? Promise.resolve(snapshot) : (fetchSearch ? fetchSearch(retryKey > 0) : fetch("/api/hotels/search", {
       method: "POST",
       headers: {
         "Content-Type": "application/json", "x-sandbox-results-policy": "1",
@@ -630,7 +630,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       },
       body: JSON.stringify({ ...body, currency: displayCurrencyRef.current }),
       signal: controller.signal,
-    })
+    }))
       .then((response) => readHotelSearchResponse(response, t("hotelResults.searchUnavailableDetailed"), (data) =>
         data.error === enTranslations["hotelResults.liveSearchUnavailable"] ? t("hotelResults.liveSearchUnavailable") : t("hotelResults.unableToSearchHotels"),
         t("hotelResults.unsupportedSearch"),
@@ -705,7 +705,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [body, bodySearchKey, captureProof, guided, petFriendlyOnly, providerMode, retryKey, t]);
+  }, [body, bodySearchKey, captureProof, fetchSearch, guided, petFriendlyOnly, providerMode, retryKey, t]);
 
   useEffect(() => {
     if (loading || error || mobileReturnScrollRef.current === null) return;

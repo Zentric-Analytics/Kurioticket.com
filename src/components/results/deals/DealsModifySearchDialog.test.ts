@@ -120,7 +120,7 @@ test("pending updates remain protected by the parent close contract", () => {
 
 test("changed searches navigate directly and clear selections only after application", () => {
   assert.match(results, /startRouteProgress\(\); setPendingFingerprint/);
-  assert.match(results, /router\.push\(buildDealsResultsUrl\(draft\)/);
+  assert.match(results, /router\.push\(buildDealsResultsUrl\(\{ \.\.\.draft, submissionId: crypto\.randomUUID\(\) \}\)/);
   assert.match(results, /fingerprint === pendingFingerprint/);
   assert.doesNotMatch(
     results,
