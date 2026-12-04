@@ -95,8 +95,8 @@ export function AdminWorkspaceSearch({ account }: { account: string }) {
 
   return (
     <div ref={rootRef} data-admin-search
-      className={`relative shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none ${open
-        ? "w-[clamp(7rem,calc(100vw-14rem),25rem)]"
+      className={`relative max-w-[var(--admin-search-expanded-width)] shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none [--admin-search-expanded-width:clamp(7rem,calc(100vw-14rem),25rem)] ${open
+        ? "w-[var(--admin-search-expanded-width)]"
         : "w-11 sm:w-52 lg:w-60"}`}
       onKeyDown={handleKeyDown}
       onBlur={event => {
