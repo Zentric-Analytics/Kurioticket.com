@@ -45,7 +45,7 @@ async function AdminPage({ searchParams }: PageProps) {
   ]);
 
   const charts = (
-          <AdminOverviewRangeSensitive fill>
+          <AdminOverviewRangeSensitive fill navy>
             <PlatformOverviewSummary
               data={platform}
               trends={trends}

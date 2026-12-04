@@ -66,23 +66,24 @@ export function AdminOverviewRangeTransitionProvider({ period, children }: { per
 }
 
 // Only time-filtered summaries are muted while new data is requested.
-export function AdminOverviewRangeSensitive({ children, fill = false }: { children: ReactNode; fill?: boolean }) {
+export function AdminOverviewRangeSensitive({ children, fill = false, navy = false }: { children: ReactNode; fill?: boolean; navy?: boolean }) {
   const transition = useContext(RangeTransitionContext);
   const updating = transition?.isUpdating ?? false;
+  const pendingOpacity = navy ? "opacity-80" : "opacity-45";
   return (
     <div
       aria-busy={updating || undefined}
       data-range-updating={updating ? "true" : "false"}
-      className={"relative min-w-0 " + (fill ? "h-full" : "")}
+      className={"relative min-w-0" + (fill ? " h-full" : "") + (navy ? " rounded-xl bg-[#0C1B2B]" : "")}
     >
       <div
         inert={updating}
-        className={(fill ? "h-full " : "") + "transition-opacity duration-150 " + (updating ? "opacity-45" : "opacity-100")}
+        className={(fill ? "h-full " : "") + "transition-opacity duration-150 " + (updating ? pendingOpacity : "opacity-100")}
       >
         {children}
       </div>
       {updating ? (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-lg bg-slate-100/20 motion-safe:animate-pulse" />
+        <div aria-hidden="true" className={"pointer-events-none absolute inset-0 rounded-lg motion-safe:animate-pulse " + (navy ? "bg-[#0C1B2B]/10" : "bg-slate-100/20")} />
       ) : null}
     </div>
   );

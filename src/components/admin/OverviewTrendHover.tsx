@@ -82,7 +82,7 @@ export function OverviewTrendHover({ xs, times, timeLabels, lines, ceiling }: Pr
       {active && createPortal(
         <div data-testid="overview-trend-tooltip" data-trend-tooltip-time={times[active.selection.index]}
           role="tooltip" aria-hidden="true"
-          className="pointer-events-none fixed left-0 top-0 z-[100] box-border w-max max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-md"
+          className="pointer-events-none fixed left-0 top-0 z-[100] box-border w-max max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-auto overscroll-contain rounded-lg border border-[#334155] bg-[#0C1B2B] px-3 py-2 text-xs shadow-md"
           onPointerEnter={cancelHide}
           onPointerLeave={dismiss}
           onPointerCancel={clear}
@@ -102,16 +102,16 @@ export function OverviewTrendHover({ xs, times, timeLabels, lines, ceiling }: Pr
             element.style.left = position.left + "px";
             element.style.top = position.top + "px";
           }}>
-          <p className="font-medium text-slate-700">{timeLabels[active.selection.index]}</p>
-          <p className="mt-0.5 text-[10px] text-slate-500">Cumulative through this boundary</p>
-          <div className="mt-1.5 space-y-1 border-t border-slate-200 pt-1.5">
+          <p className="font-medium text-[#FFFFFF]">{timeLabels[active.selection.index]}</p>
+          <p className="mt-0.5 text-[10px] text-[#CBD5E1]">Cumulative through this boundary</p>
+          <div className="mt-1.5 space-y-1 border-t border-[#334155] pt-1.5">
             {active.selection.rows.map(item => (
               <div key={item.category} data-tooltip-category={item.category} className="flex items-baseline justify-between gap-4">
-                <span className="flex min-w-0 items-center gap-1.5 text-slate-700">
+                <span className="flex min-w-0 items-center gap-1.5 text-[#E2E8F0]">
                   <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
                   {item.label}
                 </span>
-                <strong className="shrink-0 font-semibold tabular-nums text-slate-950">{numberFormat.format(item.value)}</strong>
+                <strong className="shrink-0 font-semibold tabular-nums text-[#E2E8F0]">{numberFormat.format(item.value)}</strong>
               </div>
             ))}
           </div>

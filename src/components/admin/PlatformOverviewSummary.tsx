@@ -22,26 +22,26 @@ function MetricLegend({ total, segments, label, stacked = false }: { total: numb
   return (
     <div className="min-w-0 max-w-full">
       <div data-legend-group={label} className={stacked ? "flex min-w-0 flex-col gap-y-0.5" : "flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5"}>
-        {stacked && <span className="text-xs font-semibold text-slate-700">{label}:</span>}
+        {stacked && <span className="text-xs font-semibold text-white">{label}:</span>}
         <dl aria-label={label} className={stacked ? "flex min-w-0 flex-col items-start gap-y-0.5" : "flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5"}>
           {segments.map(item => (
             <div key={item.label} data-legend-metric={item.label} className="flex min-w-0 items-baseline gap-1">
-              <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-slate-600">
+              <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-[#E2E8F0]">
                 <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: item.color }} />
                 <span className="min-w-0 break-words">{item.labelContent ?? item.label}</span>
               </dt>
-              <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-slate-950"><span aria-hidden="true">= </span>{numberFormat.format(item.value)}</dd>
+              <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-[#E2E8F0]"><span aria-hidden="true">= </span>{numberFormat.format(item.value)}</dd>
             </div>
           ))}
         </dl>
       </div>
-      {!valid && <p role="status" className="text-xs text-slate-600">Breakdown unavailable</p>}
+      {!valid && <p role="status" className="text-xs text-[#CBD5E1]">Breakdown unavailable</p>}
     </div>
   );
 }
 
 function Total({ label, value }: { label: string; value: number }) {
-  return <span className="text-xs text-slate-600">{label}: <strong className="text-base font-semibold leading-none tabular-nums text-slate-950">{numberFormat.format(value)}</strong></span>;
+  return <span className="text-xs text-[#E2E8F0]">{label}: <strong className="text-base font-semibold leading-none tabular-nums text-[#E2E8F0]">{numberFormat.format(value)}</strong></span>;
 }
 
 export function PlatformOverviewSummary({ data, performance, handoffs, trends = null }: {
@@ -54,7 +54,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
   const scopedTrends = trends && trends.environment === data.environment && trends.window.from === window.from && trends.window.to === window.to ? trends : null;
   const displayedPlatforms = platformOptions.filter(option => option.value !== "UNKNOWN" && option.value !== "ALL");
   const unverifiedSearches = searches?.applications.UNKNOWN.total ?? 0;
-  const colors = { WEB: "#2563EB", IOS: "#9333EA", ANDROID: "#0891B2", BOT: "#171717" } as const;
+  const colors = { WEB: "#60A5FA", IOS: "#C084FC", ANDROID: "#22D3EE", BOT: "#FB923C" } as const;
   const segments = searches ? displayedPlatforms.map(option => ({
     category: option.value,
     label: applicationLabel(option.value),
@@ -62,31 +62,31 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
     color: colors[option.value],
     labelContent: (
       <Link href={searchInvestigationHref(window, option.value)} prefetch={false}
-        className="focus-ring inline-block max-w-full break-words rounded hover:text-[#004BB8] hover:underline">
+        className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] inline-block max-w-full break-words rounded hover:text-[#93C5FD] hover:underline">
         {applicationLabel(option.value)}
       </Link>
     ),
   })) : [];
   // Unverified platform searches are part of All Platforms, not Bots.
   const chartSegments = unverifiedSearches > 0
-    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: "#9CA3AF" }]
+    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: "#CBD5E1" }]
     : segments;
   const performanceSegments = performance ? [
-    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: "#16A34A" },
-    { category: "FAILED" as const, label: "Failed", value: performance.failed, color: "#DC2626" },
-    { category: "PARTIAL" as const, label: "Partial", value: performance.partial, color: "#EAB308" },
+    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: "#4ADE80" },
+    { category: "FAILED" as const, label: "Failed", value: performance.failed, color: "#FB7185" },
+    { category: "PARTIAL" as const, label: "Partial", value: performance.partial, color: "#FACC15" },
   ] : [];
   const handoffSegments = handoffs ? [
-    { category: "FLIGHT" as const, label: "Flights", value: handoffs.flights, color: "#2563EB" },
-    { category: "HOTEL" as const, label: "Hotels", value: handoffs.hotels, color: "#8B5CF6" },
-    { category: "CAR" as const, label: "Cars", value: handoffs.cars, color: "#0891B2" },
+    { category: "FLIGHT" as const, label: "Flights", value: handoffs.flights, color: "#60A5FA" },
+    { category: "HOTEL" as const, label: "Hotels", value: handoffs.hotels, color: "#C084FC" },
+    { category: "CAR" as const, label: "Cars", value: handoffs.cars, color: "#22D3EE" },
   ] : [];
   const trendAxisWidth = overviewTrendAxisWidth([chartSegments, performanceSegments, handoffSegments]);
 
   return (
-    <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-slate-200 bg-white p-2 sm:p-3">
+    <section aria-labelledby="platform-overview-title" className="h-full min-w-0 rounded-xl border border-[#334155] bg-[#0C1B2B] p-2 sm:p-3">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h2 id="platform-overview-title" className="text-[15px] font-semibold tracking-tight text-slate-950">Search Activity</h2>
+        <h2 id="platform-overview-title" className="text-[15px] font-semibold tracking-tight text-white">Search Activity</h2>
         {searches && performance && searches.combined.total === performance.total ? (
           <Total label="Total searches" value={searches.combined.total} />
         ) : (
@@ -101,60 +101,60 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
         <div className="min-w-0">
           {searches && performance ? (
             <Link href={searchInvestigationHref(window, "ALL")} prefetch={false} aria-label="View search activity trend"
-              className="focus-ring block min-w-0 rounded-sm">
+              className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] block min-w-0 rounded-sm">
               <OverviewCumulativeTrend total={searches.combined.total} segments={chartSegments} trends={scopedTrends} series={scopedTrends?.platforms ?? null}
                 comparison={{ total: performance.total, segments: performanceSegments, series: scopedTrends?.performance ?? null }}
                 label="Accumulated search activity" heading="Search activity trend" axisWidth={trendAxisWidth} fullWidth />
             </Link>
           ) : (
-            <p role="status" className="text-xs text-slate-600">Combined trend unavailable.</p>
+            <p role="status" className="text-xs text-[#CBD5E1]">Combined trend unavailable.</p>
           )}
         </div>
         <div data-testid="overview-search-footer" className="grid min-w-0 grid-cols-2 items-end gap-y-1">
           <div className="col-span-2 grid min-w-0 grid-cols-2 items-start gap-y-1.5">
             <div role="region" aria-label="Platform search activity by application" className="min-w-0 max-w-full">
               {searches ? <MetricLegend label="By Platform" total={searches.combined.total} segments={chartSegments} stacked /> : (
-                <p role="status" className="text-xs text-slate-600">Platform activity monitoring is unavailable. No platform totals are shown.</p>
+                <p role="status" className="text-xs text-[#CBD5E1]">Platform activity monitoring is unavailable. No platform totals are shown.</p>
               )}
             </div>
             {performance ? <MetricLegend label="By Performance" total={performance.total} segments={performanceSegments} stacked /> : (
-              <p role="status" className="text-xs text-slate-600">Search performance is unavailable.</p>
+              <p role="status" className="text-xs text-[#CBD5E1]">Search performance is unavailable.</p>
             )}
           </div>
           <Link href={searchInvestigationHref(window, "ALL")} prefetch={false}
-            className="focus-ring col-start-2 ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#004BB8] hover:text-[#003A8F] hover:underline"
+            className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] col-start-2 ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#93C5FD] hover:underline"
             aria-label="View Search Activity details">
             View details <ChevronRight size={14} aria-hidden="true" />
           </Link>
         </div>
         {unverifiedSearches > 0 ? (
-          <p className="text-xs leading-4 text-slate-600">
+          <p className="text-xs leading-4 text-[#CBD5E1]">
             <Link href={searchInvestigationHref(window, "UNKNOWN")} prefetch={false}
-              className="focus-ring font-medium text-indigo-700 hover:underline">
+              className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] font-medium text-[#93C5FD] hover:underline">
               {unverifiedSearches.toLocaleString()} unverified platform search{unverifiedSearches === 1 ? "" : "es"}
             </Link>
             {" "}included in All Platforms, but not in Bots. Investigate missing source verification.
           </p>
         ) : null}
-        <hr className="-mx-2 border-0 border-t border-[#CBD5E1] sm:-mx-3" />
+        <hr className="-mx-2 border-0 border-t border-[#334155] sm:-mx-3" />
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-            <h3 className="text-[15px] font-semibold tracking-tight text-slate-950">Provider Handoffs</h3>
+            <h3 className="text-[15px] font-semibold tracking-tight text-white">Provider Handoffs</h3>
             {handoffs && <Total label="Recorded" value={handoffs.total} />}
           </div>
           {handoffs && (
             <Link href={handoffReturnHref({ from: window.from, to: window.to })} prefetch={false} aria-label="View handoff trend"
-              className="focus-ring block min-w-0 rounded-sm">
+              className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] block min-w-0 rounded-sm">
               <OverviewCumulativeTrend total={handoffs.total} segments={handoffSegments} trends={scopedTrends} series={scopedTrends?.handoffs ?? null}
                 label="Accumulated handoffs by product" heading="Handoff trend" axisWidth={trendAxisWidth} fullWidth />
             </Link>
           )}
           <div data-testid="overview-handoff-footer" className="flex min-w-0 flex-wrap items-end justify-between gap-x-3 gap-y-1">
             {handoffs ? <MetricLegend label="Provider Handoffs by product" total={handoffs.total} segments={handoffSegments} /> : (
-              <p role="status" className="text-xs text-slate-600">Provider handoffs are unavailable.</p>
+              <p role="status" className="text-xs text-[#CBD5E1]">Provider handoffs are unavailable.</p>
             )}
             <Link href={handoffReturnHref({ from: window.from, to: window.to })} prefetch={false}
-              className="focus-ring ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#004BB8] hover:text-[#003A8F] hover:underline"
+              className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#93C5FD] hover:underline"
               aria-label="View Provider Handoffs details">
               View details <ChevronRight size={14} aria-hidden="true" />
             </Link>
