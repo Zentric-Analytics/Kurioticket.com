@@ -8,15 +8,16 @@ const setup = `const React = require('react');
   const { flushSync } = require('react-dom');
   const { AdminWorkspaceSearch } = require('search');
   window.requests = [];
+  window.pageActions = 0;
   window.fetch = (url, options) => new Promise(resolve => window.requests.push({ url, signal: options.signal, resolve }));
   sessionStorage.setItem('admin-search-recent:owner', '["Owner recent"]');
   sessionStorage.setItem('admin-search-recent:other', '["Other recent","Other fallback"]');
   const root = createRoot(document.getElementById('root'));
   window.mount = (account = 'owner') => flushSync(() => root.render(React.createElement(React.Fragment, null,
-    React.createElement('header', null,
+    React.createElement('header', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
       React.createElement('nav', { 'aria-label': 'Admin navigation' }, 'Normal navigation'),
       React.createElement(AdminWorkspaceSearch, { account, key: account })),
-    React.createElement('main', null, React.createElement('button', { type: 'button' }, 'Current page action')))));
+    React.createElement('main', null, React.createElement('button', { type: 'button', onClick: () => { window.pageActions++; } }, 'Current page action')))));
   window.mount();`;
 
 const bundle = () => componentBundle({ search: "src/components/admin/AdminWorkspaceSearch.tsx" }, {
@@ -81,6 +82,7 @@ test("inline search keeps the page and navigation visible and leaves browser sho
     await input.press("Meta+k");
     assert.equal(await suggestions.isVisible(), true);
     await pageAction.click();
+    assert.equal(await page.evaluate("window.pageActions"), 1);
     await suggestions.waitFor({ state: "hidden" });
     assert.equal(await trigger.isVisible(), true);
 
