@@ -363,6 +363,12 @@
     "customer.navigation-proposed": "Deferred account, legal, packages or in-page navigation gap. Collection requires approval."
   },
   "reviews": {
+    "src/components/results/DealsResultsClient.tsx#5a6f11a77963b5f3": { "exclusion": "Navigates to staged results for the new submission. Existing page observation handles the destination." },
+    "src/components/results/DealsResultsClient.tsx#0c25fb257c19c9f0": { "exclusion": "Navigates to results for the new submission. Existing page observation handles the destination." },
+    "src/components/results/deals/DealsJourneyShell.tsx#92832a0bc971046c": { "exclusion": "Navigates to the first stage after search submission. The submission activity is already recorded." },
+    "src/components/search/DealsSearchForm.tsx#6f6bc685ff67b496": { "exclusion": "Navigates to the first stage after search submission. The submission activity is already recorded." },
+    "apps/mobile/src/features/flow/PackageResultsScreen.tsx#3eef45643fa09019": { "exclusion": "Retries the existing operational submission without emitting optional interaction activity." },
+    "apps/mobile/src/features/flow/PackageSearchForm.tsx#24e500c5b69a24e3": { "exclusion": "Navigates to package results using the submission ID. Existing results observation handles the destination." },
     "src/app/admin/redirects/page.tsx#0c9e2978fcda92fa": { "exclusion": "Routes existing bookmarks to the filtered Provider Handoffs list. The redirect records no event and the destination uses the existing approved section key." },
     "src/components/admin/ActivityDataInfo.tsx#1019b3b3604e9c0d": { "exclusion": "Shows or dismisses local information text. No activity is collected by this interaction for the Provider Handoffs filter." },
     "src/components/admin/OverviewTrendHover.tsx#54f8a5bd42993f8b": { "exclusion": "Suppresses navigation when interacting with an overflowing local chart tooltip. No employee event, query, customer identifier or additional behavioral collection occurs." },
