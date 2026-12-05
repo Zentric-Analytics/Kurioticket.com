@@ -31,7 +31,6 @@ export function AdminCookiePreferences({ analytics = unknownAnalyticsPreference,
     <p className="text-[12px] leading-5 text-[#64748B]">
       {analytics.scope === "account" ? analytics.status === "undecided" ? "No account-wide decision recorded yet." : "Applies across signed-in devices."
         : analytics.scope === "visitor" ? "Consent verified for this visitor only."
-        : analytics.status === "withdrawn" ? "Previous consent withdrawn. Current device choice unverified."
         : analytics.scope === "operation" && analytics.observedAt
           ? <>Choice recorded on <time dateTime={analytics.observedAt.toISOString()}>{new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone }).format(analytics.observedAt)}</time>. Current device choice may differ.</>
           : "No verified consent decision recorded for this profile."}
