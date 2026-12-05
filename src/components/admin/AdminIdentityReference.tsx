@@ -3,8 +3,8 @@ import { CopyIdentityId } from "./CopyIdentityId";
 import { validActivityIdentity } from "../../lib/adminIdentityActivity";
 import type { AdminOperationalIdentity, AdminSearchActivityRead } from "../../services/adminOperationalReadContract";
 
-type ReferenceKind = "user" | "guest" | "visitor";
-const labels: Record<ReferenceKind, string> = { user: "User ID", guest: "Guest ID", visitor: "Visitor ID" };
+type ReferenceKind = "user" | "guest" | "visitor" | "session";
+const labels: Record<ReferenceKind, string> = { user: "User ID", guest: "Guest ID", visitor: "Visitor ID", session: "Session ID" };
 const linkClass = "focus-ring rounded-sm font-medium text-[#004BB8] underline-offset-2 hover:underline";
 
 export function AdminIdentityReference({ kind, id, href, showLabel = true }: {
