@@ -142,7 +142,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
             mode: query.mode, ...searchCrawlerMetadata(crawler), searchPurpose: "package",
             packageScope: journey === "staged" ? "staged" : "all", resultUnit: "component_results",
             packageComponents: Object.fromEntries(components.map(component => [component.product, component])),
-            ...network, ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+            ...network, ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
           },
           resultCount: components.reduce((sum, component) => sum + (component.resultCount ?? 0), 0),
           latencyMs, status: packageSearchStatus(components),
@@ -163,7 +163,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
           query: {
             ...handoffSearchHistoryMetadata(publishedBinding),
             ...(hotelSnapshotId ? { operationalHotelSnapshotId: hotelSnapshotId } : {}),
-            ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+            ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
           },
         });
         if (crawler) await Promise.all(components.flatMap(component => component.providers.map(provider => logProviderCall({
