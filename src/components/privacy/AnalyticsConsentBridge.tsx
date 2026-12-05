@@ -442,17 +442,22 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
   // A policy opened from preferences is read-only access, not a second consent
   // decision. The original tab keeps its unsaved draft. Footer controls remain usable.
   const readingPolicy = ready && typeof window !== "undefined" && isCookiePolicyFromPreferences(pathname, window.location.search);
-  const showBanner = choice === null && !decisionPending && !readingPolicy;
+  // Only a successfully read account preference may trigger first-visit consent.
+  // Explicit settings and pending decision status remain accessible on read failure.
+  const accountPreferenceUnavailable = accountScoped && !ready;
+  const showBanner = ready && choice === null && !decisionPending && !readingPolicy;
   const isLegalPage = pathname === "/legal" || pathname?.startsWith("/legal/");
-  const modal = editing || (choice === null && !isLegalPage && !decisionPending);
-  if (!ready || (!editing && !showBanner && !decisionPending)) return null;
+  const modal = editing || (showBanner && !isLegalPage);
+  if ((!ready && !accountScoped) || (!editing && !showBanner && !decisionPending)) return null;
 
   return (
     <CookieConsentPresentation
       showBanner={showBanner}
       editing={editing}
       modal={modal}
-      draftAnalytics={draftAnalytics}
+      draftAnalytics={accountPreferenceUnavailable ? choice === "granted" : draftAnalytics}
+      accountPreferenceUnavailable={accountPreferenceUnavailable}
+      lastVerifiedChoice={choice}
       decisionPending={decisionPending}
       syncState={syncState}
       onOpen={openPreferences}
