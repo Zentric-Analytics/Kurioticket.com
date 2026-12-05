@@ -1,4 +1,5 @@
 import type { PublicHotelResult } from "@/lib/types";
+import { readResultHandoffAuthorization } from "@/lib/resultHandoffAuthorizationWire";
 
 /** Gateway HTML and malformed payloads must never become customer-facing errors. */
 export async function readHotelSearchResponse(
@@ -16,12 +17,14 @@ export async function readHotelSearchResponse(
   const body = data && typeof data === "object"
     ? data as { error?: unknown; results?: unknown; warningCategory?: unknown; status?: unknown; requestId?: unknown; correlationProof?: unknown; correlationProofExpiresAt?: unknown }
     : undefined;
+  const authorization = readResultHandoffAuthorization(body);
   const publicResults = (results: PublicHotelResult[]) => ({
     results,
     ...(typeof body?.requestId === "string" ? { requestId: body.requestId } : {}),
     ...(typeof body?.correlationProof === "string" && typeof body.correlationProofExpiresAt === "number"
       ? { correlationProof: body.correlationProof, correlationProofExpiresAt: body.correlationProofExpiresAt }
       : {}),
+    ...(authorization ? { resultHandoffAuthorization: authorization.proof, resultHandoffAuthorizationExpiresAt: authorization.expiresAt } : {}),
   });
   // Older servers can attach a failure category to a partial response.
   if (response.ok && Array.isArray(body?.results) && body.results.length > 0) return publicResults(body.results);

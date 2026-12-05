@@ -2,15 +2,22 @@
 
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useSession } from "next-auth/react";
+import { setPackageContinuityActor } from "@/lib/deals/packageContinuityClient";
 import { createOperationalHandoffContext, type OperationalHandoffProduct, type OperationalHandoffReader } from "@/lib/operationalHandoffContext";
 import { createOperationalHandoffProofClient, type CaptureOperationalHandoffProof } from "@/lib/operationalHandoffProofClient";
 
 type Handoff = {
   remember: (product: OperationalHandoffProduct, resultId: string, requestId: string | null) => void;
   prepare: (product: OperationalHandoffProduct, resultId: string) => OperationalHandoffReader;
+  prepareLegacy: (product: OperationalHandoffProduct, resultId: string) => OperationalHandoffReader;
   captureProof: () => CaptureOperationalHandoffProof;
 };
-const quiet: Handoff = { remember: () => undefined, prepare: () => () => ({}), captureProof: () => () => undefined };
+const quiet: Handoff = {
+  remember: () => undefined,
+  prepare: () => () => ({}),
+  prepareLegacy: () => () => ({}),
+  captureProof: () => () => undefined,
+};
 const OperationalHandoffContext = createContext<Handoff>(quiet);
 
 /** Independent of the optional journey provider and consent lifecycle. */
@@ -22,16 +29,28 @@ export function OperationalHandoffProvider({ children }: { children: ReactNode }
   useLayoutEffect(() => {
     context.setActor(actor);
     proofs.setActor(actor);
+    if (actor) setPackageContinuityActor(actor);
     return () => { context.setActor(null); proofs.setActor(null); };
   }, [actor, context, proofs]);
   const value = useMemo<Handoff>(() => ({
     remember: (product, resultId, requestId) => context.remember(actor, product, resultId, requestId),
-    prepare: (product, resultId) => {
+    prepareLegacy: (product, resultId) => {
       const legacyReference = context.prepare(actor, product, resultId);
       const readProof = proofs.prepare(product, resultId);
       return () => {
         const correlationProof = readProof();
         return { ...legacyReference(), ...(correlationProof ? { correlationProof } : {}) };
+      };
+    },
+    prepare: (product, resultId) => {
+      const legacyReference = context.prepare(actor, product, resultId);
+      const readProof = proofs.prepare(product, resultId);
+      const readAuthorization = proofs.prepareResultAuthorization(product, resultId);
+      return () => {
+        const correlationProof = readProof();
+        const resultHandoffAuthorization = readAuthorization();
+        return { ...legacyReference(), ...(resultHandoffAuthorization ? { resultHandoffAuthorization }
+          : correlationProof ? { correlationProof } : {}) };
       };
     },
     captureProof: proofs.capture,

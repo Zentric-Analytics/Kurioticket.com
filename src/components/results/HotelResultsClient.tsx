@@ -17,6 +17,7 @@ import { ArrowUp, Check, ChevronDown, SlidersHorizontal, SquarePen, Star, X } fr
 
 import type { PublicHotelResult } from "@/lib/types";
 import { readHotelSearchResponse } from "@/lib/search/readHotelSearchResponse";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { readHotelReturnSnapshot, rememberHotelReturnSnapshot } from "@/lib/hotels/hotelReturnSnapshot";
 import { clearSearchResultsLoadingSession, SearchResultsLoadingTransition } from "@/components/layout/SearchResultsLoadingTransition";
 import { Footer } from "@/components/layout/Footer";
@@ -626,6 +627,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       method: "POST",
       headers: {
         "Content-Type": "application/json", "x-sandbox-results-policy": "1",
+        [resultHandoffProtocolHeader]: resultHandoffProtocol,
         ...(providerMode ? { "x-hotel-provider-mode": providerMode } : {}),
       },
       body: JSON.stringify({ ...body, currency: displayCurrencyRef.current }),

@@ -23,6 +23,7 @@ import { rememberJourneyResponseContext } from "../features/privacy/journeyRespo
 import { reconcileOrdinarySession } from "../features/auth/authApi";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
+import { readResultHandoffAuthorization, resultHandoffAuthorizationHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "../../../../src/lib/resultHandoffAuthorizationWire";
 
 export class TravelApiError extends Error {
   constructor(message: string, public status = 0, public code: TravelFailureCode = "network", public details?: Record<string, unknown>) { super(message); }
@@ -183,12 +184,63 @@ const resultHandoffProofMaxLifetimeMs = 60 * 60_000;
 // Results already carry their canonical request ID through native navigation.
 // Keep the proof in memory, outside route parameters and optional journey data.
 const resultHandoffProofs = new Map<string, ResultHandoffProof>();
+type ResultAuthorizationGroup = ResultHandoffProof & {
+  product: OperationalProduct; ids: Set<string>; requestId?: string; serverClockOffsetMs: number;
+};
+let resultAuthorizations: ResultAuthorizationGroup[] = [];
 let resultHandoffOwner: string | null = null;
 function observeResultHandoffOwner(owner: string | null) {
   // A direct guest sign-in may present the guest proof and original session.
   // Logout, account switch and loss of authenticated state clear all proofs.
-  if (resultHandoffOwner !== null && resultHandoffOwner !== owner) resultHandoffProofs.clear();
+  if (resultHandoffOwner !== null && resultHandoffOwner !== owner) {
+    resultHandoffProofs.clear();
+    resultAuthorizations = [];
+  }
   resultHandoffOwner = owner;
+}
+
+function rememberResultAuthorization(
+  product: OperationalProduct, data: Record<string, unknown>, values: unknown[], credential: string | null,
+  responseDate: string | null, requestId?: string, progressive = false, source?: ResultAuthorizationGroup,
+) {
+  const authorization = readResultHandoffAuthorization(data);
+  if (!authorization) return;
+  const now = Date.now();
+  resultAuthorizations = resultAuthorizations.filter(group => group.expiresAt > now);
+  const original = source ?? (progressive && requestId
+    ? resultAuthorizations.find(group => group.product === product && group.requestId === requestId) : undefined);
+  const responseTime = Date.parse(responseDate ?? "");
+  const serverClockOffsetMs = Number.isFinite(responseTime) ? responseTime - now : original?.serverClockOffsetMs ?? 0;
+  const remainingMs = authorization.expiresAt - (now + serverClockOffsetMs);
+  if (remainingMs <= 0) return;
+  const ids = new Set(values.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 4096));
+  if (!ids.size) return;
+  if (progressive && requestId) {
+    // An admitted continuation republishes the complete original snapshot.
+    for (const group of resultAuthorizations) {
+      if (group.product === product && group.requestId === requestId) {
+        for (const id of group.ids) ids.add(id);
+      }
+    }
+  }
+  resultAuthorizations = resultAuthorizations.flatMap(group => {
+    if (group.product !== product) return [group];
+    const remaining = new Set([...group.ids].filter(id => !ids.has(id)));
+    return remaining.size === group.ids.size ? [group] : remaining.size ? [{ ...group, ids: remaining }] : [];
+  });
+  resultAuthorizations.push({ product, ids, requestId, proof: authorization.proof,
+    expiresAt: now + remainingMs, searchCredential: original?.searchCredential ?? credential, serverClockOffsetMs });
+  resultAuthorizations = resultAuthorizations.slice(-64);
+}
+
+function readResultAuthorization(product: OperationalProduct, id: string) {
+  const now = Date.now();
+  resultAuthorizations = resultAuthorizations.filter(group => group.expiresAt > now);
+  return resultAuthorizations.find(group => group.product === product && group.ids.has(id));
+}
+
+function returnedResultIds(results: unknown) {
+  return Array.isArray(results) ? results.flatMap(result => result && typeof result === "object" && !result.sandboxDisplayOnly ? [result.id] : []) : [];
 }
 function rememberResultHandoffProof(
   product: OperationalProduct, data: Record<string, unknown>, credential: string | null, responseDate: string | null,
@@ -284,10 +336,10 @@ export function captureNativeAccountActivity(): NativeAccountActivityIntent | un
   catch { return; }
 }
 
-type HandoffTransport = { body: unknown; searchCredential?: string | null };
+type HandoffTransport = { body: unknown; searchCredential?: string | null; serverClockOffsetMs?: number };
 type HandoffIdentity = { current: boolean; registered: boolean };
 
-async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; handoff?: (identity: HandoffIdentity) => HandoffTransport; continuationRequestId?: string | null; expectedUserId?: string; session?: StoredSession } = {}) {
+async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; handoff?: (identity: HandoffIdentity) => HandoffTransport; continuationRequestId?: string | null; expectedUserId?: string; session?: StoredSession; flightDetailsResultId?: string } = {}) {
   const requestStartedAt = Date.now();
   const product = path === "/api/flights/search" ? "flight" : path === "/api/cars/search" ? "car" : "hotel";
   const searchProduct = operationalSearchProducts.get(path);
@@ -378,8 +430,12 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
     // handoff may use its original credential while valid, never a replacement.
     const handoffIdentity = !options.handoff || currentIdentity();
     const handoff = options.handoff?.({ current: handoffIdentity, registered: Boolean(actor) });
-    const sentOperationalCredential = handoff?.searchCredential === undefined ? activeSearchCredential
-      : usableOperationalSearchCredential(handoff.searchCredential, Platform.OS, false);
+    const detailsAuthorization = options.flightDetailsResultId && currentIdentity()
+      ? readResultAuthorization("flight", options.flightDetailsResultId) : undefined;
+    const selectedCredential = handoff?.searchCredential ?? detailsAuthorization?.searchCredential;
+    const sentOperationalCredential = handoff?.searchCredential === undefined && !detailsAuthorization ? activeSearchCredential
+      : usableOperationalSearchCredential(selectedCredential ?? null, Platform.OS, false,
+        Date.now() + (handoff?.serverClockOffsetMs ?? detailsAuthorization?.serverClockOffsetMs ?? 0));
     // Report a local choice only on an already requested guest operation. This
     // header is not an identity, consent grant, or permission for analytics.
     const choice = visitorIdentity.snapshot();
@@ -399,6 +455,9 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...((path === "/api/cars/search" || (/^https:\/\/(?:www\.)?kurioticket\.com$/.test(base.baseUrl) && ["/api/flights/search","/api/hotels/search","/api/mobile/v1/hotels/progressive"].includes(path))) ? carSearchClientHeaders(Platform.OS, Constants.expoConfig?.version) : {}),
         "X-Mobile-Platform": Platform.OS,
         ...(operationalPaths.has(path) && (Platform.OS === "android" || Platform.OS === "ios") ? { "X-Kt-Search-Protocol": "v2" } : {}),
+        ...((operationalPaths.has(path) || options.flightDetailsResultId) && (Platform.OS === "android" || Platform.OS === "ios")
+          ? { [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}),
+        ...(detailsAuthorization ? { [resultHandoffAuthorizationHeader]: detailsAuthorization.proof } : {}),
         ...(Constants.expoConfig?.version ? { "X-Mobile-App-Version": Constants.expoConfig.version } : {}),
         ...previewSoftwareHeaders(path, base.baseUrl),
         ...(handoffIdentity && session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
@@ -479,9 +538,21 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       if (currentIdentity()) {
         if (!continuation) rememberOperationalSearchResponse(searchProduct, data.requestId, epoch, responseOperationalCredential);
         rememberResultHandoffProof(searchProduct, data, continuation ? sentOperationalCredential : responseOperationalCredential, response.headers.get("Date"));
+        rememberResultAuthorization(searchProduct, data, returnedResultIds(data.results),
+          continuation ? sentOperationalCredential : responseOperationalCredential, response.headers.get("Date"),
+          typeof data.requestId === "string" && operationalRequestPattern.test(data.requestId) ? data.requestId.toLowerCase() : undefined, continuation);
       }
       delete data.correlationProof;
       delete data.correlationProofExpiresAt;
+    }
+    if (options.flightDetailsResultId && currentIdentity() && Array.isArray(data.resultHandoffAuthorizationResultIds)) {
+      rememberResultAuthorization("flight", data, data.resultHandoffAuthorizationResultIds,
+        detailsAuthorization?.searchCredential ?? null, response.headers.get("Date"), detailsAuthorization?.requestId, false, detailsAuthorization);
+    }
+    if (searchProduct || options.flightDetailsResultId) {
+      delete data.resultHandoffAuthorization;
+      delete data.resultHandoffAuthorizationExpiresAt;
+      delete data.resultHandoffAuthorizationResultIds;
     }
     if (searchProduct || path === "/api/packages/search") rememberJourneyResponseContext(data, requestVisitorContext);
     trace("terminal", { category: "success", count: Array.isArray(data.results) ? data.results.length : undefined, completed: data.completed !== false && !data.nextCursor });
@@ -496,16 +567,23 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
 
 type RedirectOptions = { signal?: AbortSignal; sourcePage?: string; handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string };
 
-function captureOperationalHandoffReference(product: OperationalProduct, requestId: string | undefined) {
+function captureOperationalHandoffReference(product: OperationalProduct, requestId: string | undefined, resultId: string) {
   const idFromSearch = typeof requestId === "string" && operationalRequestPattern.test(requestId)
     ? requestId.toLowerCase() : null;
   const key = idFromSearch ? `${product}:${idFromSearch}` : null;
   const reference = key ? operationalSearchReferences.get(key) : undefined;
   const proof = key ? resultHandoffProofs.get(key) : undefined;
+  const authorization = readResultAuthorization(product, resultId);
   // Recheck after async identity/session restoration. Missing context is fine:
   // the customer's verified provider link must still work.
   return ({ current, registered }: HandoffIdentity) => {
-    if (!current || !idFromSearch || !key) return {};
+    if (!current) return {};
+    if (authorization && readResultAuthorization(product, resultId) === authorization) {
+      return { operationalRequestId: idFromSearch ?? authorization.requestId,
+        resultHandoffAuthorization: authorization.proof, searchCredential: authorization.searchCredential,
+        serverClockOffsetMs: authorization.serverClockOffsetMs };
+    }
+    if (!idFromSearch || !key) return {};
     const now = Date.now();
     if (proof && resultHandoffProofs.get(key) === proof && proof.expiresAt > now) {
       return { operationalRequestId: idFromSearch, correlationProof: proof.proof, searchCredential: proof.searchCredential };
@@ -523,13 +601,13 @@ function captureOperationalHandoffReference(product: OperationalProduct, request
 
 function providerRedirect(id: string, type: "flight" | "hotel", options: RedirectOptions = {}) {
   const handoff = options.handoff ?? createProviderHandoffMetadata(() => null, randomUUID);
-  const readOperationalReference = captureOperationalHandoffReference(type, options.operationalRequestId);
+  const readOperationalReference = captureOperationalHandoffReference(type, options.operationalRequestId, id);
   return request<FlightRedirectResponse>("/api/redirect", { method: "POST" }, {
     signal: options.signal,
     handoff: identity => {
-      const { searchCredential, ...reference } = readOperationalReference(identity);
+      const { searchCredential, serverClockOffsetMs, ...reference } = readOperationalReference(identity);
       const { handoffId, requestId } = handoff();
-      return { searchCredential, body: { id, type, sourcePage: options.sourcePage ?? `native_${type}_details`, handoffId,
+      return { searchCredential, serverClockOffsetMs, body: { id, type, sourcePage: options.sourcePage ?? `native_${type}_details`, handoffId,
         ...(identity.current ? { requestId } : {}), ...reference } };
     },
   });
@@ -537,15 +615,15 @@ function providerRedirect(id: string, type: "flight" | "hotel", options: Redirec
 
 /** The provider URL remains on the result. A verified click is recorded separately on Kurioticket. */
 function recordCarHandoff(resultId: string, offerId: string, options: Pick<RedirectOptions, "handoff" | "operationalRequestId">) {
-  if (!options.operationalRequestId || !operationalRequestPattern.test(options.operationalRequestId)) return Promise.resolve();
-  const readOperationalReference = captureOperationalHandoffReference("car", options.operationalRequestId);
+  if ((!options.operationalRequestId || !operationalRequestPattern.test(options.operationalRequestId)) && !readResultAuthorization("car", resultId)) return Promise.resolve();
+  const readOperationalReference = captureOperationalHandoffReference("car", options.operationalRequestId, resultId);
   const handoff = options.handoff ?? createProviderHandoffMetadata(() => null, randomUUID);
   return request<{ accepted: boolean }>("/api/cars/handoff", { method: "POST" }, {
     timeoutMs: 4_000,
     handoff: identity => {
-      const { searchCredential, ...reference } = readOperationalReference(identity);
-      if (!reference.operationalRequestId) throw new TravelApiError("The car search context is unavailable.", 0, "cancelled");
-      return { searchCredential, body: { resultId, offerId, ...handoff(), ...reference } };
+      const { searchCredential, serverClockOffsetMs, ...reference } = readOperationalReference(identity);
+      if (!reference.operationalRequestId && !reference.resultHandoffAuthorization) throw new TravelApiError("The car search context is unavailable.", 0, "cancelled");
+      return { searchCredential, serverClockOffsetMs, body: { resultId, offerId, ...handoff(), ...reference } };
     },
   });
 }
@@ -577,7 +655,7 @@ export const travelApi = {
     }, { ...options, timeoutMs: 4000 }),
   searchFlights: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<FlightSearchResponse>("/api/flights/search", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
   lookupNearbyFlightFare: (body: Record<string, unknown>, options?: { signal?: AbortSignal }) => request<{ fares: NearbyFlightFare[]; requestId: string; resultsCacheValidUntil?: number }>("/api/flights/nearby-fare", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
-  flightDetails: (id: string, options: { signal?: AbortSignal } = {}) => request<FlightDetailsResponse>(`/api/flights/details?id=${encodeURIComponent(id)}`, {}, options),
+  flightDetails: (id: string, options: { signal?: AbortSignal } = {}) => request<FlightDetailsResponse>(`/api/flights/details?id=${encodeURIComponent(id)}`, {}, { ...options, flightDetailsResultId: id }),
   flightRedirect: (id: string, options: RedirectOptions = {}) => providerRedirect(id, "flight", options),
   searchHotels: (body: Record<string, unknown>, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean }) => request<HotelSearchResponse>("/api/hotels/search", { method: "POST", body: JSON.stringify(body) }, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
   searchHotelsProgressive: (body: Record<string, unknown>, cursor: string | null, options?: { signal?: AbortSignal; requestId?: string; sandboxDisplay?: boolean; continuationRequestId?: string }) => request<HotelSearchResponse>("/api/mobile/v1/hotels/progressive", { method: "POST", body: JSON.stringify(cursor ? { cursor } : { search: body }) }, {

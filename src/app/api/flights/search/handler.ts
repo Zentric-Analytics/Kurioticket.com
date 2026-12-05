@@ -20,6 +20,7 @@ import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { logNativeFlightProviderDiagnostics } from "./providerDiagnostics";
 import { resolveSearchRequestId } from "@/lib/search-journey";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 
 export async function handleFlightSearch(request: Request, purpose: "customer" | "nearby-fare") {
  return withBotSearch(request, async bot => {
@@ -194,6 +195,9 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
   const responseBody = {
     ...classifyFlights(publicResults, parsed.data, aggregate.warnings, requestId),
     ...(publicResults.length ? handoffSearchProof(handoffSearchBinding) : {}),
+    ...(handoffSearchBinding && aggregate.handoffAuthorizationExpiresAt
+      ? issueResultHandoffAuthorization(handoffSearchBinding, "search", aggregate.handoffAuthorizationExpiresAt, request)
+      : {}),
     resultsCacheValidForMs: aggregate.resultsCacheValidForMs,
     resultsCacheValidUntil: aggregate.resultsCacheValidUntil,
     latencyMs: aggregate.latencyMs,

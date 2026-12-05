@@ -24,6 +24,7 @@ import { deleteExpiredHandoffSearchClaims } from "../src/lib/cacheMaintenance";
 import { getPublicEnvironment } from "../src/lib/stagingSafety";
 import { handoffSearchMaxLifetimeMs } from "../src/services/handoffSearchBinding";
 import { createProviderHandoffStore, type AttributedHandoff } from "../src/services/providerHandoffStore";
+import type { AcceptedTravelHandoff } from "../src/services/travelResultProvenance";
 
 // Require a new, explicitly named localhost database. Never reuse or clear an existing database.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -1305,6 +1306,18 @@ async function guestClaimFixture(type: AttributedHandoff["type"] = "flight", cou
   return { history, attempt, key: { environment, bindingId }, requestId, requestedAt };
 }
 
+function replacementGuestAcceptance(attempt: AttributedHandoff): AcceptedTravelHandoff {
+  const { requestId, bindingId, owner } = attempt.verifiedSearch!;
+  const requestedAtMs = attempt.requestedAt!;
+  const scope = randomUUID();
+  return { version: 2, requestId, bindingId, owner, requestedAtMs, acceptedAtMs: requestedAtMs + 1,
+    environment: getPublicEnvironment(), product: attempt.type, transport: "android",
+    selection: { resultId: attempt.resultId, expiresAt: requestedAtMs + 10_000, generation: { id: scope },
+      ...(attempt.type === "car" ? { rateId: "rate-1" } : {}) },
+    authorization: { scope, expiresAtMs: requestedAtMs + 20_000 },
+  };
+}
+
 test("guest claim races protect sibling and refreshed offers without counting their search again", async () => {
   const [first, second] = await Promise.all([account(), account()]);
   const store = createProviderHandoffStore(() => db);
@@ -1316,6 +1329,8 @@ test("guest claim races protect sibling and refreshed offers without counting th
       assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 0);
 
       const attempts = [fixture.attempt(first.id), fixture.attempt(second.id)];
+      attempts[0].acceptedSearchResult = replacementGuestAcceptance(attempts[0]);
+      if (!countAsSearch) attempts[1].acceptedSearchResult = replacementGuestAcceptance(attempts[1]);
       const results = await Promise.all(attempts.map(attempt => store.recordRedirect(attempt)));
       const winner = results.findIndex(result => result?.searchHistoryId === fixture.history.id);
       assert.notEqual(winner, -1);
@@ -1384,7 +1399,10 @@ test("a legacy writer and the claim writer serialize new transfers of the same o
     return true;
   });
   const store = createProviderHandoffStore(() => db);
-  const [legacyWon, recorded] = await Promise.all([legacy, store.recordRedirect(fixture.attempt(currentAccount.id))]);
+  const attempt = fixture.attempt(currentAccount.id);
+  const [legacyWon, recorded] = await Promise.all([legacy, store.recordRedirect({
+    ...attempt, acceptedSearchResult: replacementGuestAcceptance(attempt),
+  })]);
   assert.ok(recorded);
   assert.equal(legacyWon, recorded.correlation === "unavailable");
   assert.equal(await db.redirectLog.count({ where: { metadata: { path: ["operationalRequestId"], equals: fixture.requestId } } }), 1);
@@ -1443,4 +1461,42 @@ test("guest claim and handoff commit together, including when the original searc
   const recorded = await store.recordRedirect(fixture.attempt(second.id));
   assert.ok(persistedHistoryId);
   assert.equal(recorded?.searchHistoryId, persistedHistoryId);
+});
+
+test("replacement receipts survive late recording and remain exclusive after claim cleanup", async () => {
+  const [original, competing] = await Promise.all([account(), account()]);
+  const fixture = await guestClaimFixture("hotel");
+  await db.searchHistory.delete({ where: { id: fixture.history.id } });
+  const requestedAt = fixture.requestedAt - handoffSearchMaxLifetimeMs - 60_000;
+  const attempt = { ...fixture.attempt(original.id), requestedAt, operationalSessionExpiresAtMs: requestedAt + 30_000 };
+  const acceptance = replacementGuestAcceptance(attempt);
+  let originalSearchHistoryId: string | undefined;
+  const store = createProviderHandoffStore(() => db, async () => {
+    const recorded = await db.redirectLog.findFirstOrThrow({ where: { metadata: { path: ["operationalRequestId"], equals: fixture.requestId } } });
+    assert.ok(recorded.createdAt.getTime() > acceptance.selection.expiresAt);
+    assert.deepEqual((recorded.metadata as Record<string, unknown>).verifiedSearchResult, {
+      version: 2, bindingId: fixture.key.bindingId, owner: "guest-to-registered", acceptedAtMs: acceptance.acceptedAtMs,
+    });
+    const { id } = await db.searchHistory.create({ data: { requestId: fixture.requestId, type: "HOTEL", countAsSearch: false,
+      query: { environment: fixture.key.environment, handoffBindingId: fixture.key.bindingId } } });
+    originalSearchHistoryId = id;
+  });
+  const recorded = await store.recordRedirect({ ...attempt, acceptedSearchResult: acceptance });
+  assert.ok(recorded && originalSearchHistoryId);
+  assert.equal(recorded.searchHistoryId, originalSearchHistoryId);
+  assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 0, "the expired short-lived claim was pruned");
+  // Move only this synthetic receipt beyond the old lookback to verify durable replacement ownership.
+  const row = await db.redirectLog.update({ where: { id: recorded.id }, data: { createdAt: new Date(requestedAt + 30_000) } });
+  const second = fixture.attempt(competing.id);
+  const competitor = await createProviderHandoffStore(() => db).recordRedirect({ ...second, acceptedSearchResult: replacementGuestAcceptance(second) });
+  assert.equal(competitor?.correlation, "unavailable");
+  const bad = await redirect(null, row.createdAt, { userId: original.id, userType: "user", type: "HOTEL", metadata: {
+    ...row.metadata as Prisma.JsonObject, acceptedSearchResult: { ...acceptance,
+      authorization: { ...acceptance.authorization, expiresAtMs: acceptance.acceptedAtMs } },
+  } });
+  const resolved = await db.$queryRaw<Array<{ id: string; searchHistoryId: string | null }>>(
+    handoffEvidenceForActivitySql([recorded.id, bad.id], fixture.key.environment),
+  );
+  assert.deepEqual(new Map(resolved.map(item => [item.id, item.searchHistoryId])),
+    new Map([[recorded.id, originalSearchHistoryId], [bad.id, null]]));
 });

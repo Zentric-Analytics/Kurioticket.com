@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import type {
   FlightDetailsFareChoice,
@@ -26,6 +26,7 @@ import { resolveFlightHandoff } from "./flightHandoff";
 import { getDuffelFlightUpsellOffers } from "./providers/duffelProvider";
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import type { TravelResultGeneration } from "@/services/travelResultProvenance";
+import type { ResultHandoffAuthorizationResponse } from "@/lib/resultHandoffAuthorizationWire";
 
 const unavailableMessage =
   "This flight quote is no longer available. Please search again for current prices.";
@@ -348,6 +349,7 @@ export async function buildStandaloneFlightDetails({
   search,
   handoffSearchBinding,
   cachedGenerations,
+  resultAuthorization,
   now = Date.now(),
   refresh = refreshExactFlightOffer,
   discoverUpsells = getDuffelFlightUpsellOffers,
@@ -357,6 +359,10 @@ export async function buildStandaloneFlightDetails({
   search: FlightSearchParams;
   handoffSearchBinding?: HandoffSearchBinding;
   cachedGenerations?: ReadonlyMap<string, TravelResultGeneration>;
+  resultAuthorization?: {
+    verifyParents: (parentIds: readonly string[]) => Promise<ReadonlySet<string>>;
+    issue: (scope: string, expiresAt: number) => ResultHandoffAuthorizationResponse;
+  };
   now?: number;
   refresh?: RefreshExactFlightOffer;
   discoverUpsells?: (providerOfferId: string, search: FlightSearchParams) => Promise<ProviderResult<NormalizedFlightResult>>;
@@ -430,9 +436,23 @@ export async function buildStandaloneFlightDetails({
     const parent = cachedGenerations?.get(parentId);
     if (parent) refreshParents.set(offer.id, { resultId: parentId, generationId: parent.id });
   }
+  const eligibleParents = [cachedSelected.id, ...refreshedAlternatives.map(({ parentId }) => parentId)];
+  const authorizedParents = await resultAuthorization?.verifyParents(eligibleParents);
+  const authorizedResultIds = new Set<string>();
+  if (authorizedParents?.has(cachedSelected.id)) {
+    for (const { choice } of fareChoices) {
+      for (const resultId of [choice.offer.id, ...choice.deals.map(({ offerId }) => offerId)]) {
+        const parent = refreshParents.get(resultId);
+        if (parent && authorizedParents.has(parent.resultId)) authorizedResultIds.add(resultId);
+      }
+    }
+  }
+  const authorization = authorizedResultIds.size ? { scope: randomUUID(), resultIds: authorizedResultIds } : undefined;
   const publication = await rememberFlights(replacements.map(({ offer }) => offer), now, search,
-    handoffSearchBinding?.requestId, handoffSearchBinding, refreshParents);
+    handoffSearchBinding?.requestId, handoffSearchBinding, { parents: refreshParents, authorization });
   if (handoffSearchBinding && !publication.persisted) return { status: "unavailable", error: unavailableMessage };
+  const grant = authorization && publication.handoffAuthorizationExpiresAt
+    ? resultAuthorization?.issue(authorization.scope, publication.handoffAuthorizationExpiresAt) : undefined;
   console.info("[flight-details:fare-discovery]", {
     selectedRefreshMs: Math.round(selectedRefreshMs),
     upsellDiscoveryMs: Math.round(upsellDiscoveryMs),
@@ -467,6 +487,9 @@ export async function buildStandaloneFlightDetails({
     status: "available",
     flight: initial.choice.offer,
     fareChoices: fareChoices.map(({ choice }) => choice),
+    ...(grant?.resultHandoffAuthorization && publication.handoffAuthorizationResultIds
+      ? { ...grant, resultHandoffAuthorizationResultIds: publication.handoffAuthorizationResultIds }
+      : {}),
     handoff: handoff
       ? { available: true, providerName: handoff.providerName }
       : { available: false },

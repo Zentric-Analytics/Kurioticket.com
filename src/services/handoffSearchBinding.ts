@@ -104,6 +104,18 @@ export function verifyHandoffSearchBinding({ request, binding, proof, product, u
   if (proofPresent && (typeof proof !== "string" || !proofPattern.test(proof) || !expected
     || !timingSafeEqual(Buffer.from(proof), Buffer.from(expected)))) return { reason: "invalid_result_reference" };
 
+  return verifyHandoffSearchOwnership({ request, binding, userId, session, proofPresent, now });
+}
+
+/** Call only after validating the selected offer's provenance and any presented proof. */
+export function verifyHandoffSearchOwnership({ request, binding, userId, session, proofPresent, now }: {
+  request: Request;
+  binding: HandoffSearchBinding;
+  userId: string | null;
+  session: OperationalSessionReference | null;
+  proofPresent: boolean;
+  now: number;
+}): { verified: VerifiedHandoffSearch } | { reason: HandoffCorrelationReason } {
   const sameSession = session?.id === binding.sessionId && session.environment === binding.environment
     && session.expiresAt.getTime() > now;
   if (binding.userId ? binding.userId !== userId

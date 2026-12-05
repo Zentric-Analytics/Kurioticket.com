@@ -3,6 +3,7 @@ import { operationalGuestRowSql } from "@/lib/adminGuestSessionOwnership";
 import type { AdminHandoffCorrelationReason, AdminHandoffScope } from "./adminOperationalReadContract";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { verifiedHistoricalHotelSnapshotSearchSql } from "./travel/hotelHandoffSnapshotEvidence";
+import { verifiedReplacementHandoffSql } from "./historicalHandoffAuthorization";
 
 /**
  * A server-issued operational search session is evidence of a guest, even
@@ -79,7 +80,8 @@ function verifiedResultSearchSql(): Prisma.Sql {
     ELSE r."createdAt"
   END`;
   return Prisma.sql`(SELECT s."id" FROM "SearchHistory" s
-      WHERE ${verifiedResult}->'version' = '1'::jsonb
+      WHERE (${verifiedResult}->'version' = '1'::jsonb
+        OR ${verifiedReplacementHandoffSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."type"::text`)})
         AND COALESCE(r."metadata"->>'correlationReason' NOT IN ('identity_mismatch', 'conflicting_evidence'), TRUE)
         AND ${operationalRequestId} ~ ${requestUuid}
         AND s."requestId" = ${operationalRequestId}

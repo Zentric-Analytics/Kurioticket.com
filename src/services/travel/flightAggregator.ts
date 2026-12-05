@@ -36,6 +36,7 @@ export async function searchFlights(
   };
   resultsCacheValidForMs?: number;
   resultsCacheValidUntil?: number;
+  handoffAuthorizationExpiresAt?: number;
 }> {
   const startedAt = Date.now();
   const providerStatuses = await runRegisteredProviders(providersFor("flights", options.providers), search, options);
@@ -70,10 +71,11 @@ export async function searchFlights(
   for(const row of liveResults) { const group=groups.get(row.provider);if(group)group.push(row);else groups.set(row.provider,[row]); }
   const certifications=await Promise.all((options.fareOnly?[]:[...groups.values()]).map(async rows=>{
     try { return {rows,certificate:await rememberFlights(rows,now,search,options.requestId,options.handoffSearchBinding)}; }
-    catch {return {rows,certificate:{persisted:false,validForMs:0}};}
+    catch {return {rows,certificate:{persisted:false,validForMs:0,handoffAuthorizationExpiresAt:undefined}};}
   }));
   const certifiedIds=new Set(certifications.flatMap(item=>item.certificate.persisted?item.rows.map(row=>row.id):[]));
   const validCertificates=certifications.filter(item=>item.certificate.persisted);
+  const handoffAuthorizationExpiresAt = Math.max(0, ...validCertificates.map(item => item.certificate.handoffAuthorizationExpiresAt ?? 0));
   const cacheResult={persisted:certifications.every(item=>item.certificate.persisted),validForMs:options.fareOnly?results.reduce((remaining,row)=>Math.min(remaining,(row.providerExpiresAt??Infinity)-now),FLIGHT_CACHE_TTL_MS):validCertificates.length?Math.min(...validCertificates.map(item=>item.certificate.validForMs)):0};
   const actionableResults = options.fareOnly?results:results.filter(row=>productionSandboxInventory(row)||certifiedIds.has(row.id));
   const cacheUnavailable = !options.fareOnly && liveResults.some(row=>!certifiedIds.has(row.id));
@@ -97,6 +99,7 @@ export async function searchFlights(
     },
     resultsCacheValidForMs: cacheResult.validForMs,
     resultsCacheValidUntil: now + cacheResult.validForMs,
+    ...(handoffAuthorizationExpiresAt ? { handoffAuthorizationExpiresAt } : {}),
     ...((!actionableResults.length && (providerStatuses.some(provider=>provider.status === "failed") || cacheUnavailable))
       ? {
           unavailableMessage:

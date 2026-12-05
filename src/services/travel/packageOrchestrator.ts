@@ -15,6 +15,7 @@ import type { KayakRequestContext } from "./kayakMetasearchProvider";
 import { searchCars } from "@/services/travel/carAggregator";
 import { searchFlights } from "@/services/travel/flightAggregator";
 import { searchHotels } from "@/services/travel/hotelAggregator";
+import type { HotelSnapshotHandoffOrigin } from "@/services/travel/hotelOperationalBinding";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
 
 export type PackageComponent = {
@@ -26,6 +27,8 @@ export type PackageComponent = {
   requestId: string;
   correlationProof?: string;
   correlationProofExpiresAt?: number;
+  resultHandoffAuthorization?: string;
+  resultHandoffAuthorizationExpiresAt?: number;
 };
 
 export type CanonicalPackageSearchResponse = {
@@ -54,6 +57,10 @@ export async function searchPackage(
   observeFailure?: (product: DealsProduct, reason: string) => void,
   kayak?: KayakRequestContext,
   binding?: HandoffSearchBinding,
+  handoff?: {
+    bindHotelSnapshot?: (snapshot: string, progressive: boolean) => Promise<HotelSnapshotHandoffOrigin | undefined>;
+    published: (product: DealsProduct, expiresAt: number, hotelSnapshot?: string) => void;
+  },
 ): Promise<CanonicalPackageSearchResponse> {
   const included = getIncludedProducts(query.mode);
   const productScope = scope === "hotel-only" ? "hotel" : scope;
@@ -85,9 +92,12 @@ export async function searchPackage(
       const response = classifyFlights(aggregate.results.map(toPublicFlight), buildFlightApiPayload(query), aggregate.warnings, componentId("flight"));
       if (response.status === "unavailable") return failed("flight", "provider_unavailable");
       if (response.status === "partial") observeFailure?.("flight", "incomplete_results");
+      if (response.results.length && aggregate.handoffAuthorizationExpiresAt) handoff?.published("flight", aggregate.handoffAuthorizationExpiresAt);
       return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
     }) : failed("flight", "search_disabled"));
-  if (included.hotel) tasks.hotel = overrides.hotel?.() ?? isFeatureEnabled("HOTEL_SEARCH_ENABLED").then((enabled) => enabled ? searchHotels(buildHotelApiPayload(query), requestOptions("hotel")).then((aggregate) => {
+  if (included.hotel) tasks.hotel = overrides.hotel?.() ?? isFeatureEnabled("HOTEL_SEARCH_ENABLED").then((enabled) => enabled ? searchHotels(buildHotelApiPayload(query), {
+    ...requestOptions("hotel"), bindSnapshot: handoff?.bindHotelSnapshot,
+  }).then((aggregate) => {
     observeProviders?.("hotel", aggregate.providerStatuses);
     if (!aggregate.results.length && isUnsupportedProviderSearch(aggregate.providerStatuses)) {
       return { ...failed("hotel", "unsupported_search"), warningCategory: "unsupported_search" as const };
@@ -96,6 +106,8 @@ export async function searchPackage(
     const response = classifyHotels(aggregate.results.map(toPublicHotel), aggregate.warnings, componentId("hotel"));
     if (response.status === "unavailable") return failed("hotel", "provider_unavailable");
     if (response.status === "partial") observeFailure?.("hotel", "incomplete_results");
+    const publication = aggregate.hotelHandoffPublication;
+    if (response.results.length && publication) handoff?.published("hotel", publication.expiresAt, publication.snapshot);
     return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
   }) : failed("hotel", "search_disabled"));
   if (included.car) tasks.car = overrides.car?.() ?? isFeatureEnabled("CAR_SEARCH_ENABLED").then((enabled) => enabled ? searchCars(buildCarApiPayload(query), requestOptions("car")).then((aggregate) => {
@@ -107,6 +119,7 @@ export async function searchPackage(
     const response = classifyCars(aggregate.results, buildCarApiPayload(query), componentId("car"), aggregate.warnings);
     if (response.status === "unavailable") return failed("car", "provider_unavailable");
     if (response.status === "partial") observeFailure?.("car", "incomplete_results");
+    if (response.results.length && aggregate.handoffAuthorizationExpiresAt) handoff?.published("car", aggregate.handoffAuthorizationExpiresAt);
     return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
   }) : failed("car", "search_disabled"));
 

@@ -10,6 +10,8 @@ import { createHandoffSearchBinding, handoffSearchProof, readStoredHandoffSearch
 import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 
 const route = readFileSync(new URL("./route.ts", import.meta.url), "utf8");
 
@@ -122,7 +124,8 @@ function endpointFixture({ now = Date.now, afterCacheRead, beforeWrite }: {
 
 function nativeSearch(platform: "ios" | "android", owner: string | null = null, issuedAt = Date.now()) {
   const request = new Request("https://staging.kurioticket.com/api/cars/search", { method: "POST", headers: {
-    "x-mobile-platform": platform, "x-kt-search-protocol": "v2", ...(owner ? { authorization: `Bearer ${owner}` } : {}),
+    "x-mobile-platform": platform, "x-kt-search-protocol": "v2", [resultHandoffProtocolHeader]: resultHandoffProtocol,
+    ...(owner ? { authorization: `Bearer ${owner}` } : {}),
   } });
   const session = prepareOperationalSearchSession(request, issuedAt);
   assert.ok(session);
@@ -131,14 +134,17 @@ function nativeSearch(platform: "ios" | "android", owner: string | null = null, 
 
 function click(platform: "ios" | "android", options: {
   owner?: string; credential?: string; resultId?: string; reference?: string; proof?: string; selectedOffer?: string;
+  authorization?: string;
 } = {}) {
   return new Request("https://staging.kurioticket.com/api/cars/handoff", { method: "POST", headers: {
     "content-type": "application/json", "x-mobile-platform": platform,
     ...(options.owner ? { authorization: `Bearer ${options.owner}` } : {}),
     ...(options.credential ? { [operationalSessionHeaderName]: options.credential } : {}),
+    ...(options.authorization !== undefined ? { [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}),
   }, body: JSON.stringify({
     resultId: options.resultId ?? firstResultId, offerId: options.selectedOffer ?? offerId, handoffId,
     operationalRequestId: options.reference, correlationProof: options.proof,
+    resultHandoffAuthorization: options.authorization,
   }) });
 }
 
@@ -148,9 +154,14 @@ const settings = {
   NEXTAUTH_URL: "https://staging.kurioticket.com",
   AUTH_SECRET: "synthetic-car-handoff-signing-key-for-fixtures",
 };
-function stagingFixture(t: TestContext) {
-  const before = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
-  Object.assign(process.env, settings);
+function stagingFixture(t: TestContext, issueResultAuthorization = false) {
+  const fixtureSettings = {
+    ...settings,
+    ...(issueResultAuthorization ? { TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
+      TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "synthetic-car-v2-key-distinct-from-session-key" } : {}),
+  };
+  const before = Object.fromEntries(Object.keys(fixtureSettings).map(key => [key, process.env[key]]));
+  Object.assign(process.env, fixtureSettings);
   t.after(() => {
     for (const [key, previous] of Object.entries(before)) {
       if (previous === undefined) delete process.env[key];
@@ -267,6 +278,50 @@ test("a Car rate that expires before acceptance only retains legacy recording be
   assert.equal((await post(click("android", { owner: "original-account", reference: requestId }))).status, 200);
   assert.equal(recorded[0].verifiedSearch?.bindingId, binding.bindingId);
   assert.equal(recorded[0].acceptedSearchResult, undefined);
+});
+
+test("result-bound Car authorization verifies the exact live rate after operational session expiration", async t => {
+  stagingFixture(t, true);
+  for (const platform of ["ios", "android"] as const) {
+    const enteredAt = Date.now();
+    const expiresAt = enteredAt + 30_000;
+    let serverTime = enteredAt;
+    const { publish, post, recorded, analytics } = endpointFixture({
+      now: () => serverTime, beforeWrite: () => { serverTime = expiresAt; },
+    });
+    const { request, session } = nativeSearch(platform, null, enteredAt - (operationalSessionTtlSeconds + 5) * 1000);
+    const binding = createHandoffSearchBinding({ requestId, originProduct: "car", identity: { userId: null },
+      session, request, now: enteredAt - 10_000 });
+    const unrelated = createHandoffSearchBinding({ requestId: secondRequestId, originProduct: "car", identity: { userId: null },
+      session, request, now: enteredAt - 10_000 });
+    assert.ok(binding && unrelated);
+    const { resultHandoffAuthorization: authorization } = issueResultHandoffAuthorization(binding, "search", expiresAt, request);
+    assert.ok(authorization);
+    const { correlationProof: legacy } = handoffSearchProof(binding);
+    assert.ok(legacy);
+    publish(firstResultId, { handoffSearchBinding: binding }, false, new Date(expiresAt));
+    publish(secondResultId, { handoffSearchBinding: unrelated }, false, new Date(expiresAt));
+
+    assert.equal((await post(click(platform, { authorization, resultId: secondResultId }))).status, 409);
+    assert.equal((await post(click(platform, { authorization, selectedOffer: "not-a-cached-rate" }))).status, 409);
+    assert.equal((await post(click(platform, { authorization: `${authorization}!`, proof: legacy }))).status, 409);
+    assert.equal(recorded.length, 0);
+
+    const requestWithProof = click(platform, { authorization, selectedOffer: alternativeOfferId, reference: requestId });
+    assert.equal(readOperationalSearchSession(requestWithProof), null);
+    assert.equal((await post(requestWithProof)).status, 200);
+    assert.equal(recorded[0].operationalRequestId, requestId);
+    assert.equal(recorded[0].acceptedSearchResult?.selection.rateId, alternativeOfferId);
+    assert.equal(recorded[0].acceptedSearchResult?.selection.expiresAt, expiresAt);
+    assert.equal(recorded[0].acceptedSearchResult?.bindingId, binding.bindingId);
+    assert.deepEqual(recorded[0].acceptedSearchResult?.authorization, { scope: "search", expiresAtMs: expiresAt });
+    assert.equal(recorded[0].acceptedSearchResult?.acceptedAtMs, enteredAt);
+    assert.equal(analytics(), 0);
+
+    assert.equal(serverTime, expiresAt);
+    assert.equal((await post(click(platform, { authorization }))).status, 403);
+    assert.equal(recorded.length, 1);
+  }
 });
 
 test("browser Car clicks retain the existing live offer fallback without inventing a search binding", async t => {

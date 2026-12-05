@@ -78,7 +78,7 @@ function journeyHandlers() {
       "@/lib/locations/searchTargetSchema", "@/lib/hotels/hotelResultAccounting", "@/lib/rate-limit",
       "@/lib/searchCache", "@/lib/validation", "@/lib/hotelSearchRecordedStatus", "@/services/travel/kayakSandbox",
       "@/services/travel/hotelOperationalBinding", "@/lib/deals/dealsSearchParams", "@/lib/visitor-identity",
-      "@/services/handoffSearchBinding",
+      "@/services/handoffSearchBinding", "@/services/resultHandoffAuthorization",
     ].map(name => [name, jiti(name)])),
     "next/server": { NextResponse, after: (task: () => Promise<void>) => afterResponse.push(task) },
     "@/lib/botSecurity": security,
@@ -92,6 +92,10 @@ function journeyHandlers() {
     "@/services/travel/carAggregator": { searchCars: provider("car") },
     "./providerDiagnostics": { logNativeFlightProviderDiagnostics: () => undefined },
     "./packageSearchRecord": jiti("@/lib/deals/packageSearchRecord"),
+    "./packageContinuity": jiti("@/lib/deals/packageContinuity"),
+    "./packageContinuityWire": jiti("@/lib/deals/packageContinuityWire"),
+    "./dealsGuidedJourneyOrder": jiti("@/lib/deals/dealsGuidedJourneyOrder"),
+    "./dealsTripPlan": jiti("@/lib/deals/dealsTripPlan"),
   };
   const orchestrator = loadIsolatedModule<typeof import("./travel/packageOrchestrator")>("src/services/travel/packageOrchestrator.ts", modules);
   const routes = {

@@ -8,6 +8,7 @@ import { createSubmissionResults } from "../../../../../src/shared/search/submis
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../../src/shared/search/diagnostics";
 import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
+import * as resultHandoffWire from "../../../../../src/lib/resultHandoffAuthorizationWire";
 import { createNativeHotelPerformance } from "../../../../../src/shared/search/nativeHotelPerformance";
 export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null;snapshot?: () => {loaded:boolean;choice:"unknown"|"declined"|"granted";tracking:boolean}}}={}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -40,6 +41,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     "../features/auth/authApi": {},
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata: () => () => ({}) },
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
+    "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("../travelApi.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exported: any = {};

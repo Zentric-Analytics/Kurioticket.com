@@ -8,13 +8,14 @@ import { encodeCohort, decodeCohort, isCohortManifest } from "@/lib/search/cohor
 import { publishCohort } from "@/lib/search/publishCohort";
 import { withCacheDiagnosticStage, currentSearchDiagnostics } from "@/lib/search/diagnosticContext";
 import * as snapshotPublication from "./hotelSnapshotPublication";
+import { readHotelSnapshotHandoffOrigin, type HotelSnapshotHandoffOrigin } from "./hotelOperationalBinding";
 import { createCacheWriteGate } from "@/lib/search/cacheWriteGate";
 import { persistHotelInventory } from "./persistHotelInventory";
 import { publishHotelCohortAliases } from "./publishHotelCohortAliases";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import type { NormalizedHotelResult, HotelSearchParams } from "@/lib/types";
 type Cached = { normalizedResult: unknown; searchContext: unknown; expiresAt: Date };
-type Cache = { rememberHotelSearchCohort: (rows: NormalizedHotelResult[], search: HotelSearchParams, now?: number) => Promise<boolean>; getHotelHandoffResult: typeof import("./providerResultCache").getHotelHandoffResult; getProviderResult: (vertical: string, id: string) => Promise<NormalizedHotelResult | null>; getProviderResultWithContext: (vertical: string, id: string) => Promise<{ result: NormalizedHotelResult; searchContext: unknown } | null>; getHotelSearchCohort: (search: HotelSearchParams, now?: number, id?: string) => Promise<NormalizedHotelResult[]>; getHotelSearchSnapshotCohort: (search: HotelSearchParams, snapshot: string, now?: number) => Promise<NormalizedHotelResult[]> };
+type Cache = { rememberHotelSearchCohort: typeof import("./providerResultCache").rememberHotelSearchCohort; getHotelHandoffResult: typeof import("./providerResultCache").getHotelHandoffResult; getProviderResult: (vertical: string, id: string) => Promise<NormalizedHotelResult | null>; getProviderResultWithContext: (vertical: string, id: string) => Promise<{ result: NormalizedHotelResult; searchContext: unknown } | null>; getHotelSearchCohort: (search: HotelSearchParams, now?: number, id?: string) => Promise<NormalizedHotelResult[]>; getHotelSearchSnapshotCohort: (search: HotelSearchParams, snapshot: string, now?: number) => Promise<NormalizedHotelResult[]> };
 function load<T>(path: string, dependencies: Record<string, unknown>): T {
   const compiled = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {} as T;
@@ -31,6 +32,7 @@ function fixture() {
     "@/lib/search/cohortEncoding": { encodeCohort, decodeCohort, isCohortManifest },
     "@/lib/search/publishCohort": { publishCohort }, "./publishHotelCohortAliases": { publishHotelCohortAliases },
     "./hotelSnapshotPublication": snapshotPublication,
+    "./hotelOperationalBinding": { readHotelSnapshotHandoffOrigin },
     "@/lib/search/cacheWriteGate": { runCacheWrite: (task: () => Promise<unknown>) => task() },
     "@/lib/search/diagnosticContext": { withCacheDiagnosticStage, currentSearchDiagnostics },
     "@/generated/prisma/client": { Prisma: { sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }), join: (values: unknown[]) => values } },
@@ -137,6 +139,49 @@ test("Hotel handoff is bounded by the earliest required snapshot cache row", asy
     assert.equal(await cache.getHotelHandoffResult(hotel.id, earlierExpiresAt), null);
     row.expiresAt = new Date(normalExpiresAt);
   }
+});
+
+test("a certified publication retains its immutable origin across late rates and private binding cleanup", async () => {
+  const f = fixture();
+  const cache = f.restart();
+  const now = Date.now();
+  const origin: HotelSnapshotHandoffOrigin = {
+    binding: { requestId: randomUUID(), bindingId: randomUUID(), sessionId: randomUUID(),
+      userId: null, transport: "android", originProduct: "hotel", environment: "staging", expiresAt: now + 60 * 60_000 },
+    legacyExpiresAt: now + 35 * 60_000,
+  };
+  const sibling = { ...hotel, id: hotel.id.replace(":one", ":late"), totalPrice: 175 } as NormalizedHotelResult;
+  assert.equal(await cache.rememberHotelSearchCohort([hotel], search, now, { snapshot, origin }), true);
+  const afterFirst = await f.restart().getHotelHandoffResult(hotel.id, now);
+  assert.equal(afterFirst?.authorization?.binding.bindingId, origin.binding.bindingId);
+  assert.equal(afterFirst?.authorization?.legacyExpiresAt, origin.legacyExpiresAt);
+
+  const snapshotRow = [...f.rows.entries()].find(([key]) => key.endsWith(":snapshot:" + snapshot))![1];
+  const completeManifest = snapshotRow.normalizedResult as { hotelHandoffOriginV2: object };
+  snapshotRow.normalizedResult = { ...completeManifest, hotelHandoffOriginV2: { ...completeManifest.hotelHandoffOriginV2, snapshot: randomUUID() } };
+  const foreignOrigin = await cache.getHotelHandoffResult(hotel.id, now);
+  assert.deepEqual(foreignOrigin?.hotel, hotel);
+  assert.equal(foreignOrigin?.authorization, undefined, "moving origin metadata to a different snapshot cannot authorize it");
+  snapshotRow.normalizedResult = completeManifest;
+
+  const conflicting = { ...origin, binding: { ...origin.binding, requestId: randomUUID(), bindingId: randomUUID() } };
+  await assert.rejects(cache.rememberHotelSearchCohort([hotel, sibling], search, now + 1, { snapshot, origin: conflicting }),
+    snapshotPublication.HotelSnapshotPublicationError);
+  assert.equal(await cache.getHotelHandoffResult(sibling.id, now + 1), null);
+
+  const continuedAt = now + 90_000;
+  assert.equal(await cache.rememberHotelSearchCohort([hotel, sibling], search, continuedAt), true);
+  const afterPublication = await f.restart().getHotelHandoffResult(sibling.id, now + 30 * 60_000);
+  assert.deepEqual(afterPublication?.hotel, sibling);
+  assert.equal(afterPublication?.expiresAt, continuedAt + 30 * 60_000);
+  assert.equal(afterPublication?.authorization?.binding.bindingId, origin.binding.bindingId);
+  assert.equal(afterPublication?.authorization?.legacyExpiresAt, origin.legacyExpiresAt);
+  assert.ok([...f.rows.keys()].every(key => !key.includes("operational-binding")),
+    "no private row is required to read the certified publication");
+  const criteriaManifest = [...f.rows.entries()].find(([key]) => key.includes("__hotel-search-cohort__") && !key.includes(":snapshot:") && !key.includes(":chunk:"))![1];
+  assert.doesNotMatch(JSON.stringify(criteriaManifest.normalizedResult), /hotelHandoffOriginV2/);
+  const publicContext = await f.restart().getProviderResultWithContext("hotel", sibling.id);
+  assert.doesNotMatch(JSON.stringify(publicContext), /hotelHandoffOriginV2|legacyExpiresAt|authorization/);
 });
 
 test("a delayed earlier continuation cannot erase newer exact rates without individual rows", async () => {
@@ -272,7 +317,7 @@ test("lookup publication is mandatory and deferral defaults off for old rolling 
   assert.equal([...f.rows.keys()].some(key => key.includes("__hotel-snapshot-lookup")), false);
   assert.equal([...f.rows.keys()].some(key => key.endsWith(":snapshot:" + snapshot)), false);
   const route = readFileSync("src/app/api/mobile/v1/hotels/progressive/route.ts", "utf8");
-  assert.match(route, /defer:process\.env\.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" \? after : undefined/);
+  assert.match(route, /defer:\s*process\.env\.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" \? after : undefined/);
   // Legacy individual rows remain valid through the rollout before activation.
   const expiresAt = Date.now() + 60_000;
   f.rows.set("hotel:" + hotel.id, { normalizedResult: hotel, searchContext: search, expiresAt: new Date(expiresAt) });

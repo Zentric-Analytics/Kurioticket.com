@@ -21,8 +21,9 @@ import { isKayakSandboxEnabled, KayakError, type KayakHotelBatchCheckpoint } fro
 import { toPublicHotel } from "@/lib/searchCache";
 import { classifyHotels } from "@/lib/travel/searchContract";
 import type { HotelSearchParams } from "@/lib/types";
-import { rememberHotelOperationalBinding, resolveProgressiveHotelOperationalBinding, returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
+import { rememberHotelOperationalBinding, rememberHotelSnapshotHandoffOrigin, resolveProgressiveHotelOperationalBinding, returnedKayakHotelSnapshot, type HotelSnapshotHandoffOrigin } from "@/services/travel/hotelOperationalBinding";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 
 export const runtime = "nodejs";
 const MAX_CURSOR_BYTES = 16384;
@@ -103,12 +104,14 @@ export async function POST(request: Request) {
   const resolveSearchIdentity = () => searchIdentity ??= resolveRequestActivityIdentity(request, undefined, operationalSession);
   let operationalHotelSnapshotId: string | undefined;
   let handoffSearchBinding: HandoffSearchBinding | undefined;
+  let continuationOrigin: HotelSnapshotHandoffOrigin | undefined;
   if (state?.operationalBinding && operationalSession?.reference.environment === "staging") {
     const owner = await resolveSearchIdentity();
     const current = await resolveProgressiveHotelOperationalBinding(snapshot, operationalSession.reference, owner.userId);
     if (current?.requestId === trackId) {
       operationalHotelSnapshotId = snapshot;
       handoffSearchBinding = current.handoffSearchBinding;
+      if (handoffSearchBinding) continuationOrigin = { binding: handoffSearchBinding, legacyExpiresAt: current.expiresAt };
     }
   }
   // Do not let a replay mutate the original snapshot or its history. Older
@@ -116,13 +119,32 @@ export async function POST(request: Request) {
   if (state?.operationalBinding && operationalHotelSnapshotId !== snapshot) {
     return NextResponse.json({ error: "This hotel search expired. Search again." }, { status: 400 });
   }
+  const eligibleFirstSession = !continued && operationalSession?.reference.environment === "staging" ? operationalSession : null;
+  let initialBindingAttempt: Promise<{ bound: boolean; origin?: HotelSnapshotHandoffOrigin }> | undefined;
+  const bindInitialSnapshot = eligibleFirstSession ? (progressive: boolean) => initialBindingAttempt ??= (async () => {
+    const owner = await resolveSearchIdentity();
+    const candidate = createHandoffSearchBinding({ requestId: trackId, originProduct: "hotel", identity: owner,
+      session: eligibleFirstSession, request, now: receivedAt });
+    if (candidate) {
+      const origin = await rememberHotelSnapshotHandoffOrigin(snapshot, candidate, eligibleFirstSession.reference, progressive);
+      return { bound: Boolean(origin), origin };
+    }
+    const bound = await rememberHotelOperationalBinding(snapshot, trackId, eligibleFirstSession.reference, owner.userId);
+    return { bound };
+  })() : undefined;
   const recordedSearch = (userId: string | null) => ({ ...search, ...searchNetworkObservation(request),
     ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...handoffSearchHistoryMetadata(handoffSearchBinding),
     ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId, operationalHotelSnapshotOwner: userId ? "registered" : "guest" } : {}),
   });
   try {
-    const outcome = await withSearchDiagnosticContext("hotel", trackId, () => searchHotelBatch(search,{clientIp:getKayakClientIp(request),userAgent:request.headers.get("user-agent")??undefined,trackId,requestId:trackId,signal:request.signal},snapshot,state?.checkpoint,{defer:process.env.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" ? after : undefined}),request.headers.get("x-search-request-id")??undefined,request);
+    const outcome = await withSearchDiagnosticContext("hotel", trackId, () => searchHotelBatch(search, {
+      clientIp: getKayakClientIp(request), userAgent: request.headers.get("user-agent") ?? undefined, trackId, requestId: trackId, signal: request.signal,
+    }, snapshot, state?.checkpoint, {
+      defer: process.env.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" ? after : undefined,
+      bindSnapshot: async (publishedSnapshot, progressive) => publishedSnapshot === snapshot
+        ? continuationOrigin ?? (await bindInitialSnapshot?.(progressive))?.origin : undefined,
+    }), request.headers.get("x-search-request-id") ?? undefined, request);
     if (!outcome.supported) {
       after(async () => {
         const { userId, visitorId, ...application } = await resolveSearchIdentity();
@@ -151,18 +173,16 @@ export async function POST(request: Request) {
     const {batch,results,cumulative}=outcome;
     // Only the first page may establish this binding. A continuation must
     // never reassign it to another session or renew its expiry.
-    if (!continued && operationalSession?.reference.environment === "staging" &&
-        (returnedKayakHotelSnapshot(cumulative) === snapshot || (!cumulative.length && batch.checkpoint))) {
-      const owner = await resolveSearchIdentity();
-      const candidate = createHandoffSearchBinding({ requestId: trackId, originProduct: "hotel", identity: owner,
-        session: operationalSession, request, now: receivedAt });
-      const bound = await rememberHotelOperationalBinding(snapshot, trackId, operationalSession.reference, owner.userId,
-        candidate, { progressive: Boolean(batch.checkpoint) });
-      if (bound) handoffSearchBinding = candidate;
-      // A single batch needs no continuation authorization. It can preserve
-      // the durable snapshot even when the temporary cache is unavailable.
-      if (bound || !batch.checkpoint) operationalHotelSnapshotId = snapshot;
+    if (bindInitialSnapshot && (returnedKayakHotelSnapshot(cumulative) === snapshot || (!cumulative.length && batch.checkpoint))) {
+      const initial = await bindInitialSnapshot(Boolean(batch.checkpoint));
+      handoffSearchBinding = initial.origin?.binding;
+      // A single page still has durable snapshot history if short-lived binding is unavailable.
+      if (initial.bound || !batch.checkpoint) operationalHotelSnapshotId = snapshot;
     }
+    const publication = outcome.hotelHandoffPublication;
+    const authorization = publication && publication.snapshot === operationalHotelSnapshotId
+      && publication.binding.bindingId === handoffSearchBinding?.bindingId
+      ? issueResultHandoffAuthorization(handoffSearchBinding, "search", publication.expiresAt, request) : {};
     const classified = classifyHotels(results.map(toPublicHotel), [], trackId);
     // Match the canonical classifier's inventory admission rule for all pages.
     const returnedCumulative = cumulative.filter(isProviderHotelResult);
@@ -192,7 +212,7 @@ export async function POST(request: Request) {
       }
     });
     return attachOperationalSearchSession(diagnosticSearchResponse("hotel", trackId, { ...classified,
-      ...handoffSearchProof(handoffSearchBinding), nextCursor, progressive: true,
+      ...handoffSearchProof(handoffSearchBinding), ...authorization, nextCursor, progressive: true,
       completed: nextCursor === null, receivedCount: results.length,
       providerRowsSeen: batch.providerRows, estimatedTotal: batch.checkpoint?.total ?? batch.providerRows,
     }, handoffSearchBinding ? { headers: { "Cache-Control": "private, no-store" } } : undefined), operationalSession);

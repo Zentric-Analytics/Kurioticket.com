@@ -810,7 +810,7 @@ export function CarResultCard({
                 {providerBookingHref ? (
                   <a
                     href={providerBookingHref}
-                    onClick={() => recordCarHandoffClick(car.id, offer.id, "car-results", requestId, operationalHandoff.prepare("car", car.id)().correlationProof)}
+                    onClick={() => recordCarHandoffClick(car.id, offer.id, "car-results", requestId, operationalHandoff.prepare("car", car.id)())}
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label={`View deal from ${offer.bookingProviderName || offer.rentalCompanyName}`}

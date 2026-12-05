@@ -1,0 +1,99 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { operationalSearchTransport, type OperationalSessionReference } from "@/lib/operationalSearchSession";
+import {
+  resultHandoffAuthorizationPattern, resultHandoffProtocol, resultHandoffProtocolHeader, type ResultHandoffAuthorizationResponse,
+} from "@/lib/resultHandoffAuthorizationWire";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
+import { verifyHandoffSearchOwnership, type HandoffCorrelationReason, type HandoffSearchBinding, type VerifiedHandoffSearch } from "./handoffSearchBinding";
+
+const scopePattern = /^[a-zA-Z0-9:_-]{1,200}$/;
+const deadlinePattern = /^[0-9]{13}$/;
+
+function validScope(scope: unknown): scope is string {
+  return typeof scope === "string" && scopePattern.test(scope);
+}
+
+function signingKey() {
+  const key = process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET;
+  if (!key || key.length < 32 || key === process.env.AUTH_SECRET || key === process.env.NEXTAUTH_SECRET) return;
+  return key;
+}
+
+function supportsResultAuthorization(request: Request) {
+  return request.headers.get(resultHandoffProtocolHeader) === resultHandoffProtocol;
+}
+
+export function canIssueResultHandoffAuthorization(request: Request) {
+  return process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE === "issue"
+    && supportsResultAuthorization(request) && Boolean(signingKey());
+}
+
+function signedAuthority(binding: HandoffSearchBinding, scope: string, expiresAt: number, key: string) {
+  return createHmac("sha256", key).update(JSON.stringify([
+    "travel-result-handoff-v2", binding.requestId, binding.bindingId, binding.originProduct,
+    binding.userId, binding.sessionId, binding.transport, binding.environment,
+    binding.packageComponent?.parentRequestId ?? null, binding.packageComponent?.stage ?? null, scope, expiresAt,
+  ])).digest("base64url");
+}
+
+/** Only call after a trusted search or an authorized refresh has published this exact scope. */
+export function issueResultHandoffAuthorization(
+  binding: HandoffSearchBinding | undefined, scope: string, expiresAt: number, request: Request,
+): ResultHandoffAuthorizationResponse {
+  const key = signingKey();
+  if (!binding || !key || !canIssueResultHandoffAuthorization(request)
+    || binding.environment !== getPublicEnvironment() || binding.transport !== operationalSearchTransport(request)
+    || !validScope(scope) || !Number.isSafeInteger(expiresAt) || !deadlinePattern.test(String(expiresAt))
+    || expiresAt <= Date.now()) return {};
+  return {
+    resultHandoffAuthorization: `v2.${expiresAt}.${signedAuthority(binding, scope, expiresAt, key)}`,
+    resultHandoffAuthorizationExpiresAt: expiresAt,
+  };
+}
+
+type AuthorizationDecision = { verified: VerifiedHandoffSearch; authorizationExpiresAt: number }
+  | { reason: HandoffCorrelationReason };
+
+/** Scope and selected expiry must come from the exact published result read by the caller. */
+export function verifyResultHandoffAuthorization({
+  request, binding, scope, proof, resultExpiresAt, product = binding.originProduct, userId, session, references,
+  trustedTransport, now = Date.now(),
+}: {
+  request: Request;
+  binding: HandoffSearchBinding;
+  scope: string;
+  proof: unknown;
+  resultExpiresAt: number;
+  product?: HandoffSearchBinding["originProduct"];
+  userId: string | null;
+  session: OperationalSessionReference | null;
+  references: readonly unknown[];
+  trustedTransport?: HandoffSearchBinding["transport"];
+  now?: number;
+}): AuthorizationDecision {
+  if (binding.environment !== getPublicEnvironment() || binding.transport !== operationalSearchTransport(request)
+    || (trustedTransport && binding.transport !== trustedTransport) || binding.originProduct !== product
+    || references.some(reference => reference !== undefined &&
+      (typeof reference !== "string" || reference.toLowerCase() !== binding.requestId))) return { reason: "conflicting_evidence" };
+  if (!supportsResultAuthorization(request) || !validScope(scope)) return { reason: "invalid_result_reference" };
+  if (!Number.isSafeInteger(now) || !Number.isSafeInteger(resultExpiresAt) || resultExpiresAt <= now) {
+    return { reason: "expired_result_reference" };
+  }
+
+  if (proof === undefined) {
+    // An updated client may recover its authenticated account's exact result.
+    // Guest ownership and account transfers always need the supplied grant.
+    if (!canIssueResultHandoffAuthorization(request) || !binding.userId) return { reason: "missing_search_reference" };
+    const owner = verifyHandoffSearchOwnership({ request, binding, userId, session, proofPresent: false, now });
+    return "verified" in owner ? { ...owner, authorizationExpiresAt: resultExpiresAt } : owner;
+  }
+  const parsed = typeof proof === "string" && resultHandoffAuthorizationPattern.test(proof) ? proof.split(".") : undefined;
+  const key = signingKey();
+  if (!parsed || !key) return { reason: "invalid_result_reference" };
+  const expiresAt = Number(parsed[1]);
+  const expected = signedAuthority(binding, scope, expiresAt, key);
+  if (!timingSafeEqual(Buffer.from(parsed[2]), Buffer.from(expected))) return { reason: "invalid_result_reference" };
+  if (expiresAt <= now) return { reason: "expired_result_reference" };
+  const owner = verifyHandoffSearchOwnership({ request, binding, userId, session, proofPresent: true, now });
+  return "verified" in owner ? { ...owner, authorizationExpiresAt: expiresAt } : owner;
+}

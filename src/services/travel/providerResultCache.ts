@@ -7,6 +7,7 @@ import { runCacheWrite } from "@/lib/search/cacheWriteGate";
 import { withCacheDiagnosticStage, currentSearchDiagnostics } from "@/lib/search/diagnosticContext";
 import { publishCohort } from "@/lib/search/publishCohort";
 import { publishHotelCohortAliases } from "./publishHotelCohortAliases";
+import { readHotelSnapshotHandoffOrigin, type HotelSnapshotHandoffOrigin } from "./hotelOperationalBinding";
 import { assertHotelSnapshotExtension, HotelSnapshotPublicationError, isHotelSnapshotResultId, sameSnapshotJson,
   HOTEL_SNAPSHOT_CERTIFICATE_KEY, HOTEL_SNAPSHOT_CERTIFICATE, certifiedHotelSnapshotContext, hasHotelSnapshotCertificate, hotelBusinessSearchContext } from "./hotelSnapshotPublication";
 import { Prisma } from "@/generated/prisma/client";
@@ -18,6 +19,7 @@ export type ProviderDetailsVertical = "hotel" | "car";
 const TTL_MS = 30 * 60 * 1000;
 const HOTEL_SEARCH_COHORT_PREFIX = "__hotel-search-cohort__:";
 const HOTEL_SNAPSHOT_LOOKUP_PREFIX = "__hotel-snapshot-lookup-v1__:";
+const HOTEL_SNAPSHOT_ORIGIN_KEY = "hotelHandoffOriginV2";
 const CAR_SEARCH_COHORT_PREFIX = "__car-search-cohort__:";
 const MEMORY_CAR_RESULT_LIMIT = 500;
 const memoryCarResults = new Map<
@@ -50,11 +52,21 @@ async function boundedCacheWrite<T>(task: (db: Prisma.TransactionClient) => Prom
 
 // Compress and bound each database value; a small manifest publishes only a
 // complete immutable generation. Compression is in the app, not PostgreSQL.
-async function writeSearchCohort(vertical: ProviderDetailsVertical, resultId: string, results: unknown[], search: unknown, now: number, encoded?: Awaited<ReturnType<typeof encodeCohort>>) {
+async function writeSearchCohort(
+  vertical: ProviderDetailsVertical, resultId: string, results: unknown[], search: unknown,
+  now: number, encoded?: Awaited<ReturnType<typeof encodeCohort>>, handoffOrigin?: HotelSnapshotHandoffOrigin,
+) {
   const startedAt = performance.now();
   const deadline = Date.now() + 10_000;
   const snapshot = vertical === "hotel" ? /:snapshot:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.exec(resultId)?.[1] : undefined;
   const previous = snapshot ? await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey(vertical, resultId) } }) : null;
+  const priorManifest = previous?.normalizedResult;
+  if (snapshot && priorManifest && typeof priorManifest === "object" && !Array.isArray(priorManifest)
+    && HOTEL_SNAPSHOT_ORIGIN_KEY in priorManifest) {
+    const original = readHotelSnapshotHandoffOrigin(priorManifest[HOTEL_SNAPSHOT_ORIGIN_KEY], snapshot);
+    if (!original || (handoffOrigin && !sameSnapshotJson(original, handoffOrigin))) throw new HotelSnapshotPublicationError();
+    handoffOrigin = original;
+  }
   if (snapshot) {
     if (previous && (previous.expiresAt.getTime() <= now || !sameSnapshotJson(previous.searchContext, search))) throw new HotelSnapshotPublicationError();
     // Decode precisely the captured generation; never reread a mutable alias
@@ -66,7 +78,8 @@ async function writeSearchCohort(vertical: ProviderDetailsVertical, resultId: st
   const generation = encoded ?? await encodeCohort(results, randomUUID());
   const { chunks } = generation;
   const manifest = vertical === "hotel" && results.some(row => Boolean(row && typeof row === "object" && "id" in row && typeof row.id === "string" && isHotelSnapshotResultId(row.id)))
-    ? { ...generation.manifest, [HOTEL_SNAPSHOT_CERTIFICATE_KEY]: HOTEL_SNAPSHOT_CERTIFICATE } : generation.manifest;
+    ? { ...generation.manifest, [HOTEL_SNAPSHOT_CERTIFICATE_KEY]: HOTEL_SNAPSHOT_CERTIFICATE,
+        ...(snapshot && handoffOrigin ? { [HOTEL_SNAPSHOT_ORIGIN_KEY]: { snapshot, ...handoffOrigin } } : {}) } : generation.manifest;
   const encodedAt = performance.now();
   const write = (entries: { id: string; value: unknown; contextValue: unknown }[]) => {
     const guarded = Boolean(snapshot && entries.some(entry => entry.id === resultId));
@@ -254,7 +267,7 @@ export async function rememberProviderResults<T extends { id: string }>(
   results: T[],
   searchContext: unknown,
   now = Date.now(),
-  options: { requireComplete?: boolean; requiresHotelSnapshot?: boolean } = {},
+  options: { requireComplete?: boolean; requiresHotelSnapshot?: boolean; onCarRowsCommitted?: (expiresAt: number) => void } = {},
 ) {
   results = results.filter(result=>!productionSandboxInventory(result));
   if (!results.length) return;
@@ -279,7 +292,7 @@ export async function rememberProviderResults<T extends { id: string }>(
           ? certifiedHotelSnapshotContext(searchContext) : searchContext ?? null)}::jsonb,
         ${expiresAt}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       )`);
-      await withCacheDiagnosticStage("individual-rows", options.requireComplete, () => runCacheWrite(() => getPrisma().$transaction(async db => {
+      const persisted = await withCacheDiagnosticStage("individual-rows", options.requireComplete, () => runCacheWrite(() => getPrisma().$transaction(async db => {
         await db.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
         const persisted = await db.$executeRaw(Prisma.sql`
           INSERT INTO "ProviderResultCache" ("cacheKey", "vertical", "resultId", "normalizedResult", "searchContext", "expiresAt", "createdAt", "updatedAt")
@@ -294,9 +307,18 @@ export async function rememberProviderResults<T extends { id: string }>(
                 ELSE "ProviderResultCache"."searchContext" END
               ELSE EXCLUDED."searchContext" END,
             "expiresAt" = EXCLUDED."expiresAt", "updatedAt" = CURRENT_TIMESTAMP
+          ${vertical === "car" ? Prisma.sql`WHERE (
+            ("ProviderResultCache"."searchContext"->'handoffSearchBinding' IS NULL
+              AND EXCLUDED."searchContext"->'handoffSearchBinding' IS NULL)
+            OR ("ProviderResultCache"."searchContext" IS NOT DISTINCT FROM EXCLUDED."searchContext"
+              AND "ProviderResultCache"."normalizedResult" = EXCLUDED."normalizedResult"
+              AND "ProviderResultCache"."expiresAt" = EXCLUDED."expiresAt")
+          )` : Prisma.empty}
         `);
         if (options.requireComplete && persisted !== rows.length) throw new Error("Provider inventory publication incomplete");
+        return persisted;
       }, { maxWait: 1000, timeout: 5000 }), deadline));
+      if (vertical === "car" && persisted > 0) options.onCarRowsCommitted?.(expiresAt.getTime());
     }
   } catch {
     console.error("[provider-result-cache]", { event: "write_error", vertical });
@@ -308,6 +330,7 @@ type HotelResultCacheRecord<T> = {
   result: T;
   validUntil: number;
   generation?: TravelResultGeneration;
+  authorization?: HotelSnapshotHandoffOrigin;
 };
 
 type HotelSnapshotResult<T> = HotelResultCacheRecord<T> & {
@@ -332,8 +355,12 @@ async function readHotelSnapshotResultWithContext<T>(resultId: string, now: numb
   if (!cohort) return null;
   const result = cohort.results.find(candidate => candidate && typeof candidate === "object" && "id" in candidate && candidate.id === resultId);
   if (!result || productionSandboxInventory(result)) return null;
+  const manifestValue = manifest?.normalizedResult;
+  const authorization = cohort.generation && manifestValue && hasHotelSnapshotCertificate(manifestValue)
+    ? readHotelSnapshotHandoffOrigin((manifestValue as Record<string, unknown>)[HOTEL_SNAPSHOT_ORIGIN_KEY], snapshot) : undefined;
   return {
     result: structuredClone(result) as T,
+    ...(authorization ? { authorization } : {}),
     searchContext: structuredClone(hotelBusinessSearchContext(search)),
     validUntil: Math.min(row.expiresAt.getTime(), cohort.expiresAt),
     ...(cohort.generation ? { generation: cohort.generation } : {}),
@@ -361,6 +388,7 @@ export async function getHotelHandoffResult(resultId: string, now = Date.now()) 
       hotel: selected.result,
       expiresAt: selected.validUntil,
       ...(selected.generation ? { generation: selected.generation } : {}),
+      ...(selected.authorization ? { authorization: selected.authorization } : {}),
     } : null;
   } catch {
     console.error("[provider-result-cache]", { event: "read_error", vertical: "hotel" });
@@ -476,6 +504,7 @@ export async function rememberHotelSearchCohort(
   results: NormalizedHotelResult[],
   search: HotelSearchParams,
   now = Date.now(),
+  handoff?: { snapshot: string; origin: HotelSnapshotHandoffOrigin; onCertified?: (expiresAt: number) => void },
 ) {
   results = results.filter(result=>!productionSandboxInventory(result));
   if (!results.length) return true;
@@ -483,7 +512,11 @@ export async function rememberHotelSearchCohort(
   try {
     await publishHotelCohortAliases(results, resultId,
       row => hotelSnapshotCohortId(search, row.id),
-      (key, rows, encoded) => writeSearchCohort("hotel", key, rows, search, now, encoded));
+      async (key, rows, encoded) => {
+        const exactHandoff = handoff && key === `${resultId}:snapshot:${handoff.snapshot}` ? handoff : undefined;
+        await writeSearchCohort("hotel", key, rows, search, now, encoded, exactHandoff?.origin);
+        exactHandoff?.onCertified?.(now + TTL_MS);
+      });
     return true;
   } catch (error) {
     if (error instanceof HotelSnapshotPublicationError) {
