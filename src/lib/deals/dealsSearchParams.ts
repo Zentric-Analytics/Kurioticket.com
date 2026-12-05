@@ -7,6 +7,7 @@ import {
 import { parseCarLocationTarget, serializeCarLocationTarget } from "@/lib/cars/carSearchLocationTarget";
 import type { LocationBoundCarSearchParams } from "@/lib/cars/types";
 import { readHotelDestinationSelection } from "@/lib/hotels/destinationSelection";
+import { getAirportByCode } from "@/data/airports";
 import { normalizeHotelDestinationSearchValue } from "@/data/hotelDestinations";
 
 export const dealsPackageModes = [
@@ -392,8 +393,17 @@ export function buildHotelApiPayload(search: DealsSearch) {
     search.hotelDestination,
   );
   const location = selection?.selectionToken ? selection : undefined;
+  const destination = search.hotelDestination.trim();
+  const arrival = search.stayDestinationLinked && getIncludedProducts(search.mode).flight
+    ? getAirportByCode(search.flightDestinationCode)
+    : null;
+  // Give the provider geographic evidence for a city inherited from the flight.
+  // Keep explicitly chosen stays and verified provider selections authoritative.
+  const linkedDestination = arrival?.country && arrival.city.toLowerCase() === destination.toLowerCase()
+    ? `${arrival.city}, ${arrival.country}`
+    : undefined;
   return {
-    destination: location ? search.hotelDestination.trim() : normalizeHotelDestinationSearchValue(search.hotelDestination),
+    destination: location ? destination : linkedDestination ?? normalizeHotelDestinationSearchValue(destination),
     ...(location ? { destinationLocation: location } : {}),
     checkIn: search.hotelCheckIn,
     checkOut: search.hotelCheckOut,

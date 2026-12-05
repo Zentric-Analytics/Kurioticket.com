@@ -282,6 +282,26 @@ test("hotel API payload normalizes only the destination search value", () => {
     assert.deepEqual(buildCarApiPayload(search), carBefore);
   }
 });
+test("linked stays send the arrival city and country across destinations", () => {
+  const search = {
+    ...valid(),
+    mode: "hotel-flight" as const,
+    flightOriginCode: "ZRH",
+    flightDestinationCode: "IAH",
+    hotelDestination: "Houston",
+    stayDestinationLinked: true,
+  };
+  for (const [airport, city, country] of [
+    ["IAH", "Houston", "United States"],
+    ["LOS", "Lagos", "Nigeria"],
+    ["LHR", "London", "United Kingdom"],
+  ]) {
+    assert.equal(buildHotelApiPayload({ ...search, flightDestinationCode: airport, hotelDestination: city }).destination, `${city}, ${country}`);
+  }
+  assert.equal(buildHotelApiPayload({ ...search, stayDestinationLinked: false }).destination, "Houston");
+  assert.equal(buildHotelApiPayload({ ...search, hotelDestination: "Galveston" }).destination, "Galveston");
+});
+
 test("hidden products do not affect validation", () => {
   const search = valid();
   search.mode = "flight-car";
