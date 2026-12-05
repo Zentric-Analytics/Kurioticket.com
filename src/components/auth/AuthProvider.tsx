@@ -6,6 +6,7 @@ import { revokeCurrentAccountSession } from "@/lib/currentSessionRevocation";
 import { AnalyticsConsentBridge } from "@/components/privacy/AnalyticsConsentBridge";
 import { JourneyEventsProvider } from "@/components/privacy/JourneyEventsProvider";
 import { WebsiteOnlinePresence } from "./WebsiteOnlinePresence";
+import { CanonicalGuestIdentityBridge } from "./CanonicalGuestIdentityBridge";
 import { OperationalHandoffProvider } from "./OperationalHandoffProvider";
 
 const inactivityTimeoutMs = 15 * 60 * 1000;
@@ -26,6 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <SessionProvider>
       <InactivitySignOut />
       <WebsiteOnlinePresence />
+      <CanonicalGuestIdentityBridge />
       <OperationalHandoffProvider>
         <JourneyEventsProvider>
           {children}
