@@ -69,6 +69,29 @@ test("Search Records metric headings and identity values stay on one line withou
   assert.match(searchTable, /data-search-route-preview/);
 });
 
+test("Search Activity keeps list identities compact while Search Details retains full IDs and copy controls", () => {
+  const details = readFileSync("src/app/admin/searches/[id]/page.tsx", "utf8");
+  const identityRefs = readFileSync("src/components/admin/AdminIdentityReference.tsx", "utf8");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  const rowIdentity = searchTable.slice(
+    searchTable.indexOf('<td data-label="Identity"'),
+    searchTable.indexOf('<td data-label="Status"'),
+  );
+  assert.match(rowIdentity, /<CompactSearchIdentity search=\{search\} \/>/);
+  assert.doesNotMatch(rowIdentity, /AdminRecordedIdentity|userId|visitorId|guestId|<code/);
+  assert.match(searchTable, /data-search-identity-summary/);
+  assert.match(searchTable, /data-search-identity-detail/);
+  for (const label of ["Guest ID available", "User + Visitor IDs available", "User ID available", "Visitor ID available"]) {
+    assert.ok(searchTable.includes(label), label);
+  }
+  assert.match(css, /\.admin-search-records td\[data-label="Identity"\] \[data-search-identity-detail\]/);
+  assert.match(css, /text-overflow: ellipsis;/);
+  assert.match(css, /white-space: nowrap;/);
+  assert.match(details, /<AdminRecordedIdentity identity=\{search\.identity\} \/>/);
+  assert.match(identityRefs, /<CopyIdentityId key=\{id\} id=\{id\} kind=\{kind\} \/>/);
+  assert.match(searchTable, /detailHref\(search, detailQuery\)/);
+});
+
 test("Provider Handoffs retains all ten fields without a horizontally scrolling table", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
   assert.match(handoffPage, /aria-label="Provider handoff records"/);
