@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { isSameOriginRequest } from "@/lib/visitor-identity";
+import { isSameOriginRequest, visitorTrackingDenied } from "@/lib/visitor-identity";
 import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafety";
 
 export const operationalSessionCookieName = "kt_search_session";
@@ -15,8 +15,9 @@ export type OperationalSessionReference = {
 };
 /** Only non-secret, server-issued session evidence goes into activity records.
  * The signed credential itself must never be persisted in analytics or Admin. */
-export function operationalSessionMetadata(reference: OperationalSessionReference) {
-  return { operationalSessionId: reference.id, operationalSessionExpiresAtMs: reference.expiresAt.getTime() };
+export function operationalSessionMetadata(reference: OperationalSessionReference, request?: Request) {
+  return { operationalSessionId: reference.id, operationalSessionExpiresAtMs: reference.expiresAt.getTime(),
+    ...(request && visitorTrackingDenied(request) ? { analyticsRefusalObserved: true as const } : {}) };
 }
 
 export type PreparedOperationalSession = {
