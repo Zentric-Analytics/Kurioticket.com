@@ -1419,7 +1419,7 @@ test("guest claim and handoff commit together, including when the original searc
     $transaction: (async (record: (tx: Prisma.TransactionClient) => Promise<unknown>) => db.$transaction(async tx => {
       await record(tx);
       throw new Error("Roll back the claim and receipt together");
-    })) as typeof db.$transaction,
+    })) as unknown as typeof db.$transaction,
   }));
   assert.equal(await rollbackStore.recordRedirect(attempt), null);
   assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 0);

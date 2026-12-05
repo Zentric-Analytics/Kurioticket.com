@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Redirect target is required." }, { status: 400 });
   }
   const cachedFlight = body.type === "flight" ? await getFlightHandoffFromCache(body.id) : null;
-  const cachedHotel = body.type === "hotel"
+  const cachedHotel: Awaited<ReturnType<typeof getHotelHandoffResult>> = body.type === "hotel"
     ? getHotelHandoffFromCache(body.id) ?? await getHotelHandoffResult(body.id) : null;
   let target = body.type === "flight"
     ? cachedFlight?.flight
