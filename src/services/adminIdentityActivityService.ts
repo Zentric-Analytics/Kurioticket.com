@@ -2,6 +2,7 @@ import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { canonicalGuestIdPattern, retainedCanonicalGuestWhere, legacyGuestOwnerWhere, canonicalGuestVisitorWhere, retainedCanonicalGuestSql, retainedCanonicalHandoffSql } from "@/lib/adminCanonicalGuest";
 import { guestOperationalIdPattern, guestSessionOwnersSql, operationalGuestRowSql, type GuestSessionOwner } from "@/lib/adminGuestSessionOwnership";
 import { countTrackedSearchJourneys } from "./adminJourneyCore";
 import { eligibleGuestVisitorWhere, eligibleJourneyLinkedVisitorWhere, eligibleJourneyEventCandidateWhere, eligibleLinkedVisitorWhere, journeyActivityLabels, mergeAdminActivity, recordedSearchContext, sharedJourneyActionLabels, toAdminJourneyActivity, type ActivityRow, type IdentityKind, type JourneyEventRecord } from "@/lib/adminIdentityJourney";
@@ -19,7 +20,7 @@ import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafet
 import { pageViewCatalog, pageViewInfo, type PageViewKey } from "@/lib/pageViewCatalog";
 import { toAdminPageView } from "@/lib/adminPageView";
 import { recordedOperationalWebPlatform } from "@/lib/adminDevicePlatform";
-import { candidateGuestHandoffSessionSql, guestHandoffOwnershipChangesSql, handoffEvidenceForActivitySql, verifiedHandoffSearchJoin } from "@/services/adminHandoffEvidence";
+import { candidateGuestHandoffSessionSql, canonicalGuestHandoffChangesSql, guestHandoffOwnershipChangesSql, handoffEvidenceForActivitySql, verifiedHandoffSearchJoin } from "@/services/adminHandoffEvidence";
 import { isPageHistoryPlatform, pageHistoryPlatformValues, pageHistoryTransport, validPageHistoryPage, type PageHistoryPlatform } from "@/lib/adminPageHistory";
 import { adminSecurityAuditActivityWhere, toAdminSecurityAuditActivity } from "@/lib/adminSecurityAuditActivity";
 import { safeObservedResult } from "@/lib/adminObservedResult";
@@ -182,7 +183,8 @@ export type IdentityActivityRecord = {
   environment: PublicEnvironment;
   adminNavigationAvailable?: boolean;
   /** Operational search records do not imply a consented analytics identity. */
-  source: "account" | "visitor" | "operational";
+  source: "account" | "visitor" | "operational" | "profile";
+  analyticsAvailable?: boolean;
 };
 export type ActivityReadResult =
   | { status: "ok"; data: IdentityActivityRecord }
@@ -218,20 +220,29 @@ export async function loadAdminIdentityActivity(
       where: { id },
       select: { id: true, name: true, email: true, role: true, status: true, createdAt: true },
     }) : null;
-    const visitor = kind === "guest" ? await db.visitor.findFirst({
-      where: eligibleGuestVisitorWhere(id),
+    const profileRequest = kind === "guest" && canonicalGuestIdPattern.test(id);
+    const profileScope = retainedCanonicalGuestWhere(environment);
+    const profile = profileRequest ? await db.guestIdentity.findFirst({
+      where: { id, ...profileScope }, select: { id: true, createdAt: true, lastSeenAt: true },
+    }) : null;
+    if (profileRequest && !profile) return { status: "not_found" };
+    const legacyOwner = legacyGuestOwnerWhere(environment);
+    const guestVisitorWhere = profile ? canonicalGuestVisitorWhere(id, environment)
+      : { ...eligibleGuestVisitorWhere(id), ...legacyOwner };
+    const visitor = kind === "guest" && !profile ? await db.visitor.findFirst({
+      where: guestVisitorWhere,
       select: { id: true, firstSeenAt: true, lastSeenAt: true },
     }) : null;
     if (kind === "user" && !account) return { status: "not_found" };
     // A withdrawn or account-linked Visitor must never be reinterpreted as an
     // operational session with the same imported ID. Recheck on the canonical
     // page even when navigation previously verified a current guest owner.
-    if (kind === "guest" && !visitor && await db.visitor.findUnique({ where: { id }, select: { id: true } })) {
+    if (kind === "guest" && !visitor && !profile && await db.visitor.findUnique({ where: { id }, select: { id: true } })) {
       return { status: "not_found" };
     }
-    const isOperationalGuest = kind === "guest" && !visitor;
-    const canonicalSessions = async (database: Pick<Prisma.TransactionClient, "$queryRaw">) => visitor
-      ? (await database.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql(environment, { visitorId: id })))
+    const isOperationalGuest = kind === "guest" && !visitor && !profile;
+    const canonicalSessions = async (database: Pick<Prisma.TransactionClient, "$queryRaw">) => visitor || profile
+      ? (await database.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql(environment, profile ? { profileIds: [id] } : { visitorId: id })))
         .filter(row => row.canonicalVisitorId === id && row.hasOperational && typeof row.id === "string" && guestOperationalIdPattern.test(row.id))
         .map(row => row.id).sort()
       : [];
@@ -240,8 +251,8 @@ export async function loadAdminIdentityActivity(
     // One guest activity reader serves both consented visitor IDs and the
     // short-lived operational session IDs. The history rows themselves persist
     // after the signed credential expires. Never interpret either as a person.
-    let operationalFirstSeen: Date | null = null;
-    let operationalLastSeen: Date | null = null;
+    let operationalFirstSeen: Date | null = profile?.createdAt ?? null;
+    let operationalLastSeen: Date | null = profile?.lastSeenAt ?? null;
     if (isOperationalGuest) {
       if (!guestOperationalIdPattern.test(id)) return { status: "not_found" };
       // Only the independent operational session is accessible after withdrawal.
@@ -258,12 +269,14 @@ export async function loadAdminIdentityActivity(
           SELECT s."createdAt", s."createdAt" AS "firstAt", s."id", 'search' AS "source", s."visitorId" IS NOT NULL AS "retired"
           FROM "SearchHistory" s
           WHERE ${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)}
+            AND ${retainedCanonicalGuestSql(Prisma.sql`s."guestIdentityId"`, environment)} IS NULL
             AND s."query"->>'operationalSessionId' = ${id}
             AND s."query"->>'environment' = ${environment}
           UNION ALL
           SELECT r."createdAt", LEAST(r."createdAt", correlation."originSearchAt"), r."id", 'handoff' AS "source", r."visitorId" IS NOT NULL AS "retired"
           FROM "RedirectLog" r ${verifiedHandoffSearchJoin(false, true)}
           WHERE r."metadata"->>'environment' = ${environment} AND ${candidateGuestHandoffSessionSql([id], environment)}
+            AND ${retainedCanonicalHandoffSql(environment)} IS NULL
             AND (correlation."originatingGuestSessionId" = ${id} OR (
               correlation."originatingGuestSessionId" IS NULL AND NOT correlation."suppressObservedGuest"
               AND r."metadata"->>'operationalSessionId' = ${id}
@@ -279,14 +292,14 @@ export async function loadAdminIdentityActivity(
     }
     const retiredVisitor = { consentStatus: "WITHDRAWN" as const, trackingDisabledAt: { not: null }, currentUserId: null, identityLinks: { none: {} } };
     const operationalSearchOwner: Prisma.SearchHistoryWhereInput = {
-      AND: [
+      AND: [legacyOwner,
         { userId: null, ...(retiredSearchIds.length ? { OR: [{ visitorId: null }, { id: { in: retiredSearchIds }, visitor: { is: retiredVisitor } }] } : { visitorId: null }) },
         { query: { path: ["operationalSessionId"], equals: id } },
         environmentScope.search,
       ],
     };
     const operationalRedirectOwner: Prisma.RedirectLogWhereInput = {
-      AND: [
+      AND: [legacyOwner,
         { userId: null, ...(retiredHandoffIds.length ? { OR: [{ visitorId: null }, { id: { in: retiredHandoffIds }, visitor: { is: retiredVisitor } }] } : { visitorId: null }) },
         { metadata: { path: ["operationalSessionId"], equals: id } },
         environmentScope.handoff,
@@ -296,26 +309,45 @@ export async function loadAdminIdentityActivity(
     // Account-owned history is explicit. Formerly anonymous records are visible only if
     // the visitor has ongoing consent and an exclusive link to this verified identity.
     const linked = eligibleLinkedVisitorWhere(id);
+    const directOwner = { userId: null, guestIdentityId: id, guestIdentity: { is: profileScope } };
+    const searchGuestOwner: Prisma.SearchHistoryWhereInput = {
+      userId: null, OR: [
+        ...(profile ? [directOwner] : []),
+        { AND: [legacyOwner, { visitor: { is: guestVisitorWhere } }] },
+        ...associatedSessions.map(sessionId => ({
+          AND: [legacyOwner, { visitorId: null, query: { path: ["operationalSessionId"], equals: sessionId } }],
+        })),
+      ],
+    };
+    const redirectGuestOwner: Prisma.RedirectLogWhereInput = {
+      userId: null, OR: [
+        ...(profile ? [directOwner] : []),
+        { AND: [legacyOwner, { visitor: { is: guestVisitorWhere } }] },
+        ...associatedSessions.map(sessionId => ({
+          AND: [legacyOwner, { visitorId: null, metadata: { path: ["operationalSessionId"], equals: sessionId } }],
+        })),
+      ],
+    };
     const searchOwner: Prisma.SearchHistoryWhereInput = isOperationalGuest ? operationalSearchOwner : kind === "guest"
-      ? associatedSessions.length ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, query: { path: ["operationalSessionId"], equals: sessionId } }))] }
-        : { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
-      : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
+      ? searchGuestOwner : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
     const redirectOwner: Prisma.RedirectLogWhereInput = isOperationalGuest ? operationalRedirectOwner : kind === "guest"
-      ? associatedSessions.length ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, metadata: { path: ["operationalSessionId"], equals: sessionId } }))] }
-        : { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
-      : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
+      ? redirectGuestOwner : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
     // Direct account ownership only suffices for visitor-free account
     // activity. Any Visitor-backed row remains subject to current consent
     // and the same exclusive linkage as page and journey records.
     const accountVisitor = eligibleJourneyLinkedVisitorWhere(id);
     const analyticsOwner: Prisma.AnalyticsEventWhereInput = kind === "guest"
-      ? { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
+      ? { userId: null, visitor: { is: guestVisitorWhere } }
       : { OR: [
           { userId: id, ...visitorFreeAccountAnalyticsWhere() },
           { OR: [{ userId: id }, { userId: null }], visitor: { is: accountVisitor } },
         ] };
     const journeyOwner: Prisma.JourneyEventWhereInput = {
-      journey: { visitor: kind === "guest" ? eligibleGuestVisitorWhere(id) : eligibleJourneyLinkedVisitorWhere(id) },
+      journey: { visitor: kind === "guest" ? guestVisitorWhere : eligibleJourneyLinkedVisitorWhere(id) },
+      ...(profile ? { AND: [
+        { OR: [{ searchHistoryId: null }, { searchHistory: { is: searchOwner } }] },
+        { OR: [{ redirectLogId: null }, { redirectLog: { is: redirectOwner } }] },
+      ] } : {}),
     };
 
     const allowed = allowedActivityStages(filters);
@@ -366,10 +398,10 @@ export async function loadAdminIdentityActivity(
     });
     const canonicalForVisitor = (visitorId: string): Prisma.JourneyEventWhereInput => {
       const searchReference: Prisma.SearchHistoryWhereInput = kind === "guest"
-        ? { visitorId, userId: null }
+        ? { visitorId, userId: null, ...(profile ? { AND: [searchOwner] } : {}) }
         : { visitorId, OR: [{ userId: null }, { userId: id }] };
       const handoffReference: Prisma.RedirectLogWhereInput = kind === "guest"
-        ? { visitorId, userId: null }
+        ? { visitorId, userId: null, ...(profile ? { AND: [redirectOwner] } : {}) }
         : { visitorId, OR: [{ userId: null }, { userId: id }] };
       return {
         AND: [
@@ -379,7 +411,7 @@ export async function loadAdminIdentityActivity(
         ],
       };
     };
-    const guestReplacementReferences = kind === "guest" ? canonicalForVisitor(id) : undefined;
+    const guestReplacementReferences = kind === "guest" && !profile ? canonicalForVisitor(id) : undefined;
     const searchScope: Prisma.SearchHistoryWhereInput = {
       AND: [
         searchOwner, environmentScope.search, { createdAt: window }, { countAsSearch: true },
@@ -460,8 +492,8 @@ export async function loadAdminIdentityActivity(
     // Candidate selection is a strict superset of final canonical events:
     // use the indexed journey relationship and time/type before evaluating
     // expensive ownership checks for each visitor.
-    const candidateVisitors = kind === "user" && stages.length
-      ? eligibleJourneyEventCandidateWhere(id, stages, window)
+    const candidateVisitors = stages.length && (kind === "user" || profile)
+      ? profile ? guestVisitorWhere : eligibleJourneyEventCandidateWhere(id, stages, window)
       : null;
 
     // Only count canonical events that the timeline itself can display.
@@ -501,22 +533,27 @@ export async function loadAdminIdentityActivity(
     // when a source record and its JourneyEvent are inserted concurrently.
     // The timeline, all totals and every visitor-ID batch observe one snapshot.
     const [journey, searches, handoffs, analytics, customerPages, audits, adminNavigation, canonicalCounts, legacySearchTotal, legacyHandoffTotal, journeysTracked, pagesVisited,
-      operationalHandoffLinks, journeyHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts] =
+      operationalHandoffLinks, journeyHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts, analyticsAvailable] =
       await db.$transaction(async tx => {
         // A consent or account change between identity resolution and the
         // repeatable-read snapshot must not broaden the merged guest history.
-        if (associatedSessions.length && (await canonicalSessions(tx)).join(",") !== associatedSessions.join(",")) {
+        if (profile && !(await tx.guestIdentity.findFirst({ where: { id, ...profileScope }, select: { id: true } }))) throw new Error("Guest identity no longer retained");
+        if ((profile || associatedSessions.length) && (await canonicalSessions(tx)).join(",") !== associatedSessions.join(",")) {
           throw new Error("Guest session ownership changed");
         }
         // Resolve or withhold a signed origin inside the same snapshot as
         // paging and totals, before selecting rows.
-        const changed = canReadHandoffs
+        const profileChanges = profile && !isOperationalGuest ? await tx.$queryRaw<Array<{ id: string; belongs: boolean }>>(
+          canonicalGuestHandoffChangesSql(id, environment, window, associatedSessions)) : [];
+        const changed = canReadHandoffs && !profile
           ? await tx.$queryRaw<Array<{ id: string; originId: string | null }>>(
             guestHandoffOwnershipChangesSql(isOperationalGuest ? [id] : associatedSessions, environment, window,
               isOperationalGuest ? undefined : { kind, id }),
           ) : [];
-        const included = changed.filter(row => isOperationalGuest && row.originId === id).map(row => row.id);
-        const excluded = changed.filter(row => !isOperationalGuest || row.originId !== id).map(row => row.id);
+        const included = profile ? profileChanges.filter(row => row.belongs).map(row => row.id)
+          : changed.filter(row => isOperationalGuest && row.originId === id).map(row => row.id);
+        const excluded = profile ? profileChanges.filter(row => !row.belongs).map(row => row.id)
+          : changed.filter(row => !isOperationalGuest || row.originId !== id).map(row => row.id);
         const snapshotRedirectOwner: Prisma.RedirectLogWhereInput = included.length || excluded.length ? {
           OR: [{ AND: [redirectOwner, ...(excluded.length ? [{ id: { notIn: excluded } }] : [])] },
             ...(included.length ? [{ id: { in: included } }] : [])],
@@ -573,7 +610,7 @@ export async function loadAdminIdentityActivity(
         };
         phase = "journey_ownership_counts";
         if (stages.length && !isOperationalGuest) {
-          if (kind === "guest") {
+          if (kind === "guest" && !profile) {
             await countVisitorBatch([id]);
           } else {
             // Only candidate visitors with matching stage/time events need
@@ -608,7 +645,7 @@ export async function loadAdminIdentityActivity(
         // Only inconsistent histories need bounded projection-based fallback;
         // ordinary reads retain their database totals and short source slices.
         const replacementStages = stages.filter(stage => stage === "SEARCH_COMPLETED" || stage === "PROVIDER_HANDOFF_STARTED");
-        const replacementCounts = kind === "user" && replacementStages.length
+        const replacementCounts = (kind === "user" || profile) && replacementStages.length
           ? await tx.journeyEvent.groupBy({ by: ["type"],
               where: { AND: [journeyWhere, primaryReferenceRequired, { type: { in: replacementStages } }] },
               _count: { _all: true } }) : [];
@@ -784,8 +821,9 @@ export async function loadAdminIdentityActivity(
         const journeyHandoffIds = pageJourney.flatMap(event => event.type === "PROVIDER_HANDOFF_STARTED"
           && event.redirectLogId && toAdminJourneyActivity(event, kind, id) ? [event.redirectLogId] : []);
         const journeyHandoffLinks = await readHandoffLinks(journeyHandoffIds, true);
+        const analyticsAvailable = profile ? (await tx.visitor.count({ where: guestVisitorWhere })) > 0 : undefined;
         return [pageJourney, pageSearches, pageHandoffs, pageAnalytics, pageCustomers.rows, pageAudits, pageAdminNavigation, counts, searchTotals.total, handoffTotal, distinctTrackedSearchCount, pageCustomers.total,
-          operationalHandoffLinks, journeyHandoffLinks, accountTotal, securityAuditTotal, behavioralTotal, searchProducts] as const;
+          operationalHandoffLinks, journeyHandoffLinks, accountTotal, securityAuditTotal, behavioralTotal, searchProducts, analyticsAvailable] as const;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: transactionTimeout });
     snapshotMilliseconds = Date.now() - snapshotAt;
 
@@ -905,7 +943,8 @@ export async function loadAdminIdentityActivity(
         firstSeenAt: account?.createdAt ?? visitor?.firstSeenAt ?? operationalFirstSeen!,
         lastSeenAt: account ? accountLastSeen : visitor?.lastSeenAt ?? operationalLastSeen ?? latestVisibleActivityAt(page),
         lastSeenAvailable,
-        source: kind === "user" ? "account" : isOperationalGuest ? "operational" : "visitor",
+        source: kind === "user" ? "account" : profile ? "profile" : isOperationalGuest ? "operational" : "visitor",
+        ...(profile ? { analyticsAvailable } : {}),
         events: page,
         summary,
         nextCursor: hasMore && last ? encodeActivityCursor(last, kind, id, filters, environment) : null,

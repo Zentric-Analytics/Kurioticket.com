@@ -26,3 +26,14 @@ export function canonicalGuestVisitorWhere(id: string, environment: PublicEnviro
     consentStatus: "GRANTED", trackingDisabledAt: null, currentUserId: null, identityLinks: { none: {} },
   };
 }
+
+
+/** Requires the existing verified guest-origin correlation join. An exact
+ * originating search takes precedence over the currently observed browser;
+ * unresolved/conflicting origin evidence never borrows another guest owner. */
+export function retainedCanonicalHandoffSql(environment: PublicEnvironment) {
+  return Prisma.sql`CASE WHEN correlation."suppressObservedGuest" THEN NULL
+    WHEN correlation."originatingGuestSessionId" IS NOT NULL
+      THEN ${retainedCanonicalGuestSql(Prisma.sql`correlation."originGuestIdentityId"`, environment)}
+    ELSE ${retainedCanonicalGuestSql(Prisma.sql`r."guestIdentityId"`, environment)} END`;
+}

@@ -2,7 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { candidateGuestHandoffSessionSql, verifiedGuestHandoffOriginJoin } from "@/services/adminHandoffEvidence";
 import { guestSessionEvidenceSql, operationalGuestRowSql } from "./adminGuestSessionEvidence";
 import type { PublicEnvironment } from "./stagingSafety";
-import { retainedCanonicalGuestSql } from "./adminCanonicalGuest";
+import { retainedCanonicalGuestSql, retainedCanonicalHandoffSql } from "./adminCanonicalGuest";
 
 export { guestOperationalIdPattern, guestSessionEvidenceSql, hasRecordedGuestSessionEvidence, operationalGuestRowSql, retiredGuestVisitorSql } from "./adminGuestSessionEvidence";
 
@@ -60,7 +60,7 @@ export function guestSessionOwnersSql(
     const sessionId = useOrigin ? Prisma.sql`owner_fact."sessionId"` : observed;
     const observedInSession = useOrigin ? Prisma.sql`owner_fact."observed"` : Prisma.sql`TRUE`;
     const history = useOrigin ? Prisma.sql`owner_fact."history"` : Prisma.sql`TRUE`;
-    const directGuest = retainedCanonicalGuestSql(alias === "s" ? Prisma.sql`s."guestIdentityId"` : Prisma.sql`r."guestIdentityId"`, environment);
+    const directGuest = useOrigin ? retainedCanonicalHandoffSql(environment) : retainedCanonicalGuestSql(Prisma.sql`s."guestIdentityId"`, environment);
     // The direct link is server-written and independent of optional consent.
     // Only historical rows (not the extra observed-session proof row) count.
     const profile = Prisma.sql`CASE WHEN ${history} AND ${user} IS NULL THEN ${directGuest} END`;

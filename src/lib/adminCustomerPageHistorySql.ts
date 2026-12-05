@@ -2,7 +2,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { activitySource, type ActivityCursor, type ActivityOrder } from "./adminIdentityActivity";
 import type { IdentityKind } from "./adminIdentityJourney";
 import { pageViewCatalog, type PageViewKey } from "./pageViewCatalog";
-import type { PublicEnvironment } from "./stagingSafety";
+import { getPublicEnvironment, type PublicEnvironment } from "./stagingSafety";
+import { retainedCanonicalGuestSql } from "./adminCanonicalGuest";
 
 type CustomerPageVisibility = {
   environment: PublicEnvironment;
@@ -13,13 +14,14 @@ type CustomerPageVisibility = {
 };
 
 /** Resolve the current consent and exclusive verified owner once per Visitor. */
-export function eligibleCustomerPageVisitorsSql(owner?: { kind: IdentityKind; id?: string }) {
+export function eligibleCustomerPageVisitorsSql(owner?: { kind: IdentityKind; id?: string }, environment = getPublicEnvironment()) {
+  const guestOwner = Prisma.sql`COALESCE(${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, environment)}, v."id")`;
   const scope = owner?.kind === "user" ? Prisma.sql`AND v."currentUserId" IS NOT NULL
     ${owner.id ? Prisma.sql`AND v."currentUserId" = ${owner.id}` : Prisma.empty}`
     : owner?.kind === "guest" ? Prisma.sql`AND v."currentUserId" IS NULL
-      ${owner.id ? Prisma.sql`AND v."id" = ${owner.id}` : Prisma.empty}` : Prisma.empty;
+      ${owner.id ? Prisma.sql`AND ${guestOwner} = ${owner.id}` : Prisma.empty}` : Prisma.empty;
   return Prisma.sql`
-    SELECT v."id", v."currentUserId", u."name", u."email"
+    SELECT v."id", v."currentUserId", u."name", u."email", ${guestOwner} AS "guestId"
     FROM "Visitor" v LEFT JOIN "User" u ON u."id" = v."currentUserId"
     WHERE v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL ${scope}
       AND (
@@ -65,7 +67,7 @@ function pageSeek(cursor: ActivityCursor | undefined, order: ActivityOrder) {
 
 export function customerPageOwnerHistorySql(owner: { kind: IdentityKind; id: string }, visibility: CustomerPageVisibility,
   page: { take: number; skip?: number; total: boolean; cursor?: ActivityCursor; order: ActivityOrder } | null) {
-  const eligible = eligibleCustomerPageVisitorsSql(owner);
+  const eligible = eligibleCustomerPageVisitorsSql(owner, visibility.environment);
   const filter = customerPageVisibilitySql(visibility);
   const joined = Prisma.sql`FROM "AnalyticsEvent" a JOIN eligible_visitors v ON v."id" = a."visitorId" WHERE ${filter}`;
   const prelude = Prisma.sql`WITH eligible_visitors AS MATERIALIZED (${eligible})`;

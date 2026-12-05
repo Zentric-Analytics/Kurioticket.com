@@ -45,9 +45,9 @@ export function historyDirectorySql(section: HistorySection, query: HistoryDirec
     const transport = pageHistoryTransport(query.platform);
     const owner = query.tab === "registered" ? { kind: "user" as const } : query.tab === "guests" ? { kind: "guest" as const } : undefined;
     source = Prisma.sql`
-      WITH eligible_visitors AS MATERIALIZED (${eligibleCustomerPageVisitorsSql(owner)})
+      WITH eligible_visitors AS MATERIALIZED (${eligibleCustomerPageVisitorsSql(owner, environment)})
       SELECT CASE WHEN v."currentUserId" IS NULL THEN 'guest' ELSE 'user' END AS "kind",
-        COALESCE(v."currentUserId", v."id") AS "id",
+        COALESCE(v."currentUserId", v."guestId") AS "id",
         CASE WHEN v."currentUserId" IS NULL THEN 'Guest'
           ELSE COALESCE(NULLIF(v."name", ''), v."email", 'Registered user') END AS "name",
         v."email", COUNT(*)::bigint AS "count", MAX(a."createdAt") AS "lastSeenAt",
