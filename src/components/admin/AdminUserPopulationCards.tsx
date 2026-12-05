@@ -1,6 +1,5 @@
 import { ShieldOff, UsersRound, UserRoundCheck, UserRound, UserRoundPlus, UserPlus } from "lucide-react";
 import type { UserPopulationMetrics } from "@/services/adminUserPopulationMetrics";
-import { recordedAccountsAndGuestSessionsTotal } from "@/lib/adminRecordedPopulationTotal";
 
 const number = new Intl.NumberFormat("en-US");
 
@@ -12,9 +11,8 @@ export function AdminUserPopulationCards({ metrics, period, operationalAllTimeCo
   operationalAllTimeCount: number | null;
   operationalNewCount: number | null;
 }) {
-  const combinedTotal = recordedAccountsAndGuestSessionsTotal(metrics, operationalAllTimeCount);
   const cards = [
-    { label: "Total recorded accounts & guest sessions", value: combinedTotal, icon: UsersRound,
+    { label: "Total recorded identities", value: metrics?.total, icon: UsersRound,
       scope: "All time" },
     { label: "Registered accounts", value: metrics?.registered, icon: UserRoundCheck, scope: "All time" },
     { label: "Analytics visitor identities", value: metrics?.guests, icon: UserRound, scope: "All time" },
