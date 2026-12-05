@@ -104,7 +104,10 @@ function fixture(size = 45, queryFailure = false) {
     } },
     "@/services/adminGuestRecordedLocationsService": {
       loadAdminGuestRecordedLocations: async (ids: string[]) => { locations.push(ids); return new Map(); },
-      guestRecordedLocationKey: (id: string, source: string) => source + ":" + id,
+      latestGuestRecordedLocation: (locations: Map<string, { label: string; at: Date }>, id: string) => {
+        const operational = locations.get("operational:" + id), consented = locations.get("consented:" + id);
+        return operational && (!consented || +operational.at > +consented.at) ? operational : consented ?? operational ?? null;
+      },
     },
     "@/lib/adminViewerTimeZone.server": { getAdminViewerTimeZone: async () => "UTC" },
     "@/lib/adminLocalTime": { formatAdminTimeZoneLabel: () => "UTC" },
