@@ -232,7 +232,7 @@ export async function loadAdminIdentityActivity(
     const isOperationalGuest = kind === "guest" && !visitor;
     const canonicalSessions = async (database: Pick<Prisma.TransactionClient, "$queryRaw">) => visitor
       ? (await database.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql(environment, { visitorId: id })))
-        .filter(row => row.canonicalVisitorId === id && typeof row.id === "string" && guestOperationalIdPattern.test(row.id))
+        .filter(row => row.canonicalVisitorId === id && row.hasOperational && typeof row.id === "string" && guestOperationalIdPattern.test(row.id))
         .map(row => row.id).sort()
       : [];
     const associatedSessions = await canonicalSessions(db);
@@ -294,10 +294,12 @@ export async function loadAdminIdentityActivity(
     // the visitor has ongoing consent and an exclusive link to this verified identity.
     const linked = eligibleLinkedVisitorWhere(id);
     const searchOwner: Prisma.SearchHistoryWhereInput = isOperationalGuest ? operationalSearchOwner : kind === "guest"
-      ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, query: { path: ["operationalSessionId"], equals: sessionId } }))] }
+      ? associatedSessions.length ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, query: { path: ["operationalSessionId"], equals: sessionId } }))] }
+        : { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
       : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
     const redirectOwner: Prisma.RedirectLogWhereInput = isOperationalGuest ? operationalRedirectOwner : kind === "guest"
-      ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, metadata: { path: ["operationalSessionId"], equals: sessionId } }))] }
+      ? associatedSessions.length ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, metadata: { path: ["operationalSessionId"], equals: sessionId } }))] }
+        : { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
       : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
     // Direct account ownership only suffices for visitor-free account
     // activity. Any Visitor-backed row remains subject to current consent
