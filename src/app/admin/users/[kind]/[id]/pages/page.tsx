@@ -44,7 +44,7 @@ async function AdminPagesHistoryPage({ params, searchParams }: Props) {
   const data = result.data;
   const count = data.summary.pagesVisited ?? 0;
   const totalPages = Math.min(PAGE_HISTORY_MAX_PAGE, Math.max(1, Math.ceil(count / ACTIVITY_PAGE_SIZE)));
-  const operational = data.source === "operational";
+  const operational = data.source === "operational" || (data.source === "profile" && !data.analyticsAvailable);
   const url = (page: number) => pageHistoryHref(path, { ...query, page }, backHref);
   return <div className="min-w-0 space-y-5 bg-white pb-6 text-[#0F172A]">
     {back}

@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { retainedCanonicalGuestSql, retainedCanonicalHandoffSql } from "./adminCanonicalGuest";
 import { verifiedHandoffSearchJoin } from "@/services/adminHandoffEvidence";
 import { guestSessionOwnersSql, operationalGuestRowSql } from "./adminGuestSessionOwnership";
 import { deviceHistoryWindow, DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "./adminDeviceHistory";
@@ -55,7 +56,9 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
     const platform = Prisma.sql`CASE ${source} WHEN 'IOS' THEN 'ios' WHEN 'ANDROID' THEN 'android'
       WHEN 'WEB' THEN CASE ${handoffPlatform} WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'platform' ELSE 'web' END
       ELSE 'unknown' END`;
-    const ownerId = Prisma.sql`COALESCE(owner."canonicalVisitorId", owner."id")`;
+    const parent = type === "handoff" ? retainedCanonicalHandoffSql(environment)
+      : retainedCanonicalGuestSql(Prisma.sql`r."guestIdentityId"`, environment);
+    const ownerId = Prisma.sql`COALESCE(${parent}, owner."canonicalVisitorId", owner."id")`;
     return Prisma.sql`
       SELECT ${ownerId} AS "guestId", 'operational'::text AS "guestSource",
         ${type} || ':' || r."id" AS "recordId", ${type}::text AS "evidence",
@@ -69,10 +72,11 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
         ${type === "search" ? Prisma.sql`CASE WHEN jsonb_typeof(r."query" #> '{searchNetwork,countryCode}') = 'string' THEN r."query" #>> '{searchNetwork,countryCode}' END` : Prisma.sql`NULL::text`} AS "recordedCountryCode",
         r."createdAt" AS "at"
       FROM ${table}
-      JOIN session_owners owner ON owner."id" = ${session}
-      WHERE (${origin} IS NOT NULL OR (${observedAllowed} AND (${operationalGuestRowSql(meta, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)})))
+      LEFT JOIN session_owners owner ON owner."id" = ${session}
+      WHERE ((r."userId" IS NULL AND ${parent} IS NOT NULL)
+        OR (owner."id" IS NOT NULL AND (${origin} IS NOT NULL OR (${observedAllowed} AND (${operationalGuestRowSql(meta, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)})))
+          AND ${session} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'))
         AND ${meta}->>'environment' = ${environment}
-        AND ${session} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
         AND COALESCE(${source}, 'UNKNOWN') <> 'BOT'
         AND NOT EXISTS (SELECT 1 FROM "Visitor" existing WHERE existing."id" = ${session})
         AND ${accessDatePredicate(Prisma.sql`r."createdAt"`, window)}
@@ -80,8 +84,9 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
         ${query.platform && query.platform !== "all" ? Prisma.sql`AND ${platform} = ${query.platform}` : Prisma.empty}
     `;
   };
+  const visitorOwner = Prisma.sql`COALESCE(${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, environment)}, v."id")`;
   const consented = Prisma.sql`
-    SELECT v."id" AS "guestId", 'consented'::text AS "guestSource",
+    SELECT ${visitorOwner} AS "guestId", 'consented'::text AS "guestSource",
       'page:' || a."id" AS "recordId", 'page'::text AS "evidence",
       CASE
         WHEN a."metadata"->>'transport' = 'native' THEN CASE
@@ -106,7 +111,7 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
       AND ${accessDatePredicate(Prisma.sql`a."createdAt"`, window)}
       AND ((a."metadata"->>'transport' = 'web' AND a."metadata"->>'pageKey' IN (${Prisma.join(webKeys)}))
         OR (a."metadata"->>'transport' = 'native' AND a."metadata"->>'pageKey' IN (${Prisma.join(nativeKeys)})))
-      ${identityPredicate(Prisma.sql`v."id"`)}
+      ${identityPredicate(visitorOwner)}
       ${platforms.length ? Prisma.sql`AND a."metadata"->>'platform' IN (${Prisma.join(platforms)})` : Prisma.empty}
       ${transport ? Prisma.sql`AND a."metadata"->>'transport' = ${transport}` : Prisma.empty}
   `;
@@ -131,8 +136,11 @@ export function guestAccessHistorySql(id: string, query: DeviceHistoryQuery, env
 /** Verify the requested identity when the selected access filters produce no rows. */
 export function guestAccessIdentityExistsSql(id: string, environment: PublicEnvironment, now: Date) {
   return Prisma.sql`SELECT EXISTS (
+      SELECT 1 FROM "GuestIdentity" g WHERE g."id" = ${id} AND g."environment" = ${environment} AND g."retainUntil" > ${now}
+    ) OR EXISTS (
       SELECT 1 FROM "Visitor" v
       WHERE v."id" = ${id} AND v."currentUserId" IS NULL
+        AND ${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, environment)} IS NULL
         AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL
         AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id")
     ) OR EXISTS (

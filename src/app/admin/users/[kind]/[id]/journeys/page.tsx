@@ -126,7 +126,7 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
       action={<Link href={route + "/journeys"} className={linkStyle}>Retry history</Link>} />
   </div>;
 
-  const operational = identity.data.source === "operational";
+  const operational = identity.data.source === "operational" || (identity.data.source === "profile" && !identity.data.analyticsAvailable);
   // Account actions remain in the same identity's complete Activity history.
   // Do not load a second unbounded timeline or infer a journey association.
   const backContext = safeActivityQueryParams(Object.fromEntries(new URL(backHref, "https://admin.kurioticket.invalid").searchParams));
