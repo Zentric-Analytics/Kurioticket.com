@@ -369,6 +369,13 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
     const handoff = options.handoff?.({ current: handoffIdentity, registered: Boolean(actor) });
     const sentOperationalCredential = handoff?.searchCredential === undefined ? activeSearchCredential
       : usableOperationalSearchCredential(handoff.searchCredential, Platform.OS, false);
+    // Report a local choice only on an already requested guest operation. This
+    // header is not an identity, consent grant, or permission for analytics.
+    const choice = visitorIdentity.snapshot();
+    const observedChoice = operationalPaths.has(path) && currentIdentity() && !actor && handoffIdentity
+      && choice.loaded && !choice.tracking && !("x-kt-visitor" in visitorHeaders)
+      ? choice.choice === "declined" ? "declined" : choice.choice === "unknown" ? "undecided" : null
+      : null;
     detailsObservation?.mark("fetch-start", "hotel-details");
     const response = await fetch(`${base.baseUrl}${path}`, {
       ...init,
@@ -387,6 +394,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...(handoffIdentity && (!accountOwned || confirmedAccountActivity) ? visitorHeaders : {}),
         ...(confirmedAccountActivity ? { [customerAccountActivityHeader]: confirmedAccountActivity } : {}),
         ...(sentOperationalCredential ? { "X-Kt-Search-Session": sentOperationalCredential } : {}),
+        ...(observedChoice ? { "X-Kt-Analytics-Choice": observedChoice } : {}),
         ...(options.requestId ? { "X-Search-Request-Id": options.requestId } : {}),
         ...init.headers,
       },
