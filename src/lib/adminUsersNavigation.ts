@@ -17,7 +17,7 @@ const labels = {
 const directoryChoices: Record<string, readonly string[]> = {
   role: ["ALL", "USER", "SUPPORT", "ADMIN"],
   status: ["ALL", "ACTIVE", "INACTIVE", "UNAVAILABLE", "SUSPENDED", "DELETED", "PENDING_DELETION"],
-  tab: ["ALL", "REGISTERED", "GUEST"], identity: ["ALL", "REGISTERED", "GUEST"],
+  tab: ["ALL", "REGISTERED", "GUEST", "SESSIONS"], identity: ["ALL", "REGISTERED", "GUEST"],
   sort: ["newest", "oldest", "name_asc", "name_desc"],
   date: ["24h", "all", "today", "last7", "last30", "thisMonth", "lastMonth", "last3", "custom"],
 };
