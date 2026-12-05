@@ -88,6 +88,28 @@ export const visitorIdentity = new VisitorIdentityCoordinator({
   },
 });
 
+/** Report a completed, explicit guest choice on an already existing search
+ * session; no new operational or analytics credential is requested here. */
+export async function reportGuestAnalyticsPreference(credential: string, enabled: boolean) {
+  const state = visitorIdentity.snapshot();
+  if (!state.loaded || state.error || state.pending || state.choice !== (enabled ? "granted" : "declined")) return;
+  const token = enabled ? visitorIdentity.existingGuestToken() : null;
+  if (enabled && !token) return;
+  const base = getApiBaseUrl(Platform.OS, __DEV__);
+  if (!base.ok) return;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    await fetch(`${base.baseUrl}/api/mobile/v1/identity/guest-consent`, {
+      method: "POST", credentials: "omit", signal: controller.signal,
+      headers: { "Content-Type": "application/json", "X-Mobile-Platform": Platform.OS,
+        "X-Kt-Search-Session": credential, ...(token ? { "x-kt-visitor": token } : {}) },
+      body: JSON.stringify({ choice: enabled ? "granted" : "declined" }),
+    });
+  } catch { /* The next necessary operation still carries its choice evidence. */ }
+  finally { clearTimeout(timeout); }
+}
+
 export function startVisitorIdentity() {
   let sessionEvents = 0;
   let active = true;
