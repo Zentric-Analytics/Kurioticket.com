@@ -12,9 +12,11 @@ import {
   readOperationalSearchSession,
 } from "@/lib/operationalSearchSession";
 import type { NormalizedFlightResult } from "@/lib/types";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
-import { createProviderHandoffStore, handoffTrackingId, type HandoffReceipt } from "@/services/providerHandoffStore";
+import { createProviderHandoffStore, handoffTrackingId, type AttributedHandoff, type HandoffReceipt } from "@/services/providerHandoffStore";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import { revalidateFlightRedirectHandoff } from "@/services/travel/flightRedirectHandoff";
 
 const searchAt = Date.parse("2026-12-01T12:45:19.739Z");
@@ -37,18 +39,23 @@ function loadRoute(
   offer: NormalizedFlightResult,
   binding: NonNullable<ReturnType<typeof createHandoffSearchBinding>>,
   record: typeof recordProviderHandoffActivity,
+  fixture: { requestedAt?: number; acceptedAt?: number; expiresAt?: number; authorizationScope?: string; guest?: boolean } = {},
 ) {
   const source = readFileSync(new URL("./route.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const deferred: Array<() => Promise<unknown>> = [];
-  let clock = handoffAt;
+  const entry = fixture.requestedAt ?? handoffAt;
+  let clock = entry;
   const dependencies: Record<string, unknown> = {
     "next/server": { after: (callback: () => Promise<unknown>) => deferred.push(callback), NextResponse: { json: Response.json } },
     "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
     "@/lib/searchCache": {
-      getFlightHandoffFromCache: async (id: string) => id === offer.id ? { flight: offer, binding, expiresAt: cacheExpiresAt, generation: { id: "flight-generation" } } : null,
+      getFlightHandoffFromCache: async (id: string) => id === offer.id ? {
+        flight: offer, binding, expiresAt: fixture.expiresAt ?? cacheExpiresAt,
+        generation: { id: "flight-generation" }, authorizationScope: fixture.authorizationScope,
+      } : null,
       getHotelHandoffFromCache: () => null,
     },
     "@/lib/hotels/hotelResultAvailability": {},
@@ -59,13 +66,13 @@ function loadRoute(
     "@/services/travel/hotelOperationalBinding": {},
     "@/services/travel/flightRedirectHandoff": {
       revalidateFlightRedirectHandoff: ({ cachedOffer }: { cachedOffer: NormalizedFlightResult }) => {
-        clock = acceptedAt;
-        return revalidateFlightRedirectHandoff({ cachedOffer, now: handoffAt });
+        clock = fixture.acceptedAt ?? acceptedAt;
+        return revalidateFlightRedirectHandoff({ cachedOffer, now: entry });
       },
     },
     "@/services/providerHandoffActivity": {
       prepareProviderHandoffEvidence: (...args: Parameters<typeof prepareProviderHandoffEvidence>) =>
-        prepareProviderHandoffEvidence(args[0], args[1], args[2], async () => ({ userId: account, visitorId: null, applicationSource: "IOS" })),
+        prepareProviderHandoffEvidence(args[0], args[1], args[2], async () => ({ userId: fixture.guest ? null : account, visitorId: null, applicationSource: "IOS" })),
       recordProviderHandoffActivity: record,
     },
     "@/services/providerHandoffStore": { handoffTrackingId },
@@ -194,3 +201,71 @@ for (const installedBuild of [true, false]) {
     assert.deepEqual(optionalEvents, []);
   });
 }
+
+test("a negotiated guest Flight handoff uses a refreshed generation after v1 expiry and records after cache expiry", async t => {
+  const previous = {
+    AUTH_SECRET: process.env.AUTH_SECRET,
+    TRAVEL_PROVIDER_MODE: process.env.TRAVEL_PROVIDER_MODE,
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE,
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET,
+  };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  process.env.AUTH_SECRET = "synthetic-test-secret-for-search-correlation-only";
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
+  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
+  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-result-redirect-fixture-key";
+
+  const guestHeaders = new Headers(headers);
+  guestHeaders.delete("authorization");
+  guestHeaders.set(resultHandoffProtocolHeader, resultHandoffProtocol);
+  const searchRequest = new Request("https://staging.kurioticket.com/api/flights/search", { headers: guestHeaders });
+  const session = prepareOperationalSearchSession(searchRequest, searchAt);
+  assert.ok(session);
+  const requestId = randomUUID();
+  const binding = createHandoffSearchBinding({ requestId, originProduct: "flight", identity: { userId: null },
+    session, request: searchRequest, now: searchAt });
+  assert.ok(binding);
+  const requested = binding.expiresAt + 5_000;
+  const accepted = requested + 10;
+  const expiresAt = requested + 30_000;
+  const scope = "flight-refresh:flight-generation";
+  let now = binding.expiresAt - 15_000;
+  t.mock.method(Date, "now", () => now);
+  // This route fixture represents a descendant already published by an authorized refresh.
+  const { resultHandoffAuthorization } = issueResultHandoffAuthorization(binding, scope, expiresAt, searchRequest);
+  assert.ok(resultHandoffAuthorization);
+  delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+  now = requested;
+  const offer = {
+    id: selectedResult, provider: "KAYAK sandbox", providerExpiresAt: expiresAt,
+    partnerRedirectUrl: destinationUrl, bookingUrl: "", originAirport: "LOS", destinationAirport: "LHR",
+    price: 308, currency: "USD",
+  } as NormalizedFlightResult;
+  const writes: AttributedHandoff[] = [];
+  const route = loadRoute(offer, binding, (request, input, _default, evidence) =>
+    recordProviderHandoffActivity(request, input, {
+      identity: async () => ({ userId: null, visitorId: null, applicationSource: "IOS" }),
+      redirect: async data => { writes.push(data); return null; },
+      event: async () => assert.fail("Essential verification cannot produce optional Analytics"),
+    }, evidence), { requestedAt: requested, acceptedAt: accepted, expiresAt, authorizationScope: scope, guest: true });
+  const response = await route.post(new Request("https://staging.kurioticket.com/api/redirect", {
+    method: "POST", headers: guestHeaders, body: JSON.stringify({ id: selectedResult, type: "flight",
+      operationalRequestId: requestId, handoffId: randomUUID(), resultHandoffAuthorization }),
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { url: destinationUrl });
+  assert.equal(writes.length, 0);
+  now = expiresAt + 100;
+  await route.deferred[0]();
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].verifiedSearch, { requestId, bindingId: binding.bindingId, owner: "guest" });
+  assert.equal(writes[0].acceptedSearchResult?.requestedAtMs, requested);
+  assert.equal(writes[0].acceptedSearchResult?.acceptedAtMs, accepted);
+  assert.equal(writes[0].acceptedSearchResult?.selection.expiresAt, expiresAt);
+  assert.equal(JSON.stringify(writes).includes(resultHandoffAuthorization), false);
+});

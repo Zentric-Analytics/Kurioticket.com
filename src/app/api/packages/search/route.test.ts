@@ -1,5 +1,10 @@
 import * as handoffBinding from "@/services/handoffSearchBinding";
 import * as sandboxPolicy from "@/lib/productionSandboxPolicy";
+import * as authorization from "@/services/resultHandoffAuthorization";
+import * as continuity from "@/lib/deals/packageContinuity";
+import * as continuityWire from "@/lib/deals/packageContinuityWire";
+import * as journeyOrder from "@/lib/deals/dealsGuidedJourneyOrder";
+import * as tripPlan from "@/lib/deals/dealsTripPlan";
 import { returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -47,7 +52,7 @@ const query = {
   stayDestinationLinked: false, stayDatesLinked: false, carPickupLinked: false, carDatesLinked: false,
 };
 
-function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked"; rejectParent?: boolean; availableStage?: "hotel" | "car" } = {}) {
+function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked"; rejectParent?: boolean; availableStage?: "hotel" | "car"; authorizationExpiresAt?: number; rejectInvitation?: boolean } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const recorded: Array<import("@/services/searchJourneyService").SearchHistoryInput> = [];
   const logs: Array<Record<string, unknown>> = [];
@@ -63,10 +68,15 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
         })),
     },
     "@/services/handoffSearchBinding": handoffBinding,
+    "@/services/resultHandoffAuthorization": authorization,
     "@/services/travel/hotelOperationalBinding": { returnedKayakHotelSnapshot, rememberHotelOperationalBinding: async () => true },
 
     "@/lib/deals/dealsSearchParams": searchParams,
     "./packageSearchRecord": packageRecord,
+    "./packageContinuity": continuity,
+    "./packageContinuityWire": continuityWire,
+    "./dealsGuidedJourneyOrder": journeyOrder,
+    "./dealsTripPlan": tripPlan,
     "@/lib/operationalSearchSession": {
       ...operational, prepareOperationalSearchSession: (request: Request) => operational.prepareOperationalSearchSession(request, Date.now(), "staging"),
     },
@@ -75,14 +85,18 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     "@/lib/searchNetworkObservation": { searchNetworkObservation: () => ({}) },
     "@/services/travel/packageOrchestrator": {
       searchPackage: async (search: searchParams.DealsSearch, id: string, _: unknown, scope: string,
-        observe: (product: searchParams.DealsProduct, providers: packageRecord.PackageProviderEvidence[]) => void, _failure: unknown, _kayak: unknown, binding?: handoffBinding.HandoffSearchBinding) => {
+        observe: (product: searchParams.DealsProduct, providers: packageRecord.PackageProviderEvidence[]) => void, _failure: unknown, _kayak: unknown, binding?: handoffBinding.HandoffSearchBinding,
+        handoff?: { published: (product: searchParams.DealsProduct, expiresAt: number, snapshot?: string) => void }) => {
         const components = Object.fromEntries(searchParams.dealsProductOrder.filter(product =>
           searchParams.getIncludedProducts(search.mode)[product] && (scope === "all" || scope === product)).map(product => {
           observe(product, [{ provider: product === "flight" ? "Duffel" : "KAYAK", status: product === "car" ? "failed" : "success",
             latencyMs: 20, ...(product === "car" ? { errorReason: "provider_timeout" } : {}) }]);
-          const flightResults = options.sandbox ? [{ sandboxDisplayOnly: true, sandboxRevision: "fixture-revision" }] : [1, 2];
-          const stagedResults = product === options.availableStage ? [{ id: `kayak-sandbox:${crypto.randomUUID()}:rate`, provider: "KAYAK sandbox" }] : [];
+          const flightResults = options.sandbox ? [{ sandboxDisplayOnly: true, sandboxRevision: "fixture-revision" }] : [{ id: "flight-1" }, { id: "flight-2" }];
+          const snapshot = crypto.randomUUID();
+          const stagedResults = product === options.availableStage ? [{ id: `kayak-sandbox:${snapshot}:rate`, provider: "KAYAK sandbox" }] : [];
           const results = product === "flight" ? flightResults : stagedResults;
+          if (results.length && options.authorizationExpiresAt && product === binding?.originProduct)
+            handoff?.published(product, options.authorizationExpiresAt, product === "hotel" ? snapshot : undefined);
           return [product, { status: results.length ? "success" : product === "hotel" ? "empty" : "unavailable", results,
             requestId: binding?.originProduct === product ? binding.requestId : id + ":" + product }];
         }));
@@ -107,7 +121,9 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     "@/services/operationalActivityService": {
       logSearchHistory: async (value: typeof recorded[number]) => {
         recorded.push(value);
-        return value.type === "PACKAGE" && options.rejectParent ? null : { id: `history-${recorded.length}` };
+        return value.type === "PACKAGE" && options.rejectParent ? null : { id: `history-${recorded.length}`,
+          ...(value.packageContinuity?.verified === false && !options.rejectInvitation ? { continuityIssued: true } : {}),
+        };
       },
       logProviderCall: async (value: Record<string, unknown>) => { logs.push(value); },
     },
@@ -132,7 +148,8 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     }));
     const payload = await response.json();
     assert.equal(response.status, 200, JSON.stringify(payload));
-    assert.equal(recorded.length, 0, "history is deferred until after the response");
+    assert.equal(recorded.length, options.authorizationExpiresAt && (response.headers.has(continuityWire.packageContinuityHeader) || options.rejectInvitation) ? 1 : 0,
+      "only an initial continuation invitation can commit its counted parent before the response");
     await Promise.all(deferred.map(run => run()));
     return { response, payload, id };
   } };
@@ -278,5 +295,63 @@ test("guided handoff evidence uses an uncounted component record and leaves the 
   } finally {
     if (previous === undefined) delete process.env.AUTH_SECRET;
     else process.env.AUTH_SECRET = previous;
+  }
+});
+
+test("activated guided Package stages issue independent grants and only an accepted first parent issues rollover continuity", async () => {
+  const env = {
+    AUTH_SECRET: "test-package-search-legacy-signing-secret-isolated",
+    TRAVEL_PROVIDER_MODE: "staging",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "test-package-search-result-signing-secret-isolated",
+  };
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  try {
+    const headers = { "sec-fetch-site": "same-origin", "x-kt-result-handoff-protocol": "v2" };
+    const expiry = Date.now() + 60_000;
+    for (const mode of searchParams.dealsPackageModes) {
+      const firstStage = journeyOrder.getGuidedDealsFirstProduct(mode);
+      const fixture = packageRouteFixture({ availableStage: firstStage === "hotel" ? "hotel" : undefined, authorizationExpiresAt: expiry });
+      const first = await fixture.run(mode, headers, firstStage);
+      const component = first.payload.components[firstStage];
+      assert.equal(component.resultHandoffAuthorizationExpiresAt, expiry);
+      assert.match(component.resultHandoffAuthorization, /^v2\./);
+      assert.ok(component.correlationProofExpiresAt > expiry);
+      const cookie = first.response.headers.getSetCookie().find(value => value.startsWith(`kt_pkg_${first.id}=`));
+      const credential = first.response.headers.get(continuityWire.packageContinuityHeader);
+      assert.ok(cookie && credential);
+      assert.ok(fixture.recorded[0].packageContinuity);
+      assert.equal(fixture.recorded[1].countAsSearch, false);
+      assert.doesNotMatch(JSON.stringify(first.payload), /"(?:packageContinuity|handoffAuthorizationExpiresAt|handoffPublication)"/);
+
+      const stage = journeyOrder.getGuidedDealsProductOrder(mode)[1];
+      const later = packageRouteFixture({ availableStage: stage === "flight" ? undefined : stage, authorizationExpiresAt: expiry + 4_000 });
+      const second = await later.run(mode, { ...headers, "x-search-request-id": first.id,
+        cookie: cookie.split(";")[0], [continuityWire.packageContinuityHeader]: credential,
+      }, stage);
+      assert.equal(second.response.headers.has(continuityWire.packageContinuityHeader), false);
+      assert.equal(second.payload.components[stage].resultHandoffAuthorizationExpiresAt, expiry + 4_000);
+      assert.equal(later.recorded[0].packageContinuity?.verified, true);
+      assert.notEqual(later.recorded[0].query.operationalSessionId, fixture.recorded[0].query.operationalSessionId);
+      assert.equal(later.recorded[1].packageComponent?.parentRequestId, first.id);
+    }
+
+    const conflict = packageRouteFixture({ authorizationExpiresAt: expiry, rejectInvitation: true });
+    const competing = await conflict.run("flight-car", headers, "flight");
+    assert.equal(competing.response.headers.has(continuityWire.packageContinuityHeader), false);
+    assert.equal(competing.response.headers.getSetCookie().some(value => value.startsWith("kt_pkg_")), false);
+    assert.match(competing.payload.components.flight.correlationProof, /^[A-Za-z0-9_-]{43}$/);
+
+    const native = packageRouteFixture({ authorizationExpiresAt: expiry });
+    const grouped = await native.run("hotel-flight-car", { "x-mobile-platform": "ios", "x-kt-search-protocol": "v2", "x-kt-result-handoff-protocol": "v2" });
+    assert.equal(grouped.response.headers.has(continuityWire.packageContinuityHeader), false);
+    assert.equal(grouped.payload.components.flight.resultHandoffAuthorization, undefined);
+    assert.deepEqual(grouped.payload.packageOffers, []);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

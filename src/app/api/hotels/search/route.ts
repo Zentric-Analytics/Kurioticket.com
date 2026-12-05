@@ -27,8 +27,9 @@ import { resolveRequestActivityIdentity } from "@/services/requestActivityIdenti
 import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { isKayakSandboxEnabled } from "@/services/travel/kayakSandbox";
 import { resolveSearchRequestId } from "@/lib/search-journey";
-import { returnedKayakHotelSnapshot, rememberHotelOperationalBinding } from "@/services/travel/hotelOperationalBinding";
-import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
+import { returnedKayakHotelSnapshot, rememberHotelOperationalBinding, rememberHotelSnapshotHandoffOrigin, type HotelSnapshotHandoffOrigin } from "@/services/travel/hotelOperationalBinding";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 
 export async function POST(request: Request) {
  return withBotSearch(request, async bot => {
@@ -99,7 +100,16 @@ export async function POST(request: Request) {
   const resolveSearchIdentity = () => searchIdentity ??= (crawler
     ? Promise.resolve({ userId: null, visitorId: null, applicationSource: "BOT" as const })
     : resolveRequestActivityIdentity(request, undefined, operationalSession));
-  if (!productionSandboxHost() && operationalSession?.reference.environment === "staging") void resolveSearchIdentity();
+  const eligibleSession = !productionSandboxHost() && operationalSession?.reference.environment === "staging" ? operationalSession : null;
+  if (eligibleSession) void resolveSearchIdentity();
+  let bindingAttempt: Promise<HotelSnapshotHandoffOrigin | undefined> | undefined;
+  const bindSnapshot = eligibleSession ? (snapshot: string) => bindingAttempt ??= (async () => {
+    const owner = await resolveSearchIdentity();
+    const candidate = createHandoffSearchBinding({ requestId, originProduct: "hotel", identity: owner,
+      session: eligibleSession, request, now: searchStartedAt });
+    if (candidate) return rememberHotelSnapshotHandoffOrigin(snapshot, candidate, eligibleSession.reference);
+    await rememberHotelOperationalBinding(snapshot, requestId, eligibleSession.reference, owner.userId);
+  })() : undefined;
 
   const kayakContext = {
     requestId,
@@ -111,8 +121,8 @@ export async function POST(request: Request) {
   const botDenial = await bot?.reserve();
   if (botDenial) return botDenial;
   const aggregate = await withSearchDiagnosticContext("hotel", requestId, async () => providerMode
-    ? await searchHotelsByProvider(providerSearch, providerMode, { kayak: kayakContext, requestId, signal: request.signal, defer: after })
-    : await searchHotels(providerSearch, { kayak: kayakContext, defer: after, requestId, ...(bot ? { signal: request.signal } : {}) }), undefined, request);
+    ? await searchHotelsByProvider(providerSearch, providerMode, { kayak: kayakContext, requestId, signal: request.signal, defer: after, bindSnapshot })
+    : await searchHotels(providerSearch, { kayak: kayakContext, defer: after, requestId, bindSnapshot, ...(bot ? { signal: request.signal } : {}) }), undefined, request);
   if (aggregate.unavailableMessage) {
     bot?.outcome("FAILED");
     after(async () => {
@@ -161,19 +171,12 @@ export async function POST(request: Request) {
   const hotelResultAccounting = countHotelInventory(returnedResults);
   // Server-side offer membership, independent of client memory/consent. Only
   // current staging KAYAK snapshots have this inventory identity contract.
-  const operationalHotelSnapshotId = !productionSandboxHost() && operationalSession?.reference.environment === "staging"
-    ? returnedKayakHotelSnapshot(returnedResults) : undefined;
-  let binding: HandoffSearchBinding | undefined;
-  if (operationalHotelSnapshotId && operationalSession) {
-    const owner = await resolveSearchIdentity();
-    const candidate = createHandoffSearchBinding({ requestId, originProduct: "hotel", identity: owner,
-      session: operationalSession, request, now: searchStartedAt });
-    // Keep the authoritative search-side snapshot even if the temporary cache
-    // misses a write. The binding still covers a handoff before history commits.
-    if (await rememberHotelOperationalBinding(operationalHotelSnapshotId, requestId, operationalSession.reference, owner.userId, candidate)) {
-      binding = candidate;
-    }
-  }
+  const operationalHotelSnapshotId = eligibleSession ? returnedKayakHotelSnapshot(returnedResults) : undefined;
+  const binding = operationalHotelSnapshotId ? (await bindSnapshot?.(operationalHotelSnapshotId))?.binding : undefined;
+  const publication = aggregate.hotelHandoffPublication;
+  const authorization = publication && publication.snapshot === operationalHotelSnapshotId
+    && publication.binding.bindingId === binding?.bindingId
+    ? issueResultHandoffAuthorization(binding, "search", publication.expiresAt, request) : {};
   console.info("[hotel-search-summary]", {
     requestId,
     searchFingerprint: createHash("sha256").update(JSON.stringify(providerSearch)).digest("hex"),
@@ -233,6 +236,7 @@ export async function POST(request: Request) {
   return attachOperationalSearchSession(diagnosticSearchResponse("hotel", requestId, {
     ...classified,
     ...handoffSearchProof(binding),
+    ...authorization,
     source: providerMode || classified.source,
     warningCategory: deriveHotelWarningCategory(aggregate),
     latencyMs: aggregate.latencyMs,

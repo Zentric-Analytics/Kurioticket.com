@@ -10,11 +10,14 @@ import { resolveRecordedHotelSnapshotRequest } from "@/services/travel/hotelHand
 import { recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
 import { verifyHandoffSearchBinding, type HandoffSearchBinding, type HandoffCorrelationReason } from "./handoffSearchBinding";
 import { acceptTravelResult, captureTravelResultProvenance, type TravelResultProvenance, type TravelResultSelection } from "./travelResultProvenance";
+import { canIssueResultHandoffAuthorization, verifyResultHandoffAuthorization } from "./resultHandoffAuthorization";
 
 export type { ProviderHandoffActivity } from "./providerHandoffStore";
 type SearchEvidence = {
   binding?: HandoffSearchBinding;
   proof?: unknown;
+  resultHandoffAuthorization?: unknown;
+  authorizationScope?: string;
   references: readonly unknown[];
   requestedAt: number;
   acceptedAt?: number;
@@ -60,7 +63,10 @@ export function prepareProviderHandoffEvidence(
   evidence: SearchEvidence,
   resolve = dependencies.identity,
 ): PreparedSearchEvidence {
-  const provenance = evidence.acceptedAt === undefined || (evidence.authorizationExpiresAt !== undefined
+  const independentAuthorization = evidence.resultHandoffAuthorization !== undefined || Boolean(evidence.binding?.userId
+    && evidence.authorizationScope && evidence.selection?.generation && evidence.proof === undefined
+    && canIssueResultHandoffAuthorization(request));
+  const provenance = evidence.acceptedAt === undefined || (!independentAuthorization && evidence.authorizationExpiresAt !== undefined
     && (!Number.isSafeInteger(evidence.authorizationExpiresAt) || evidence.authorizationExpiresAt <= evidence.acceptedAt)) ? undefined
     : captureTravelResultProvenance(evidence.binding, evidence.selection, input.type, input.resultId, evidence.acceptedAt);
   if (!provenance) return evidence;
@@ -80,25 +86,48 @@ export async function recordProviderHandoffActivity(
   const prepared = evidence?.prepared ?? (evidence && prepareProviderHandoffEvidence(request, input, evidence, record.identity).prepared);
   prepared?.startOptionalVisitor();
   const identity = await (prepared?.identity ?? handoffIdentity(request, record.identity));
-  const operationalSession = readOperationalSearchSession(request, evidence?.requestedAt);
-  const verification = evidence?.binding ? verifyHandoffSearchBinding({
+  const acceptedAt = evidence?.acceptedAt;
+  const useResultAuthorization = evidence?.resultHandoffAuthorization !== undefined || Boolean(prepared?.provenance.selection.generation
+    && evidence?.authorizationScope && evidence.binding?.userId && evidence.binding.userId === identity.userId
+    && evidence.proof === undefined && canIssueResultHandoffAuthorization(request));
+  const operationalSession = readOperationalSearchSession(request, useResultAuthorization ? acceptedAt : evidence?.requestedAt);
+  const trustedTransport = identity.applicationSource === "IOS" ? "ios" : identity.applicationSource === "ANDROID" ? "android"
+    : identity.applicationSource === "WEB" ? "web" : undefined;
+  const resultVerification = useResultAuthorization && evidence?.binding && evidence.authorizationScope
+    && prepared?.provenance.selection.generation && acceptedAt !== undefined && evidence.proof === undefined
+    ? verifyResultHandoffAuthorization({
+      request, binding: evidence.binding, scope: evidence.authorizationScope, proof: evidence.resultHandoffAuthorization,
+      product: input.type, resultExpiresAt: prepared.provenance.selection.expiresAt, userId: identity.userId,
+      session: operationalSession, references: evidence.references, trustedTransport, now: acceptedAt,
+    }) : undefined;
+  const legacyPrivateExpired = evidence?.authorizationExpiresAt !== undefined
+    && (!Number.isSafeInteger(evidence.authorizationExpiresAt) || evidence.authorizationExpiresAt <= evidence.requestedAt);
+  const legacyVerification = !useResultAuthorization && evidence?.binding ? legacyPrivateExpired
+    ? { reason: "expired_result_reference" as const } : verifyHandoffSearchBinding({
     request, binding: evidence.binding, proof: evidence.proof, references: evidence.references,
     product: input.type, userId: identity.userId, session: operationalSession, now: evidence.requestedAt,
   }) : undefined;
-  const verifiedSearch = verification && "verified" in verification ? verification.verified : undefined;
-  if (evidence?.requireVerified && !verifiedSearch) return false;
-  const acceptedAt = evidence?.acceptedAt;
-  const acceptance = prepared && evidence?.binding && verifiedSearch && acceptedAt !== undefined ? verifyHandoffSearchBinding({
+  const legacyAcceptance = prepared && evidence?.binding && legacyVerification && "verified" in legacyVerification
+    && acceptedAt !== undefined ? verifyHandoffSearchBinding({
     request, binding: evidence.binding, proof: evidence.proof, references: evidence.references, product: input.type,
     userId: identity.userId, session: readOperationalSearchSession(request, acceptedAt), now: acceptedAt,
   }) : undefined;
-  const acceptedSearchResult = prepared && evidence && acceptedAt !== undefined && acceptance && "verified" in acceptance
-    ? acceptTravelResult(prepared.provenance, acceptance.verified, evidence.requestedAt, acceptedAt) : undefined;
+  const acceptedResultAuthorization = prepared && evidence?.authorizationScope && acceptedAt !== undefined
+    && resultVerification && "verified" in resultVerification
+    ? acceptTravelResult(prepared.provenance, resultVerification.verified, evidence.requestedAt, acceptedAt,
+      { scope: evidence.authorizationScope, expiresAtMs: resultVerification.authorizationExpiresAt }) : undefined;
+  const acceptedSearchResult = acceptedResultAuthorization ?? (prepared && evidence && acceptedAt !== undefined
+    && legacyAcceptance && "verified" in legacyAcceptance
+    ? acceptTravelResult(prepared.provenance, legacyAcceptance.verified, evidence.requestedAt, acceptedAt) : undefined);
+  const verification = resultVerification ?? legacyVerification;
+  const verifiedSearch = verification && "verified" in verification && (!useResultAuthorization || acceptedResultAuthorization)
+    ? verification.verified : undefined;
+  if (evidence?.requireVerified && !verifiedSearch) return false;
   let correlationReason: HandoffCorrelationReason | undefined;
   if (verifiedSearch) {
     input = { ...input, operationalRequestId: verifiedSearch.requestId,
       requestId: identity.visitorId && input.requestId === verifiedSearch.requestId ? input.requestId : undefined };
-  } else if ((verification && "reason" in verification) || evidence?.proof !== undefined) {
+  } else if (useResultAuthorization || (verification && "reason" in verification) || evidence?.proof !== undefined) {
     // A conflicting or unverified result proof cannot be replaced by a weaker reference.
     correlationReason = verification && "reason" in verification ? verification.reason : "invalid_result_reference";
     input = { ...input, requestId: undefined, operationalRequestId: undefined, operationalHotelSnapshotId: undefined };

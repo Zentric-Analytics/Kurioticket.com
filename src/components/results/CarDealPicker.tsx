@@ -166,7 +166,7 @@ export function CarDealPicker({
   }).formatted;
   const isolateProviderAction = (event: MouseEvent<HTMLAnchorElement>, offerId: string) => {
     event.stopPropagation();
-    recordCarHandoffClick(car.id, offerId, "car-results", requestId, operationalHandoff.prepare("car", car.id)().correlationProof);
+    recordCarHandoffClick(car.id, offerId, "car-results", requestId, operationalHandoff.prepare("car", car.id)());
   };
   if (!groups.length) return null;
 

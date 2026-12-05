@@ -6,6 +6,7 @@ import type { LocationBoundCarSearchParams, NormalizedCarResult } from "@/lib/ca
 import { CarsResultsClient } from "./CarsResultsClient";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { journeyRequestId } from "@/lib/journeyEventClient";
 import { carSearchRecoveryHref } from "@/lib/cars/carSearchRecovery";
 import { carResultsReturnKey, rememberCarResultsReturn, readCarResultsReturn } from "@/lib/cars/carResultsReturnSnapshot";
@@ -56,7 +57,7 @@ export function CarInventoryLoader({ values, fallback, sharedCarId = null }: {
     const timeout = window.setTimeout(() => controller.abort(), 60_000);
     const rememberProof = captureProof();
     fetch("/api/cars/search", {
-      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "x-sandbox-results-policy": "1" },
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "x-sandbox-results-policy": "1", [resultHandoffProtocolHeader]: resultHandoffProtocol },
       body: JSON.stringify(values), signal: controller.signal,
     }).then(async response => {
       if (response.status === 422) {

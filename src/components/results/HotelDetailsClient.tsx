@@ -4,6 +4,7 @@ import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { browserActivityConfirmationHeaders } from "@/lib/analyticsConsentClient";
 import { useObservedResultDetails } from "@/components/privacy/useObservedResultDetails";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { useResultsReturnIntent } from "@/components/results/useResultsReturnIntent";
 
 import { useEffect, useRef, useState } from "react";
@@ -279,7 +280,7 @@ export function HotelDetailsClient({
       const response = await fetch("/api/redirect", {
         method: "POST",
         referrerPolicy: "origin",
-        headers: { "Content-Type": "application/json", ...browserActivityConfirmationHeaders() },
+        headers: { "Content-Type": "application/json", [resultHandoffProtocolHeader]: resultHandoffProtocol, ...browserActivityConfirmationHeaders() },
         body: JSON.stringify({
           id: offerId,
           type: "hotel",

@@ -10,8 +10,10 @@ const resultsShell = readFileSync(resolve("src/features/search/FlightResultsShee
 test("flight details has one opaque-ID authoritative runtime", () => {
   assert.match(detail, /product === "flight" && params\.id[\s\S]*?<NativeFlightDetails/);
   assert.doesNotMatch(detail, /function FlightDetail|authoritativeProviderUrl/);
-  assert.match(native, /travelApi\.flightDetails\(id/);
+  assert.match(native, /const detailsId = reloadOffer\?\.originalId === id \? reloadOffer\.offerId : id/);
+  assert.match(native, /travelApi\.flightDetails\(detailsId,/);
   assert.match(native, /travelApi\.flightRedirect\(offerId, \{ handoff: journeyEvents\.prepareHandoff\(journeyRequestId\), operationalRequestId: journeyRequestId \}\)/);
+  assert.match(native, /error\.details\?\.code==="offer_changed"[^}]+reload\(offerId\)/);
 });
 
 test("checkout never falls back to a serialized provider URL", () => {

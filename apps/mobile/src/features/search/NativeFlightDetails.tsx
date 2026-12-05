@@ -176,6 +176,8 @@ export function NativeFlightDetails({ params }: { params: Params }) {
   const [state, setState] = useState<"loading"|"error"|"unavailable"|"available">("loading");
   const [message, setMessage] = useState("");
   const [revision, setRevision] = useState(0);
+  const [reloadOffer, setReloadOffer] = useState<{ originalId: string; offerId: string } | null>(null);
+  const detailsId = reloadOffer?.originalId === id ? reloadOffer.offerId : id;
   const [selectedKey, setSelectedKey] = useState<string|null>(null);
   const [selectedDealOfferId, setSelectedDealOfferId] = useState<string|null>(null);
   const [expandedFareBenefit, setExpandedFareBenefit] = useState<string|null>(null);
@@ -201,7 +203,11 @@ export function NativeFlightDetails({ params }: { params: Params }) {
   const preserveMessageOnReload = useRef(false);
   const savedFlights = useSavedFlights();
 
-  const reload = useCallback(() => { resetHeaderProtection(); setRevision((value) => value + 1); }, [resetHeaderProtection]);
+  const reload = useCallback((offerId?: string) => {
+    if (offerId) setReloadOffer({ originalId: id, offerId });
+    resetHeaderProtection();
+    setRevision((value) => value + 1);
+  }, [id, resetHeaderProtection]);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -224,7 +230,7 @@ export function NativeFlightDetails({ params }: { params: Params }) {
       };
     });
 
-    travelApi.flightDetails(id, { signal: controller.signal }).then((response) => {
+    travelApi.flightDetails(detailsId, { signal: controller.signal }).then((response) => {
       if (!active || controller.signal.aborted) return;
       if (response.status !== "available") { setDetails(null); setMessage(response.error); setState("unavailable"); return; }
       const currentDetails = response;
@@ -238,7 +244,7 @@ export function NativeFlightDetails({ params }: { params: Params }) {
       });
     }).catch((error) => { if (!active || controller.signal.aborted) return; setDetails(null); setMessage(error instanceof Error ? error.message : "Flight details could not be loaded."); setState(error instanceof TravelApiError && [404,409].includes(error.status) ? "unavailable" : "error"); });
     return () => { active=false; controller.abort(); };
-  }, [id, revision, resetHeaderProtection]);
+  }, [detailsId, revision, resetHeaderProtection]);
   const selected = details?.fareChoices.find(({ key }) => key === selectedKey) ?? null;
   const fareCardWidth = nativeLoadedFareCardWidth(windowWidth);
   const loadedFareCardWidth = nativeLoadedFareCardWidth(windowWidth, details?.fareChoices.length ?? 0);
@@ -249,7 +255,7 @@ export function NativeFlightDetails({ params }: { params: Params }) {
   const activePrice=selectedDeal?selectedDealPrice:fare;
 
   if (state === "loading") return <FlightDetailsLoadingSkeleton theme={theme} topInset={inset.top} bottomInset={inset.bottom} fareCardWidth={fareCardWidth} viewportWidth={windowWidth}/>;
-  if (state !== "available" || !details || !selected) return <SafeAreaView edges={["top"]} style={[s.safe,{backgroundColor:theme.background}]}><TopBar backgroundColor={theme.background}/><View style={s.center}><Text accessibilityRole="header" style={[s.title,{color:theme.textPrimary}]}>{state === "unavailable" ? "This flight is no longer available" : "We couldn’t load this flight"}</Text><Text style={[s.bodyText,{color:theme.textSecondary}]}>{message}</Text><Button label="Retry" onPress={reload}/><Button label="Back to results" onPress={()=>router.back()}/></View></SafeAreaView>;
+  if (state !== "available" || !details || !selected) return <SafeAreaView edges={["top"]} style={[s.safe,{backgroundColor:theme.background}]}><TopBar backgroundColor={theme.background}/><View style={s.center}><Text accessibilityRole="header" style={[s.title,{color:theme.textPrimary}]}>{state === "unavailable" ? "This flight is no longer available" : "We couldn’t load this flight"}</Text><Text style={[s.bodyText,{color:theme.textSecondary}]}>{message}</Text><Button label="Retry" onPress={() => reload()}/><Button label="Back to results" onPress={()=>router.back()}/></View></SafeAreaView>;
 
   const offer=selected.offer; const activeOffer=selectedDeal?.offer??offer;
   const savedOffer=savedFlightOffer(details, selected);
@@ -261,7 +267,7 @@ export function NativeFlightDetails({ params }: { params: Params }) {
     const deal = selected.deals.find(candidate => candidate.offerId === offerId);
     if (deal) journeyEvents.providerDealSelected(journeyRequestId, offerId, deal.providerName);
   };
-  const handoff=async(offerId:string) => { if(booking||!displayPricesReady)return; setSelectedDealOfferId(offerId); setBooking(true); setMessage(""); try { const response=await travelApi.flightRedirect(offerId, { handoff: journeyEvents.prepareHandoff(journeyRequestId), operationalRequestId: journeyRequestId }); if(Platform.OS === "ios") { await journeyEvents.settleBeforeExternalHandoff(journeyRequestId); const WebBrowser = await import("expo-web-browser"); await WebBrowser.openBrowserAsync(response.url, { dismissButtonStyle: "close" }); } else await Linking.openURL(response.url); } catch(error) { if(error instanceof TravelApiError && error.status===409 && error.details?.code==="offer_changed") { preserveMessageOnReload.current=true; setMessage("The provider updated this offer. Review the refreshed price and terms before continuing."); reload(); } else setMessage(error instanceof Error?error.message:"Booking is currently unavailable."); } finally { setBooking(false); } };
+  const handoff=async(offerId:string) => { if(booking||!displayPricesReady)return; setSelectedDealOfferId(offerId); setBooking(true); setMessage(""); try { const response=await travelApi.flightRedirect(offerId, { handoff: journeyEvents.prepareHandoff(journeyRequestId), operationalRequestId: journeyRequestId }); if(Platform.OS === "ios") { await journeyEvents.settleBeforeExternalHandoff(journeyRequestId); const WebBrowser = await import("expo-web-browser"); await WebBrowser.openBrowserAsync(response.url, { dismissButtonStyle: "close" }); } else await Linking.openURL(response.url); } catch(error) { if(error instanceof TravelApiError && error.status===409 && error.details?.code==="offer_changed") { preserveMessageOnReload.current=true; setMessage("The provider updated this offer. Review the refreshed price and terms before continuing."); reload(offerId); } else setMessage(error instanceof Error?error.message:"Booking is currently unavailable."); } finally { setBooking(false); } };
   const share=async()=>{if(sharePending.current)return;sharePending.current=true;try{const outcome=await shareFlightForAuthenticatedSession({readSession,share:(message)=>shareNativeResult({share:()=>Share.share({message}),product:"FLIGHT",resultId:activeOffer.id,requestId:journeyRequestId}),message:flightShareMessage(activeOffer,activePrice?.formatted??"price unavailable")});if(outcome==="sign-in-required")Alert.alert("Sign in required","Sign in to share this flight.",[{text:"Sign in",onPress:()=>router.push("/email-auth")},{text:"Cancel",style:"cancel"}]);}finally{sharePending.current=false;}};
   return <SafeAreaView edges={[]} style={[s.safe,{backgroundColor:contentCanvasColor}]}><View testID="flight-details-protected-header" pointerEvents="none" style={[s.protectedHeader,Platform.OS==="android"&&s.androidFlatControlLayer,{height:protectedHeaderHeight,backgroundColor:headerProtected?contentCanvasColor:"transparent"}]}/><View testID="flight-details-back-control" style={[s.heroBackControl,{top:inset.top+8}]}><Pressable accessibilityRole="button" accessibilityLabel="Back to results" onPress={()=>router.back()} style={s.heroIconButton}><DetailGlassSurface dark={false} variant="hotelLight" style={s.heroIconGlass}/><ArrowLeft size={20} color={heroIconColor}/></Pressable></View><View testID="flight-details-floating-actions" style={[s.heroActions,s.floatingControl,{top:inset.top+8}]}><DetailGlassSurface dark={false} variant="hotelLight" style={s.heroActionsGlass}/><IconButton label={saved?"Remove saved flight":"Save flight"} onPress={()=>void savedFlights.toggle(savedOffer,nativeFlightEditSearchParams(details,one(params.currency)),journeyRequestId)} iconStyle={s.heroHeartIcon}><Heart size={17} strokeWidth={androidFavoriteColors.strokeWidth} color={saved ? androidFavoriteColors.savedStroke : androidFavoriteColors.unsavedStroke} fill={saved?androidFavoriteColors.savedFill:androidFavoriteColors.unsavedFill}/></IconButton><IconButton label="Share flight" onPress={()=>void share()} iconStyle={s.heroShareIcon}><FlowIcon name="share" size={17} strokeWidth={androidFavoriteColors.strokeWidth} color={androidFavoriteColors.shareStroke}/></IconButton></View><ScrollView testID="flight-details-scroll-content" contentInsetAdjustmentBehavior="never" bounces={false} alwaysBounceVertical={false} overScrollMode="never" onScroll={({ nativeEvent })=>syncHeaderProtection(nativeEvent.contentOffset.y)} scrollEventThrottle={16} style={{backgroundColor:contentCanvasColor}} contentContainerStyle={[s.content,{width:windowWidth,maxWidth:windowWidth,paddingBottom:28+inset.bottom}]}>
     <ImageBackground testID="flight-details-hero" onLayout={({ nativeEvent })=>measureHeaderHero(nativeEvent.layout.height)} source={require("../../../assets/heroes/flight-details-hero.webp")} resizeMode="cover" style={[s.hero,{paddingTop:inset.top+64}]} imageStyle={s.heroImage}>

@@ -29,6 +29,7 @@ export type AcceptedTravelHandoff = TravelResultProvenance & Readonly<{
   owner: VerifiedHandoffSearch["owner"];
   requestedAtMs: number;
   acceptedAtMs: number;
+  authorization?: Readonly<{ scope: string; expiresAtMs: number }>;
 }>;
 
 function opaqueId(value: unknown, limit: number): value is string {
@@ -80,14 +81,17 @@ export function acceptTravelResult(
   authorized: VerifiedHandoffSearch,
   requestedAtMs: number,
   acceptedAtMs: number,
+  authorization?: AcceptedTravelHandoff["authorization"],
 ): AcceptedTravelHandoff | undefined {
   if (!Number.isSafeInteger(requestedAtMs) || requestedAtMs > acceptedAtMs
     || !Number.isSafeInteger(acceptedAtMs) || acceptedAtMs >= provenance.selection.expiresAt
-    || authorized.requestId !== provenance.requestId || authorized.bindingId !== provenance.bindingId) return undefined;
-  return { ...provenance, owner: authorized.owner, requestedAtMs, acceptedAtMs };
+    || authorized.requestId !== provenance.requestId || authorized.bindingId !== provenance.bindingId
+    || (authorization && (!provenance.selection.generation || typeof authorization.scope !== "string" || !/^[a-zA-Z0-9:_-]{1,200}$/.test(authorization.scope)
+      || !Number.isSafeInteger(authorization.expiresAtMs) || authorization.expiresAtMs <= acceptedAtMs))) return undefined;
+  return { ...provenance, owner: authorized.owner, requestedAtMs, acceptedAtMs, ...(authorization ? { authorization } : {}) };
 }
 
-/** The writer can attach new facts only to the exact v1 correlation it accepted. */
+/** The writer attaches facts only to the exact correlation it accepted. */
 export function matchesAcceptedTravelHandoff(
   accepted: AcceptedTravelHandoff,
   verified: VerifiedHandoffSearch,
@@ -98,5 +102,5 @@ export function matchesAcceptedTravelHandoff(
   return accepted.version === 2 && accepted.environment === getPublicEnvironment()
     && accepted.product === product && accepted.selection.resultId === resultId
     && accepted.owner === verified.owner && accepted.requestedAtMs === requestedAt
-    && acceptTravelResult(accepted, verified, accepted.requestedAtMs, accepted.acceptedAtMs) !== undefined;
+    && acceptTravelResult(accepted, verified, accepted.requestedAtMs, accepted.acceptedAtMs, accepted.authorization) !== undefined;
 }

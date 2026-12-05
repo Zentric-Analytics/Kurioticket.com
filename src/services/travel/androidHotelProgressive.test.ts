@@ -74,8 +74,8 @@ test("Android progressive Hotel starts with one verified provider page and conti
   const service = read("src/services/travel/hotelAggregator.ts");
   assert.match(route, /withSearchDiagnosticContext\("hotel", trackId, \(\) => searchHotelBatch\(search/);
   assert.doesNotMatch(route, /new KayakSandboxClient|kayakHotelCardModel/);
-  assert.match(service, /persistHotelProviderResults\)\(cumulative,search,options\.defer,outcome\.results\)/);
-  assert.match(route, /state\?\.checkpoint,\{defer:process\.env\.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" \? after : undefined\}/);
+  assert.match(service, /persistHotelProviderResults\)\(\s*cumulative, search, options\.defer, outcome\.results/);
+  assert.match(route, /state\?\.checkpoint,\s*\{\s*defer:\s*process\.env\.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" \? after : undefined/);
   assert.match(route, /logSearchHistory\(/);
   assert.match(route, /trackAnalyticsEvent\(/);
   assert.match(route, /logProviderCall\(/);

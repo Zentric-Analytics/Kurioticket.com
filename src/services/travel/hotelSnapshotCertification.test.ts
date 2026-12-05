@@ -13,7 +13,7 @@ const hotel = { id: `kayak-sandbox:${snapshot}:one`, provider: "KAYAK sandbox", 
 function fixture(rows: NormalizedHotelResult[], rejects: boolean, published = true, deferred = true) {
   const memory: NormalizedHotelResult[][] = []; const individuals: boolean[] = []; const certificates: boolean[] = []; const scheduled: Array<() => Promise<void>> = [];
   const registration = { id: "kayak", timeoutMs: 1000, supports: () => true,
-    hotelBatch: async () => ({ supported: true, results: rows, completed: true }) };
+    hotelBatch: async () => ({ supported: true, results: rows, batch: { checkpoint: null } }) };
   const dependencies: Record<string, unknown> = {
     "@/shared/search/inventory": { inventoryAccounting: () => [] },
     "./metasearch": { settleWithDeadline: (task: (signal: AbortSignal) => unknown) => task(new AbortController().signal) },
@@ -27,6 +27,7 @@ function fixture(rows: NormalizedHotelResult[], rejects: boolean, published = tr
       rememberHotelSearchCohort: async () => { if (rejects) throw new snapshotPublication.HotelSnapshotPublicationError(); return published; },
       rememberProviderResults: async (_vertical: string, _rows: unknown[], _search: unknown, _now: number, options: { requireComplete: boolean; requiresHotelSnapshot?: boolean }) => { individuals.push(options.requireComplete); certificates.push(options.requiresHotelSnapshot === true); } },
     "./persistHotelInventory": { persistHotelInventory }, "./hotelSnapshotPublication": snapshotPublication,
+    "./hotelOperationalBinding": {},
   };
   const api = {} as {
     searchHotels: (search: HotelSearchParams, options: { defer?: (task: () => Promise<void>) => void }) => Promise<unknown>;

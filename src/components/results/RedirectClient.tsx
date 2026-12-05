@@ -10,6 +10,7 @@ import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import type { ProviderHandoffMetadataReader } from "@/lib/providerHandoffClient";
 import type { OperationalHandoffReference } from "@/lib/operationalHandoffContext";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 
 export function RedirectClient() {
   const params = useSearchParams();
@@ -36,7 +37,7 @@ export function RedirectClient() {
       const response = await fetch("/api/redirect", {
         method: "POST",
         referrerPolicy: "origin",
-        headers: { "Content-Type": "application/json", ...browserActivityConfirmationHeaders(analyticsConsent) },
+        headers: { "Content-Type": "application/json", [resultHandoffProtocolHeader]: resultHandoffProtocol, ...browserActivityConfirmationHeaders(analyticsConsent) },
         body: JSON.stringify({ id, type, sourcePage: "redirect_confirmation", ...action.current.metadata(), ...action.current.operational() }),
       });
       const data = (await response.json()) as { url?: string; error?: string };

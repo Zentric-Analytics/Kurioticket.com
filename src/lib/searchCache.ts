@@ -25,8 +25,18 @@ type CacheRecord<T> = {
   expiresAt: number;
 };
 
-type FlightPublication = TravelResultGeneration & { version: 1; bindingId: string; resultId: string };
+type FlightPublication = TravelResultGeneration & {
+  version: 1;
+  bindingId: string;
+  resultId: string;
+  authorizationScope?: string;
+};
 type FlightRefreshParents = ReadonlyMap<string, NonNullable<TravelResultGeneration["refreshedFrom"]>>;
+type FlightRefreshPublication = {
+  parents: FlightRefreshParents;
+  authorization?: { scope: string; resultIds: ReadonlySet<string> };
+};
+type FlightAuthorizationSelection = { scope: string; expiresAt: number };
 
 export type SharedFlightCacheRecord = {
   publicResultId: string;
@@ -119,6 +129,14 @@ function flightResultGeneration(record: SharedFlightCacheRecord, binding: Handof
   if (publication?.version !== 1 || publication.bindingId !== binding.bindingId
       || publication.resultId !== record.publicResultId) return;
   return readTravelResultGeneration(publication);
+}
+
+function flightAuthorizationScope(record: SharedFlightCacheRecord, generation: TravelResultGeneration | undefined) {
+  if (!generation) return;
+  const scope = record.searchContext?.flightPublication?.authorizationScope;
+  if (!generation.refreshedFrom) return scope === "search" ? scope : undefined;
+  return typeof scope === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(scope)
+    ? scope : undefined;
 }
 
 function purgeExpired<T extends { expiresAt: number }>(cache: Map<string, T>, now = Date.now()) {
@@ -323,8 +341,13 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
       search?: FlightSearchParams,
       requestId?: string,
       handoffSearchBinding?: HandoffSearchBinding,
-      refreshParents?: FlightRefreshParents,
-    ) {
+      refresh?: FlightRefreshPublication,
+    ): Promise<{
+      persisted: boolean;
+      validForMs: number;
+      handoffAuthorizationExpiresAt?: number;
+      handoffAuthorizationResultIds?: string[];
+    }> {
       const records = results.flatMap((result) => {
         if (productionSandboxInventory(result)) return [];
         const expiresAt = Math.min(
@@ -332,11 +355,14 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           result.providerExpiresAt ?? Number.POSITIVE_INFINITY,
         );
         if (expiresAt <= now) return [];
-        const refreshedFrom = refreshParents?.get(result.id);
+        const refreshedFrom = refresh?.parents.get(result.id);
+        const authorizationScope = !refresh ? "search"
+          : refreshedFrom && refresh.authorization?.resultIds.has(result.id) ? refresh.authorization.scope : undefined;
         const flightPublication: FlightPublication | null =
-          handoffSearchBinding && (!refreshParents || refreshedFrom) ? {
+          handoffSearchBinding && (!refresh || refreshedFrom) ? {
             version: 1, bindingId: handoffSearchBinding.bindingId, resultId: result.id, id: randomUUID(),
             ...(refreshedFrom ? { refreshedFrom } : {}),
+            ...(authorizationScope ? { authorizationScope } : {}),
           } : null;
         return [{
           publicResultId: result.id,
@@ -392,9 +418,16 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           elapsedMs: performance.now() - startedAt,
         });
         await cleanup(now);
+        const handoffAuthorizationExpiresAt = records.reduce((expiresAt, row) =>
+          row.searchContext?.flightPublication?.authorizationScope ? Math.max(expiresAt, row.expiresAt) : expiresAt, 0);
         return {
           persisted: true,
           validForMs: Math.max(0, Math.min(...records.map(({ expiresAt }) => expiresAt)) - now),
+          ...(handoffAuthorizationExpiresAt ? { handoffAuthorizationExpiresAt } : {}),
+          ...(refresh?.authorization && handoffAuthorizationExpiresAt ? {
+            handoffAuthorizationResultIds: records.flatMap((row) =>
+              row.searchContext?.flightPublication?.authorizationScope ? [row.publicResultId] : []),
+          } : {}),
         };
       } catch {
         console.error("[flight-result-cache]", {
@@ -436,11 +469,13 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
         await cleanup(now);
         if (!record || productionSandboxInventory(record.normalizedResult)) return null;
         const binding = readStoredHandoffSearchBinding(record.searchContext?.handoffSearchBinding);
+        const generation = flightResultGeneration(record, binding);
         return {
           flight: record.normalizedResult,
           binding,
           expiresAt: record.expiresAt,
-          generation: flightResultGeneration(record, binding),
+          generation,
+          authorizationScope: flightAuthorizationScope(record, generation),
         };
       } catch {
         console.error("[flight-result-cache]", { event: "read_error" });
@@ -471,9 +506,12 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           isDeepStrictEqual(row.searchContext?.handoffSearchBinding, binding)
           && !productionSandboxInventory(row.normalizedResult));
         const generations = new Map<string, TravelResultGeneration>();
+        const authorizations = new Map<string, FlightAuthorizationSelection>();
         for (const row of [...compatibleRows, selected]) {
           const generation = flightResultGeneration(row, binding);
           if (generation) generations.set(row.publicResultId, generation);
+          const scope = flightAuthorizationScope(row, generation);
+          if (scope) authorizations.set(row.publicResultId, { scope, expiresAt: row.expiresAt });
         }
         return {
           flight: selected.normalizedResult,
@@ -481,6 +519,7 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           ...(binding ? { binding } : {}),
           compatibleFlights: compatibleRows.map(({ normalizedResult }) => normalizedResult),
           generations,
+          authorizations,
         };
       } catch {
         console.error("[flight-result-cache]", { event: "details_context_read_error" });
@@ -503,9 +542,9 @@ export async function rememberFlights(
   search?: FlightSearchParams,
   requestId?: string,
   handoffSearchBinding?: HandoffSearchBinding,
-  refreshParents?: FlightRefreshParents,
+  refresh?: FlightRefreshPublication,
 ) {
-  return flightResultCache.remember(results, now, search, requestId, handoffSearchBinding, refreshParents);
+  return flightResultCache.remember(results, now, search, requestId, handoffSearchBinding, refresh);
 }
 
 export async function getFlightFromCache(id: string, now = Date.now()) {

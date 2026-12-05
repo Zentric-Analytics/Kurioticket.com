@@ -19,6 +19,9 @@ import { getPublicEnvironment } from "../src/lib/stagingSafety";
 import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
 import { createHotelOperationalBindingStore } from "../src/services/travel/hotelOperationalBinding";
 import { resolveRecordedHotelSnapshotRequest } from "../src/services/travel/hotelHandoffSnapshotEvidence";
+import { issuePackageContinuity, readPackageContinuity } from "../src/lib/deals/packageContinuity";
+import { packageContinuityHeader } from "../src/lib/deals/packageContinuityWire";
+import { consumePackageHandoffExchange, pruneExpiredPackageHandoffExchanges } from "../src/lib/deals/packageHandoffTransfer";
 
 // This suite creates its own disposable database and refuses every remote target.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -178,7 +181,7 @@ test("package component handoff evidence does not count as a separate search", a
   assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: row.id } }), 0);
 });
 
-test("guided Package generations retain the verified parent without accepting a rolled-over session", async () => {
+test("guided Package generations retain their parent across only an authorized operational session rollover", async () => {
   const parentRequestId = randomUUID();
   const firstFlightId = randomUUID();
   const secondFlightId = randomUUID();
@@ -190,8 +193,27 @@ test("guided Package generations retain the verified parent without accepting a 
       flight: { outcome: "success", resultCount: 1, requestId: flightRequestId, observedAtMs },
     } },
   });
-  const recordedParent = await journey.recordSearchHistory(parent(firstFlightId, 100));
+  const previousSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "isolated-package-rollover-fixture-auth-secret";
+  const packageRequest = (headers: Record<string, string> = {}) => new Request("https://staging.kurioticket.com/api/packages/search", { headers: { "sec-fetch-site": "same-origin", ...headers } });
+  const deadline = Date.now() + 120_000;
+  const firstInvitation = issuePackageContinuity(packageRequest(), parentRequestId, null, deadline);
+  const rivalInvitation = issuePackageContinuity(packageRequest(), parentRequestId, null, deadline);
+  assert.ok(firstInvitation && rivalInvitation);
+  const invitations = [firstInvitation, rivalInvitation];
+  const initial = await Promise.all(invitations.map(invitation => journey.recordSearchHistory({ ...parent(firstFlightId, 100), packageContinuity: invitation.history })));
+  const recordedParent = initial.find(receipt => receipt?.continuityIssued);
   assert.ok(recordedParent);
+  assert.equal(initial.filter(receipt => receipt?.continuityIssued).length, 1, "a conflicting invitation cannot replace the first committed anchor");
+  const issued = invitations[initial.indexOf(recordedParent)];
+  const rival = invitations.find(invitation => invitation !== issued)!;
+  const proofRequest = (invitation: typeof issued) => packageRequest({ cookie: invitation.cookie.split(";")[0], [packageContinuityHeader]: invitation.credential });
+  const proof = readPackageContinuity(proofRequest(issued), parentRequestId, null);
+  const wrongProof = readPackageContinuity(proofRequest(rival), parentRequestId, null);
+  assert.ok(proof && wrongProof);
+  assert.equal(readPackageContinuity(proofRequest(issued), parentRequestId, "other-account"), undefined);
+  if (previousSecret === undefined) delete process.env.AUTH_SECRET;
+  else process.env.AUTH_SECRET = previousSecret;
   const relation = { parentRequestId, parentSearchHistoryId: recordedParent.id, stage: "flight" as const };
   await journey.recordSearchHistory(parent(secondFlightId, 200));
   const child = (requestId: string, sessionId = operationalSessionId) => ({
@@ -212,10 +234,44 @@ test("guided Package generations retain the verified parent without accepting a 
   const newSession = randomUUID();
   const rejectedId = randomUUID();
   assert.equal(await journey.recordSearchHistory(parent(rejectedId, 300, newSession)), null);
+  assert.equal(await journey.recordSearchHistory({ ...parent(rejectedId, 300, newSession), packageContinuity: wrongProof }), null);
   assert.ok(await journey.recordSearchHistory(child(rejectedId, newSession)));
   const rejected = await db.searchHistory.findUniqueOrThrow({ where: { requestId: rejectedId } });
   assert.equal((rejected.query as Record<string, unknown>).packageComponent, undefined);
   assert.equal(rejected.countAsSearch, false);
+
+  const continuedId = randomUUID();
+  assert.equal((await journey.recordSearchHistory({ ...parent(continuedId, 400, newSession), packageContinuity: proof }))?.id, recordedParent.id);
+  assert.ok(await journey.recordSearchHistory({ ...child(continuedId, newSession), packageContinuity: proof }));
+  const continued = await db.searchHistory.findUniqueOrThrow({ where: { requestId: continuedId } });
+  const original = await db.searchHistory.findUniqueOrThrow({ where: { requestId: parentRequestId } });
+  assert.deepEqual((continued.query as Record<string, unknown>).packageComponent, relation);
+  assert.equal((continued.query as Record<string, unknown>).operationalSessionId, newSession);
+  assert.equal((original.query as Record<string, unknown>).operationalSessionId, operationalSessionId);
+  assert.equal(continued.countAsSearch, false);
+});
+
+test("a Package browser transfer can be consumed by only one concurrent PostgreSQL transaction", async () => {
+  const digest = randomUUID().replaceAll("-", "");
+  const expiry = Date.now() + 60_000;
+  const receipts = await Promise.all(Array.from({ length: 4 }, () => consumePackageHandoffExchange(digest, expiry, db)));
+  assert.equal(receipts.filter(receipt => receipt === true).length, 1);
+  assert.equal(receipts.filter(receipt => receipt === false).length, 3);
+  const stored = await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: `package-handoff-transfer-v2:${digest}` } });
+  assert.equal(stored.expiresAt.getTime(), expiry);
+  assert.deepEqual(stored.normalizedResult, {});
+
+  const cutoff = new Date();
+  const expiredDigest = randomUUID().replaceAll("-", "");
+  assert.equal(await consumePackageHandoffExchange(expiredDigest, cutoff.getTime() - 1, db), true);
+  const unrelatedKey = `hotel:${randomUUID()}`;
+  await db.providerResultCache.create({ data: {
+    cacheKey: unrelatedKey, vertical: "hotel", resultId: unrelatedKey, normalizedResult: {}, expiresAt: cutoff,
+  } });
+  await pruneExpiredPackageHandoffExchanges(cutoff, db);
+  assert.equal(await db.providerResultCache.findUnique({ where: { cacheKey: `package-handoff-transfer-v2:${expiredDigest}` } }), null);
+  assert.equal(await consumePackageHandoffExchange(digest, expiry, db), false, "cleanup cannot reopen an active exchange");
+  assert.ok(await db.providerResultCache.findUnique({ where: { cacheKey: unrelatedKey } }), "the exchange worker cannot remove unrelated cache entries");
 });
 
 async function waitForBlockedAccountWriters(expected: number) {

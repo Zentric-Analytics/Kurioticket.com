@@ -2,11 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { NormalizedFlightResult } from "@/lib/types";
+import { flightDetailsAuthorizedResultIds, type FlightDetailsSuccess } from "@/lib/flights/flightDetailsContract";
+import { operationalSessionHeaderName, prepareOperationalSearchSession, readOperationalSearchSession } from "@/lib/operationalSearchSession";
+import {
+  readResultHandoffAuthorization, resultHandoffAuthorizationHeader, resultHandoffProtocol, resultHandoffProtocolHeader,
+} from "@/lib/resultHandoffAuthorizationWire";
 import {
   createMemoryFlightCacheBackend,
+  getFlightHandoffFromCache,
   rememberFlights,
   setFlightResultCacheBackendForTests,
 } from "@/lib/searchCache";
+import { createHandoffSearchBinding, handoffSearchProof, verifyHandoffSearchBinding } from "@/services/handoffSearchBinding";
+import { issueResultHandoffAuthorization, verifyResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { normalizeFlightResult } from "@/services/travel/normalizeFlightResult";
 import { GET } from "./route";
 
 const cached = (): NormalizedFlightResult => ({
@@ -102,4 +111,143 @@ test("Flight Details preserves a provider ID that legitimately contains an escap
   // A details response can be unavailable for this intentionally minimal
   // itinerary, but it must not be a 404: the exact opaque cache key resolved.
   assert.equal(response.status, 409);
+});
+
+test("Flight Details renews exact authorized descendants beyond v1 and denies renewal from a bare or foreign scope", async t => {
+  const startedAt = Date.parse("2026-12-05T12:00:00Z");
+  let now = startedAt;
+  t.mock.method(Date, "now", () => now);
+  const settings = {
+    AUTH_SECRET: "synthetic-flight-v1-signing-key-long-only-for-tests",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "synthetic-flight-v2-signing-key-long-only-for-tests",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
+    DUFFEL_API_KEY: "synthetic-flight-provider-fixture",
+    DUFFEL_API_MODE: "live",
+    TRAVEL_PROVIDER_MODE: "production",
+    NEXT_PUBLIC_APP_URL: "https://kurioticket.test",
+    NEXTAUTH_URL: "https://kurioticket.test",
+  };
+  const previous = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, settings);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  setFlightResultCacheBackendForTests(createMemoryFlightCacheBackend());
+  const search = { tripType: "one-way", origin: "ORD", destination: "LAS", departureDate: "2027-02-10",
+    adults: 1, children: 0, infants: 0, travelers: 1, cabinClass: "economy" } as const;
+  const raw = (id: string, fare: string, expiresAt: number, price: string) => ({
+    id, fare_brand_name: fare, expires_at: new Date(expiresAt).toISOString(), total_amount: price, total_currency: "USD",
+    slices: [{
+      duration: "PT4H",
+      segments: [{
+        id: "same-physical-segment", departing_at: "2027-02-10T10:00:00Z", arriving_at: "2027-02-10T14:00:00Z",
+        origin: { iata_code: "ORD" }, destination: { iata_code: "LAS" },
+        marketing_carrier: { name: "Fixture Air", iata_code: "FX" }, marketing_carrier_flight_number: "77",
+        passengers: [{ cabin_class: "economy" }],
+      }],
+    }],
+  });
+  const providerExpiry = startedAt + 120 * 60_000;
+  const parentOffer = raw("off-exact-parent", "Basic", providerExpiry, "125");
+  const initial = normalizeFlightResult("Duffel", parentOffer, search);
+  assert.ok(initial);
+  const alternative = normalizeFlightResult("Duffel",
+    raw("off-exact-flex", "Flex", startedAt + 29.5 * 60_000, "180"), search);
+  assert.ok(alternative);
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    assert.equal(url.origin, "https://api.duffel.com");
+    if (url.pathname.endsWith("/upsell_offers")) {
+      return Response.json({ data: [raw("off-exact-plus", "Plus", now + 20 * 60_000, "150")] });
+    }
+    assert.match(url.pathname, /^\/air\/offers\/off-exact-(parent|plus|flex)$/);
+    const returned = url.pathname.endsWith("parent") ? parentOffer
+      : url.pathname.endsWith("flex") ? raw("off-exact-flex", "Flex", now + 90_000, "180")
+      : raw("off-exact-plus", "Plus", now + 20 * 60_000, "150");
+    return Response.json({ data: returned });
+  });
+  const native = (id: string, proof?: string, originalSession?: string) => new Request(
+    `https://kurioticket.test/api/flights/details?id=${encodeURIComponent(id)}`, {
+      headers: {
+        "x-mobile-platform": "ios", "x-kt-search-protocol": "v2", [resultHandoffProtocolHeader]: resultHandoffProtocol,
+        ...(proof !== undefined ? { [resultHandoffAuthorizationHeader]: proof } : {}),
+        ...(originalSession ? { [operationalSessionHeaderName]: originalSession } : {}),
+      },
+    },
+  );
+  const session = prepareOperationalSearchSession(native(initial.id), startedAt - 25 * 60_000);
+  assert.ok(session);
+  const binding = createHandoffSearchBinding({ requestId: crypto.randomUUID(), originProduct: "flight",
+    identity: { userId: null }, session, request: native(initial.id), now: startedAt });
+  assert.ok(binding);
+  const initialWrite = await rememberFlights([initial, alternative], startedAt, search, binding.requestId, binding);
+  assert.equal(initialWrite.validForMs, 29.5 * 60_000);
+  assert.equal(initialWrite.handoffAuthorizationExpiresAt, startedAt + 30 * 60_000);
+  assert.ok(initialWrite.handoffAuthorizationExpiresAt);
+  const originalGrant = readResultHandoffAuthorization(issueResultHandoffAuthorization(binding, "search",
+    initialWrite.handoffAuthorizationExpiresAt, native(initial.id)));
+  const v1Proof = handoffSearchProof(binding).correlationProof;
+  assert.ok(originalGrant && v1Proof);
+
+  now = startedAt + 29 * 60_000;
+  assert.equal(readOperationalSearchSession(native(initial.id, undefined, session.credential), now), null);
+  const publicDetails = async (request: Request) => {
+    const response = await GET(request);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    return await response.json() as FlightDetailsSuccess;
+  };
+  const first = await publicDetails(native(initial.id, originalGrant.proof));
+  const firstGrant = readResultHandoffAuthorization(first);
+  assert.ok(firstGrant);
+  assert.ok(flightDetailsAuthorizedResultIds(first).includes(first.flight.id));
+  const flexId = first.fareChoices.find(({ label }) => label === "Flex")?.offer.id;
+  assert.ok(flexId && flightDetailsAuthorizedResultIds(first).includes(flexId));
+  for (const id of flightDetailsAuthorizedResultIds(first)) {
+    const result = await getFlightHandoffFromCache(id, now);
+    assert.deepEqual(result?.binding, binding);
+    assert.ok(result?.generation?.refreshedFrom);
+    assert.notEqual(result.authorizationScope, "search");
+  }
+  assert.doesNotMatch(JSON.stringify(first), /authorizationScope|generationId|off-exact-/);
+  const bare = await publicDetails(native(initial.id));
+  assert.equal(bare.resultHandoffAuthorization, undefined);
+  assert.equal((await getFlightHandoffFromCache(bare.flight.id, now))?.authorizationScope, undefined);
+  const invalid = await publicDetails(native(initial.id, "v2.invalid"));
+  assert.equal(invalid.resultHandoffAuthorization, undefined);
+
+  now = startedAt + 30.5 * 60_000;
+  assert.equal((await GET(native(flexId, firstGrant.proof))).status, 404);
+  assert.ok(await getFlightHandoffFromCache(first.flight.id, now));
+
+  now = startedAt + 58 * 60_000;
+  const second = await publicDetails(native(first.flight.id, firstGrant.proof));
+  const renewedGrant = readResultHandoffAuthorization(second);
+  assert.ok(renewedGrant);
+  assert.ok(renewedGrant.expiresAt > binding.expiresAt);
+  const selected = await getFlightHandoffFromCache(second.flight.id, now);
+  assert.ok(selected?.authorizationScope);
+  assert.deepEqual(selected.binding, binding);
+  assert.equal(selected.generation?.refreshedFrom?.resultId, first.flight.id);
+  const verify = (proof: string) => verifyResultHandoffAuthorization({
+    request: native(second.flight.id, proof), binding, scope: selected.authorizationScope!, proof,
+    resultExpiresAt: selected.expiresAt, userId: null, session: null, references: [], now,
+  });
+  assert.deepEqual(verify(firstGrant.proof), { reason: "invalid_result_reference" });
+
+  now = binding.expiresAt + 1;
+  assert.deepEqual(verifyHandoffSearchBinding({
+    request: native(second.flight.id), binding, proof: v1Proof, product: "flight", userId: null,
+    session: null, references: [], now,
+  }), { reason: "expired_result_reference" });
+  const accepted = verify(renewedGrant.proof);
+  assert.ok("verified" in accepted);
+  assert.equal(accepted.verified.requestId, binding.requestId);
+  assert.equal(accepted.verified.owner, "guest");
+
+  now = selected.expiresAt;
+  assert.equal((await GET(native(second.flight.id, renewedGrant.proof))).status, 404);
 });

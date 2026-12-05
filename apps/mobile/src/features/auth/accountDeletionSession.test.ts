@@ -2,6 +2,7 @@ import { createSubmissionResults } from "../../../../../src/shared/search/submis
 import { createSearchDiagnostics, measureSearchPreparation } from "../../../../../src/shared/search/diagnostics";
 import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
+import * as resultHandoffWire from "../../../../../src/lib/resultHandoffAuthorizationWire";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../../api/travelTransportFailure";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -87,6 +88,7 @@ function native(
     "../features/auth/authApi": auth,
     "../../../../src/lib/providerHandoffClient": {},
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
+    "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
   });
   return { storage, auth, travelApi };
 }
