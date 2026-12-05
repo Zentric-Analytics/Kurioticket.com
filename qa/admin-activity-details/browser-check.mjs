@@ -70,7 +70,7 @@ async function expectAlignedColumns(page) {
   for (const [key,value] of Object.entries(layout)) assert.equal(value,true,key+": "+JSON.stringify(layout));
 }
 async function expectHeaderTimePresentation(page, context) {
-  const facts = page.locator('section[aria-label="Customer identity"] dl > div');
+  const facts = page.locator('[data-testid="activity-identity-facts"] > div');
   for (const index of [0, 1]) {
     const timestamp = facts.nth(index).locator('dd time');
     await expect(timestamp).toHaveCount(1);
@@ -122,7 +122,7 @@ try {
   for(const width of [1536,1280,1024,768,390,320]) {
     await page.setViewportSize({width,height:900});
     await page.goto(url);
-    await expect(page.getByRole("heading",{name:"Visitor",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
 
     await expect(page.getByRole("heading",{name:"Recent activity"})).toBeVisible();
     await expect(page.getByRole("heading",{name:"Recent journeys"})).toHaveCount(0);
@@ -133,8 +133,15 @@ try {
     const outerCard=page.getByTestId("activity-page-card");
     await expect(outerCard).toHaveCount(1);
     await expect(outerCard.locator('section[aria-label="Customer identity"]')).toBeVisible();
+    const preferences = outerCard.getByRole("region",{name:"Cookie preferences"});
+    await expect(preferences).toBeVisible();
+    await expect(preferences.getByText("Essential cookies",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Always active",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Performance cookies",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Marketing cookies",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Not available",{exact:true})).toHaveCount(2);
     await expect(outerCard.locator('section[aria-label="Activity summary"]')).toBeVisible();
-    const facts=outerCard.locator('section[aria-label="Customer identity"] dl > div');
+    const facts=outerCard.locator('[data-testid="activity-identity-facts"] > div');
     await expect(facts).toHaveCount(3);
     assert.ok(await facts.evaluateAll(nodes=>nodes.every(node=>node.firstElementChild?.tagName==="DT" && node.lastElementChild?.tagName==="DD")));
     await expect(outerCard.getByTestId("identity-device-access")).toHaveCount(0);
