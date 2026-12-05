@@ -7,6 +7,15 @@ import type { PublicEnvironment } from "./stagingSafety";
  * persistent identifier, no retroactive optional Analytics events. */
 export const guestOperationalIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+export function hasRecordedGuestSessionEvidence(meta: unknown, at: Date): boolean {
+  if (!meta || typeof meta !== "object" || Array.isArray(meta) || !Number.isFinite(+at)) return false;
+  const value = meta as Record<string, unknown>;
+  const expiry = value.operationalSessionExpiresAtMs;
+  return typeof value.operationalSessionId === "string" && guestOperationalIdPattern.test(value.operationalSessionId)
+    && typeof expiry === "number" && Number.isSafeInteger(expiry) && expiry >= +at && expiry <= +at + 1800000
+    && value.applicationSource !== "BOT";
+}
+
 export function guestSessionEvidenceSql(meta: Prisma.Sql, at: Prisma.Sql) {
   return Prisma.sql`CASE WHEN jsonb_typeof(${meta}->'operationalSessionExpiresAtMs') = 'number'
     AND ${meta}->>'operationalSessionExpiresAtMs' ~ '^[0-9]{13}$'
@@ -44,9 +53,19 @@ export type GuestSessionOwner = {
  * remain separate. Expiry is evaluated at recording time, not today. */
 export function guestSessionOwnersSql(
   environment: PublicEnvironment,
-  scope?: { sessionId: string } | { visitorId: string },
+  scope?: { sessionId: string } | { visitorId: string } | { profileIds: readonly string[] },
 ) {
-  const candidateSessions = scope && "visitorId" in scope ? Prisma.sql`
+  const profileIds = scope && "profileIds" in scope ? [...scope.profileIds] : null;
+  const profilePredicate = (meta: Prisma.Sql, visitor: Prisma.Sql) => profileIds?.length
+    ? Prisma.sql`(${visitor} IN (${Prisma.join(profileIds)}) OR ${meta}->>'operationalSessionId' IN (${Prisma.join(profileIds)}))`
+    : Prisma.sql`FALSE`;
+  const candidateSessions = profileIds ? Prisma.sql`
+    SELECT s."query"->>'operationalSessionId' FROM "SearchHistory" s
+    WHERE ${profilePredicate(Prisma.sql`s."query"`, Prisma.sql`s."visitorId"`)} AND s."query"->>'environment' = ${environment}
+    UNION
+    SELECT r."metadata"->>'operationalSessionId' FROM "RedirectLog" r
+    WHERE ${profilePredicate(Prisma.sql`r."metadata"`, Prisma.sql`r."visitorId"`)} AND r."metadata"->>'environment' = ${environment}
+  ` : scope && "visitorId" in scope ? Prisma.sql`
     SELECT s."query"->>'operationalSessionId' FROM "SearchHistory" s
     WHERE s."visitorId" = ${scope.visitorId} AND s."query"->>'environment' = ${environment}
     UNION
@@ -63,12 +82,11 @@ export function guestSessionOwnersSql(
     return Prisma.sql`SELECT ${meta}->>'operationalSessionId' AS "sessionId", ${at} AS "createdAt",
       ${user} AS "userId", ${visitor} AS "visitorId",
       CASE WHEN jsonb_typeof(${meta}->'operationalSessionExpiresAtMs') = 'number' THEN ${meta}->>'operationalSessionExpiresAtMs' END AS "expiresAtMs",
-      ${guestSessionEvidenceSql(meta, at)} AS "proved",
+      (${guestSessionEvidenceSql(meta, at)} AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT') AS "proved",
       (${operationalGuestRowSql(meta, at, user, visitor)}) AS "operational"
       FROM ${table}
       WHERE ${meta}->>'environment' = ${environment}
         AND ${meta}->>'operationalSessionId' IS NOT NULL
-        AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT'
         ${sessionFilter(meta)}`;
   };
   return Prisma.sql`
