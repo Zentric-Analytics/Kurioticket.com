@@ -124,7 +124,8 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   </div>;
   const data = result.data;
   const environment = data.environment;
-  const operational = data.source === "operational";
+  const sessionOnly = data.source === "operational";
+  const operational = sessionOnly || data.source === "profile";
   const [deviceSessions, guestAccess, locations, cookiePreferences] = await Promise.all([
     kind === "user" ? loadAdminDeviceSessions(id, timeZone, now, "all") : null,
     kind === "guest" ? loadAdminGuestAccessHistory(id, { range: "all", page: 1 }, timeZone, now) : null,
@@ -151,13 +152,13 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
 
   return <AdminCustomerActivityWorkspace
     backHref={backHref} backLabel={origin.label}
-    title={operational ? "Guest session" : kind === "guest" ? "Guest" : data.title}
-    badge={operational ? "Operational session" : kind === "guest" ? "Guest" : "Registered account"}
+    title={sessionOnly ? "Guest session" : kind === "guest" ? "Guest" : data.title}
+    badge={sessionOnly ? "Operational session" : kind === "guest" ? "Guest" : "Registered account"}
     cookiePreferences={<AdminCookiePreferences analytics={cookiePreferences} timeZone={timeZone}/>}
     accountStatus={kind === "user" ? data.status === "ACTIVE" ? "Account enabled" : "Account " + data.status.toLowerCase().replaceAll("_", " ") : undefined}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
     avatar={(kind === "guest" ? "G" : (data.title || "U").slice(0,1)).toUpperCase()}
-    firstLabel={kind === "user" ? "Joined" : operational ? "First recorded activity" : "Identity created"}
+    firstLabel={kind === "user" ? "Joined" : sessionOnly ? "First recorded activity" : "Identity created"}
     firstSeenAt={data.firstSeenAt} lastSeenAt={data.lastSeenAt} lastSeenAvailable={data.lastSeenAvailable}
     eventCount={data.summary.recordedActions ?? null}
     summary={data.summary} timeZone={timeZone}
@@ -174,12 +175,13 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
       location={kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}/>}
     identityDetails={<>
       {data.email ? <p className="mt-1 break-words text-sm text-[#475569] [overflow-wrap:anywhere]">{data.email}</p> : null}
-      <div className="mt-1.5"><AdminIdentityReference kind={operational ? "session" : kind} id={id} /></div>
+      <div className="mt-1.5"><AdminIdentityReference kind={sessionOnly ? "session" : kind} id={id} /></div>
+      {data.analyticsVisitorId ? <Link href={activityHref("/admin/users/guest/" + encodeURIComponent(data.analyticsVisitorId) + "/activity", queryParams, { cursor: null })} className="mt-1 inline-flex text-[13px] font-medium text-[#004BB8] hover:underline">View consented analytics activity</Link> : null}
     </>}
     management={kind === "user"
       ? <RegisteredManage id={id} email={data.email} role={data.role || "USER"} status={data.status} actorId={session.user.id}/>
       : data.source === "visitor" ? <GuestTrackingActions visitorId={id} backHref={backHref} /> : null}>
-      {!operational && data.operationalSessions !== undefined ? <section aria-label="Recorded search sessions" className="min-w-0 border-y border-[#E2E8F0] py-3">
+      {!sessionOnly && data.operationalSessions !== undefined ? <section aria-label="Recorded search sessions" className="min-w-0 border-y border-[#E2E8F0] py-3">
         <h2 className="text-[15px] font-semibold text-[#0F172A]">Recorded search sessions</h2>
         {data.operationalSessions === null ? <p className="mt-2 text-[13px] text-[#64748B]">Session history unavailable.</p> : <>
           <p className="mt-1 text-[13px] text-[#64748B]">{data.operationalSessions.total.toLocaleString()} verified sessions in this period{data.operationalSessions.total > data.operationalSessions.sessions.length ? " · Latest 20 shown" : ""}</p>
