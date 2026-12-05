@@ -18,7 +18,7 @@ import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
 export const metadata = { title: "Admin Users" };
 type PageProps = { searchParams?: Promise<{ q?: string; role?: string; status?: string; tab?: string; identity?: string; activity?: string; page?: string | string[]; sort?: string; date?: string; from?: string; to?: string }> };
 type DirectoryResult = {
-  rows: IdentityRow[]; registeredCount: number; guestCount: number;
+  rows: IdentityRow[]; registeredCount: number; guestCount: number; sessionCount: number;
   operationalAllTimeCount: number | null; operationalNewCount: number | null;
   total: number; page: number; totalPages: number; offset: number;
 };
@@ -33,8 +33,8 @@ async function AdminUsersPage({ searchParams }: PageProps) {
   const status = ["ALL", "ACTIVE", "INACTIVE", "UNAVAILABLE", "SUSPENDED", "DELETED", "PENDING_DELETION"].includes(params?.status || "") ? params!.status! : "ALL";
   // New shareable URLs use tab=; preserve older identity= bookmarks.
   const selectedTab = params?.tab ?? params?.identity;
-  const tab: "ALL" | "REGISTERED" | "GUEST" =
-    selectedTab === "REGISTERED" || selectedTab === "GUEST" ? selectedTab : "ALL";
+  const tab: "ALL" | "REGISTERED" | "GUEST" | "SESSIONS" =
+    selectedTab === "REGISTERED" || selectedTab === "GUEST" || selectedTab === "SESSIONS" ? selectedTab : "ALL";
   const sort = parseAdminIdentitySort(params?.sort);
   const requestedDate = parseAdminIdentityDate(params?.date);
   const custom = validAdminIdentityCustomDates(params?.from, params?.to, timeZone);
@@ -75,13 +75,13 @@ async function AdminUsersPage({ searchParams }: PageProps) {
     currentUserId: null, identityLinks: { none: {} },
     ...(q ? { id: { contains: prismaQuery, mode: "insensitive" as const } } : {}),
   };
-  const showUsers = tab !== "GUEST" && registeredEligibleForFilters;
+  const showUsers = (tab === "ALL" || tab === "REGISTERED") && registeredEligibleForFilters;
   // Role filters still apply only to accounts. Active can match both kinds,
   // while Inactive/Unavailable are operational guest statuses, not User enums.
   const guestsEligibleForFilters = role === "ALL" && ["ALL", "ACTIVE", "INACTIVE", "UNAVAILABLE"].includes(status);
   const consentedGuestsEligible = guestsEligibleForFilters && (status === "ALL" || status === "ACTIVE");
-  const showGuests = tab !== "REGISTERED" && consentedGuestsEligible;
-  const showOperationalGuests = tab !== "REGISTERED" && guestsEligibleForFilters;
+  const showGuests = (tab === "ALL" || tab === "GUEST") && consentedGuestsEligible;
+  const showOperationalGuests = tab === "SESSIONS" && guestsEligibleForFilters;
 
   // Operational sessions are not accounts or analytics visitor identities.
   // A single identity query supplies the operational guest cohort, timestamps,
@@ -114,11 +114,12 @@ async function AdminUsersPage({ searchParams }: PageProps) {
       || (guestsEligibleForFilters && !q && scopedOperationalGuestCount > operationalAllTimeCount)) {
       throw new Error("Invalid or missing operational guest summaries");
     }
-    const guestCount = consentedGuestCount + (guestsEligibleForFilters ? scopedOperationalGuestCount : 0);
+    const guestCount = consentedGuestCount;
+    const sessionCount = guestsEligibleForFilters ? scopedOperationalGuestCount : 0;
     const pagination = adminUsersDirectoryPageBounds(requestedPage,
-      (showUsers ? registeredCount : 0) + (showGuests ? consentedGuestCount : 0)
-        + (showOperationalGuests ? scopedOperationalGuestCount : 0));
-    const summary = { registeredCount, guestCount, operationalAllTimeCount, operationalNewCount, ...pagination };
+      (showUsers ? registeredCount : 0) + (showGuests ? guestCount : 0)
+        + (showOperationalGuests ? sessionCount : 0));
+    const summary = { registeredCount, guestCount, sessionCount, operationalAllTimeCount, operationalNewCount, ...pagination };
     // A page removed by changing data redirects only after the read transaction
     // finishes. No identities or locations are hydrated for an invalid offset.
     if (pagination.page !== requestedPage) return { rows: [], ...summary };
@@ -193,12 +194,12 @@ async function AdminUsersPage({ searchParams }: PageProps) {
         operationalAllTimeCount={result.operationalAllTimeCount}
         operationalNewCount={result.operationalNewCount} />
       <AdminUsersToolbar timeZone={timeZone} now={now.toISOString()} query={q} role={role} status={status} tab={tab} sort={sort} date={date} from={from || ""} to={to || ""}
-        registeredCount={result.registeredCount} guestCount={result.guestCount} pageHref={link}>
+        registeredCount={result.registeredCount} guestCount={result.guestCount} sessionCount={result.sessionCount} pageHref={link}>
         <AdminIdentityTable rows={rowsWithLocations} pageHref={link} sort={sort} timeZone={timeZone} />
       </AdminUsersToolbar>
       <nav aria-label="Users directory pagination" className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] py-4 text-[12px] text-[#475569]">
         <p className="tabular-nums">
-          {result.total === 0 ? "0 matching identities" : `Showing ${result.offset + 1}–${Math.min(result.offset + result.rows.length, result.total)} of ${result.total.toLocaleString()} matching identities`}
+          {result.total === 0 ? `0 matching ${tab === "SESSIONS" ? "sessions" : "identities"}` : `Showing ${result.offset + 1}–${Math.min(result.offset + result.rows.length, result.total)} of ${result.total.toLocaleString()} matching ${tab === "SESSIONS" ? "sessions" : "identities"}`}
         </p>
         <div className="flex items-center gap-4">
           {result.page > 1 ? <Link href={pageHref(result.page - 1)} scroll={false}
