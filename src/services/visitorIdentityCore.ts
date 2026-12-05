@@ -113,9 +113,14 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
 
   async function getAnalyticsVisitorStatus(token: string | null | undefined, userId: string | null = null) {
     if (!isVisitorToken(token)) return { analyticsTracking: "disabled" as const, linked: false };
-    const visitor = await requiredDatabase().visitor.findUnique({ where: { tokenHash: hashVisitorToken(token) }, select: identitySelect });
-    const enabled = Boolean(visitor && hasConsent(visitor) && belongsToContext(visitor, userId));
-    return { analyticsTracking: enabled ? "enabled" as const : "disabled" as const, linked: Boolean(enabled && visitor?.currentUserId === userId && userId) };
+    const db = requiredDatabase();
+    const read = async (database: Pick<Prisma.TransactionClient, "visitor">) => {
+      const visitor = await database.visitor.findUnique({ where: { tokenHash: hashVisitorToken(token) }, select: identitySelect });
+      const enabled = Boolean(visitor && hasConsent(visitor) && belongsToContext(visitor, userId));
+      return { analyticsTracking: enabled ? "enabled" as const : "disabled" as const, linked: Boolean(enabled && visitor?.currentUserId === userId && userId) };
+    };
+    return userId ? db.$transaction(async tx => accountAllowsVisitorAnalytics(await lockVisitorAccount(tx, userId))
+      ? read(tx) : { analyticsTracking: "disabled" as const, linked: false }) : read(db);
   }
 
   async function resolveConsentedVisitorId(token: string | null | undefined, userId: string | null = null) {
@@ -123,11 +128,14 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
     const db = getDatabase();
     if (!db) return null;
     try {
-      const where = { tokenHash: hashVisitorToken(token), consentStatus: "GRANTED" as const, trackingDisabledAt: null, ...contextWhere(userId) };
-      const visitor = await db.visitor.findFirst({ where, select: { id: true } });
-      if (!visitor) return null;
-      const updated = await db.visitor.updateMany({ where: { id: visitor.id, ...where }, data: { lastSeenAt: new Date() } });
-      return updated.count === 1 ? visitor.id : null;
+      const resolve = async (database: Pick<Prisma.TransactionClient, "visitor">) => {
+        const where = { tokenHash: hashVisitorToken(token), consentStatus: "GRANTED" as const, trackingDisabledAt: null, ...contextWhere(userId) };
+        const visitor = await database.visitor.findFirst({ where, select: { id: true } });
+        if (!visitor) return null;
+        const updated = await database.visitor.updateMany({ where: { id: visitor.id, ...where }, data: { lastSeenAt: new Date() } });
+        return updated.count === 1 ? visitor.id : null;
+      };
+      return userId ? await db.$transaction(async tx => accountAllowsVisitorAnalytics(await lockVisitorAccount(tx, userId)) ? resolve(tx) : null) : await resolve(db);
     } catch {
       // Analytics must not break a search or handoff, or log raw credentials/database payloads.
       return null;
