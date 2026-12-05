@@ -13,6 +13,8 @@ type Props = {
   editing: boolean;
   modal: boolean;
   draftAnalytics: boolean;
+  accountPreferenceUnavailable?: boolean;
+  lastVerifiedChoice?: AnalyticsConsentChoice;
   decisionPending: boolean;
   syncState: VisitorConsentSyncState;
   onOpen: () => void;
@@ -68,6 +70,7 @@ function Category({ id, name, subtitle, description, analytics, unavailable, che
 /** Presentation only: every decision uses the existing, single analytics consent channel. */
 export function CookieConsentPresentation({
   showBanner, editing, modal, draftAnalytics, decisionPending, syncState,
+  accountPreferenceUnavailable = false, lastVerifiedChoice = null,
   onOpen, onClose, onDraftChange, onChoose, onRetry,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -75,6 +78,8 @@ export function CookieConsentPresentation({
   const wasEditingRef = useRef(false);
   const busy = decisionPending && syncState !== "error";
   const failed = decisionPending && syncState === "error";
+  const decisionDisabled = busy || accountPreferenceUnavailable;
+  const readFailed = accountPreferenceUnavailable && syncState === "error";
 
   // The top-layer dialog is only mounted for modal states. Opening details
   // from the initial banner never closes/reopens the dialog or restarts its backdrop.
@@ -110,12 +115,18 @@ export function CookieConsentPresentation({
 
   const status = (
     <div aria-live="polite" role="status" className="text-sm leading-5 text-slate-600">
-      {busy ? "Saving your choice…" : failed ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span>We could not update your preferences. Please retry.</span>
-          <Button type="button" variant="secondary" size="sm" onClick={onRetry}>Retry</Button>
+      {accountPreferenceUnavailable ? (
+        <div className="space-y-1">
+          <p>{lastVerifiedChoice === "granted" ? "Last verified choice: Analytics on." : lastVerifiedChoice === "declined" ? "Last verified choice: Analytics off." : "No verified choice is available."}</p>
+          <p>Optional analytics is paused until your preferences can be verified.</p>
         </div>
       ) : null}
+      {readFailed || failed ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{readFailed ? "We could not load your saved preferences. Please retry." : "We could not update your preferences. Please retry."}</span>
+          <Button type="button" variant="secondary" size="sm" onClick={onRetry}>Retry</Button>
+        </div>
+      ) : accountPreferenceUnavailable ? "Checking your saved preferences…" : busy ? "Saving your choice…" : null}
     </div>
   );
 
@@ -154,14 +165,14 @@ export function CookieConsentPresentation({
                 className="text-xl font-semibold tracking-tight text-navy outline-none sm:text-2xl">Cookie preferences</h2>
               <p className="mt-2 text-sm leading-6 text-slate-600">{cookieConsentCopy.details}</p>
               <a href={cookiePolicyFromPreferencesHref} target="_blank" rel="noopener noreferrer" className="focus-ring mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-[#004BB8] underline underline-offset-4">Cookie policy</a>
-              <Button type="button" disabled={busy} onClick={() => onChoose("granted")} className={`mt-4 w-full ${actionClass}`}>Accept all</Button>
+              <Button type="button" disabled={decisionDisabled} onClick={() => onChoose("granted")} className={`mt-4 w-full ${actionClass}`}>Accept all</Button>
               <h3 className="mt-5 mb-3 text-sm font-semibold text-navy">Manage your preferences</h3>
               <div className="space-y-2">
                 <Category id="cookie-essential-description" name="Essential cookies" subtitle={cookieConsentCopy.essential.subtitle}
                   description={cookieConsentCopy.essential.description} />
                 <Category id="cookie-analytics-description" name="Analytics cookies" subtitle={showBanner && draftAnalytics ? cookieConsentCopy.analytics.suggested : cookieConsentCopy.analytics.subtitle}
                   description={cookieConsentCopy.analytics.description}
-                  analytics checked={draftAnalytics} disabled={busy} onChange={onDraftChange} />
+                  analytics checked={draftAnalytics} disabled={decisionDisabled} onChange={onDraftChange} />
                 {/* No independent performance permission or collector is wired yet.
                     Keep this informational, rather than exposing a misleading switch. */}
                 <Category id="cookie-performance-description" name="Performance cookies" subtitle={cookieConsentCopy.performance.subtitle}
@@ -172,10 +183,10 @@ export function CookieConsentPresentation({
                   unavailable />
               </div>
               <p className="mt-3 text-xs leading-5 text-slate-600">{cookieConsentCopy.optOut} {cookieConsentCopy.webManage}</p>
-              {busy || failed ? <div className="mt-4">{status}</div> : null}
+              {busy || failed || accountPreferenceUnavailable ? <div className="mt-4">{status}</div> : null}
             </div>
             <footer className="shrink-0 border-t border-slate-100 bg-white px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
-              <Button type="button" disabled={busy} className={`w-full ${actionClass}`}
+              <Button type="button" disabled={decisionDisabled} className={`w-full ${actionClass}`}
                 onClick={() => onChoose(draftAnalytics ? "granted" : "declined")}>{showBanner && draftAnalytics ? "Allow analytics" : "Save preferences"}</Button>
             </footer>
           </section>
