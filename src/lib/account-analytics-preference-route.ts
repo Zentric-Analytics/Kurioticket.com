@@ -3,7 +3,12 @@ import { z } from "zod";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isSameOriginRequest } from "@/lib/visitor-identity";
-import { readAccountAnalyticsPreference, setAccountAnalyticsPreference } from "@/services/accountAnalyticsPreferenceService";
+import type { readAccountAnalyticsPreference, setAccountAnalyticsPreference } from "@/services/accountAnalyticsPreferenceService";
+
+type AccountConsentService = {
+  readAccountAnalyticsPreference: typeof readAccountAnalyticsPreference;
+  setAccountAnalyticsPreference: typeof setAccountAnalyticsPreference;
+};
 
 const input = z.object({
   accountId: z.string().min(1).max(128),
@@ -11,7 +16,10 @@ const input = z.object({
   choice: z.enum(["granted", "declined"]),
 }).strict();
 
-export function createAccountAnalyticsPreferenceHandlers(authenticate: (request: Request) => Promise<{userId: string} | null>) {
+export function createAccountAnalyticsPreferenceHandlers(
+  authenticate: (request: Request) => Promise<{userId: string} | null>,
+  { readAccountAnalyticsPreference, setAccountAnalyticsPreference }: AccountConsentService,
+) {
   const json = (body: unknown, status = 200) => NextResponse.json(body, {
     status, headers: { "Cache-Control": "private, no-store", Vary: "Cookie, Authorization" },
   });
