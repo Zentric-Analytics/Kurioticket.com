@@ -3022,6 +3022,20 @@ body:has(.admin-overview-shell) [data-staging-build][hidden] {
   white-space: nowrap;
 }
 
+/* Search Activity list rows must not grow with long recorded identity IDs.
+   Keep the full user, guest and visitor references in the Search Details view. */
+.admin-search-records td[data-label="Identity"] [data-search-identity-detail] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
 /* Search Records keeps route/dates on a single compact line, including when
    the generic narrow-panel record layout relaxes other cells to wrap. */
 .admin-search-records td [data-search-route-preview],
