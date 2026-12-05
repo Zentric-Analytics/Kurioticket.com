@@ -164,7 +164,8 @@ test("eight approved Search Activity metrics remain simultaneous on navy without
     assert.match(html, new RegExp('data-trend-category="' + item.category + '"[^>]*stroke="' + item.color + '" stroke-width="2"'));
   }
   assert.match(html, /data-trend-zero-category="BOT" data-trend-final="0"[^>]*d="M 0 144 H 1000"[^>]*stroke="#111111" stroke-width="2"/);
-  assert.match(html, /data-trend-zero-point="BOT"[^>]*cy="144"[^>]*fill="#111111" stroke="#94A3B8"/);
+  assert.match(html, /data-trend-zero-point="BOT"[^>]*size-\[7px\]/);
+  assert.match(html, /data-trend-zero-point="BOT"[^>]*top:144px;background-color:#111111;border-color:#94A3B8/);
   assert.match(html, /data-trend-marker="BOT"[^>]*size-\[10px\]/);
   assert.match(html, /data-trend-contrast-point="IOS"/);
   assert.match(html, /data-trend-contrast-point="ANDROID"/);
