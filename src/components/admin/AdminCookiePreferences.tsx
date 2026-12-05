@@ -4,6 +4,7 @@ import { unknownAnalyticsPreference, type AdminAnalyticsPreference } from "@/lib
 const analyticsStates = {
   accepted: { label: "Accepted", Icon: CheckCircle2, color: "text-[#047857]" },
   declined: { label: "Declined", Icon: XCircle, color: "text-[#475569]" },
+  withdrawn: { label: "Withdrawn", Icon: XCircle, color: "text-[#475569]" },
   undecided: { label: "Not yet decided", Icon: HelpCircle, color: "text-[#64748B]" },
   unknown: { label: "Unknown", Icon: HelpCircle, color: "text-[#64748B]" },
 };
@@ -29,6 +30,7 @@ export function AdminCookiePreferences({ analytics = unknownAnalyticsPreference,
     </dl>
     <p className="text-[12px] leading-5 text-[#64748B]">
       {analytics.scope === "visitor" ? "Permission verified for this analytics visitor, not every device."
+        : analytics.status === "withdrawn" ? "A former recorded Analytics identity was withdrawn. The current device choice is not verified."
         : analytics.scope === "operation" && analytics.observedAt
           ? <>Choice observed during a recorded operation on <time dateTime={analytics.observedAt.toISOString()}>{new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone }).format(analytics.observedAt)}</time>. Current device choice may differ.</>
           : "No verified consent choice is available for this profile. Missing analytics identity does not mean refused."}
