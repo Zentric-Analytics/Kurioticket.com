@@ -4,6 +4,7 @@ import { withOptionalDb } from "@/lib/prisma";
 import { eligibleGuestVisitorWhere } from "@/lib/adminIdentityJourney";
 import { recordedOperationalAnalyticsPreference, unknownAnalyticsPreference, type AdminAnalyticsPreference } from "@/lib/adminCookiePreferences";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
+import { guestOperationalIdPattern, guestSessionOwnersSql, operationalGuestRowSql, type GuestSessionOwner } from "@/lib/adminGuestSessionOwnership";
 
 /** Read only after the Admin route has established the profile's authorization.
  * Do not link sessions to visitors, persist a new ID, infer refusal, or expose a credential.
@@ -24,13 +25,13 @@ export async function loadAdminGuestCookiePreferences(
       WITH observations AS (
         SELECT s."createdAt" AS "at", (s."query"->'analyticsRefusalObserved' = 'true'::jsonb) IS TRUE AS refused, (s."query"->'analyticsUndecidedObserved' = 'true'::jsonb) IS TRUE AS undecided
         FROM "SearchHistory" s
-        WHERE s."userId" IS NULL AND s."visitorId" IS NULL
+        WHERE ${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)}
           AND s."query"->>'operationalSessionId' = ${id} AND s."query"->>'environment' = ${environment}
           AND COALESCE(s."query"->>'applicationSource', 'UNKNOWN') <> 'BOT'
         UNION ALL
         SELECT r."createdAt" AS "at", (r."metadata"->'analyticsRefusalObserved' = 'true'::jsonb) IS TRUE AS refused, (r."metadata"->'analyticsUndecidedObserved' = 'true'::jsonb) IS TRUE AS undecided
         FROM "RedirectLog" r
-        WHERE r."userId" IS NULL AND r."visitorId" IS NULL
+        WHERE ${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)}
           AND r."metadata"->>'operationalSessionId' = ${id} AND r."metadata"->>'environment' = ${environment}
           AND COALESCE(r."metadata"->>'applicationSource', 'UNKNOWN') <> 'BOT'
       )
@@ -39,4 +40,15 @@ export async function loadAdminGuestCookiePreferences(
     `);
     return recordedOperationalAnalyticsPreference(latest);
   }, unknownAnalyticsPreference);
+}
+
+/** Canonical navigation only for an already recorded and unambiguous session.
+ * No owner guess, cookie mutation, historical grant, or new persistent mapping. */
+export async function loadAdminGuestCanonicalVisitor(id: string, environment: PublicEnvironment): Promise<string | null> {
+  if (!guestOperationalIdPattern.test(id)) return null;
+  return withOptionalDb<string | null>(async db => {
+    const owners = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql(environment, { sessionId: id }));
+    return owners.length === 1 && owners[0].id === id && owners[0].canonicalVisitorId !== id
+      ? owners[0].canonicalVisitorId : null;
+  }, null);
 }
