@@ -91,6 +91,7 @@ function journeyHandlers() {
     "@/services/travel/hotelAggregator": { searchHotels: provider("hotel") },
     "@/services/travel/carAggregator": { searchCars: provider("car") },
     "./providerDiagnostics": { logNativeFlightProviderDiagnostics: () => undefined },
+    "./packageSearchRecord": jiti("@/lib/deals/packageSearchRecord"),
   };
   const orchestrator = loadIsolatedModule<typeof import("./travel/packageOrchestrator")>("src/services/travel/packageOrchestrator.ts", modules);
   const routes = {
