@@ -14,7 +14,7 @@ test("search categories keep the eight approved distinct color assignments", () 
     FAILED: "#FF289B",
   });
   assert.equal(new Set(Object.values(adminSearchPalette)).size, 8);
-  assert.ok(!Object.values(adminSearchPalette).includes("#FFFFFF"));
+  assert.ok(!new Set<string>(Object.values(adminSearchPalette)).has("#FFFFFF"));
   assert.ok(needsNavyTrendOutline(adminSearchPalette.BOT));
   assert.equal(needsNavyTrendOutline(adminSearchPalette.PARTIAL), false);
   assert.equal(needsNavyTrendOutline(adminSearchPalette.WEB), false);
