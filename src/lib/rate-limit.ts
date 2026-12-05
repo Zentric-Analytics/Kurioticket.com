@@ -73,7 +73,8 @@ export const RATE_LIMIT_POLICIES: readonly RateLimitPolicy[] = [
   ...["flight-search:", "hotel-search:", "car-search:", "package-search:", "deals-v2-flight:",
     "car-details:", "car-handoff:ip:", "kayak-sandbox:", "android-hotel-progressive:",
     "page-view:", "activity-interaction:", "web-presence:", "admin-behavioral-activity:",
-    "visitor-consent:", "visitor-merge:", "journey-event:"].map(key => ({ key, maxBuckets: 4_096 })),
+    "visitor-consent:", "visitor-merge:", "journey-event:",
+    "account-analytics-consent:", "guest-consent-observation:"].map(key => ({ key, maxBuckets: 4_096 })),
   // Presence uses existing four/three hexadecimal-character groups, not raw IPs.
   { key: "presence-heartbeat:", maxBuckets: 65_536 },
   { key: "presence-admission:", maxBuckets: 4_097 },
