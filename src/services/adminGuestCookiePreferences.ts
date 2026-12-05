@@ -2,17 +2,21 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { withOptionalDb } from "@/lib/prisma";
 import { eligibleGuestVisitorWhere } from "@/lib/adminIdentityJourney";
-import { recordedOperationalAnalyticsPreference, unknownAnalyticsPreference, type AdminAnalyticsPreference } from "@/lib/adminCookiePreferences";
+import { recordedAccountAnalyticsPreference, recordedOperationalAnalyticsPreference, unknownAnalyticsPreference, type AdminAnalyticsPreference } from "@/lib/adminCookiePreferences";
+import { readAccountAnalyticsPreference } from "@/services/accountAnalyticsPreferenceService";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { guestOperationalIdPattern, guestSessionOwnersSql, operationalGuestRowSql, type GuestSessionOwner } from "@/lib/adminGuestSessionOwnership";
 
 /** Read only after the Admin route has established the profile's authorization.
  * Do not link sessions to visitors, persist a new ID, infer refusal, or expose a credential.
- * Account profiles do not have one reliable cross-device cookie choice. */
+ * Account profiles read the account-wide preference, never guess from a device. */
 export async function loadAdminGuestCookiePreferences(
   id: string, source: "visitor" | "operational" | "account", environment: PublicEnvironment,
 ): Promise<AdminAnalyticsPreference> {
-  if (source === "account") return unknownAnalyticsPreference;
+  if (source === "account") {
+    try { return recordedAccountAnalyticsPreference(await readAccountAnalyticsPreference(id)); }
+    catch { return unknownAnalyticsPreference; }
+  }
   return withOptionalDb<AdminAnalyticsPreference>(async db => {
     if (source === "visitor") {
       const visitor = await db.visitor.findFirst({ where: eligibleGuestVisitorWhere(id), select: { id: true } });
