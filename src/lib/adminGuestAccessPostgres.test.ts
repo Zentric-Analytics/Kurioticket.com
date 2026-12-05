@@ -464,7 +464,7 @@ test("profile session history groups exact operations without manufacturing gues
   const db = getPrisma();
   const visitorId = randomUUID(), otherVisitorId = randomUUID(), userId = randomUUID();
   const firstSession = randomUUID(), secondSession = randomUUID(), unrelatedSession = randomUUID(), userSession = randomUUID();
-  const ids = Array.from({ length: 8 }, () => randomUUID()), handoffId = randomUUID();
+  const ids = Array.from({ length: 10 }, () => randomUUID()), handoffId = randomUUID();
   const at = new Date("2026-12-05T09:00:00Z"), later = new Date(+at + 2 * 60 * 60_000);
   const metadata = (sessionId: string, start: Date, environment = "staging") => ({
     environment, operationalSessionId: sessionId, operationalSessionExpiresAtMs: +start + 30 * 60_000, applicationSource: "WEB",
@@ -483,6 +483,8 @@ test("profile session history groups exact operations without manufacturing gues
       { id: ids[5], type: "CAR", visitorId, createdAt: later, query: metadata(secondSession, later, "production") },
       { id: ids[6], type: "CAR", userId, createdAt: at, query: metadata(userSession, at) },
       { id: ids[7], type: "CAR", visitorId, createdAt: later, query: { ...metadata(secondSession, later), operationalSessionExpiresAtMs: +at } },
+      { id: ids[8], type: "FLIGHT", visitorId, countAsSearch: false, createdAt: later, query: metadata(secondSession, later) },
+      { id: ids[9], type: "HOTEL", userId, countAsSearch: false, createdAt: at, query: metadata(userSession, at) },
     ] });
     await db.redirectLog.create({ data: { id: handoffId, type: "HOTEL", visitorId, provider: "QA",
       destinationUrl: "https://example.invalid", userType: "guest", sourcePage: "QA",
