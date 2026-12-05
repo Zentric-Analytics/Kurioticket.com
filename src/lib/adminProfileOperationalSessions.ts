@@ -30,7 +30,7 @@ export type ProfileOperationalSessionRow = {
  * statement as the history read. Counts are scoped to the selected period. */
 export function adminProfileOperationalSessionsSql(
   kind: IdentityKind, id: string, environment: PublicEnvironment,
-  window: { gte?: Date; lt?: Date },
+  window: { gte?: Date; lt?: Date }, serviceProfile = false,
 ) {
   const source = (search: boolean) => {
     const meta = search ? Prisma.sql`a."query"` : Prisma.sql`a."metadata"`;
@@ -46,7 +46,8 @@ export function adminProfileOperationalSessionsSql(
           AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL
           AND v."currentUserId" IS NULL
           AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id"))`;
-    const owner = kind === "user"
+    const owner = serviceProfile ? Prisma.sql`a."userId" IS NULL AND a."guestServiceProfileId" = ${id}
+      AND EXISTS (SELECT 1 FROM "GuestServiceProfile" p WHERE p."id" = ${id} AND p."environment" = ${environment} AND p."expiresAt" > CURRENT_TIMESTAMP)` : kind === "user"
       ? Prisma.sql`(a."userId" = ${id} OR (a."userId" IS NULL AND ${eligibleVisitor}))`
       : Prisma.sql`a."userId" IS NULL AND ${eligibleVisitor}
           AND (a."visitorId" = ${id} OR (a."visitorId" IS NULL AND ${sessionId} IN (SELECT "id" FROM matched_guest_sessions)))`;
@@ -67,7 +68,7 @@ export function adminProfileOperationalSessionsSql(
     `;
   };
   return Prisma.sql`
-    WITH ${kind === "guest" ? Prisma.sql`matched_guest_sessions AS MATERIALIZED (
+    WITH ${kind === "guest" && !serviceProfile ? Prisma.sql`matched_guest_sessions AS MATERIALIZED (
       SELECT owner."id" FROM (${guestSessionOwnersSql(environment, { visitorId: id })}) owner
       WHERE owner."canonicalVisitorId" = ${id} AND owner."hasOperational"
     ),` : Prisma.empty}
