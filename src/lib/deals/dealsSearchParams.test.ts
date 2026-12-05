@@ -282,6 +282,41 @@ test("hotel API payload normalizes only the destination search value", () => {
     assert.deepEqual(buildCarApiPayload(search), carBefore);
   }
 });
+test("linked stays send the arrival city and country across destinations", () => {
+  const search = {
+    ...valid(),
+    mode: "hotel-flight" as const,
+    flightOriginCode: "ZRH",
+    flightDestinationCode: "IAH",
+    hotelDestination: "Houston",
+    stayDestinationLinked: true,
+  };
+  for (const [airport, city, country] of [
+    ["IAH", "Houston", "United States"],
+    ["LOS", "Lagos", "Nigeria"],
+    ["LHR", "London", "United Kingdom"],
+  ]) {
+    assert.equal(buildHotelApiPayload({ ...search, flightDestinationCode: airport, hotelDestination: city }).destination, `${city}, ${country}`);
+  }
+  assert.equal(buildHotelApiPayload({ ...search, stayDestinationLinked: false }).destination, "Houston");
+  assert.equal(buildHotelApiPayload({ ...search, hotelDestination: "Galveston" }).destination, "Galveston");
+});
+
+test("linked rentals use the arrival airport and preserve explicit pickup or return locations", () => {
+  const search = {
+    ...valid(),
+    mode: "hotel-flight-car" as const,
+    flightDestinationCode: "IAH",
+    carPickupLocation: "Houston",
+    carPickupLinked: true,
+    carReturnToDifferentLocation: false,
+  };
+  assert.equal(buildCarApiPayload(search).pickupLocation, "IAH");
+  assert.equal(buildCarApiPayload(search).dropoffLocation, "IAH");
+  assert.equal(buildCarApiPayload({ ...search, carPickupLinked: false }).pickupLocation, "Houston");
+  assert.equal(buildCarApiPayload({ ...search, carReturnToDifferentLocation: true, carReturnLocation: "HOU" }).dropoffLocation, "HOU");
+});
+
 test("hidden products do not affect validation", () => {
   const search = valid();
   search.mode = "flight-car";
@@ -295,7 +330,7 @@ test("car reuses canonical validation and effective return location", () => {
   const search = valid();
   assert.deepEqual(validateCarSearch(search, "2000-01-01"), {});
   let url = new URL(buildCarResultsUrl(search), "https://example.test");
-  assert.equal(url.searchParams.get("dropoffLocation"), "Los Angeles");
+  assert.equal(url.searchParams.get("dropoffLocation"), "LAX");
   search.carReturnToDifferentLocation = true;
   search.carReturnLocation = "";
   assert.ok(validateCarSearch(search, "2000-01-01").dropoffLocation);

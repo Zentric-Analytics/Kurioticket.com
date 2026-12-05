@@ -297,3 +297,20 @@ test("hotel details helpers cannot create a context-invalid base Trip Plan", asy
   assert.doesNotMatch(source, /searchFingerprint:\s*""/);
   assert.doesNotMatch(source, /createDealsTripPlan/);
 });
+
+test("guided details can select a priced provider stay without inventing a room", () => {
+  const offer = hotel({ id: "kayak-sandbox:stay", provider: "KAYAK sandbox" });
+  const input = { hotel: offer, roomOption: null, requestedHotelId: offer.id, search: search(), resultReceivedAt: 100 };
+  assert.equal(buildDealsHotelDetailsSelection(input), null);
+  const selection = buildDealsHotelDetailsSelection({ ...input, allowStayOffer: true });
+  assert.equal(selection?.id, offer.id);
+  assert.equal(selection?.sourcePrice, 200);
+  assert.equal(selection?.sourceCurrency, "EUR");
+  assert.equal(selection?.roomOptionId, undefined);
+  assert.equal(selection?.roomType, undefined);
+  assert.equal(buildDealsHotelDetailsSelection({
+    ...input,
+    hotel: hotel({ id: offer.id, provider: "Kurioticket static catalogue" }),
+    allowStayOffer: true,
+  }), null);
+});

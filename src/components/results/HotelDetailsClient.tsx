@@ -458,8 +458,20 @@ export function HotelDetailsClient({
   }
 
   const selectedRoom = findGuidedHotelRoom(roomOptions, selectedRoomId);
+  const guidedSelection =
+    mode === "guided" && guidedSearch && resultReceivedAt !== null
+      ? buildDealsHotelDetailsSelection({
+          hotel,
+          roomOption: selectedRoom,
+          allowStayOffer: roomOptions.length === 0,
+          requestedHotelId: requestId,
+          search: guidedSearch,
+          resultReceivedAt,
+        })
+      : null;
+  const usingStayOffer = Boolean(guidedSelection && !selectedRoom);
   const guidedPriceState =
-    mode !== "guided"
+    mode !== "guided" || usingStayOffer
       ? null
       : getGuidedHotelRoomState(roomOptions, selectedRoom);
   const propertyPriceDetails = getHotelPriceDetails(hotel);
@@ -471,7 +483,7 @@ export function HotelDetailsClient({
             totalPrice: selectedRoom.totalPrice,
             currency: selectedRoom.currency,
           }
-        : null
+        : usingStayOffer ? propertyPriceDetails : null
       : propertyPriceDetails;
   const hasValidPrice = priceDetails !== null;
   const totalDisplayPrice = priceDetails
@@ -642,21 +654,12 @@ export function HotelDetailsClient({
           action: { kind: "provider-handoff" as const, providerOfferId: offer.id },
         }];
       }) : [];
-  const guidedSelection =
-    mode === "guided" && guidedSearch && resultReceivedAt !== null
-      ? buildDealsHotelDetailsSelection({
-          hotel,
-          roomOption: selectedRoom,
-          requestedHotelId: requestId,
-          search: guidedSearch,
-          resultReceivedAt,
-        })
-      : null;
   const guidedHotelNextProduct = guidedSearch
     ? getGuidedDealsDownstreamProducts(guidedSearch.mode, "hotel")[0]
     : undefined;
   const guidedActionLabel =
-    guidedHotelNextProduct === "car"
+    usingStayOffer ? t("deals.guided.hotelDetails.continueStay")
+    : guidedHotelNextProduct === "car"
       ? t("deals.guided.hotelDetails.continueCars") ||
         "Continue with this room to cars"
       : t("deals.guided.hotelDetails.continueReview") ||
@@ -764,7 +767,7 @@ export function HotelDetailsClient({
   }
 
   const guidedRoomSelector =
-    mode === "guided" ? (
+    mode === "guided" && !usingStayOffer ? (
       <fieldset
         className="min-w-0 border-t border-slate-200 pt-6 sm:pt-8 lg:pt-10"
         data-guided-room-selector

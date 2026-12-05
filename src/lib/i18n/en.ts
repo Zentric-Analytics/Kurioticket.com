@@ -4892,6 +4892,7 @@ export const translations: TranslationDictionary = {
   "deals.guided.hotelDetails.pendingBody":
     "Hotel details and descriptive room information will appear on this step.",
   "deals.guided.hotelDetails.roomInformation": "Room information",
+  "deals.guided.hotelDetails.continueStay": "Continue with this stay",
   "deals.guided.hotelDetails.chooseRoom": "Choose your room",
   "deals.guided.hotelDetails.planningDisclosure":
     "Indicative room options for trip planning. Final room and bed availability is not yet confirmed, and prices are planning estimates for the selected stay.",

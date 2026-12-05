@@ -12,7 +12,7 @@ import { translations as en } from "@/lib/i18n/en";
 import {
   buildDealsCarRequestIdentity,
 } from "@/lib/deals/dealsCarResults";
-import type { DealsSearch } from "@/lib/deals/dealsSearchParams";
+import { buildCarApiPayload, type DealsSearch } from "@/lib/deals/dealsSearchParams";
 import type {
   DealsTripPlan,
   DealsTripPlanCar,
@@ -250,17 +250,7 @@ export function DealsCarDetailsStage({
     <CarDetailsExperience
       car={car}
       primaryOffer={primaryOffer}
-      search={{
-        pickupLocation: search.carPickupLocation,
-        dropoffLocation: search.carReturnToDifferentLocation
-          ? search.carReturnLocation
-          : search.carPickupLocation,
-        pickupDate: search.carPickupDate,
-        pickupTime: search.carPickupTime,
-        dropoffDate: search.carReturnDate,
-        dropoffTime: search.carReturnTime,
-        driverAge: search.carDriverAge,
-      }}
+      search={buildCarApiPayload(search)}
       presentation="guided-content"
       modelHeadingLevel={2}
       sectionHeadingLevel={3}
