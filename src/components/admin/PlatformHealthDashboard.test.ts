@@ -128,8 +128,8 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /data-trend-marker="WEB IOS ANDROID UNKNOWN" data-trend-shared-endpoint="true"/);
     assert.equal((overview.match(/data-trend-overlap="WEB IOS ANDROID UNKNOWN"/g) ?? []).length, 3);
     assert.match(overview, /data-trend-category="BOT" data-trend-final="7"/);
-    assert.match(overview, /data-trend-marker="BOT"[^>]*bg-\[#0C1B2B\][^>]*border-color:#111111;box-shadow:0 0 0 1px #E2E8F0/);
-    assert.match(overview, /data-trend-outline="BOT"[^>]*stroke="#E2E8F0"/);
+    assert.match(overview, /data-trend-marker="BOT"[^>]*background-color:#111111;border-color:#64748B/);
+    assert.doesNotMatch(overview, /data-trend-outline=|box-shadow:0 0 0 1px #E2E8F0|stroke="#E2E8F0" stroke-width="5"/);
     assert.match(overview, /data-trend-category="UNKNOWN" data-trend-final="12"/);
     assert.doesNotMatch(overview, /data-trend-overlap="[^"]*\bBOT\b/);
     for (const density of ["compact", "small", "medium", "wide"]) {
@@ -198,15 +198,12 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
         assert.match(plot, new RegExp(`data-trend-category="${category}" data-trend-final="${count}"[^>]*stroke="${color}"`));
         const stops = Array.from(plot.matchAll(new RegExp(`stop-color="${color}" stop-opacity="([^"]+)"`, "g")), match => match[1]);
         assert.deepEqual(stops, ["0.08", "0.008"], category);
-        if (contrastOnNavy(color) < 3) {
-            assert.match(plot, new RegExp(`data-trend-outline="${category}"[^>]*stroke="#E2E8F0"`));
-        }
         assert.ok(markers.find(([, keys]) => keys.split(" ").includes(category))?.[2].includes(color), category);
         const metric = overview.match(new RegExp(`data-legend-metric="${label}"[^>]*>([\\s\\S]*?)</div>`))?.[1];
         assert.ok(metric, label);
         assert.match(metric, /<dt[^>]*text-\[#E2E8F0\]/);
-        assert.match(metric, new RegExp(`style="background-color:${color}(?:;box-shadow:[^"]+)?"`));
-        if (contrastOnNavy(color) < 3) assert.match(metric, /box-shadow:0 0 0 1px #E2E8F0/);
+        assert.match(metric, new RegExp(`style="background-color:${color}"`));
+        if (contrastOnNavy(color) < 3) assert.match(metric, /border border-\[#64748B\]/);
         assert.match(metric, new RegExp(`>${label}</(?:span|a></span)></dt><dd[^>]*text-\\[#E2E8F0\\]"[^>]*><span aria-hidden="true">= </span>${count}</dd>$`));
     }
     assert.doesNotMatch(overview, /min-h-\[72px\]|bg-slate-50 p-3/);

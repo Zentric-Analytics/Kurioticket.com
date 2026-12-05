@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { adminSearchPalette, needsNavyTrendOutline } from "@/lib/adminSearchPalette";
+import { adminSearchPalette, needsNavyMarkerBorder } from "@/lib/adminSearchPalette";
 import { OverviewCumulativeTrend, overviewTrendAxisWidth } from "./OverviewCumulativeTrend";
 import type { OverviewSearchTrends } from "@/lib/overviewSearchTrends";
 import { handoffReturnHref } from "@/lib/adminReferralHandoffNavigation";
@@ -28,7 +28,7 @@ function MetricLegend({ total, segments, label, stacked = false }: { total: numb
           {segments.map(item => (
             <div key={item.label} data-legend-metric={item.label} className="flex min-w-0 items-baseline gap-1">
               <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-[#E2E8F0]">
-                <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: item.color, boxShadow: needsNavyTrendOutline(item.color) ? "0 0 0 1px #E2E8F0" : undefined }} />
+                <span aria-hidden="true" className={"size-2 shrink-0 self-center rounded-full" + (needsNavyMarkerBorder(item.color) ? " border border-[#64748B]" : "")} style={{ backgroundColor: item.color }} />
                 <span className="min-w-0 break-words">{item.labelContent ?? item.label}</span>
               </dt>
               <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-[#E2E8F0]"><span aria-hidden="true">= </span>{numberFormat.format(item.value)}</dd>

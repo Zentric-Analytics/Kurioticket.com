@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adminSearchPalette, needsNavyTrendOutline } from "./adminSearchPalette";
+import { adminSearchPalette, needsNavyMarkerBorder } from "./adminSearchPalette";
 
 test("search categories keep the eight approved distinct color assignments", () => {
   assert.deepEqual(adminSearchPalette, {
@@ -15,8 +15,9 @@ test("search categories keep the eight approved distinct color assignments", () 
   });
   assert.equal(new Set(Object.values(adminSearchPalette)).size, 8);
   assert.ok(!new Set<string>(Object.values(adminSearchPalette)).has("#FFFFFF"));
-  assert.ok(needsNavyTrendOutline(adminSearchPalette.BOT));
-  assert.equal(needsNavyTrendOutline(adminSearchPalette.PARTIAL), false);
-  // The approved Website blue needs a neutral casing for sufficient navy contrast.
-  assert.equal(needsNavyTrendOutline(adminSearchPalette.WEB), true);
+  assert.ok(needsNavyMarkerBorder(adminSearchPalette.BOT));
+  assert.ok(needsNavyMarkerBorder(adminSearchPalette.IOS));
+  assert.equal(needsNavyMarkerBorder(adminSearchPalette.PARTIAL), false);
+  // The approved Website blue and Bots black need subtle marker borders on navy.
+  assert.equal(needsNavyMarkerBorder(adminSearchPalette.WEB), true);
 });

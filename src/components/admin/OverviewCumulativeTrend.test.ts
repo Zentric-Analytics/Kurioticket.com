@@ -38,6 +38,9 @@ test("cumulative chart uses short heading, color-matched active lines and a sing
   assert.match(html, /grid-cols-\[auto_minmax\(0,1fr\)\]/);
   assert.match(html, /aria-label="Accumulated searches by platform: Website 13, iOS 3, Android 3, Bots 0; total 19"/);
   assert.match(html, /data-trend-category="WEB" data-trend-final="13"[^>]*d="M 0 80 C [^"]+"[^>]*stroke="#0047FF"/);
+  // Curves are single-color strokes; dark category markers use slate borders, never white haloes.
+  assert.doesNotMatch(html, /data-trend-outline=|stroke="#E2E8F0" stroke-width="5"|box-shadow:/);
+  assert.match(html, /data-trend-marker="WEB"[^>]*background-color:#0047FF;border-color:#64748B/);
   assert.doesNotMatch(html, /data-trend-category="BOT"|data-trend-marker="BOT"|stroke="#111111"|stop-color="#111111"/);
   assert.match(html, /data-testid="overview-trend-hover-area"/);
   assert.doesNotMatch(html, /title="|data-testid="overview-trend-tooltip"/);
@@ -274,6 +277,7 @@ test("coincident iOS and failed lines show both colors on their exact shared pat
   assert.equal(activePaths.length, 6);
   for (const [, category, path] of activePaths) assert.match(path, /^M 0 144 C /, category);
   assert.match(html, /data-trend-marker="IOS FAILED" data-trend-shared-endpoint="true"[^>]*conic-gradient\(#6221A6 0deg 180deg, #FF289B 180deg 360deg\)/);
+  assert.doesNotMatch(html, /data-trend-outline=|stroke="#E2E8F0" stroke-width="5"/);
   assert.match(html, /data-testid="overview-trend-hover-area"/);
   assert.doesNotMatch(html, /title="/);
   assert.match(html, /data-trend-start="2026-12-02T09:00:00.000Z"/);
