@@ -659,7 +659,7 @@ test("one canonical guest owns operations across sessions, refusal, grant, withd
     assert.deepEqual(access.map(row => row.recordId).sort(), [...searches.map(id => "search:" + id), "handoff:" + handoff].sort());
     const production = await db.$queryRaw<Array<{ total: bigint }>>(
       guestAccessHistorySql(first.id, { range: "all", page: 1 }, "production", new Date()));
-    assert.equal(production[0].total, 0n);
+    assert.equal(production[0].total, BigInt(0));
     await core.retire(actor, first.credential);
     assert.equal(await core.resolve(actor, first.credential, policy, new Date()), null);
     assert.ok(await db.guestIdentity.findUnique({ where: { id: first.id } }), "credential reset is not history deletion");

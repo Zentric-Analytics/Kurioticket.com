@@ -90,8 +90,8 @@ try {
     await expect(population).toContainText("Total recorded accounts & guests");
     await expect(population.getByRole("note")).toHaveCount(0);
     await expect(population.locator('[data-testid="user-population-metric"] [title]')).toHaveCount(0);
-    await expect(population.locator('[data-testid="user-population-metric"]').nth(3)).toContainText("Recorded sessions · All time");
-    await expect(population.locator('[data-testid="user-population-metric"]').nth(6)).toContainText("New recorded sessions · Today · WAT (UTC+1)");
+    await expect(population.locator('[data-testid="user-population-metric"]').nth(3)).toContainText("Recorded identities · All time");
+    await expect(population.locator('[data-testid="user-population-metric"]').nth(6)).toContainText("New recorded identities · Today · WAT (UTC+1)");
     await expect(population).not.toContainText("Registered counts include all account roles");
     await expect(population.locator('[data-testid="user-population-metric"]')).toHaveCount(7);
     const rows = population.locator('[data-testid="user-population-row"]');
@@ -346,9 +346,9 @@ try {
     await page.getByRole("button",{name:"Apply filters",exact:true}).click();
     await expect(page).toHaveURL(new RegExp("date="+date));
     await checkActivityReturn(activityIdLink(page.locator("tbody tr").first()), page.url());
-    await expect(page.locator('[data-testid="user-population-metric"]').nth(3)).toContainText("Recorded sessions · All time");
+    await expect(page.locator('[data-testid="user-population-metric"]').nth(3)).toContainText("Recorded identities · All time");
     await expect(page.locator('[data-testid="user-population-metric"]').nth(6)).toContainText(
-      date === "all" ? "New recorded sessions · All time" : `New recorded sessions · ${label}`);
+      date === "all" ? "New recorded identities · All time" : `New recorded identities · ${label}`);
   }
   await tabs().getByRole("link",{name:/Guests/}).click();
   await expect(page).toHaveURL(/tab=GUEST/);

@@ -23,7 +23,7 @@ export function ensureCanonicalWebGuest() {
       const data = await response.json() as { available?: boolean; expiresAt?: string };
       const expiry = Date.parse(data.expiresAt ?? "");
       if (data.available && Number.isFinite(expiry) && expiry > Date.now()) verifiedUntil = expiry;
-    }).catch(() => undefined).finally(() => { pending = null; });
+    }).then(() => undefined, () => undefined).finally(() => { pending = null; });
   }
   return pending;
 }

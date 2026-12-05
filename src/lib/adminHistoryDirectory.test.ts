@@ -102,7 +102,11 @@ test("page directory uses the existing consent, ownership, environment, route an
   const text = sql.strings.join("?");
   assert.match(text, /eligible_visitors AS MATERIALIZED \([\s\S]*?FROM "Visitor" v/);
   assert.match(text, /FROM "AnalyticsEvent" a JOIN eligible_visitors v ON v\."id" = a\."visitorId"/);
-  assert.match(text, /COALESCE\(v\."currentUserId", v\."id"\) AS "id"/);
+  assert.match(text, /COALESCE\(v\."currentUserId", v\."guestId"\) AS "id"/);
+  // A retained environment-scoped parent is the guest owner; old unlinked
+  // Visitors still fall back to their original ID. Consent predicates below
+  // must remain intact in either case.
+  assert.match(text, /COALESCE\(\(SELECT g\."id" FROM "GuestIdentity" g\s+WHERE g\."id" = v\."guestIdentityId" AND g\."environment" = \?\s+AND g\."retainUntil" > CURRENT_TIMESTAMP\), v\."id"\) AS "guestId"/);
   assert.match(text, /a\."type" = 'PAGE_VIEW' AND a\."name" = 'page_viewed'/);
   assert.match(text, /a\."metadata"->>'environment' = \?/);
   assert.match(text, /v\."consentStatus" = 'GRANTED' AND v\."trackingDisabledAt" IS NULL/);

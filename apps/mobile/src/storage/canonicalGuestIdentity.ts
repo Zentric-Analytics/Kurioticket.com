@@ -15,6 +15,11 @@ function storageKey(base: string) {
     ? "kt.guest-identity.staging." + Platform.OS : null;
 }
 
+/** Keep disabled clients on their original preparation path. */
+export function nativeCanonicalGuestEnabled(base: string): boolean {
+  return storageKey(base) !== null;
+}
+
 /** Independent of the Analytics coordinator. Only admitted anonymous
  * operations can request or send the credential, never a registered request. */
 export function ensureNativeCanonicalGuest(base: string): Promise<string | null> {

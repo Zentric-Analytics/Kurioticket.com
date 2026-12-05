@@ -1,5 +1,5 @@
 import { getApiBaseUrl } from "../config/apiUrl";
-import { ensureNativeCanonicalGuest } from "../storage/canonicalGuestIdentity";
+import { ensureNativeCanonicalGuest, nativeCanonicalGuestEnabled } from "../storage/canonicalGuestIdentity";
 import { nativeHotelPerformance } from "../diagnostics/nativeHotelPerformance";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure, type TravelFailureCode } from "./travelTransportFailure";
 import { applySessionRevocation, readSession, readStoredSession, subscribeSession, type StoredSession } from "../storage/sessionStorage";
@@ -401,7 +401,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const accountActivity = options.accountActivity;
   const prepareAccountActivity = Boolean(accountActivity && accountOwned && actor && startingEpoch === epoch
     && ordinarySession?.token === observedSessionToken && visitorIdentity.trackingContext() === accountActivity.context);
-  const canonicalGuestCredential = operationalPaths.has(path) && currentIdentity() && !session
+  const canonicalGuestCredential = operationalPaths.has(path) && currentIdentity() && !session && nativeCanonicalGuestEnabled(base.baseUrl)
     ? await prepare("visitor-headers", () => ensureNativeCanonicalGuest(base.baseUrl), null) : null;
   const visitorHeaders = await prepare("visitor-headers", () => visitorIdentity.headers(path, ordinarySession, prepareAccountActivity), {});
   const requestVisitorContext = "x-kt-visitor" in visitorHeaders ? visitorIdentity.trackingContext() : null;
