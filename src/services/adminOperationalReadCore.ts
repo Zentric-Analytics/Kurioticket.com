@@ -4,6 +4,7 @@ import { recordedSearchNetwork } from "@/lib/searchNetworkObservation";
 import { applicationMetadata } from "@/lib/application-source";
 import { handoffCorrelationReason, handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffCorrelationEvidence, type HandoffEvidenceRow } from "./adminHandoffEvidence";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { hasRecordedGuestSessionEvidence, operationalGuestRowSql } from "@/lib/adminGuestSessionOwnership";
 import { eligibleLinkedVisitorWhere } from "@/lib/adminIdentityJourney";
 import { recordedOperationalWebPlatform } from "@/lib/adminDevicePlatform";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
@@ -138,7 +139,7 @@ function attributableVisitorId(
 }
 
 function recordedIdentity(
-  row: Pick<SearchRow, "userId" | "visitorId" | "visitor">,
+  row: Pick<SearchRow, "userId" | "visitorId" | "visitor" | "createdAt">,
   metadata: Prisma.JsonValue | null,
   activityInCurrentEnvironment: boolean,
 ): AdminOperationalIdentity {
@@ -147,8 +148,11 @@ function recordedIdentity(
   const conflictingVisitor = userId && visitor &&
     ((visitor.currentUserId && visitor.currentUserId !== userId) || links.some(link => link.userId !== userId));
   const visitorId = conflictingVisitor ? null : attributableVisitorId(row.visitorId, visitor);
-  // A withdrawn visitor cannot be reinterpreted as an Essential guest.
-  const operationalGuestId = !userId && !row.visitorId ? handoffOperationalSessionId(metadata) : null;
+  // A retired visitor ID stays ineligible; only the separate recorded signed
+  // operational session can provide a necessary-history destination.
+  const retiredOperational = visitor?.consentStatus === "WITHDRAWN" && visitor.trackingDisabledAt !== null
+    && visitor.currentUserId === null && links.length === 0 && hasRecordedGuestSessionEvidence(metadata, row.createdAt);
+  const operationalGuestId = !userId && (!row.visitorId || retiredOperational) ? handoffOperationalSessionId(metadata) : null;
   const recorded = identity(userId, visitorId, operationalGuestId);
   if (operationalGuestId) recorded.guestId = operationalGuestId;
   if (!activityInCurrentEnvironment) return recorded;
@@ -521,7 +525,7 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
       AND v."consentStatus"::text = 'GRANTED'
       AND v."trackingDisabledAt" IS NULL
   )`;
-  const operationalGuest = Prisma.sql`(s."visitorId" IS NULL AND COALESCE(
+  const operationalGuest = Prisma.sql`((${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)}) AND COALESCE(
     s."query"->>'operationalSessionId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$', FALSE
   ))`;
   const registeredDrilldown = scope.surface !== "activity" && scope.identity === "registered" && scope.userId && !scope.visitorId;
