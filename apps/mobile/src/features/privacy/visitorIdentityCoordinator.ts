@@ -107,6 +107,9 @@ export class VisitorIdentityCoordinator {
   constructor(private readonly dependencies: Dependencies) {}
 
   private reviewRequired() {
+    // With account sync, loading local storage alone does not establish whether
+    // this is a guest or a returning signed-in user with a saved preference.
+    if (this.accountSyncEnabled && !this.sessionKnown) return false;
     if (this.accountSyncEnabled && this.session && !this.accountPreference && !this.accountMutation) return false;
     return this.state.choice === "unknown" || Boolean(this.dependencies.reviewVersion && this.state.reviewVersion !== this.dependencies.reviewVersion);
   }
