@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AdminCustomerActivityWorkspace } from "@/components/admin/AdminCustomerActivityWorkspace";
 import { AdminCookiePreferences } from "@/components/admin/AdminCookiePreferences";
-import { loadAdminGuestCookiePreferences } from "@/services/adminGuestCookiePreferences";
+import { loadAdminGuestCookiePreferences, loadAdminGuestCanonicalVisitor } from "@/services/adminGuestCookiePreferences";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivity";
 
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
@@ -97,6 +98,10 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const origin = adminUsersActivityReturn(raw, timeZone);
   const backHref = origin.href;
   const queryParams = liveActivityQueryParams(raw);
+  if (kind === "guest" && filtersResult.ok) {
+    const canonical = await loadAdminGuestCanonicalVisitor(id, getPublicEnvironment());
+    if (canonical && validActivityIdentity("guest", canonical)) redirect(activityHref("/admin/users/guest/" + encodeURIComponent(canonical) + "/activity", queryParams, { cursor: null, order: null }));
+  }
   if (!filtersResult.ok) return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Link href={backHref} className={buttonClass}><ArrowLeft size={16} /> Back to Users</Link>
