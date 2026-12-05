@@ -1,5 +1,6 @@
 import { reconcileOverviewTrend, type OverviewSearchTrends, type TrendCounts, type TrendSegment } from "@/lib/overviewSearchTrends";
 import { OverviewTrendHover } from "./OverviewTrendHover";
+import { needsNavyTrendOutline } from "@/lib/adminSearchPalette";
 
 const numberFormat = new Intl.NumberFormat("en-US");
 const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -242,7 +243,7 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             const top = item.ys[item.ys.length - 1];
             if (group.length === 1) return (
               <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-[#0C1B2B]"
-                style={{ left: "100%", top, borderColor: item.color }} />
+                style={{ left: "100%", top, borderColor: item.color, boxShadow: needsNavyTrendOutline(item.color) ? "0 0 0 1px #E2E8F0" : undefined }} />
             );
             const stops = group.map((member, index) => member.color + " " + 360 * index / group.length + "deg " + 360 * (index + 1) / group.length + "deg");
             return (
