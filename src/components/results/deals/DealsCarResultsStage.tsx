@@ -20,6 +20,7 @@ import {
 } from "@/lib/deals/dealsCarResults";
 
 type GuidedCarResponse = TravelSearchResponse<NormalizedCarResult> & {
+  warningCategory?: "unsupported_search";
   correlationProof?: string;
   correlationProofExpiresAt?: number;
 };
@@ -40,8 +41,10 @@ function isNormalizedCarResult(value: unknown): value is NormalizedCarResult {
 export function DealsCarResultsStage({
   search,
   onSelectCar,
+  onModifySearch,
 }: {
   search: DealsSearch;
+  onModifySearch: () => void;
   onSelectCar: (car: DealsTripPlanCar, requestId?: string | null, offerId?: string) => void;
 }) {
   const journeyEvents = useJourneyEvents();
@@ -100,6 +103,8 @@ export function DealsCarResultsStage({
           latestRequestRef.current !== lifecycleId
         )
           return;
+        if (data?.warningCategory === "unsupported_search")
+          throw new Error("unsupported_search");
         if (!response.ok || !data || !Array.isArray(data.results))
           throw new Error("unavailable");
         const validResults = data.results.filter(isNormalizedCarResult);
@@ -181,11 +186,17 @@ export function DealsCarResultsStage({
           {t("deals.guided.carResults.errorTitle")}
         </h2>
         <p className="mt-2 max-w-2xl leading-7 text-slate-600">
-          {t("deals.guided.carResults.errorBody")}
+          {t(error === "unsupported_search" ? "deals.guided.carResults.unsupportedSearch" : "deals.guided.carResults.errorBody")}
         </p>
-        <Button type="button" className="mt-4 min-h-11" onClick={retry}>
-          {t("deals.guided.carResults.retry")}
-        </Button>
+        {error === "unsupported_search" ? (
+          <Button type="button" className="mt-4 min-h-11" onClick={onModifySearch}>
+            {t("deals.results.modifySearch")}
+          </Button>
+        ) : (
+          <Button type="button" className="mt-4 min-h-11" onClick={retry}>
+            {t("deals.guided.carResults.retry")}
+          </Button>
+        )}
         <span className="sr-only">{error}</span>
       </div>
     );

@@ -253,7 +253,11 @@ export function DealsJourneyShell({
   };
   const submitSearch = (draft: DealsSearch) => {
     const nextFingerprint = buildDealsSearchFingerprint(draft);
-    if (nextFingerprint === fingerprint) {
+    const locationSelectionChanged =
+      draft.hotelDestinationSelection !== search.hotelDestinationSelection ||
+      draft.carPickupSelection !== search.carPickupSelection ||
+      draft.carReturnSelection !== search.carReturnSelection;
+    if (nextFingerprint === fingerprint && !locationSelectionChanged) {
       setAnnouncement(t("deals.results.editor.unchanged"));
       closeEditor();
       return;
@@ -532,6 +536,7 @@ export function DealsJourneyShell({
             <DealsCarResultsStage
               key={search.submissionId}
               search={search}
+              onModifySearch={() => setEditorOpen(true)}
               onSelectCar={confirmGuidedCarSelection}
             />
           ) : requiredStage === stage && stage === "review" && plan ? (

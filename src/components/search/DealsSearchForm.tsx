@@ -40,9 +40,11 @@ import {
 } from "@/lib/deals/dealsJourneyRoutes";
 import { removeDealsStagedJourneyPlan } from "@/lib/deals/dealsTripPlanStorage";
 import { FlightMobilePickerShell } from "@/components/search/FlightMobilePickerShell";
+import { serializeCarLocationTarget } from "@/lib/cars/carSearchLocationTarget";
 import { MobileCarLocationPicker } from "@/components/search/MobileCarLocationPicker";
 import { MobileAirportPicker } from "@/components/search/MobileAirportPicker";
 import { openMobilePickerWithKeyboard } from "@/components/search/mobilePickerKeyboardFocus";
+import { readHotelDestinationSelection } from "@/lib/hotels/destinationSelection";
 import { HotelDestinationMobilePicker } from "@/components/search/HotelDestinationMobilePicker";
 import { MobileDatePickerDialog } from "@/components/search/MobileDateRangePicker";
 import { MobilePackageTravelersRoomsPicker } from "@/components/search/MobilePackageTravelersRoomsPicker";
@@ -2918,6 +2920,23 @@ export function DealsSearchForm({
       chooseAirport(kind, options[highlight]);
     }
   };
+  const selectHotelDestination = (option: HotelSuggestion) => {
+    const location = readHotelDestinationSelection(
+      JSON.stringify(option.canonical) ?? null,
+      option.searchValue,
+    );
+    setSearch((current) => {
+      const next = getIncludedProducts(current.mode).flight
+        ? customizeInheritedField(current, "stayDestination", option.searchValue)
+        : applyAuthoritativeDestination(current, option.searchValue);
+      return {
+        ...next,
+        hotelDestinationSelection: location?.selectionToken
+          ? JSON.stringify(location)
+          : undefined,
+      };
+    });
+  };
   const hotelSuggestionContent = (
     <>
       {hotelDestinationLoading ? (
@@ -2940,18 +2959,7 @@ export function DealsSearchForm({
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setHotelDestinationHighlight(index)}
                 onClick={() => {
-                  setSearch((current) =>
-                    getIncludedProducts(current.mode).flight
-                      ? customizeInheritedField(
-                          current,
-                          "stayDestination",
-                          option.searchValue,
-                        )
-                      : applyAuthoritativeDestination(
-                          current,
-                          option.searchValue,
-                        ),
-                  );
+                  selectHotelDestination(option);
                   setHotelDestinationOpen(false);
                   setHotelDestinationHighlight(0);
                 }}
@@ -4056,18 +4064,7 @@ export function DealsSearchForm({
                               event.preventDefault();
                               const option =
                                 hotelSuggestions[hotelDestinationHighlight];
-                              setSearch((current) =>
-                                getIncludedProducts(current.mode).flight
-                                  ? customizeInheritedField(
-                                      current,
-                                      "stayDestination",
-                                      option.searchValue,
-                                    )
-                                  : applySharedDestination(
-                                      current,
-                                      option.searchValue,
-                                    ),
-                              );
+                              selectHotelDestination(option);
                               setHotelDestinationOpen(false);
                               setHotelDestinationHighlight(0);
                             }
@@ -4439,6 +4436,7 @@ export function DealsSearchForm({
               : applyAuthoritativeDestination(current, value),
           );
         }}
+        onSelect={selectHotelDestination}
         onClear={() => {
           setHotelSuggestions([]);
         }}
@@ -4778,11 +4776,22 @@ export function DealsSearchForm({
               setMobileCarLocation(null);
               restoreCarFocus(launcherRef);
             }}
-            onCommit={(nextValue) => {
-              if (pickup) setSearch((current) => customizeInheritedField(current, "carPickup", nextValue));
-              else {
+            onCommit={(nextValue, suggestion) => {
+              const target = suggestion?.canonical;
+              const selection = target?.selectionToken
+                ? serializeCarLocationTarget({ ...target, providerBindings: [] })
+                : undefined;
+              if (pickup) {
+                setSearch((current) => ({
+                  ...customizeInheritedField(current, "carPickup", nextValue),
+                  carPickupSelection: selection,
+                }));
+              } else {
                 setDraftCarReturnLocation(nextValue);
-                setSearch((current) => setCarReturnMode(current, true, nextValue));
+                setSearch((current) => ({
+                  ...setCarReturnMode(current, true, nextValue),
+                  carReturnSelection: selection,
+                }));
               }
               setMobileCarLocation(null);
             }}

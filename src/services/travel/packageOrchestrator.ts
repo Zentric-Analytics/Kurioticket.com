@@ -96,7 +96,9 @@ export async function searchPackage(
   }) : failed("hotel", "search_disabled"));
   if (included.car) tasks.car = overrides.car?.() ?? isFeatureEnabled("CAR_SEARCH_ENABLED").then((enabled) => enabled ? searchCars(buildCarApiPayload(query), requestOptions("car")).then((aggregate) => {
     observeProviders?.("car", aggregate.providerStatuses);
-    if (aggregate.unsupported || aggregate.status === "invalid-search") return failed("car", "unsupported_search");
+    if (aggregate.unsupported || aggregate.status === "invalid-search") {
+      return { ...failed("car", "unsupported_search"), warningCategory: "unsupported_search" as const };
+    }
     if (aggregate.status === "unavailable") return failed("car", "provider_unavailable");
     const response = classifyCars(aggregate.results, buildCarApiPayload(query), componentId("car"), aggregate.warnings);
     if (response.status === "unavailable") return failed("car", "provider_unavailable");

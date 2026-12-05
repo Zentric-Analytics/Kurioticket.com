@@ -466,3 +466,32 @@ test("canonical cars results URL preserves all guided car search facts", () => {
   assert.equal(params.get("dropoffTime"), "18:45");
   assert.equal(params.get("driverAge"), "42");
 });
+
+test("selected hotel and car locations keep server-issued bindings across package stages", () => {
+  const destination = "Houston, Texas, United States";
+  const selection = JSON.stringify({
+    id: "houston",
+    kind: "city",
+    primaryLabel: "Houston",
+    submittedValue: destination,
+    selectionToken: "opaque-server-token-123456789",
+    providerBindings: [],
+  });
+  const search = {
+    ...valid(),
+    mode: "hotel-car" as const,
+    stayDestinationLinked: false,
+    carPickupLinked: false,
+    hotelDestination: destination,
+    carPickupLocation: destination,
+    hotelDestinationSelection: selection,
+    carPickupSelection: selection,
+  };
+  const parsed = parseDealsSearchParams(serializeDealsSearchParams(search));
+  assert.equal(buildHotelApiPayload(parsed).destinationLocation?.selectionToken, "opaque-server-token-123456789");
+  const car = buildCarApiPayload(parsed);
+  assert.equal(car.pickupLocationTarget?.selectionToken, "opaque-server-token-123456789");
+  assert.deepEqual(car.dropoffLocationTarget, car.pickupLocationTarget);
+  assert.equal(buildHotelApiPayload({ ...parsed, hotelDestination: "Lagos" }).destinationLocation, undefined);
+  assert.equal(buildCarApiPayload({ ...parsed, carPickupLocation: "Lagos" }).pickupLocationTarget, undefined);
+});
