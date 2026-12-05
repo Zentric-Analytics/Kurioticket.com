@@ -23,7 +23,7 @@ import type { ActivityFilters } from "../src/lib/adminIdentityActivity";
 import { activityJourneyStages } from "../src/lib/adminIdentityActivity";
 import { deleteExpiredHandoffSearchClaims } from "../src/lib/cacheMaintenance";
 import { createOperationalHandoffProofClient } from "../src/lib/operationalHandoffProofClient";
-import { operationalSessionMetadata, prepareOperationalSearchSession, readOperationalSearchSession } from "../src/lib/operationalSearchSession";
+import { operationalSessionCookieName, operationalSessionMetadata, prepareOperationalSearchSession, readOperationalSearchSession } from "../src/lib/operationalSearchSession";
 import { getPrisma } from "../src/lib/prisma";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "../src/lib/resultHandoffAuthorizationWire";
 import { getFlightHandoffFromCache, rememberFlights } from "../src/lib/searchCache";
@@ -1822,3 +1822,196 @@ for (const { replacement, webPlatform, agent } of [
     assert.equal(legacyDetail.webPlatform, webPlatform);
   });
 }
+
+test("canonical Guest Activity and Directory agree on verified handoff ownership", async t => {
+  const site = "https://canonical-guest.test";
+  const testEnv = {
+    NEXT_PUBLIC_APP_URL: site,
+    TRAVEL_PROVIDER_MODE: "staging",
+    AUTH_SECRET: "canonical-guest-fixture-operational-key",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "canonical-guest-fixture-result-key",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
+  };
+  const previous = Object.entries(testEnv).map(([key]) => [key, process.env[key]] as const);
+  Object.assign(process.env, testEnv);
+  t.after(() => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const { loadAdminGuestCanonicalVisitor, loadAdminGuestCookiePreferences } =
+    loadHandoffSource<typeof import("../src/services/adminGuestCookiePreferences")>("src/services/adminGuestCookiePreferences.ts", {
+      "server-only": {},
+      "@/lib/prisma": { withOptionalDb: (read: (database: typeof db) => Promise<unknown>) => read(db) },
+      "@/services/accountAnalyticsPreferenceService": {},
+    });
+  const { loadAdminIdentityActivity } = identityActivityReader();
+  let observedVisitor: string | null = null;
+  const { recordProviderHandoffActivity } =
+    loadHandoffSource<typeof import("../src/services/providerHandoffActivity")>("src/services/providerHandoffActivity.ts", {
+      "@/services/requestActivityIdentity": {
+        resolveObservedActivityIdentity: async () => ({ userId: null, visitorId: observedVisitor, applicationSource: "WEB" }),
+      },
+    });
+  const reader = createAdminOperationalReadService({ authorize: async () => true, database: () => db, environment: () => "staging" });
+  const query = new URLSearchParams({ environment: "staging" });
+  const minute = 60_000;
+  const start = Date.now() - 36 * minute;
+  const acceptedAt = start + 32 * minute;
+  const filters: ActivityFilters = { tab: "all", stage: "all", product: "all", interface: "customer", q: "",
+    from: new Date(start - minute).toISOString(), to: new Date(Date.now() + 5 * minute).toISOString() };
+  const directory = async (id: string) => {
+    const sql = adminIdentityPageSql({ query: id, role: "ALL", status: "ALL", showUsers: false, showGuests: true,
+      showOperationalGuests: true, environment: "staging", limit: 10, offset: 0 });
+    assert.ok(sql);
+    return (await db.$queryRaw<{ id: string; guestSource: string; guestStatus: string }[]>(sql)).filter(row => row.id === id);
+  };
+  const request = (credential?: string, declined = true) => new Request(site + "/api/redirect", {
+    method: "POST", headers: {
+      origin: site, "sec-fetch-site": "same-origin", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/133.0.0.0",
+      [resultHandoffProtocolHeader]: resultHandoffProtocol,
+      cookie: [credential && `${operationalSessionCookieName}=${credential}`, declined && `${visitorDenialCookieName}=1`]
+        .filter(Boolean).join("; "),
+    },
+  });
+
+  const products = ["flight", "hotel", "car"] as const;
+  const cases = [
+    { consent: "consented search, visitor-free handoff", hadVisitor: true, retainsVisitor: false, withdrawn: false, replacement: false },
+    { consent: "consented search, visitor-free handoff after rollover", hadVisitor: true, retainsVisitor: false, withdrawn: false, replacement: true },
+    { consent: "declined consent", hadVisitor: false, retainsVisitor: false, withdrawn: false, replacement: true },
+    { consent: "withdrawal before handoff", hadVisitor: true, retainsVisitor: false, withdrawn: true, replacement: true },
+    { consent: "same eligible Visitor", hadVisitor: true, retainsVisitor: true, withdrawn: false, replacement: false },
+  ];
+  for (const protocol of ["V1", "V2"] as const) {
+    for (const scope of [...products, "package"] as const) {
+      for (const scenario of cases) {
+        await t.test(`${protocol} ${scope} with ${scenario.consent}`, async () => {
+          const original = prepareOperationalSearchSession(request(), start, "staging");
+          assert.ok(original);
+          const originalId = original.reference.id;
+          const visitorId = scenario.hadVisitor ? (await visitor()).id : null;
+          // This previously declined row is eligible to follow an unambiguous Visitor until a verified handoff separates the session.
+          const earlier = await search(null, new Date(start), {
+            type: "FLIGHT", query: { environment: "staging", applicationSource: "WEB", ...operationalSessionMetadata(original.reference, request()) },
+          });
+          const searchRequest = request(original.credential, !visitorId);
+          const sessionQuery = { environment: "staging", applicationSource: "WEB", ...operationalSessionMetadata(original.reference, searchRequest) };
+          const parent = scope === "package" ? await search(visitorId, new Date(start + minute), {
+            type: "PACKAGE", query: { ...sessionQuery, packageScope: "staged", packageOwnerKind: "guest", mode: "hotel-flight-car" },
+          }) : null;
+
+          const replacement = scenario.replacement ? prepareOperationalSearchSession(request(), acceptedAt - minute, "staging") : null;
+          if (scenario.replacement) assert.ok(replacement);
+          if (replacement) {
+            await search(null, new Date(acceptedAt - minute), {
+              type: "FLIGHT", query: { environment: "staging", applicationSource: "WEB",
+                ...operationalSessionMetadata(replacement.reference, request(replacement.credential)) },
+            });
+          }
+          if (scenario.withdrawn && visitorId) {
+            await db.visitor.update({ where: { id: visitorId }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date(acceptedAt - 1) } });
+          }
+          observedVisitor = scenario.retainsVisitor ? visitorId : null;
+          const handoffRequest = request(replacement?.credential, !observedVisitor);
+          assert.equal(readOperationalSearchSession(request(original.credential), acceptedAt), null);
+          assert.equal(readOperationalSearchSession(handoffRequest, acceptedAt)?.id ?? null, replacement?.reference.id ?? null);
+
+          const receipts: { id: string; historyId: string }[] = [];
+          const parts = scope === "package" ? products : [scope];
+          for (const product of parts) {
+            const requestId = randomUUID();
+            const packageComponent = parent?.requestId ? { parentRequestId: parent.requestId, stage: product } : undefined;
+            const binding = createHandoffSearchBinding({ requestId, originProduct: product, identity: { userId: null },
+              session: original, request: searchRequest, now: start + minute, packageComponent });
+            assert.ok(binding);
+            const history = await search(visitorId, new Date(start + minute), {
+              requestId, type: product.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR",
+              countAsSearch: !parent, query: { ...sessionQuery, ...handoffSearchHistoryMetadata(binding),
+                ...(parent && packageComponent ? { packageComponent: { ...packageComponent, parentSearchHistoryId: parent.id } } : {}) },
+            });
+            const expiresAt = start + 50 * minute;
+            const resultId = randomUUID();
+            const signed = protocol === "V1"
+              ? { proof: handoffSearchProof(binding).correlationProof }
+              : { resultHandoffAuthorization: issueResultHandoffAuthorization(binding, "search", expiresAt, searchRequest).resultHandoffAuthorization,
+                authorizationScope: "search" };
+            assert.ok(("proof" in signed ? signed.proof : signed.resultHandoffAuthorization), `${protocol} proof issued`);
+            assert.notEqual(await recordProviderHandoffActivity(handoffRequest, {
+              type: product, provider: "Canonical fixture", destinationUrl: "https://provider.example/deal",
+              resultId, handoffId: randomUUID(), requestId,
+            }, undefined, {
+              binding, references: [requestId], requestedAt: acceptedAt - 1, acceptedAt, requireVerified: true, requireDurable: true,
+              selection: { resultId, expiresAt, generation: { id: randomUUID() }, ...(product === "car" ? { rateId: "fixture-rate" } : {}) },
+              ...signed,
+            }), false);
+            const receipt = await db.redirectLog.findFirstOrThrow({ where: { metadata: { path: ["resultId"], equals: resultId } } });
+            const metadata = receipt.metadata as { operationalSessionId?: string; verifiedSearchResult?: { version: number } };
+            assert.equal(metadata.verifiedSearchResult?.version, protocol === "V1" ? 1 : 2);
+            assert.equal(metadata.operationalSessionId ?? null, replacement?.reference.id ?? null);
+            assert.equal(receipt.visitorId, observedVisitor);
+            const detail = ok(await reader.handoffs.detail(receipt.id, query));
+            assert.deepEqual(detail.searchCorrelation, { kind: "exact", searchHistoryId: history.id });
+            assert.equal(detail.identity.activity?.id, observedVisitor ?? originalId);
+            assert.equal(detail.webPlatform, "desktop");
+            receipts.push({ id: receipt.id, historyId: history.id });
+          }
+          if (parent) {
+            const links = await db.$queryRaw<{ id: string }[]>(handoffEvidenceForSearchSql({
+              id: parent.id, requestId: parent.requestId, packageParent: true,
+            }, "staging", null, 10));
+            assert.deepEqual(new Set(links.map(row => row.id)), new Set(receipts.map(row => row.id)));
+          }
+
+          const canonical = await loadAdminGuestCanonicalVisitor(originalId, "staging");
+          const directoryRows = await directory(originalId);
+          const originalActivity = ok(await loadAdminIdentityActivity("guest", originalId, filters, undefined, "all"));
+          const visitorActivity = visitorId ? await loadAdminIdentityActivity("guest", visitorId, filters, undefined, "all") : null;
+          const allowedVisitor = visitorActivity?.status === "ok" ? visitorActivity.data : null;
+          const handoffs = (rows: typeof originalActivity.events) => rows
+            .filter(row => row.redirectLogId && receipts.some(receipt => receipt.id === row.redirectLogId))
+            .map(row => [row.redirectLogId, row.searchHistoryId]).sort();
+          const expectedHandoffs = receipts.map(row => [row.id, row.historyId]).sort();
+          assert.deepEqual({
+            canonical,
+            directory: directoryRows.map(row => [row.id, row.guestSource, row.guestStatus]),
+            operationalHandoffs: handoffs(originalActivity.events),
+            visitorHandoffs: handoffs(allowedVisitor?.events ?? []),
+            visitorHasEarlier: Boolean(allowedVisitor?.events.some(row => row.id === "s-" + earlier.id)),
+          }, {
+            canonical: scenario.retainsVisitor ? visitorId : null,
+            directory: scenario.retainsVisitor ? [] : [[originalId, "operational", "INACTIVE"]],
+            operationalHandoffs: scenario.retainsVisitor ? [] : expectedHandoffs,
+            visitorHandoffs: scenario.retainsVisitor ? expectedHandoffs : [],
+            visitorHasEarlier: scenario.retainsVisitor,
+          });
+
+          if (visitorId && !scenario.withdrawn) {
+            assert.ok(allowedVisitor?.events.some(row => row.id === "s-" + (parent?.id ?? receipts[0].historyId)));
+          }
+          if (!scenario.retainsVisitor) {
+            assert.ok(originalActivity.events.some(row => row.id === "s-" + earlier.id));
+          }
+          if (scenario.withdrawn) {
+            assert.equal(visitorActivity?.status, "not_found");
+            assert.equal((await loadAdminGuestCookiePreferences(originalId, "operational", "staging")).status, "withdrawn");
+          } else if (!scenario.retainsVisitor) {
+            assert.equal((await loadAdminGuestCookiePreferences(originalId, "operational", "staging")).status, "declined");
+          }
+          if (replacement) {
+            const replacementId = replacement.reference.id;
+            const replacementActivity = ok(await loadAdminIdentityActivity("guest", replacementId, filters, undefined, "all"));
+            assert.deepEqual(handoffs(replacementActivity.events), []);
+            assert.equal((await directory(replacementId))[0]?.guestStatus, "ACTIVE");
+          }
+          if (parent) {
+            assert.equal((await db.searchHistory.findUniqueOrThrow({ where: { id: parent.id } })).countAsSearch, true);
+            assert.equal(await db.searchHistory.count({ where: { id: { in: receipts.map(row => row.historyId) }, countAsSearch: true } }), 0);
+          }
+        });
+      }
+    }
+  }
+});

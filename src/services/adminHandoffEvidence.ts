@@ -255,13 +255,14 @@ export function verifiedHandoffSearchJoin(includeCanonical = true, includeGuestO
 }
 
 /** Narrow the historical lookup to affected original and observed sessions before verifying each receipt. */
-export function candidateGuestHandoffSessionSql(ids: readonly string[], environment: PublicEnvironment) {
-  if (!ids.length) return Prisma.sql`FALSE`;
-  return Prisma.sql`(${observedGuestSession} IN (${Prisma.join([...ids])}) OR (
+export function candidateGuestHandoffSessionSql(ids: readonly string[] | Prisma.Sql, environment: PublicEnvironment) {
+  if (!("strings" in ids) && !ids.length) return Prisma.sql`FALSE`;
+  const sessions = "strings" in ids ? ids : Prisma.join([...ids]);
+  return Prisma.sql`(${observedGuestSession} IN (${sessions}) OR (
     ${verifiedResult}->>'owner' = 'guest' AND ${operationalRequestId} IN (
       SELECT s."requestId" FROM "SearchHistory" s WHERE s."userId" IS NULL
         AND s."query"->>'environment' = ${environment}
-        AND s."query"->>'operationalSessionId' IN (${Prisma.join([...ids])})
+        AND s."query"->>'operationalSessionId' IN (${sessions})
     )
   ))`;
 }

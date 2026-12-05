@@ -1,5 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
-import { verifiedGuestHandoffOriginJoin } from "@/services/adminHandoffEvidence";
+import { candidateGuestHandoffSessionSql, verifiedGuestHandoffOriginJoin } from "@/services/adminHandoffEvidence";
 import { guestSessionEvidenceSql, operationalGuestRowSql } from "./adminGuestSessionEvidence";
 import type { PublicEnvironment } from "./stagingSafety";
 
@@ -15,12 +15,11 @@ export type GuestSessionOwner = {
  * a guest session into a currently consented visitor, every operation in the
  * session must carry valid signed-expiry evidence, no account ownership, and
  * exactly one Visitor ID with a current exclusive guest grant. Conflicts
- * remain separate. Expiry is evaluated at recording time, not today. The
- * historical directory can also count an accepted handoff for its origin. */
+ * remain separate. Expiry is evaluated at recording time, not today. An exact
+ * handoff with its own recorded origin keeps that operational history separate. */
 export function guestSessionOwnersSql(
   environment: PublicEnvironment,
   scope?: { sessionId: string } | { visitorId: string } | { profileIds: readonly string[] },
-  includeGuestHandoffOrigins = false,
 ) {
   const profileIds = scope && "profileIds" in scope ? [...scope.profileIds] : null;
   const profilePredicate = (meta: Prisma.Sql, visitor: Prisma.Sql) => profileIds?.length
@@ -42,12 +41,17 @@ export function guestSessionOwnersSql(
   const sessionFilter = (sessionId: Prisma.Sql) => scope && "sessionId" in scope
     ? Prisma.sql`AND ${sessionId} = ${scope.sessionId}`
     : candidateSessions ? Prisma.sql`AND ${sessionId} IN (SELECT id FROM candidate_sessions)` : Prisma.empty;
+  // Retain observed-session proof and also look up exact handoffs whose
+  // originating search belongs to the scoped session, even without its cookie.
+  const handoffCandidates = scope && "sessionId" in scope
+    ? candidateGuestHandoffSessionSql([scope.sessionId], environment)
+    : candidateSessions ? candidateGuestHandoffSessionSql(Prisma.sql`SELECT id FROM candidate_sessions`, environment) : null;
   const source = (alias: "s" | "r", table: Prisma.Sql, meta: Prisma.Sql) => {
     const at = alias === "s" ? Prisma.sql`s."createdAt"` : Prisma.sql`r."createdAt"`;
     const user = alias === "s" ? Prisma.sql`s."userId"` : Prisma.sql`r."userId"`;
     const visitor = alias === "s" ? Prisma.sql`s."visitorId"` : Prisma.sql`r."visitorId"`;
     const observed = Prisma.sql`${meta}->>'operationalSessionId'`;
-    const useOrigin = includeGuestHandoffOrigins && alias === "r";
+    const useOrigin = alias === "r";
     const origin = useOrigin ? Prisma.sql`correlation."originatingGuestSessionId"` : Prisma.sql`NULL::text`;
     const sessionId = useOrigin ? Prisma.sql`owner_fact."sessionId"` : observed;
     const observedInSession = useOrigin ? Prisma.sql`owner_fact."observed"` : Prisma.sql`TRUE`;
@@ -74,6 +78,7 @@ export function guestSessionOwnersSql(
         ) owner_fact` : Prisma.empty}
       WHERE ${meta}->>'environment' = ${environment}
         AND ${sessionId} IS NOT NULL
+        ${useOrigin && handoffCandidates ? Prisma.sql`AND ${handoffCandidates}` : Prisma.empty}
         ${sessionFilter(sessionId)}`;
   };
   return Prisma.sql`

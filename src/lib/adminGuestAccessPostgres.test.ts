@@ -222,7 +222,7 @@ test("exact anonymous handoffs distinguish retained and unrelated Analytics Visi
         { range: "all", page: 1 }, "staging", new Date(+handedOff + 60_000)));
       assert.equal(access.some(row => row.recordId === "handoff:" + sample.receipt), !sample.keepsVisitor);
       if (!sample.keepsVisitor) {
-        const [owner] = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql("staging", { sessionId: sample.session }, true));
+        const [owner] = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql("staging", { sessionId: sample.session }));
         assert.equal(owner.canonicalVisitorId, null);
         assert.deepEqual(owner.firstSeenAt, started);
         assert.deepEqual(owner.lastSeenAt, handedOff);
@@ -233,6 +233,11 @@ test("exact anonymous handoffs distinguish retained and unrelated Analytics Visi
       guestHandoffOwnershipChangesSql([], "staging", { gte: started, lte: handedOff }, { kind: "guest", id }));
     assert.deepEqual(await affected(replacementVisitor), [{ id: samples[1].receipt, originId: samples[1].session }]);
     assert.deepEqual(await affected(originalVisitor), []);
+    const associated = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql("staging", { visitorId: originalVisitor }));
+    assert.ok(associated.some(row => row.id === samples[0].session && row.hasOperational && row.canonicalVisitorId === null),
+      "Visitor-scoped ownership retains the exact origin even without a matching observed session");
+    assert.ok(associated.some(row => row.id === samples[2].session && row.canonicalVisitorId === originalVisitor),
+      "the same eligible Visitor remains canonical when recorded on both the search and handoff");
   } finally {
     await db.redirectLog.deleteMany({ where: { id: { in: samples.map(sample => sample.receipt) } } });
     await db.searchHistory.deleteMany({ where: { requestId: { in: samples.map(sample => sample.requestId) } } });

@@ -194,7 +194,7 @@ export function adminIdentityPageSql(input: AdminIdentityPageRequest): Prisma.Sq
   const operationalCte = includeOperational ? Prisma.sql`
     WITH all_operational_sessions AS MATERIALIZED (
       SELECT owner."id", owner."firstSeenAt", owner."lastSeenAt", owner."expiresAtMs"
-      FROM (${guestSessionOwnersSql(environment, undefined, true)}) owner
+      FROM (${guestSessionOwnersSql(environment)}) owner
       WHERE owner."hasOperational" AND owner."canonicalVisitorId" IS NULL
     ), operational_sessions AS (
       SELECT o."id", o."firstSeenAt", o."lastSeenAt", (${operationalStatus}) AS "guestStatus"
