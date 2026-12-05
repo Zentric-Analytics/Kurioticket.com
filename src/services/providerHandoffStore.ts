@@ -25,7 +25,7 @@ export type ProviderHandoffActivity = {
   operationalHotelSnapshotId?: string;
   handoffId?: string;
 };
-export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & { userId: string | null; visitorId: string | null; operationalSessionId?: string | null; operationalSessionExpiresAtMs?: number; analyticsRefusalObserved?: true; guestAccess?: OperationalGuestDeviceObservation;
+export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & { userId: string | null; visitorId: string | null; operationalSessionId?: string | null; operationalSessionExpiresAtMs?: number; analyticsRefusalObserved?: true; analyticsUndecidedObserved?: true; guestAccess?: OperationalGuestDeviceObservation;
   verifiedSearch?: VerifiedHandoffSearch; correlationReason?: HandoffCorrelationReason; requestedAt?: number; resultBindingId?: string };
 export type HandoffReceipt = {
   id: string;
@@ -178,6 +178,7 @@ export function createProviderHandoffStore(
             ...(input.verifiedSearch ? { verifiedSearchResult: { version: 1, bindingId: input.verifiedSearch.bindingId,
               owner: input.verifiedSearch.owner, ...(input.requestedAt !== undefined ? { acceptedAtMs: input.requestedAt } : {}) } } : {}),
             ...(!input.userId && !visitorId && input.operationalSessionId && input.analyticsRefusalObserved === true ? { analyticsRefusalObserved: true } : {}),
+            ...(!input.userId && !visitorId && input.operationalSessionId && input.analyticsUndecidedObserved === true && input.analyticsRefusalObserved !== true ? { analyticsUndecidedObserved: true } : {}),
             ...(reason ? { correlationReason: reason } : {}),
             ...(!input.userId && !visitorId && input.operationalSessionId && getPublicEnvironment() === "staging" && input.guestAccess ? { guestAccess: input.guestAccess } : {}) }),
         }, select: { id: true } });
