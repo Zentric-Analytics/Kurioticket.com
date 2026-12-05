@@ -152,6 +152,30 @@ test("deliberate sign-out clears both stores and pending proof readers before na
   assert.equal(restored.prepareResultAuthorization("car", "late")(), undefined);
 });
 
+test("a missing partition salt cannot restore account proofs and blocked storage keeps active in-memory grants", () => {
+  const storage = makeStorage();
+  const now = 1_800_000_000_000;
+  const expires = now + 1000;
+  const proof = `v2.${expires}.${firstProof}`;
+  const response = { resultHandoffAuthorization: proof, resultHandoffAuthorizationExpiresAt: expires };
+  const account = "account:first";
+  const client = createOperationalHandoffProofClient(() => now, () => storage);
+  client.setActor(account);
+  client.capture()("flight", [quote("stored")], response);
+  assert.ok([...storage.values.values()].every(value => !value.includes(account)));
+  storage.removeItem("kt:handoff-owner-salt:v1");
+  const restored = createOperationalHandoffProofClient(() => now, () => storage);
+  restored.setActor(account);
+  assert.equal(restored.prepareResultAuthorization("flight", "stored")(), undefined);
+
+  let storageAvailable = false;
+  const memory = createOperationalHandoffProofClient(() => now, () => storageAvailable ? storage : null);
+  memory.setActor(account);
+  memory.capture()("flight", [quote("in-memory")], response);
+  storageAvailable = true;
+  assert.equal(memory.prepareResultAuthorization("flight", "in-memory")(), proof);
+});
+
 test("guest sign-in retains a candidate for server verification, while logout and switching clear proofs", () => {
   const storage = makeStorage();
   const client = createOperationalHandoffProofClient(() => 1000, () => storage);

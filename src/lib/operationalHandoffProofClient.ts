@@ -1,9 +1,11 @@
+import { hash } from "fast-sha256";
 import type { OperationalHandoffProduct } from "./operationalHandoffContext";
 import { readResultHandoffAuthorization, resultHandoffTransferStorageKey } from "./resultHandoffAuthorizationWire";
 
 const key = "kt:handoff-proof:v1";
 const resultKey = "kt:handoff-proof:v2";
 const ownerKey = "kt:handoff-owner:v1";
+const ownerSaltKey = "kt:handoff-owner-salt:v1";
 export const browserHandoffProofClearEvent = "kt:handoff-proof-clear";
 const maximumAgeMs = 60 * 60_000;
 const maximumSearches = 12;
@@ -29,9 +31,29 @@ function browserStorage(): Storage | null {
   catch { return null; }
 }
 
+function hex(values: Uint8Array) {
+  return Array.from(values, value => value.toString(16).padStart(2, "0")).join("");
+}
+
+/** A tab-local partition marker. The server still verifies the actual owner. */
+export function browserTravelOwnerMarker(actor: string, storage = browserStorage()) {
+  if (actor === "guest") return actor;
+  let salt = "";
+  try {
+    if (storage) {
+      salt = storage.getItem(ownerSaltKey) ?? "";
+      if (!salt) {
+        salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+        storage.setItem(ownerSaltKey, salt);
+      }
+    }
+  } catch { salt = ""; }
+  return hex(hash(new TextEncoder().encode(JSON.stringify([salt, actor]))));
+}
+
 export function clearBrowserHandoffProofs(storage = browserStorage()) {
   try {
-    for (const item of [key, resultKey, ownerKey, resultHandoffTransferStorageKey]) storage?.removeItem(item);
+    for (const item of [key, resultKey, ownerKey, ownerSaltKey, resultHandoffTransferStorageKey]) storage?.removeItem(item);
   } catch { /* A blocked storage write must not interrupt sign-out. */ }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(browserHandoffProofClearEvent));
 }
@@ -61,6 +83,7 @@ function validResultEntry(value: unknown, now: number): value is ResultEntry {
 export function createOperationalHandoffProofClient(now = Date.now, getStorage = browserStorage) {
   let actor: string | null = null;
   let lastActor: string | null = null;
+  let ownerMarker: string | null = null;
   let generation = 0;
   let entries: Entry[] = [];
   let resultEntries: ResultEntry[] = [];
@@ -118,12 +141,18 @@ export function createOperationalHandoffProofClient(now = Date.now, getStorage =
       if (actor === next) return;
       actor = next;
       if (!next) return; // Auth status is refreshing. Do not send a proof during it.
+      let storage: Storage | null = null;
+      let previousSalt: string | null | undefined;
+      try {
+        storage = getStorage();
+        previousSalt = storage?.getItem(ownerSaltKey);
+      } catch { /* In-memory state still applies. */ }
+      if (lastActor !== next || !ownerMarker) ownerMarker = browserTravelOwnerMarker(next, storage);
       if (!lastActor) {
         let mayRestore = false;
         try {
-          const storage = getStorage();
           const previousOwner = storage?.getItem(ownerKey);
-          mayRestore = !previousOwner || previousOwner === next;
+          mayRestore = !previousOwner || Boolean(previousSalt) && previousOwner === ownerMarker;
           if (mayRestore) {
             const stored: unknown = JSON.parse(storage?.getItem(key) ?? "null");
             entries = Array.isArray(stored)
@@ -133,7 +162,7 @@ export function createOperationalHandoffProofClient(now = Date.now, getStorage =
             storage?.removeItem(resultHandoffTransferStorageKey);
           }
         } catch { entries = []; }
-        if (mayRestore) restoreResults(next);
+        if (mayRestore) restoreResults(ownerMarker);
         persist();
       } else if (lastActor !== next) {
         generation += 1;
@@ -149,13 +178,16 @@ export function createOperationalHandoffProofClient(now = Date.now, getStorage =
       // A hard navigation on sign-out must not make the last registered tab
       // look like a new guest tab that may carry an earlier guest's grant.
       try {
-        if (next === "guest") getStorage()?.removeItem(ownerKey);
-        else getStorage()?.setItem(ownerKey, next);
+        if (next === "guest") {
+          storage?.removeItem(ownerKey);
+          storage?.removeItem(ownerSaltKey);
+        } else storage?.setItem(ownerKey, ownerMarker);
       } catch { /* A private browsing policy may leave only in-memory state. */ }
     },
 
     clear() {
       actor = null;
+      ownerMarker = null;
       generation += 1;
       entries = [];
       resultEntries = [];
@@ -179,7 +211,7 @@ export function createOperationalHandoffProofClient(now = Date.now, getStorage =
         };
         prune();
         const result = readResultHandoffAuthorization(response);
-        const resultEntry = result && { ...result, product, ids, owner: actor };
+        const resultEntry = result && { ...result, product, ids, owner: ownerMarker };
         if (!validEntry(entry, receivedAt) && !validResultEntry(resultEntry, receivedAt)) return;
         if (validEntry(entry, receivedAt)) {
           entries = [...entries.filter(previous => previous.product !== product || previous.proof !== entry.proof), entry].slice(-maximumSearches);
@@ -207,12 +239,13 @@ export function createOperationalHandoffProofClient(now = Date.now, getStorage =
 
     prepareResultAuthorization(product: OperationalHandoffProduct, resultId: string) {
       const owner = actor;
+      const preparedOwnerMarker = ownerMarker;
       const preparedGeneration = generation;
       return () => {
         prune();
         if (!owner || owner !== actor || generation !== preparedGeneration) return;
         return resultEntries.find(entry => entry.product === product && entry.ids.includes(resultId)
-          && (entry.owner === owner || entry.owner === "guest"))?.proof;
+          && (entry.owner === preparedOwnerMarker || entry.owner === "guest"))?.proof;
       };
     },
   };

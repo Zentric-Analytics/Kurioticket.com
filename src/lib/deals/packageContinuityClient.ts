@@ -1,6 +1,7 @@
 "use client";
 
 import { packageContinuityPattern } from "./packageContinuityWire";
+import { browserTravelOwnerMarker } from "../operationalHandoffProofClient";
 
 const storageKey = "kt:package-continuity:v1";
 const ownerKey = "kt:package-continuity-owner:v1";
@@ -8,14 +9,19 @@ let currentActor: string | undefined;
 let actorGeneration = 0;
 
 export function setPackageContinuityActor(actor: string) {
-  let previousActor = currentActor;
-  try { previousActor ??= sessionStorage.getItem(ownerKey) ?? undefined; } catch { /* The mounted actor still applies. */ }
-  if (previousActor !== undefined && previousActor !== actor) {
+  if (currentActor === actor) return;
+  let marker = browserTravelOwnerMarker(actor, null);
+  let previousMarker: string | null | undefined;
+  try {
+    marker = browserTravelOwnerMarker(actor, sessionStorage);
+    previousMarker = sessionStorage.getItem(ownerKey);
+  } catch { /* The mounted actor still applies. */ }
+  if (currentActor !== undefined || (previousMarker && previousMarker !== marker)) {
     actorGeneration += 1;
     try { sessionStorage.removeItem(storageKey); } catch { /* Server ownership checks still apply. */ }
   }
   currentActor = actor;
-  try { sessionStorage.setItem(ownerKey, actor); } catch { /* Server ownership checks still apply. */ }
+  try { sessionStorage.setItem(ownerKey, marker); } catch { /* Server ownership checks still apply. */ }
 }
 
 export function clearPackageContinuity() {

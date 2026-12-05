@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activePackageContinuity, clearPackageContinuity, packageContinuityGeneration, setPackageContinuityActor } from "./packageContinuityClient";
+import { browserTravelOwnerMarker } from "../operationalHandoffProofClient";
 
 test("Package tab continuity prunes expired grants and clears when the authenticated actor changes", () => {
   const initialStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
@@ -30,8 +31,9 @@ test("Package tab continuity prunes expired grants and clears when the authentic
 
     assert.equal(activePackageContinuity("signed-out", active), active);
     clearPackageContinuity();
-    assert.equal(values.size, 0);
-    values.set("kt:package-continuity-owner:v1", "account:prior-document");
+    assert.equal(values.has("kt:package-continuity:v1"), false);
+    assert.equal(values.has("kt:package-continuity-owner:v1"), false);
+    values.set("kt:package-continuity-owner:v1", browserTravelOwnerMarker("account:prior-document", sessionStorage));
     values.set("kt:package-continuity:v1", JSON.stringify({ reloaded: active }));
     setPackageContinuityActor("account:replacement");
     assert.equal(activePackageContinuity("reloaded"), undefined);
