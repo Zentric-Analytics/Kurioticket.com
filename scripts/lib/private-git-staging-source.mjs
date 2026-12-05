@@ -1,6 +1,6 @@
 import {posix} from 'node:path';
 import {createPrivateGitSourceGuard} from './private-git-source-guard.mjs';
-import {stagingSourceFailure,stagingSourceFailureCategory} from './private-git-source-failure.mjs';
+import {stagingSourceFailure,stagingSourceFailureCategory,stagingSourceFailurePhase} from './private-git-source-failure.mjs';
 
 const profile=Object.freeze({executable:'/usr/bin/git',sha256:'2540879925a6881e3877ff7e3330746ba3027b04edf16a3a12dccd1644c4f32d',
   paths:Object.freeze({config:'/etc/gitconfig',attributes:'/etc/gitattributes',execPath:'/usr/lib/git-core'})});
@@ -38,9 +38,11 @@ export async function verifyStagingDiagnosticSource(role,expected,environment,in
       // Actor reasons are advisory diagnostics, never acceptance. Read only a
       // data property; malformed/unknown results collapse to a fixed category.
       const descriptor=result&&typeof result==='object'?Object.getOwnPropertyDescriptor(result,'reason'):undefined;
-      throw stagingSourceFailure(descriptor&&Object.hasOwn(descriptor,'value')?descriptor.value:undefined);
+      const phase=result&&typeof result==='object'?Object.getOwnPropertyDescriptor(result,'phase'):undefined;
+      throw stagingSourceFailure(descriptor&&Object.hasOwn(descriptor,'value')?descriptor.value:undefined,
+        phase&&Object.hasOwn(phase,'value')?phase.value:undefined);
     }
     if(result.value?.clean!==true||result.value.head!==expected.sourceSha||result.value.tree!==expected.sourceTree)reject();
     return Object.freeze({sourceSha:result.value.head,sourceTree:result.value.tree});
-  }catch(error){throw stagingSourceFailure(stagingSourceFailureCategory(error));}
+  }catch(error){throw stagingSourceFailure(stagingSourceFailureCategory(error),stagingSourceFailurePhase(error));}
 }

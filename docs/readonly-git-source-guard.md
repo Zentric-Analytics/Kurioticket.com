@@ -109,3 +109,30 @@ Only module-branded failures from context validation carry this advisory field.
 Unknown values and exceptions collapse to `unknown`, and arbitrary error fields
 cannot forge the brand. A reported `worker-failed` still does not identify the
 internal task phase; a reported `timeout` does not authorize increasing its budget.
+
+## Latest observed phase diagnostics
+
+The fixed private Git source task emits short versioned ASCII markers on its
+existing stdout pipe. Only that module's actor collects them. All stdout bytes
+still count toward the existing 65,536-byte bound before parsing; generic tasks
+retain their prior behavior. The parser retains only a prefix of a closed marker
+vocabulary and discards malformed, unknown, oversized or truncated lines.
+
+On failure, the actor may add one optional `phase` enum. Collection freezes at
+the creator's failure boundary before fallback cleanup, so delayed output cannot
+alter the failure snapshot. Supervisor cleanup may already have started.
+Synchronous marker-sink exceptions are best-effort; actor stream errors and
+raw-byte enforcement remain unchanged. Branded errors and own-data checks carry
+only the allowlisted reason/phase to the private catalog and historical CLIs.
+These may print `CATALOG_SOURCE_GUARD_PHASE` or `PREVIEW_SOURCE_GUARD_PHASE` after
+the existing fixed failure and category lines. No paths, source bytes, config,
+arbitrary stdout, credentials or exception text are exposed.
+
+A phase is the latest **observed** instrumentation marker, not proof of the
+failing operation, elapsed time, exclusive stdout origin or source cleanliness.
+Pipe buffering can delay delivery. Descendants can inherit stdout; this design
+assumes the trusted source task keeps helper output separately captured. It does
+not authenticate stdout. Missing or truncated CLI output is indeterminate; the
+existing CLI failure-exit behavior does not promise to drain stderr. Acceptance
+never depends on diagnostic phase/category. The 2,000-ms deadline, byte limits,
+ownership, cleanup and exact source checks are unchanged.
