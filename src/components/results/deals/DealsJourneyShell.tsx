@@ -508,7 +508,11 @@ export function DealsJourneyShell({
               aria-label={t("deals.guided.loading")}
             />
           ) : requiredStage === stage && stage === "hotel-results" ? (
-            <DealsHotelResultsStage key={search.submissionId} search={search} />
+            <DealsHotelResultsStage
+              key={search.submissionId}
+              search={search}
+              onModifySearch={() => setEditorOpen(true)}
+            />
           ) : requiredStage === stage && stage === "hotel-details" ? (
             <DealsHotelDetailsStage
               search={search}

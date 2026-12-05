@@ -276,7 +276,7 @@ export function HotelResultsClient() {
 
   return <HotelResultsExperience searchInput={searchInput} />;
 }
-export function HotelResultsExperience({ searchInput, guided = false, buildDetailsHref, fetchSearch }: { searchInput: HotelResultsSearchInput; guided?: boolean; fetchSearch?: (retry: boolean) => Promise<Response>; buildDetailsHref?: (hotelId: string) => string | null }) {
+export function HotelResultsExperience({ searchInput, guided = false, buildDetailsHref, fetchSearch, onModifySearch }: { onModifySearch?: () => void; searchInput: HotelResultsSearchInput; guided?: boolean; fetchSearch?: (retry: boolean) => Promise<Response>; buildDetailsHref?: (hotelId: string) => string | null }) {
   const journeyEvents = useJourneyEvents();
   const { captureProof } = useOperationalHandoff();
   const [journeyResponse, setJourneyResponse] = useState<{ searchKey: string; requestId: string | null } | null>(null);
@@ -1724,9 +1724,15 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
             {error && results.length === 0 ? (
               <div ref={guided ? guidedErrorRef : undefined} tabIndex={guided ? -1 : undefined} className={cn(hotelResultStackClass, "rounded-[13px] border border-danger/20 bg-white p-4 text-slate-950 shadow-[0_10px_28px_-24px_rgba(2,28,43,0.30)] sm:rounded-md sm:border-danger/30 sm:bg-red-50 sm:text-danger sm:shadow-none")}>
                 <p role="alert" className="text-sm font-semibold leading-5">{error}</p>
-                <Button className="mt-4 min-h-11 w-full sm:w-auto" onClick={retryGuidedHotelSearch}>
-                  {t("deals.guided.hotelResults.retry")}
-                </Button>
+                {onModifySearch && error === t("hotelResults.unsupportedSearch") ? (
+                  <Button className="mt-4 min-h-11 w-full sm:w-auto" onClick={onModifySearch}>
+                    {t("deals.results.modifySearch")}
+                  </Button>
+                ) : (
+                  <Button className="mt-4 min-h-11 w-full sm:w-auto" onClick={retryGuidedHotelSearch}>
+                    {t("deals.guided.hotelResults.retry")}
+                  </Button>
+                )}
               </div>
             ) : showFilteredEmptyState ? (
               <div className={cn(hotelResultStackClass, "space-y-2 sm:space-y-4")}>

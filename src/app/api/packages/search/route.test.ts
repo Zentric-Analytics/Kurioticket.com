@@ -131,6 +131,16 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
   } };
 }
 
+test("every guided package stage returns the requested component only", async () => {
+  for (const mode of searchParams.dealsPackageModes) {
+    for (const stage of searchParams.getIncludedProductList(mode)) {
+      const fixture = packageRouteFixture();
+      const { payload } = await fixture.run(mode, { "sec-fetch-site": "same-origin" }, stage);
+      assert.deepEqual(Object.keys(payload.components), [stage], `${mode}: ${stage}`);
+    }
+  }
+});
+
 for (const mode of searchParams.dealsPackageModes) {
   test(`records one parent for ${mode} with exact component responses`, async () => {
     const fixture = packageRouteFixture();

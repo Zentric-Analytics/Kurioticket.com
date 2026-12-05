@@ -177,7 +177,7 @@ test("legacy Results normalization relinks hidden overrides and preserves custom
 test("normalization occurs on authoritative edits, mode changes, and Results submit, not initialization", () => {
   const initialization = form.slice(
     form.indexOf("useState<DealsSearch>"),
-    form.indexOf("const [errors"),
+    form.indexOf("const [validationAttempted"),
   );
   assert.doesNotMatch(initialization, /normalizeUnifiedResultsSearch/);
   assert.match(
@@ -194,7 +194,7 @@ test("normalization occurs on authoritative edits, mode changes, and Results sub
   );
   assert.match(
     form,
-    /const submittedSearch =[\s\S]*normalizeUnifiedResultsSearch\(search\)[\s\S]*onSubmitSearch\(submittedSearch\)/,
+    /const submit = [\s\S]*normalizeUnifiedResultsSearch\(submittedSearch\)[\s\S]*onSubmitSearch\(submittedSearch\)/,
   );
 });
 
@@ -365,4 +365,11 @@ test("desktop trip type uses localized Round trip and a neutral radio ring", () 
     form,
     /lg:text-\[14px\] lg:font-medium lg:text-slate-800 lg:ring-0/,
   );
+});
+
+test("search applies a complete open flight-date draft before validating", () => {
+  const submit = form.slice(form.indexOf("const submit ="), form.indexOf("const previewGuidedJourney"));
+  assert.match(form, /target\.closest\("\[data-package-search-submit\]"\)/);
+  assert.match(submit, /flightDatesOpen && validDraftFlightRange[\s\S]*start: draftFlightDepartureDate,[\s\S]*end: draftFlightReturnDate,[\s\S]*validateCurrentDealsSearch\(submittedSearch\)/);
+  assert.match(form, /new Set\(Object\.values\(errors\[product\]/);
 });

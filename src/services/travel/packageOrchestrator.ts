@@ -10,6 +10,7 @@ import {
   type DealsSearch,
 } from "@/lib/deals/dealsSearchParams";
 import { classifyCars, classifyFlights, classifyHotels } from "@/lib/travel/searchContract";
+import { isUnsupportedProviderSearch } from "./providerSearchOutcome";
 import type { KayakRequestContext } from "./kayakMetasearchProvider";
 import { searchCars } from "@/services/travel/carAggregator";
 import { searchFlights } from "@/services/travel/flightAggregator";
@@ -20,6 +21,7 @@ export type PackageComponent = {
   status: "success" | "empty" | "unavailable";
   results: unknown[];
   warnings: string[];
+  warningCategory?: "unsupported_search";
   source: string;
   requestId: string;
   correlationProof?: string;
@@ -83,6 +85,9 @@ export async function searchPackage(
     }) : failed("flight", "search_disabled"));
   if (included.hotel) tasks.hotel = overrides.hotel?.() ?? isFeatureEnabled("HOTEL_SEARCH_ENABLED").then((enabled) => enabled ? searchHotels(buildHotelApiPayload(query), requestOptions("hotel")).then((aggregate) => {
     observeProviders?.("hotel", aggregate.providerStatuses);
+    if (!aggregate.results.length && isUnsupportedProviderSearch(aggregate.providerStatuses)) {
+      return { ...failed("hotel", "unsupported_search"), warningCategory: "unsupported_search" as const };
+    }
     if (aggregate.unavailableMessage) return failed("hotel", "provider_unavailable");
     const response = classifyHotels(aggregate.results.map(toPublicHotel), aggregate.warnings, componentId("hotel"));
     if (response.status === "unavailable") return failed("hotel", "provider_unavailable");

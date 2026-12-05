@@ -850,9 +850,10 @@ export function DealsSearchForm({
         ? parseDealsSearchParams(params)
         : createDefaultDealsSearch()),
   );
-  const [errors, setErrors] = useState<ReturnType<typeof validateDealsSearch>>(
-    {},
-  );
+  const [validationAttempted, setValidationAttempted] = useState(false);
+  const errors = validationAttempted
+    ? validateDealsSearch(variant === "results" ? normalizeUnifiedResultsSearch(search) : search)
+    : {};
   const [submitting, setSubmitting] = useState(false);
   const submissionPending = useRef(false);
   useEffect(() => {
@@ -1855,9 +1856,11 @@ export function DealsSearchForm({
         !flightDatesLauncherRef.current?.contains(target) &&
         !(
           target instanceof Element &&
-          target.closest(
+          (target.closest(
             "[data-deals-flight-dates-popover], [data-deals-desktop-landing-popover='flight-dates']",
-          )
+          ) ||
+            (target.closest("[data-package-search-submit]") &&
+              target.closest("form") === flightDatesLauncherRef.current?.form))
         )
       )
         dismissDesktopFlightDates();
@@ -2227,7 +2230,7 @@ export function DealsSearchForm({
   };
   const validateCurrentDealsSearch = (candidate = search) => {
     const found = validateDealsSearch(candidate);
-    setErrors(found);
+    setValidationAttempted(true);
     if (Object.keys(found).length) {
       requestAnimationFrame(() => {
         firstError.current?.scrollIntoView({
@@ -2247,8 +2250,18 @@ export function DealsSearchForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (submissionPending.current || pending) return;
-    const submittedSearch =
-      variant === "results" ? normalizeUnifiedResultsSearch(search) : search;
+    let submittedSearch = search;
+    if (flightDatesOpen && validDraftFlightRange) {
+      submittedSearch = applyAuthoritativeDates(search, {
+        start: draftFlightDepartureDate,
+        end: draftFlightReturnDate,
+      });
+      setSearch(submittedSearch);
+      setFlightDatesOpen(false);
+    }
+    if (variant === "results") {
+      submittedSearch = normalizeUnifiedResultsSearch(submittedSearch);
+    }
     if (!validateCurrentDealsSearch(submittedSearch)) return;
     if (variant === "results" && onSubmitSearch) {
       onSubmitSearch(submittedSearch);
@@ -2282,11 +2295,12 @@ export function DealsSearchForm({
     errors[product] ? (
       <div
         ref={firstError}
+        tabIndex={-1}
         role="alert"
         aria-live="polite"
         className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700"
       >
-        {Object.values(errors[product] ?? {})
+        {[...new Set(Object.values(errors[product] ?? {}))]
           .map(t)
           .join(" ")}
       </div>
@@ -3071,6 +3085,7 @@ export function DealsSearchForm({
     >
       <button
         type="submit"
+        data-package-search-submit
         disabled={submitting || pending}
         aria-busy={submitting || pending}
         className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#004BB8] px-8 text-sm font-extrabold text-white shadow-lg shadow-blue-900/20 hover:bg-[#021C2B] disabled:opacity-70 sm:w-auto ${isDesktopLanding ? `lg:w-auto lg:rounded-[8px] lg:text-[14px] lg:shadow-none ${isPackagesLanding ? "lg:pointer-events-auto lg:h-[48px] lg:min-h-[48px] lg:w-[188px] lg:min-w-[188px] lg:flex-nowrap lg:cursor-pointer lg:whitespace-nowrap lg:px-5" : "lg:h-[46px] lg:min-h-[46px] lg:min-w-[176px] lg:px-6"}` : ""}`}
@@ -3482,6 +3497,7 @@ export function DealsSearchForm({
         {included.car ? errorBlock("car") : null}
         <button
           type="submit"
+          data-package-search-submit
           disabled={submitting || pending}
           aria-busy={submitting || pending}
           className={`focus-ring w-full bg-[#075ee8] text-[16px] font-semibold text-white disabled:opacity-60 ${isPackagesLanding ? "h-[50px] rounded-[10px]" : "h-12 rounded-[11px]"}`}
@@ -4473,7 +4489,7 @@ export function DealsSearchForm({
           aria-label={t("chooseTravelDates")}
         >
           {renderFlightDatesCalendar()}
-          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+          <div className="sticky bottom-0 mt-4 flex items-center justify-between border-t border-slate-100 bg-white pt-3">
             <button
               type="button"
               onClick={() => {
