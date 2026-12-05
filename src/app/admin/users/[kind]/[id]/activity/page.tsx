@@ -151,8 +151,8 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
 
   return <AdminCustomerActivityWorkspace
     backHref={backHref} backLabel={origin.label}
-    title={kind === "guest" ? "Guest" : data.title}
-    badge={kind === "guest" ? "Guest" : "Registered account"}
+    title={operational ? "Guest session" : kind === "guest" ? "Guest" : data.title}
+    badge={operational ? "Operational session" : kind === "guest" ? "Guest" : "Registered account"}
     cookiePreferences={<AdminCookiePreferences analytics={cookiePreferences} timeZone={timeZone}/>}
     accountStatus={kind === "user" ? data.status === "ACTIVE" ? "Account enabled" : "Account " + data.status.toLowerCase().replaceAll("_", " ") : undefined}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
@@ -174,11 +174,26 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
       location={kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}/>}
     identityDetails={<>
       {data.email ? <p className="mt-1 break-words text-sm text-[#475569] [overflow-wrap:anywhere]">{data.email}</p> : null}
-      <div className="mt-1.5"><AdminIdentityReference kind={kind} id={id} /></div>
+      <div className="mt-1.5"><AdminIdentityReference kind={operational ? "session" : kind} id={id} /></div>
     </>}
     management={kind === "user"
       ? <RegisteredManage id={id} email={data.email} role={data.role || "USER"} status={data.status} actorId={session.user.id}/>
       : data.source === "visitor" ? <GuestTrackingActions visitorId={id} backHref={backHref} /> : null}>
+      {!operational && data.operationalSessions !== undefined ? <section aria-label="Recorded search sessions" className="min-w-0 border-y border-[#E2E8F0] py-3">
+        <h2 className="text-[15px] font-semibold text-[#0F172A]">Recorded search sessions</h2>
+        {data.operationalSessions === null ? <p className="mt-2 text-[13px] text-[#64748B]">Session history unavailable.</p> : <>
+          <p className="mt-1 text-[13px] text-[#64748B]">{data.operationalSessions.total.toLocaleString()} verified sessions in this period{data.operationalSessions.total > data.operationalSessions.sessions.length ? " · Latest 20 shown" : ""}</p>
+          {data.operationalSessions.sessions.length ? <div className="mt-2 divide-y divide-[#E2E8F0]">
+            {data.operationalSessions.sessions.map(record => <div key={record.id} data-testid="profile-operational-session" className="flex min-w-0 flex-wrap items-start justify-between gap-3 py-2 text-[13px]">
+              <div className="min-w-0">
+                <AdminIdentityReference kind="session" id={record.id}/>
+                <p className="mt-1 text-[12px] text-[#64748B]"><time dateTime={record.firstSeenAt.toISOString()}>{new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone }).format(record.firstSeenAt)}</time> · {record.searches.toLocaleString()} searches · {record.handoffs.toLocaleString()} handoffs</p>
+              </div>
+              <span className="shrink-0 text-[12px] text-[#475569]">{+record.expiresAt > +now ? "Active" : "Expired"}</span>
+            </div>)}
+          </div> : <p className="mt-2 text-[13px] text-[#64748B]">No verified search sessions recorded.</p>}
+        </>}
+      </section> : null}
       <AdminUnifiedActivityList events={recentEvents} timeZone={timeZone} environment={environment} identity={operational ? undefined : { kind, id }} now={now}
         overview pagesHref={!operational ? pagesHref : undefined}
         allHref={allHref} returnHref={activityReturn}/>
