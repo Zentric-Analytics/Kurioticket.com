@@ -236,7 +236,10 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
         trends: { ...trends, platforms: { ...trends.platforms, UNKNOWN: cumulativeFixture(0) }, performance: { ...trends.performance, SUCCESS: cumulativeFixture(19) } },
     }));
     assert.match(verifiedOnly, /data-trend-category="BOT" data-trend-final="7"/);
-    assert.doesNotMatch(verifiedOnly, /data-legend-metric="Unverified"|data-trend-category="UNKNOWN"|unverified platform searches/);
+    // Zero Unverified searches stay visible in the chart, but trigger no investigation notice.
+    assert.match(verifiedOnly, /data-legend-metric="Unverified"/);
+    assert.match(verifiedOnly, /data-trend-zero-category="UNKNOWN" data-trend-final="0"/);
+    assert.doesNotMatch(verifiedOnly, /unverified platform searches/);
 
     const missing = renderToStaticMarkup(createElement(PlatformOverviewSummary, { data: { ...data, searches: null }, performance: null, handoffs: null }));
     assert.match(missing, /^<section[^>]*bg-\[#0C1B2B\]/);
