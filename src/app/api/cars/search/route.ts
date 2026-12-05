@@ -70,7 +70,7 @@ export async function POST(request: Request) {
   if (!search) return Response.json({ error: "Invalid car search parameters.", requestId }, { status: 400, headers: noStore });
   const operationalSession = crawler ? null : prepareOperationalSearchSession(request);
   const recordedSearch = { ...search, ...searchNetworkObservation(request),
-    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...searchCrawlerMetadata(crawler) };
   const started = performance.now();
   let activityIdentity: ReturnType<typeof resolveRequestActivityIdentity> | undefined;
