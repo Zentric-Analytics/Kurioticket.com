@@ -13,6 +13,7 @@ import { guestAccessHistorySql, guestLatestRecordedLocationsSql } from "./adminG
 import { recordedGuestAccessLocation, recordedGuestLocationSummary } from "./guestAccessObservation";
 import { operationalGuestDeviceObservation } from "./operationalGuestDeviceObservation";
 import { adminIdentityPageSql, adminRegisteredIdentityCountSql, type AdminIdentityDirectoryRow, type AdminIdentityPageRequest, type AdminIdentitySort } from "./adminIdentityDirectory";
+import { guestHandoffOwnershipChangesSql, handoffEvidenceDetailSql, type HandoffCorrelationEvidence } from "../services/adminHandoffEvidence";
 
 /** Disposable CI database only. Proves the actual SQL retains exact record
  * ownership and environment without importing a different search's country. */
@@ -125,6 +126,117 @@ test("operational device history and platform filters preserve exact observation
   } finally {
     await db.redirectLog.deleteMany({ where: { id: handoffId } });
     await db.searchHistory.deleteMany({ where: { id: { in: ids } } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous;
+  }
+});
+
+test("historic exact guest handoffs update only their original directory and access history", { skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL }, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const owner = randomUUID(), observed = randomUUID(), unrelated = randomUUID(), searchId = randomUUID();
+  const [historical, conflicting, pending] = Array.from({ length: 3 }, () => randomUUID());
+  const requestId = randomUUID(), bindingId = randomUUID();
+  const searchAt = new Date("2026-12-05T19:00:00Z"), handoffAt = new Date("2026-12-05T19:50:00Z");
+  const now = new Date(+handoffAt + 60_000);
+  const searchExpiry = +searchAt + 30 * 60_000, observedExpiry = +handoffAt + 30 * 60_000;
+  const metadata = { environment: "staging", applicationSource: "WEB", operationalRequestId: requestId,
+    verifiedSearchResult: { version: 1, bindingId, owner: "guest" }, handoffDevice: { version: 1, platform: "mobile" } };
+  type Row = { recordId: string | null; platform: string; locationLabel: string | null; total: bigint };
+  try {
+    await db.searchHistory.create({ data: { id: searchId, requestId, type: "CAR", createdAt: searchAt,
+      query: { environment: "staging", applicationSource: "WEB", handoffBindingId: bindingId,
+        operationalSessionId: owner, operationalSessionExpiresAtMs: searchExpiry, searchNetwork: { countryCode: "NG" } } } });
+    await db.redirectLog.createMany({ data: [
+      { id: historical, metadata: { ...metadata, operationalSessionId: observed, operationalSessionExpiresAtMs: observedExpiry } },
+      { id: conflicting, metadata: { ...metadata, originatingGuestSessionId: unrelated } },
+      { id: pending, metadata: { ...metadata, operationalRequestId: randomUUID(), originatingGuestSessionId: owner,
+        operationalSessionId: observed, operationalSessionExpiresAtMs: observedExpiry } },
+    ].map(row => ({ ...row, type: "CAR", provider: "QA", destinationUrl: "https://example.invalid", userType: "GUEST",
+      sourcePage: "QA", createdAt: handoffAt })) });
+    const [exact] = await db.$queryRaw<HandoffCorrelationEvidence[]>(handoffEvidenceDetailSql(historical, "staging"));
+    assert.deepEqual(exact, { searchHistoryId: searchId, conflictingEvidence: false, verifiedGuest: true,
+      originatingGuestSessionId: owner, suppressObservedGuest: false });
+    const [disagreement] = await db.$queryRaw<HandoffCorrelationEvidence[]>(handoffEvidenceDetailSql(conflicting, "staging"));
+    assert.deepEqual(disagreement, { searchHistoryId: null, conflictingEvidence: true, verifiedGuest: false,
+      originatingGuestSessionId: null, suppressObservedGuest: true });
+    const [unresolved] = await db.$queryRaw<HandoffCorrelationEvidence[]>(handoffEvidenceDetailSql(pending, "staging"));
+    assert.equal(unresolved.originatingGuestSessionId, null);
+    assert.equal(unresolved.suppressObservedGuest, true);
+    const accessRows = (id: string) => db.$queryRaw<Row[]>(guestAccessHistorySql(id, { range: "all", page: 1 }, "staging", now));
+    const rows = await accessRows(owner);
+    assert.deepEqual(rows.map(row => row.recordId), ["handoff:" + historical, "search:" + searchId]);
+    assert.ok(rows.every(row => row.total === BigInt(2)));
+    assert.equal(rows[0]?.platform, "mobile");
+    assert.equal(rows[0]?.locationLabel, null);
+    assert.ok((await accessRows(observed)).every(row => row.recordId === null));
+    assert.ok((await accessRows(unrelated)).every(row => row.recordId === null));
+    const list = async (query: string) => {
+      const sql = adminIdentityPageSql({ query, showUsers: false, showGuests: false, showOperationalGuests: true,
+        role: "ALL", status: "ALL", environment: "staging", date: "today", now, timeZone: "UTC", limit: 20, offset: 0 });
+      assert.ok(sql);
+      return db.$queryRaw<AdminIdentityDirectoryRow[]>(sql);
+    };
+    const [directoryOwner] = await list(owner);
+    assert.equal(directoryOwner.id, owner);
+    assert.equal(directoryOwner.guestStatus, "INACTIVE");
+    assert.deepEqual(directoryOwner.lastSeenAt, handoffAt);
+    assert.ok((await list(observed)).every(row => row.id === null));
+  } finally {
+    await db.redirectLog.deleteMany({ where: { id: { in: [historical, conflicting, pending] } } });
+    await db.searchHistory.deleteMany({ where: { id: searchId } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous;
+  }
+});
+
+test("exact anonymous handoffs distinguish retained and unrelated Analytics Visitors", { skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL }, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const originalVisitor = randomUUID(), replacementVisitor = randomUUID(), replacementSession = randomUUID();
+  const samples = [
+    { searchVisitor: originalVisitor, receiptVisitor: null, keepsVisitor: false },
+    { searchVisitor: null, receiptVisitor: replacementVisitor, keepsVisitor: false },
+    { searchVisitor: originalVisitor, receiptVisitor: originalVisitor, keepsVisitor: true },
+  ].map(sample => ({ ...sample, receipt: randomUUID(), requestId: randomUUID(), bindingId: randomUUID(), session: randomUUID() }));
+  const started = new Date("2026-12-05T16:00:00Z"), handedOff = new Date("2026-12-05T16:50:00Z");
+  try {
+    await db.visitor.createMany({ data: [originalVisitor, replacementVisitor].map(id => ({ id, tokenHash: "synthetic-" + id,
+      consentStatus: "GRANTED", firstSeenAt: started, lastSeenAt: handedOff })) });
+    for (const sample of samples) {
+      const search = await db.searchHistory.create({ data: { requestId: sample.requestId, type: "CAR", visitorId: sample.searchVisitor,
+        createdAt: started, query: { environment: "staging", applicationSource: "WEB", handoffBindingId: sample.bindingId,
+          operationalSessionId: sample.session, operationalSessionExpiresAtMs: +started + 30 * 60_000 } } });
+      await db.redirectLog.create({ data: { id: sample.receipt, type: "CAR", visitorId: sample.receiptVisitor, createdAt: handedOff,
+        provider: "QA", destinationUrl: "https://example.invalid", userType: "GUEST", sourcePage: "QA",
+        metadata: { environment: "staging", applicationSource: "WEB", operationalRequestId: sample.requestId,
+          verifiedSearchResult: { version: 1, bindingId: sample.bindingId, owner: "guest" }, originatingGuestSessionId: sample.session,
+          operationalSessionId: replacementSession, operationalSessionExpiresAtMs: +handedOff + 30 * 60_000 } } });
+      const [evidence] = await db.$queryRaw<HandoffCorrelationEvidence[]>(handoffEvidenceDetailSql(sample.receipt, "staging"));
+      assert.equal(evidence.searchHistoryId, search.id);
+      assert.equal(evidence.originatingGuestSessionId, sample.keepsVisitor ? null : sample.session);
+      assert.equal(evidence.suppressObservedGuest, false);
+      const access = await db.$queryRaw<Array<{ recordId: string | null }>>(guestAccessHistorySql(sample.session,
+        { range: "all", page: 1 }, "staging", new Date(+handedOff + 60_000)));
+      assert.equal(access.some(row => row.recordId === "handoff:" + sample.receipt), !sample.keepsVisitor);
+      if (!sample.keepsVisitor) {
+        const [owner] = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql("staging", { sessionId: sample.session }, true));
+        assert.equal(owner.canonicalVisitorId, null);
+        assert.deepEqual(owner.firstSeenAt, started);
+        assert.deepEqual(owner.lastSeenAt, handedOff);
+        assert.equal(owner.expiresAtMs, BigInt(+started + 30 * 60_000));
+      }
+    }
+    const affected = (id: string) => db.$queryRaw<Array<{ id: string; originId: string | null }>>(
+      guestHandoffOwnershipChangesSql([], "staging", { gte: started, lte: handedOff }, { kind: "guest", id }));
+    assert.deepEqual(await affected(replacementVisitor), [{ id: samples[1].receipt, originId: samples[1].session }]);
+    assert.deepEqual(await affected(originalVisitor), []);
+  } finally {
+    await db.redirectLog.deleteMany({ where: { id: { in: samples.map(sample => sample.receipt) } } });
+    await db.searchHistory.deleteMany({ where: { requestId: { in: samples.map(sample => sample.requestId) } } });
+    await db.visitor.deleteMany({ where: { id: { in: [originalVisitor, replacementVisitor] } } });
     await db.$disconnect();
     if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous;
   }

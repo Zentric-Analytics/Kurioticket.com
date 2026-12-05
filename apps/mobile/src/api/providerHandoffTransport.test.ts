@@ -11,6 +11,7 @@ import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../src/lib/resultHandoffAuthorizationWire";
+import * as packageContinuityWire from "../../../../src/lib/deals/packageContinuityWire";
 import { createNativeHotelPerformance } from "../../../../src/shared/search/nativeHotelPerformance";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
@@ -19,7 +20,7 @@ const otherSearchId = "78e1de9e-6dfe-494f-9fdb-83726d83bf65";
 const receipt = "46080b3a-d572-400e-bd8a-7de5d07cb2a5";
 const resultProof = "a".repeat(43);
 const otherResultProof = "b".repeat(43);
-type RedirectOptions = { handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string };
+type RedirectOptions = { handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string; nativePackageStaging?: boolean };
 type Session = { user: { id: string }; token: string } | null;
 type SearchReply = {
   id?: string;
@@ -30,6 +31,7 @@ type SearchReply = {
   serverClockOffsetMs?: number;
   authorizationLifetimeMs?: number;
   resultId?: string | null;
+  packageContinuity?: boolean;
   wait?: Promise<void>;
   onStart?: () => void;
 };
@@ -70,6 +72,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata },
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
+    "../../../../src/lib/deals/packageContinuityWire": packageContinuityWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("./travelApi.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -79,6 +82,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     searchHotels: (body: Record<string, unknown>) => Promise<{ requestId: string }>;
     searchHotelsProgressive: (body: Record<string, unknown>, cursor: string | null, options?: { continuationRequestId: string }) => Promise<{ requestId: string }>;
     searchCars: (body: Record<string, unknown>) => Promise<{ requestId: string }>;
+    searchPackages: (body: Record<string, unknown>, options: { requestId: string }) => Promise<{ components: Record<string, Record<string, unknown>> }>;
     flightRedirect: (id: string, options?: RedirectOptions) => Promise<{ url: string }>;
     flightDetails: (id: string) => Promise<unknown>;
     hotelRedirect: (id: string, options?: RedirectOptions) => Promise<{ url: string }>;
@@ -106,6 +110,14 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
         };
         reply?.onStart?.();
         await reply?.wait;
+        if (url.endsWith("/api/packages/search")) {
+          const call = calls.at(-1)!;
+          return Response.json({ requestId: call.headers["X-Search-Request-Id"], packageOffers: [],
+            components: call.body.stage ? { [String(call.body.stage)]: data } : {} }, { headers: {
+            "X-Kt-Search-Session": signedSession,
+            ...(reply?.packageContinuity ? { [packageContinuityWire.packageContinuityHeader]: `${"a".repeat(32)}.${serverNow + 45 * 60_000}.${resultProof}` } : {}),
+          } });
+        }
         return Response.json(data, { headers: {
           "X-Kt-Search-Session": signedSession,
           ...(reply?.serverClockOffsetMs !== undefined ? { Date: new Date(serverNow).toUTCString() } : {}),
@@ -218,6 +230,40 @@ test("iOS and Android car handoffs send one operational request independently of
     assert.equal(handoff.headers["x-kt-visitor"], undefined);
     assert.equal(search.headers["X-Kt-Search-Session"], undefined);
     assert.ok(handoff.headers["X-Kt-Search-Session"]);
+  }
+});
+
+test("native staged Package rolls over with private original possession and discards it at actor boundaries", async () => {
+  const { nativePackageProtocolHeader, nativePackageOriginalSessionHeader, packageContinuityHeader } = packageContinuityWire;
+  for (const platform of ["ios", "android"] as const) {
+    const h = fixture(platform, { registered: false, analytics: false });
+    h.queueSearchReply({ sessionRemainingMs: 60_000, packageContinuity: true, authorizationLifetimeMs: 15 * 60_000 });
+    const first = await h.api.searchPackages({ journey: "staged", stage: "flight" }, { requestId: searchId });
+    assert.equal(first.components.flight.resultHandoffAuthorization, undefined);
+    assert.equal(h.calls[0].headers[nativePackageProtocolHeader], "v1");
+    assert.equal(h.calls[0].headers[packageContinuityHeader], undefined);
+    h.advanceTime(61_000);
+    h.queueSearchReply({ id: otherSearchId, sessionId: otherSearchId, sessionRemainingMs: 30 * 60_000 });
+    await h.api.searchPackages({ journey: "staged", stage: "hotel" }, { requestId: searchId });
+    const rollover = h.calls[1];
+    assert.equal(rollover.headers["X-Kt-Search-Session"], undefined, "the old session is sent only as a Package possession factor");
+    assert.match(rollover.headers[nativePackageOriginalSessionHeader], new RegExp(`^v2\\.${searchId}\\..+\\.staging\\.${platform}\\.`));
+    assert.match(rollover.headers[packageContinuityHeader], packageContinuityWire.packageContinuityPattern);
+    assert.equal(Object.hasOwn(rollover.body, packageContinuityHeader), false);
+    await h.api.searchPackages({ journey: "staged", stage: "car" }, { requestId: otherSearchId });
+    assert.equal(h.calls[2].headers[packageContinuityHeader], undefined);
+    await h.api.searchPackages({}, { requestId: searchId });
+    assert.equal(h.calls[3].headers[nativePackageProtocolHeader], undefined);
+    assert.equal(h.calls[3].headers[nativePackageOriginalSessionHeader], undefined);
+    await h.api.flightRedirect("result", { operationalRequestId: searchId, nativePackageStaging: true });
+    assert.equal(h.calls[4].headers[nativePackageProtocolHeader], "v1");
+    assert.equal(h.calls[4].headers[packageContinuityHeader], undefined);
+    assert.equal(h.calls[4].body.nativePackageStaging, true);
+    assert.match(String(h.calls[4].body.resultHandoffAuthorization), /^v2\./);
+    h.switchAccount();
+    await h.api.searchPackages({ journey: "staged", stage: "car" }, { requestId: searchId });
+    assert.equal(h.calls[5].headers[packageContinuityHeader], undefined);
+    assert.equal(h.calls[5].headers[nativePackageOriginalSessionHeader], undefined);
   }
 });
 

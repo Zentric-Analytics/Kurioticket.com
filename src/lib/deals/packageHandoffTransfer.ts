@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readBoundedTextBody } from "@/lib/bounded-json-body";
-import type { NormalizedCarResult } from "@/lib/cars/types";
+import { buildCarDetailsHref } from "@/lib/cars/carResults";
+import type { LocationBoundCarSearchParams, NormalizedCarResult } from "@/lib/cars/types";
 import { readOperationalSearchSession } from "@/lib/operationalSearchSession";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -24,15 +25,14 @@ const noStore = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-r
 
 function internalTarget(product: DealsProduct, id: string, href: string | null) {
   if (product === "flight") return buildDealsInternalRedirectHref(id, "flight");
-  const safe = product === "hotel" ? validateDealsProductDetailsPath(href, product, id) : validateDealsCarDetailsPath(href);
+  if (product === "car") return validateDealsCarDetailsPath(href, id);
+  const safe = validateDealsProductDetailsPath(href, product, id);
   if (!safe) return null;
   try {
     const url = new URL(safe, "https://package.invalid");
     if (decodeURIComponent(url.pathname.split("/").at(-1) ?? "") !== id) return null;
     const params = new URLSearchParams();
-    const allowed = product === "hotel" ? ["destination", "checkIn", "checkOut", "guests", "rooms"] :
-      ["pickupLocation", "dropoffLocation", "pickupDate", "pickupTime", "dropoffDate", "dropoffTime", "driverAge"];
-    for (const key of allowed) {
+    for (const key of ["destination", "checkIn", "checkOut", "guests", "rooms"]) {
       const value = url.searchParams.get(key);
       if (value) params.set(key, value);
     }
@@ -54,7 +54,12 @@ async function selectedResult(product: DealsProduct, id: string, now: number) {
   const hit = await getProviderResultWithContext<NormalizedCarResult>("car", id, now);
   const binding = readStoredHandoffSearchBinding((hit?.searchContext as { handoffSearchBinding?: unknown } | undefined)?.handoffSearchBinding);
   const generation = hit?.result.inventorySource === "kayak-sandbox" && handoffTrackingId(/^kayak-sandbox:([^:]+):/.exec(id)?.[1]);
-  return hit?.result.id === id && hit.expiresAt && binding && generation ? { binding, scope: "search", expiresAt: hit.expiresAt.getTime() } : undefined;
+  if (hit?.result.id !== id || !hit.expiresAt || !binding || !generation) return undefined;
+  // The committed result owns its rental criteria, including the exact locations
+  // resolved when it was published. The form only supplies a navigation target.
+  const search = hit.searchContext as LocationBoundCarSearchParams;
+  const carDetailsPath = validateDealsCarDetailsPath(buildCarDetailsHref(id, search), id);
+  return { binding, scope: "search", expiresAt: hit.expiresAt.getTime(), carDetailsPath };
 }
 
 export async function consumePackageHandoffExchange(digest: string, expiresAt: number, db = getOptionalPrisma()) {
@@ -131,6 +136,7 @@ export function createPackageHandoffTransferHandler(deps: typeof dependencies = 
       userId: identity?.userId ?? null, session: readOperationalSearchSession(request, now), references: [], now,
     });
     if (!("verified" in verified)) return fallback();
+    if (product === "car" && selected.carDetailsPath !== location) return new Response(null, { status: 400, headers: noStore });
 
     const expiry = Math.min(verified.authorizationExpiresAt, selected.expiresAt);
     const digest = createHash("sha256").update(JSON.stringify([exchangeVertical, selected.binding.bindingId, product, id, attempt])).digest("hex");

@@ -309,18 +309,14 @@ export function calculateRentalDays(pickupDate: string, dropoffDate: string) {
   return Math.max(Math.ceil((dropoff - pickup) / 86_400_000), 1);
 }
 
+export const carSearchUrlScalarKeys = [
+  "pickupLocation", "dropoffLocation", "pickupDate", "pickupTime", "dropoffDate", "dropoffTime", "driverAge",
+] as const;
+
 export function carSearchUrlParams(search: LocationBoundCarSearchParams) {
   const params = new URLSearchParams();
-  const scalarEntries = [
-    ["pickupLocation", search.pickupLocation],
-    ["dropoffLocation", search.dropoffLocation],
-    ["pickupDate", search.pickupDate],
-    ["pickupTime", search.pickupTime],
-    ["dropoffDate", search.dropoffDate],
-    ["dropoffTime", search.dropoffTime],
-    ["driverAge", search.driverAge],
-  ] as const;
-  for (const [key, value] of scalarEntries) {
+  for (const key of carSearchUrlScalarKeys) {
+    const value = search[key];
     if (value) params.set(key, value);
   }
   if (search.pickupLocationTarget) {

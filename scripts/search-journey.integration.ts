@@ -19,8 +19,10 @@ import { getPublicEnvironment } from "../src/lib/stagingSafety";
 import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
 import { createHotelOperationalBindingStore } from "../src/services/travel/hotelOperationalBinding";
 import { resolveRecordedHotelSnapshotRequest } from "../src/services/travel/hotelHandoffSnapshotEvidence";
-import { issuePackageContinuity, readPackageContinuity } from "../src/lib/deals/packageContinuity";
-import { packageContinuityHeader } from "../src/lib/deals/packageContinuityWire";
+import { issueNativePackageContinuity, issuePackageContinuity, readNativePackageContinuity, readPackageContinuity } from "../src/lib/deals/packageContinuity";
+import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader, packageContinuityHeader } from "../src/lib/deals/packageContinuityWire";
+import { getGuidedDealsProductOrder } from "../src/lib/deals/dealsGuidedJourneyOrder";
+import { dealsPackageModes } from "../src/lib/deals/dealsSearchParams";
 import { consumePackageHandoffExchange, pruneExpiredPackageHandoffExchanges } from "../src/lib/deals/packageHandoffTransfer";
 
 // This suite creates its own disposable database and refuses every remote target.
@@ -249,6 +251,70 @@ test("guided Package generations retain their parent across only an authorized o
   assert.equal((continued.query as Record<string, unknown>).operationalSessionId, newSession);
   assert.equal((original.query as Record<string, unknown>).operationalSessionId, operationalSessionId);
   assert.equal(continued.countAsSearch, false);
+});
+
+test("iOS and Android retain exactly one counted parent across all guided Package modes after verified rollover", async () => {
+  const previous = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "isolated-native-package-rollover-fixture-auth-secret";
+  try {
+    for (const platform of ["ios", "android"] as const) for (const mode of dealsPackageModes) {
+      const applicationSource: "IOS" | "ANDROID" = platform === "ios" ? "IOS" : "ANDROID";
+      const request = (extra: Record<string, string> = {}) => new Request("https://staging.kurioticket.com/api/packages/search", { headers: {
+        "X-Mobile-Platform": platform, "X-Kt-Search-Protocol": "v2", [nativePackageProtocolHeader]: nativePackageProtocol, ...extra,
+      } });
+      const now = Date.now();
+      const start = now - 31 * 60_000;
+      const original = prepareOperationalSearchSession(request(), start);
+      const replacement = prepareOperationalSearchSession(request(), now);
+      assert.ok(original && replacement);
+      assert.notEqual(original.reference.id, replacement.reference.id);
+      const parentId = randomUUID();
+      const products = getGuidedDealsProductOrder(mode);
+      const [firstProduct, secondProduct] = products;
+      const generation = randomUUID();
+      const components = Object.fromEntries(products.map(product => [product, {
+        destination: "Example", outcome: product === firstProduct ? "success" : "not_run", resultCount: product === firstProduct ? 1 : null,
+        ...(product === firstProduct ? { requestId: generation, observedAtMs: start } : {}),
+      }]));
+      const invitation = issueNativePackageContinuity(request(), original, parentId, null, now + 60_000, start);
+      assert.ok(invitation);
+      const parent = { requestId: parentId, type: "PACKAGE" as const, applicationSource, resultCount: 1, latencyMs: 11,
+        status: "PARTIAL" as const, query: { mode, packageScope: "staged", operationalSessionId: original.reference.id, packageComponents: components } };
+      const persistedParent = await journey.recordSearchHistory({ ...parent, packageContinuity: invitation.history });
+      assert.ok(persistedParent?.continuityIssued);
+      const continuationRequest = request({ [packageContinuityHeader]: invitation.credential, [nativePackageOriginalSessionHeader]: original.credential });
+      const proof = readNativePackageContinuity(continuationRequest, replacement, parentId, null, now);
+      assert.ok(proof);
+      const nextId = randomUUID();
+      const next = { ...parent, resultCount: 2, query: { ...parent.query, operationalSessionId: replacement.reference.id,
+        packageComponents: { ...components, [secondProduct]: { destination: "Example", outcome: "success", resultCount: 1, requestId: nextId, observedAtMs: now } } } };
+      assert.equal(await journey.recordSearchHistory(next), null, "a new session cannot continue with matching criteria alone");
+      assert.equal(await journey.recordSearchHistory({ ...next, applicationSource: platform === "ios" ? "ANDROID" : "IOS", packageContinuity: proof }), null);
+      assert.equal(await journey.recordSearchHistory({ ...next, query: { ...next.query, mode: mode === "hotel-car" ? "flight-car" : "hotel-car" }, packageContinuity: proof }), null);
+      assert.equal(await journey.recordSearchHistory({ ...next, query: { ...next.query, packageComponents: {
+        ...next.query.packageComponents, [secondProduct]: { destination: "Other", outcome: "success", resultCount: 1, requestId: nextId, observedAtMs: now },
+      } }, packageContinuity: proof }), null);
+      assert.equal((await journey.recordSearchHistory({ ...next, packageContinuity: proof }))?.id, persistedParent.id);
+      const relation = { parentRequestId: parentId, parentSearchHistoryId: persistedParent.id, stage: secondProduct };
+      const child = { type: secondProduct.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR", applicationSource,
+        requestId: nextId, countAsSearch: false as const, resultCount: 1, latencyMs: 5, status: "SUCCESS" as const,
+        query: { operationalSessionId: replacement.reference.id, handoffBindingId: randomUUID() } };
+      assert.ok(await journey.recordSearchHistory({ ...child, packageContinuity: proof, packageComponent: relation }));
+      const rows = await db.searchHistory.findMany({ where: { requestId: { in: [parentId, nextId] } } });
+      assert.equal(rows.length, 2);
+      assert.deepEqual(rows.filter(row => row.countAsSearch).map(row => row.requestId), [parentId]);
+      const before = rows.find(row => row.requestId === parentId)?.query as Record<string, unknown>;
+      const after = rows.find(row => row.requestId === nextId)?.query as Record<string, unknown>;
+      assert.equal(before.operationalSessionId, original.reference.id);
+      assert.equal(after.operationalSessionId, replacement.reference.id);
+      assert.deepEqual(after.packageComponent, relation);
+      assert.equal(JSON.stringify(rows).includes(original.credential), false);
+      assert.equal(JSON.stringify(rows).includes(invitation.credential), false);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previous;
+  }
 });
 
 test("a Package browser transfer can be consumed by only one concurrent PostgreSQL transaction", async () => {

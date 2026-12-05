@@ -1,4 +1,5 @@
 import type { ExchangeRates } from "@/lib/currency/exchangeRates";
+import { buildDealsCarInternalDetailsPath } from "./dealsCarDetails";
 import { getIncludedProductList, type DealsSearch } from "./dealsSearchParams";
 import { getDealsHandoffSteps } from "./dealsHandoffPresentation";
 import { getDealsReviewTotalPlan } from "./dealsReviewPresentation";
@@ -67,6 +68,7 @@ export function prepareDealsGuidedActivation(currentPlan: DealsTripPlan, rendere
   const renderedStep = getDealsHandoffSteps(renderedPlan, now, locale, validation.products).find(step => step.product === product);
   if (!currentStep?.href) return { ok: false, reason: "action-unavailable" };
   if (currentStep.href !== renderedStep?.href) return { ok: false, reason: "selection-changed" };
+  if (product === "car" && currentStep.href !== buildDealsCarInternalDetailsPath(current.id, search)) return { ok: false, reason: "selection-changed" };
   return { ok: true, plan: markDealsProviderOpened(currentPlan, product, now), href: currentStep.href };
 }
 

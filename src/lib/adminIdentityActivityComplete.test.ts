@@ -91,6 +91,7 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     createdAt: new Date(+baseTime - index * 1500), type: handoffProduct, provider: "Provider A",
     route: "Accra", metadata, journeyEvents: [],
   }));
+  const verifiedHandoffLinks = new Map<string, string>();
   const analyticsRows: Row[] = kind === "operational" ? [] : Array.from({ length: 51 }, (_, index) => ({
     ...owner, id: "qa-analytics-" + String(index).padStart(6, "0"),
     createdAt: new Date(+baseTime - index * 1700), type: "SAVE", metadata,
@@ -244,8 +245,11 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
       if (query?.activityHandoffIds) {
         const firstMatchingSearch = searchRows.find(row => row.type === handoffProduct);
         return kind === "operational" && firstMatchingSearch && query.activityHandoffIds.includes(handoffRows[0].id)
-          ? [{ id: handoffRows[0].id, searchHistoryId: firstMatchingSearch.id }] : [];
+          ? [{ id: handoffRows[0].id, searchHistoryId: firstMatchingSearch.id }]
+          : (query.activityHandoffIds as string[]).flatMap(id => verifiedHandoffLinks.has(id)
+            ? [{ id, searchHistoryId: verifiedHandoffLinks.get(id) }] : []);
       }
+      if (query?.reassignedHandoffs) return [];
       return [{ firstSeenAt: baseTime, lastSeenAt: baseTime }];
     },
     async $transaction(action: (tx: Row) => Promise<unknown>, options: Row) {
@@ -260,7 +264,12 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     "server-only": {},
     "@/generated/prisma/client": { Prisma: { AnyNull: jsonAnyNull, TransactionIsolationLevel: { RepeatableRead: "RepeatableRead" }, sql: () => ({}) } },
     "@/lib/prisma": { getOptionalPrisma: () => db },
-    "@/services/adminHandoffEvidence": { handoffEvidenceForActivitySql: (ids: string[], environment: string) => { assert.equal(environment, "staging"); assert.ok(ids.length <= 500 && ids.every(id => handoffRows.some(row => row.id === id))); return { activityHandoffIds: ids }; } },
+    "@/services/adminHandoffEvidence": {
+      handoffEvidenceForActivitySql: (ids: string[], environment: string) => { assert.equal(environment, "staging"); assert.ok(ids.length <= 500 && ids.every(id => handoffRows.some(row => row.id === id))); return { activityHandoffIds: ids }; },
+      candidateGuestHandoffSessionSql: () => ({}),
+      verifiedHandoffSearchJoin: () => ({}),
+      guestHandoffOwnershipChangesSql: () => ({ reassignedHandoffs: true }),
+    },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
     "@/lib/adminIdentityDirectory": { escapePrismaContainsQuery: (value: string) => value },
     "@/lib/adminCustomerPageHistorySql": { customerPageOwnerHistorySql: (customerPageOwner: Row, visibility: Row, page: Row | null) => ({ customerPageOwner, visibility, page }) },
@@ -311,7 +320,7 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
     transactionOptions, calls, candidateQueries,
     failNextBatch: (source = "search") => { failSourceAfterFirstBatch = source; }, transactions: () => transactions,
     failAuditReplacement: () => { failAuditReplacement = true; },
-    records: { searches: searchRows, handoffs: handoffRows, analytics: analyticsRows, journeys: journeyRows },
+    records: { searches: searchRows, handoffs: handoffRows, analytics: analyticsRows, journeys: journeyRows, verifiedHandoffLinks },
     expected: count + handoffRows.length + analyticsRows.length,
   };
 }
@@ -600,6 +609,31 @@ test("operational activity carries only verified search links and existing resul
   assert.equal(result.data.summary.journeysTracked, 0);
   assert.equal(result.data.summary.resultsViewed, 0);
   assert.equal(result.data.summary.offersSelected, 0);
+});
+
+test("canonical handoffs use their own device observation instead of the search device", async () => {
+  const scenario = setup("guest", 1);
+  const search = scenario.records.searches[0];
+  search.query = { ...search.query, applicationSource: "WEB", guestAccess: { version: 1, platform: "desktop" } };
+  for (const [index, handoff] of scenario.records.handoffs.slice(0, 2).entries()) {
+    handoff.metadata = { ...handoff.metadata, ...(index === 0
+      ? { applicationSource: "WEB", handoffDevice: { version: 1, platform: "mobile" } } : { applicationSource: "UNKNOWN" }) };
+    const event = { ...scenario.records.journeys[0], id: "qa-canonical-device-" + index, type: "PROVIDER_HANDOFF_STARTED", createdAt: handoff.createdAt,
+      metadata: { environment: "staging", ...(index === 0 ? { platform: "Desktop web (reported)" } : {}) },
+      searchHistoryId: search.id, searchHistory: search, redirectLogId: handoff.id, redirectLog: handoff };
+    scenario.records.journeys.push(event);
+    handoff.journeyEvents.push(event);
+    scenario.records.verifiedHandoffLinks.set(handoff.id, search.id);
+  }
+  const result = await scenario.load({ ...allFilters, tab: "handoffs" });
+  assert.equal(result.status, "ok");
+  const events = result.data.events as Row[];
+  const mobile = events.find(row => row.id === "j-qa-canonical-device-0");
+  assert.equal(mobile?.searchHistoryId, search.id);
+  assert.deepEqual([mobile?.platform, mobile?.webPlatform, mobile?.reportedActionPlatform], ["WEB", "mobile", undefined]);
+  const unknown = events.find(row => row.id === "j-qa-canonical-device-1");
+  assert.equal(unknown?.searchHistoryId, search.id);
+  assert.deepEqual([unknown?.platform, unknown?.webPlatform], [null, undefined]);
 });
 
 test("45 linked analytics rows cannot hide the six older eligible account actions", async () => {

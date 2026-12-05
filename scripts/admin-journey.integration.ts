@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test, { after, before } from "node:test";
+import { runInNewContext } from "node:vm";
 import { createJiti } from "jiti";
 import ts from "typescript";
 import { Client } from "pg";
@@ -12,18 +13,28 @@ import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
 import { countTrackedSearchJourneys, createAdminJourneyService } from "../src/services/adminJourneyCore";
 import { createAdminBehavioralPolicy } from "../src/services/adminBehavioralPolicy";
 import { historyDirectorySql } from "../src/lib/adminHistoryDirectorySql";
+import { adminIdentityPageSql } from "../src/lib/adminIdentityDirectory";
 import { createAdminJourneyHttpHandlers } from "../src/services/adminJourneyHttp";
 import { createAdminOperationalReadService } from "../src/services/adminOperationalReadCore";
 import { handoffAttributionGroupsSql, handoffEvidenceForActivitySql, handoffEvidenceForSearchSql } from "../src/services/adminHandoffEvidence";
 import { createReferralAttributionService } from "../src/services/referralAttributionService";
-import type { AdminJourneyResult } from "../src/services/adminJourneyContract";
 import { declaredSearchCrawler, searchCrawlerMetadata } from "../src/lib/searchCrawlerGate";
 import type { ActivityFilters } from "../src/lib/adminIdentityActivity";
 import { activityJourneyStages } from "../src/lib/adminIdentityActivity";
 import { deleteExpiredHandoffSearchClaims } from "../src/lib/cacheMaintenance";
+import { createOperationalHandoffProofClient } from "../src/lib/operationalHandoffProofClient";
+import { operationalSessionMetadata, prepareOperationalSearchSession, readOperationalSearchSession } from "../src/lib/operationalSearchSession";
+import { getPrisma } from "../src/lib/prisma";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "../src/lib/resultHandoffAuthorizationWire";
+import { getFlightHandoffFromCache, rememberFlights } from "../src/lib/searchCache";
 import { getPublicEnvironment } from "../src/lib/stagingSafety";
-import { handoffSearchMaxLifetimeMs } from "../src/services/handoffSearchBinding";
+import type { NormalizedFlightResult, NormalizedHotelResult } from "../src/lib/types";
+import { visitorDenialCookieName } from "../src/lib/visitor-consent-constants";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchMaxLifetimeMs, handoffSearchProof } from "../src/services/handoffSearchBinding";
 import { createProviderHandoffStore, type AttributedHandoff } from "../src/services/providerHandoffStore";
+import { issueResultHandoffAuthorization } from "../src/services/resultHandoffAuthorization";
+import { createSearchJourneyService } from "../src/services/searchJourneyService";
+import { getHotelHandoffResult, rememberHotelSearchCohort, rememberProviderResults } from "../src/services/travel/providerResultCache";
 import type { AcceptedTravelHandoff } from "../src/services/travelResultProvenance";
 
 // Require a new, explicitly named localhost database. Never reuse or clear an existing database.
@@ -53,8 +64,8 @@ before(async () => {
 });
 
 after(async () => {
-  await db.$disconnect();
   if (!createdDatabase) return;
+  await Promise.all([db.$disconnect(), getPrisma().$disconnect()]);
   const setup = new Client({ connectionString: setupTarget.href });
   await setup.connect();
   try { await setup.query('DROP DATABASE "kurioticket_admin_journey_test"'); }
@@ -66,9 +77,9 @@ function window(day: number) {
   return { from: from.toISOString(), to: new Date(from.getTime() + 86_400_000).toISOString() };
 }
 function time(day: number, minute = 60) { return new Date(Date.UTC(2026, 9, day, 0, minute)); }
-function ok<T>(result: AdminJourneyResult<T>): T {
+function ok<T>(result: { status: "ok"; data: T } | { status: string }): T {
   assert.equal(result.status, "ok", JSON.stringify(result));
-  if (result.status !== "ok") throw new Error("Expected an available admin journey response.");
+  if (!("data" in result)) throw new Error("Expected an available admin journey response.");
   return result.data;
 }
 async function account(data: Partial<Prisma.UserCreateInput> = {}) {
@@ -126,6 +137,18 @@ function identityActivityReader() {
   };
   new Function("require", "module", "exports", output)(requireSource, loaded, loaded.exports);
   return loaded.exports as typeof import("../src/services/adminIdentityActivityService");
+}
+
+function loadHandoffSource<T>(relativePath: string, overrides: Readonly<Record<string, unknown>> = {}) {
+  const filename = path.resolve(relativePath);
+  const output = ts.transpileModule(readFileSync(filename, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText;
+  const requireProduction = createJiti(filename, { tsconfigPaths: true });
+  const loaded = { exports: {} };
+  const requireSource = (id: string): unknown => Object.hasOwn(overrides, id) ? overrides[id] : requireProduction(id);
+  new Function("require", "module", "exports", output)(requireSource, loaded, loaded.exports);
+  return loaded.exports as T;
 }
 
 test("real admin readers deny access before storage and distinguish empty from inaccessible detail", async () => {
@@ -1500,3 +1523,296 @@ test("replacement receipts survive late recording and remain exclusive after cla
   assert.deepEqual(new Map(resolved.map(item => [item.id, item.searchHistoryId])),
     new Map([[recorded.id, originalSearchHistoryId], [bad.id, null]]));
 });
+
+for (const { replacement, webPlatform, agent } of [
+  { replacement: false, webPlatform: "desktop", agent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0" },
+  { replacement: true, webPlatform: "mobile", agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Mobile Safari/604.1" },
+] as const) {
+  test(`December Package incident: real post-expiry component routes and Admin attribution (${webPlatform}, ${replacement ? "replacement session" : "no current session"})`, async t => {
+    const settings = {
+      AUTH_SECRET: "integration-only-operational-session-key-4a0000",
+      TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "integration-only-independent-result-key-4a0001",
+      TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
+      TRAVEL_PROVIDER_MODE: "staging",
+      NEXT_PUBLIC_APP_URL: "https://phase4a.test",
+    };
+    const restore = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+    Object.assign(process.env, settings);
+    t.after(() => {
+      for (const [key, value] of Object.entries(restore)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    });
+
+    const minute = 60_000;
+    const realNow = Date.now();
+    // The SQL and cache admission clocks stay real. Supply the incident's
+    // elapsed timestamps to publication and move the clock for handoff requests.
+    const start = realNow - 36 * minute;
+    let clock = start;
+    const base = new Headers({ origin: settings.NEXT_PUBLIC_APP_URL, "sec-fetch-site": "same-origin",
+      "user-agent": agent, "sec-ch-ua-mobile": webPlatform === "mobile" ? "?1" : "?0",
+      [resultHandoffProtocolHeader]: resultHandoffProtocol, cookie: `${visitorDenialCookieName}=1` });
+    function request(route: string, headers = base, body?: URLSearchParams | object) {
+      const sending = new Headers(headers);
+      if (body !== undefined) sending.set("content-type", body instanceof URLSearchParams ? "application/x-www-form-urlencoded" : "application/json");
+      return new Request(settings.NEXT_PUBLIC_APP_URL + route, { method: "POST", headers: sending,
+        body: body instanceof URLSearchParams ? body.toString() : body === undefined ? undefined : JSON.stringify(body) });
+    }
+    const original = prepareOperationalSearchSession(request("/api/flights/search"), clock);
+    assert.ok(original);
+    const originalGuest = original.reference.id;
+    assert.equal(+original.reference.expiresAt, start + 30 * minute);
+    const originalHeaders = new Headers(base);
+    originalHeaders.append("cookie", `kt_search_session=${original.credential}`);
+    const searchWriter = createSearchJourneyService(() => db, () => new Date(clock));
+    const searchDefaults = { applicationSource: "WEB" as const, status: "SUCCESS" as const, latencyMs: 1, resultCount: 1 };
+    const originalQuery = operationalSessionMetadata(original.reference, request("/api/flights/search", originalHeaders));
+    const optionalBefore = await Promise.all([db.analyticsEvent.count(), db.journeyEvent.count(), db.visitor.count()]);
+    const firstSearch = await searchWriter.recordSearchHistory({ ...searchDefaults, type: "FLIGHT", requestId: randomUUID(), query: originalQuery });
+    assert.ok(firstSearch);
+    await db.searchHistory.update({ where: { id: firstSearch.id }, data: { createdAt: new Date(clock) } });
+
+    clock = start + 27 * minute;
+    const searchRequest = request("/api/packages/search", originalHeaders);
+    const parentRequestId = randomUUID();
+    const bindings = (["hotel", "flight", "car"] as const).map(stage => {
+      const binding = createHandoffSearchBinding({ requestId: randomUUID(), originProduct: stage,
+        identity: { userId: null }, session: prepareOperationalSearchSession(searchRequest, clock), request: searchRequest, now: clock,
+        packageComponent: { parentRequestId, stage } });
+      assert.ok(binding);
+      assert.equal(binding.sessionId, originalGuest);
+      return binding;
+    });
+    const parent = await searchWriter.recordSearchHistory({ ...searchDefaults, type: "PACKAGE", requestId: parentRequestId, resultCount: 3,
+      query: { ...originalQuery, mode: "hotel-flight-car", packageScope: "staged",
+        packageComponents: Object.fromEntries(bindings.map(binding => [binding.originProduct,
+          { outcome: "success", resultCount: 1, requestId: binding.requestId, observedAtMs: clock, providers: [] }])) } });
+    assert.ok(parent);
+    const parentHistoryId = parent.id;
+    await db.searchHistory.update({ where: { id: parentHistoryId }, data: { createdAt: new Date(clock) } });
+    const [hotelBinding, flightBinding, carBinding] = bindings;
+    function writeComponent(binding: (typeof bindings)[number], type: "HOTEL" | "FLIGHT" | "CAR") {
+      assert.ok(binding.packageComponent);
+      return searchWriter.recordSearchHistory({ ...searchDefaults, type, requestId: binding.requestId, countAsSearch: false,
+        query: { ...originalQuery, ...handoffSearchHistoryMetadata(binding) },
+        packageComponent: { ...binding.packageComponent, parentSearchHistoryId: parentHistoryId } });
+    }
+    const hotelHistory = await writeComponent(hotelBinding, "HOTEL");
+    const flightHistory = await writeComponent(flightBinding, "FLIGHT");
+    assert.ok(hotelHistory && flightHistory);
+    await db.searchHistory.updateMany({ where: { id: { in: [hotelHistory.id, flightHistory.id] } }, data: { createdAt: new Date(clock) } });
+
+    const supplier = "https://affiliates.kayak.com/sandbox-clickout";
+    const hotelSnapshot = randomUUID();
+    const hotel: NormalizedHotelResult = {
+      id: `kayak-sandbox:${hotelSnapshot}:phase4a-hotel`, provider: "KAYAK sandbox", inventoryKind: "bookable",
+      name: "Synthetic Hotel", location: "Synthetic city", pricePerNight: 100, totalPrice: 200, currency: "USD",
+      rating: 4, amenities: [], roomType: "Standard", cancellationInfo: "Test policy", bookingUrl: supplier, partnerRedirectUrl: supplier,
+      valueScore: 80, travelConfidenceScore: 80, arrivalSuitabilityScore: 80, recommendationReasons: [], badges: [],
+    };
+    const hotelQuery = { destination: "Synthetic city", checkIn: "2035-01-02", checkOut: "2035-01-04", guests: 1, rooms: 1 };
+    assert.equal(await rememberHotelSearchCohort([hotel], hotelQuery, clock,
+      { snapshot: hotelSnapshot, origin: { binding: hotelBinding, legacyExpiresAt: clock + 29 * minute } }), true);
+    const hotelCache = await getHotelHandoffResult(hotel.id, clock);
+    assert.ok(hotelCache?.generation);
+    const flight: NormalizedFlightResult = {
+      id: `kayak-sandbox:${randomUUID()}:phase4a-flight`, provider: "KAYAK sandbox", providerOfferId: randomUUID(),
+      providerExpiresAt: start + 40 * minute, airlineName: "Synthetic Air", originAirport: "JFK", destinationAirport: "LAX",
+      departureTime: "2035-01-02T11:00:00Z", arrivalTime: "2035-01-02T17:00:00Z", duration: "6h", durationMinutes: 360,
+      stops: 0, layovers: [], cabinClass: "economy", baggageInfo: "Test baggage", refundInfo: "Test policy", price: 120,
+      currency: "USD", bookingUrl: supplier, partnerRedirectUrl: supplier, valueScore: 80, riskScore: 80, comfortScore: 80,
+      travelConfidenceScore: 80, travelEffortScore: 80, recommendationReasons: [], badges: [],
+    };
+    assert.equal((await rememberFlights([flight], clock,
+      { tripType: "one-way", origin: "JFK", destination: "LAX", departureDate: "2035-01-02",
+        adults: 1, children: 0, infants: 0, travelers: 1, cabinClass: "economy" }, flightBinding.requestId, flightBinding)).persisted, true);
+    const flightCache = await getFlightHandoffFromCache(flight.id, clock);
+    assert.ok(flightCache);
+    assert.equal(flightCache.expiresAt, flight.providerExpiresAt);
+    const car = { id: `kayak-sandbox:${randomUUID()}:phase4a-car`, inventorySource: "kayak-sandbox", pickupLocation: "LAX Airport",
+      offers: [{ id: "exact-rate", bookingUrl: supplier, totalPrice: 80, currency: "USD", rentalCompanyName: "Synthetic Cars" }] };
+    const carQuery = { pickupLocation: "LAX Airport", dropoffLocation: "LAX Airport", pickupDate: "2035-01-02", pickupTime: "10:00",
+      dropoffDate: "2035-01-04", dropoffTime: "10:00", driverAge: "35" };
+    let carExpiresAt = 0;
+    await rememberProviderResults("car", [car], { ...carQuery, handoffSearchBinding: carBinding }, clock + 10_000,
+      { requireComplete: true, onCarRowsCommitted: expiresAt => { carExpiresAt = expiresAt; } });
+    assert.equal(new Set([hotelCache.expiresAt, flightCache.expiresAt, carExpiresAt]).size, 3);
+    const components = [
+      { product: "hotel", resultId: hotel.id, binding: hotelBinding, expiresAt: hotelCache.expiresAt, historyId: hotelHistory.id,
+        href: `/hotels/details/${encodeURIComponent(hotel.id)}?${new URLSearchParams({ ...hotelQuery, guests: "1", rooms: "1" })}` },
+      { product: "flight", resultId: flight.id, binding: flightBinding, expiresAt: flightCache.expiresAt, historyId: flightHistory.id },
+      { product: "car", resultId: car.id, binding: carBinding, expiresAt: carExpiresAt, historyId: null,
+        href: `/cars/details/${encodeURIComponent(car.id)}?${new URLSearchParams(carQuery)}` },
+    ] as const;
+    const grants = components.map(({ binding, expiresAt }) => {
+      const grant = issueResultHandoffAuthorization(binding, "search", expiresAt, searchRequest).resultHandoffAuthorization;
+      assert.ok(grant, "only the opted-in isolated fixture should issue V2");
+      return grant;
+    });
+    t.mock.method(Date, "now", () => clock);
+
+    // Adapt signed-out Next request context only. The observed identity,
+    // consent checks, recorder and cache reads use their production logic.
+    const webAuth = { resolveOptionalWebApiSession: async () => null };
+    const identity = loadHandoffSource<typeof import("../src/services/requestActivityIdentity")>("src/services/requestActivityIdentity.ts", {
+      "@/lib/web-api-auth": webAuth,
+    });
+    const recorder = loadHandoffSource<typeof import("../src/services/providerHandoffActivity")>("src/services/providerHandoffActivity.ts", {
+      "@/services/requestActivityIdentity": identity,
+    });
+    const next = createJiti(path.resolve("scripts/admin-journey.integration.ts"))("next/server") as typeof import("next/server");
+    const afterResponse: (() => Promise<void>)[] = [];
+    const redirectRoute = loadHandoffSource<typeof import("../src/app/api/redirect/route")>("src/app/api/redirect/route.ts", {
+      "next/server": { ...next, after: (job: () => Promise<void>) => { afterResponse.push(job); } },
+      "@/services/providerHandoffActivity": recorder,
+    });
+    const carRoute = loadHandoffSource<typeof import("../src/app/api/cars/handoff/route")>("src/app/api/cars/handoff/route.ts", {
+      "@/services/providerHandoffActivity": recorder,
+    });
+    const transfer = loadHandoffSource<typeof import("../src/lib/deals/packageHandoffTransfer")>("src/lib/deals/packageHandoffTransfer.ts", {
+      "@/lib/web-api-auth": webAuth,
+    }).createPackageHandoffTransferHandler();
+    clock = start + 30 * minute;
+    assert.equal(readOperationalSearchSession(request("/api/redirect", originalHeaders), clock), null);
+    const handoffHeaders = new Headers(originalHeaders);
+    let replacementId: string | undefined;
+    if (replacement) {
+      const fresh = prepareOperationalSearchSession(request("/api/flights/search", originalHeaders), clock);
+      assert.ok(fresh?.newCredential);
+      replacementId = fresh.reference.id;
+      assert.notEqual(replacementId, originalGuest);
+      handoffHeaders.set("cookie", `${visitorDenialCookieName}=1; kt_search_session=${fresh.credential}`);
+      assert.equal(readOperationalSearchSession(request("/api/redirect", handoffHeaders))?.id, replacementId);
+      const replacementSearch = await searchWriter.recordSearchHistory({ ...searchDefaults, type: "FLIGHT", requestId: randomUUID(),
+        query: operationalSessionMetadata(fresh.reference, request("/api/flights/search", handoffHeaders)) });
+      assert.ok(replacementSearch);
+      await db.searchHistory.update({ where: { id: replacementSearch.id }, data: { createdAt: new Date(clock) } });
+    }
+
+    const reader = createAdminOperationalReadService({ authorize: async () => true, database: () => db, environment: () => "staging" });
+    const scope = new URLSearchParams({ environment: "staging" });
+    const { loadAdminIdentityActivity } = identityActivityReader();
+    const filters: ActivityFilters = { tab: "all", stage: "all", product: "all", interface: "customer", q: "",
+      from: new Date(start - minute).toISOString(), to: new Date(realNow + minute).toISOString() };
+    const receipts: { id: string; historyId: string }[] = [];
+    for (const [index, component] of components.entries()) {
+      clock = start + (component.product === "car" ? 31 : 30) * minute + index * 1_000;
+      assert.ok(clock < component.expiresAt);
+      const form = new URLSearchParams({ product: component.product, id: component.resultId, attempt: randomUUID(), authorization: grants[index] });
+      if ("href" in component && component.href) form.set("href", component.href);
+      const continuationHeaders = new Headers(handoffHeaders);
+      continuationHeaders.set("origin", "null");
+      const open = () => transfer(request("/api/packages/handoff-transfer", continuationHeaders, form));
+      const response = await open();
+      assert.equal(response.status, 200, `${component.product} transfers the authorized result into a new tab`);
+      assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+      const html = await response.text();
+      const bootstrap = /<script nonce="[^"]+">([^]*?)<\/script>/.exec(html)?.[1];
+      assert.ok(bootstrap);
+      const data = new Map<string, string>();
+      const storage: Storage = { get length() { return data.size; }, clear: () => data.clear(),
+        getItem: key => data.get(key) ?? null, key: index => [...data.keys()][index] ?? null,
+        removeItem: key => { data.delete(key); }, setItem: (key, value) => { data.set(key, value); } };
+      let destination = "";
+      runInNewContext(bootstrap, { sessionStorage: storage, location: { replace: (url: string) => { destination = url; } } }, { timeout: 100 });
+      assert.ok(destination.startsWith("/"));
+      assert.ok(!destination.includes(grants[index]));
+      assert.equal((await open()).status, 409, "the consumed transfer nonce is durable across requests");
+      const proofClient = createOperationalHandoffProofClient(() => clock, () => storage);
+      proofClient.setActor("guest");
+      const proof = proofClient.prepareResultAuthorization(component.product, component.resultId)();
+      assert.ok(proof === grants[index]);
+      assert.equal(proofClient.prepareResultAuthorization(component.product, "wrong-result")(), undefined);
+
+      const handoffId = randomUUID();
+      const click = { handoffId, sourcePage: destination, resultHandoffAuthorization: proof };
+      const result = component.product === "car"
+        ? await carRoute.POST(request("/api/cars/handoff", handoffHeaders, { ...click, resultId: car.id, offerId: car.offers[0].id }))
+        : await redirectRoute.POST(request("/api/redirect", handoffHeaders, { ...click, type: component.product, id: component.resultId }));
+      assert.equal(result.status, component.product === "car" ? 204 : 200);
+      for (const job of afterResponse.splice(0)) await job();
+      const logged = await db.redirectLog.findMany({ where: { metadata: { path: ["resultId"], equals: component.resultId } } });
+      assert.equal(logged.length, 1);
+      const [receipt] = logged;
+      const metadata = receipt.metadata as Prisma.JsonObject;
+      assert.equal(receipt.userId, null);
+      assert.equal(receipt.visitorId, null);
+      assert.equal(metadata.operationalSessionId, replacementId);
+      assert.equal(metadata.originatingGuestSessionId, originalGuest);
+      assert.equal((metadata.acceptedSearchResult as Prisma.JsonObject).acceptedAtMs, clock);
+      let historyId: string;
+      if (component.product === "car") {
+        assert.equal(metadata.correlationReason, "search_persistence_pending");
+        const pending = ok(await reader.handoffs.detail(receipt.id, scope));
+        assert.equal(pending.searchCorrelation.kind, "unavailable");
+        assert.equal(pending.identity.kind, "unattributed");
+        assert.equal(pending.identity.guestId, undefined);
+        assert.equal(pending.identity.activity, undefined);
+        if (replacementId) {
+          const unrelated = ok(await loadAdminIdentityActivity("guest", replacementId, filters));
+          assert.equal(unrelated.summary.providerHandoffs, 0);
+        }
+        const delayed = await writeComponent(carBinding, "CAR");
+        assert.ok(delayed);
+        historyId = delayed.id;
+      } else historyId = component.historyId;
+      const detail = ok(await reader.handoffs.detail(receipt.id, scope));
+      assert.deepEqual(detail.searchCorrelation, { kind: "exact", searchHistoryId: historyId });
+      assert.deepEqual(detail.identity, { kind: "guest", userId: null, visitorId: null, guestId: originalGuest,
+        activity: { kind: "guest", id: originalGuest } });
+      assert.equal(detail.webPlatform, webPlatform);
+      const child = await db.searchHistory.findUniqueOrThrow({ where: { id: historyId } });
+      assert.equal(child.countAsSearch, false);
+      assert.deepEqual((child.query as Prisma.JsonObject).packageComponent,
+        { stage: component.product, parentRequestId, parentSearchHistoryId: parent.id });
+      assert.deepEqual((await db.$queryRaw<{ id: string }[]>(handoffEvidenceForSearchSql(child, "staging", {
+        at: new Date(start).toISOString(), id: null, includeAt: true,
+      }, 10))).map(row => row.id), [receipt.id]);
+      receipts.push({ id: receipt.id, historyId });
+    }
+
+    const activity = ok(await loadAdminIdentityActivity("guest", originalGuest, filters, undefined, "all"));
+    assert.equal(activity.summary.searchProducts?.packages, 1);
+    assert.equal(activity.summary.searches, 2, "one first search and one counted Package");
+    assert.equal(activity.summary.providerHandoffs, 3);
+    for (const receipt of receipts) {
+      const events = activity.events.filter(row => row.redirectLogId === receipt.id);
+      assert.equal(events.length, 1);
+      assert.equal(events[0].searchHistoryId, receipt.historyId);
+      assert.equal(events[0].webPlatform, webPlatform);
+    }
+    if (replacementId) {
+      const unrelated = ok(await loadAdminIdentityActivity("guest", replacementId, filters));
+      assert.equal(unrelated.summary.providerHandoffs, 0);
+    }
+    const directory = adminIdentityPageSql({ query: originalGuest, role: "ALL", status: "ALL", showUsers: false, showGuests: false,
+      showOperationalGuests: true, environment: "staging", limit: 1, offset: 0, now: new Date(realNow) });
+    assert.ok(directory);
+    const directoryRows = await db.$queryRaw<{ id: string; guestStatus: string }[]>(directory);
+    assert.equal(directoryRows.length, 1);
+    assert.equal(directoryRows[0].id, originalGuest);
+    assert.equal(directoryRows[0].guestStatus, "INACTIVE");
+    assert.deepEqual(await Promise.all([db.analyticsEvent.count(), db.journeyEvent.count(), db.visitor.count()]), optionalBefore);
+    assert.equal(readOperationalSearchSession(request("/api/redirect", originalHeaders)), null);
+    assert.equal((await db.searchHistory.findUniqueOrThrow({ where: { id: parent.id } })).countAsSearch, true);
+
+    // V1's signed proof still carries essential origin in a tab that already
+    // has that proof. No opener-free transfer or new V1 capability is implied.
+    delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+    const v1 = handoffSearchProof(flightBinding).correlationProof;
+    assert.ok(v1);
+    const legacy = await redirectRoute.POST(request("/api/redirect", handoffHeaders,
+      { handoffId: randomUUID(), type: "flight", id: flight.id, correlationProof: v1 }));
+    assert.equal(legacy.status, 200);
+    for (const job of afterResponse.splice(0)) await job();
+    const legacyRecords = await db.redirectLog.findMany({ where: { metadata: { path: ["resultId"], equals: flight.id } } });
+    const legacyReceipt = legacyRecords.find(row => !receipts.some(receipt => receipt.id === row.id));
+    assert.ok(legacyReceipt);
+    const legacyDetail = ok(await reader.handoffs.detail(legacyReceipt.id, scope));
+    assert.deepEqual(legacyDetail.searchCorrelation, { kind: "exact", searchHistoryId: flightHistory.id });
+    assert.equal(legacyDetail.identity.guestId, originalGuest);
+    assert.equal(legacyDetail.webPlatform, webPlatform);
+  });
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import * as WebBrowser from "expo-web-browser";
-import { isSandboxInventory } from "../../../../../src/shared/presentation/sandboxInventory";
+import { hasDisplayOnlyInventory, isSandboxInventory } from "../../../../../src/shared/presentation/sandboxInventory";
 import { travelApi, type PackageComponent } from "../../api/travelApi";
 import { formatMarketCurrency } from "../currency/displayCurrency";
 import { useMobileLocalization } from "../../localization/MobileLocalizationProvider";
@@ -41,7 +41,14 @@ export function packageOfferChoices(product: PackageProduct, component?: Package
 }
 
 type Stage = { component?: PackageComponent; error?: boolean };
-type Selection = { result: Result; requestId: string };
+type Selection = { result: Result; requestId: string; stagingHandoff: boolean };
+
+function hasStagingHandoff(product: PackageProduct, result: Result, component: PackageComponent) {
+  if (!isSandboxInventory(result) || hasDisplayOnlyInventory(result) || !Array.isArray(component.nativeStagingHandoffs)) return false;
+  const rateId = product === "car" && "offers" in result ? primaryValidCarOffer(result.offers)?.id : undefined;
+  return (product !== "car" || Boolean(rateId)) && component.nativeStagingHandoffs.some(admission =>
+    admission?.resultId === result.id && admission.rateId === rateId);
+}
 
 export function PackageOfferPicker({ products, loadStage }: {
   products: PackageProduct[];
@@ -124,7 +131,8 @@ export function PackageOfferPicker({ products, loadStage }: {
       accessibilityLabel={[`Select ${offer.title}`, offer.detail, ...itinerary, price].join(", ")}
       onPress={() => {
         if (!component) return;
-        setSelections(current => ({ ...current, [currentProduct]: { result, requestId: component.requestId } }));
+        setSelections(current => ({ ...current, [currentProduct]: { result, requestId: component.requestId,
+          stagingHandoff: hasStagingHandoff(currentProduct, result, component) } }));
         const next = products.find(item => item !== currentProduct && !selections[item]);
         if (next) showProduct(next);
       }}
@@ -141,12 +149,16 @@ export function PackageOfferPicker({ products, loadStage }: {
     setOpening(item);
     setHandoffError("");
     try {
-      const { result, requestId } = selection;
-      const options = { sourcePage: "native_package_review", operationalRequestId: requestId, handoff: journeyEvents.prepareHandoff(requestId) };
+      const { result, requestId, stagingHandoff } = selection;
+      const options = { sourcePage: "native_package_review", operationalRequestId: requestId, handoff: journeyEvents.prepareHandoff(requestId),
+        ...(stagingHandoff ? { nativePackageStaging: true } : {}) };
       let url: string | undefined;
       if (item === "car" && "offers" in result) {
         const offer = primaryValidCarOffer(result.offers);
-        if (validHttpsBookingUrl(offer?.bookingUrl)) {
+        if (stagingHandoff && offer) {
+          const accepted = await travelApi.recordCarHandoff(result.id, offer.id, options);
+          if (accepted?.accepted) url = accepted.url;
+        } else if (validHttpsBookingUrl(offer?.bookingUrl)) {
           url = offer.bookingUrl;
           void travelApi.recordCarHandoff(result.id, offer.id, options).catch(() => undefined);
         }
@@ -174,7 +186,7 @@ export function PackageOfferPicker({ products, loadStage }: {
       const hasProviderAction = item === "flight" ? "airlineName" in result && result.providerHandoffAvailable === true
         : item === "hotel" ? "partnerRedirectUrl" in result && (validHttpsBookingUrl(result.bookingUrl) || validHttpsBookingUrl(result.partnerRedirectUrl))
         : "offers" in result && result.inventorySource === "metasearch" && validHttpsBookingUrl(primaryValidCarOffer(result.offers)?.bookingUrl);
-      const canContinue = hasProviderAction && !isSandboxInventory(result);
+      const canContinue = selected.stagingHandoff || (hasProviderAction && !isSandboxInventory(result));
       return <View key={item} style={styles.group}>
         <Text style={ft.styles.value}>{productLabels[item]}</Text>
         {renderOffer(item, result, false)}

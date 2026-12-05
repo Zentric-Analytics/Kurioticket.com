@@ -79,6 +79,7 @@ function journeyHandlers() {
       "@/lib/searchCache", "@/lib/validation", "@/lib/hotelSearchRecordedStatus", "@/services/travel/kayakSandbox",
       "@/services/travel/hotelOperationalBinding", "@/lib/deals/dealsSearchParams", "@/lib/visitor-identity",
       "@/services/handoffSearchBinding", "@/services/resultHandoffAuthorization",
+      "@/lib/deals/nativePackageStagingHandoff", "@/services/travel/flightHandoff",
     ].map(name => [name, jiti(name)])),
     "next/server": { NextResponse, after: (task: () => Promise<void>) => afterResponse.push(task) },
     "@/lib/botSecurity": security,
@@ -94,6 +95,7 @@ function journeyHandlers() {
     "./packageSearchRecord": jiti("@/lib/deals/packageSearchRecord"),
     "./packageContinuity": jiti("@/lib/deals/packageContinuity"),
     "./packageContinuityWire": jiti("@/lib/deals/packageContinuityWire"),
+    "./nativePackageStagingHandoff": jiti("@/lib/deals/nativePackageStagingHandoff"),
     "./dealsGuidedJourneyOrder": jiti("@/lib/deals/dealsGuidedJourneyOrder"),
     "./dealsTripPlan": jiti("@/lib/deals/dealsTripPlan"),
   };

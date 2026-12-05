@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { buildCarDetailsHref } from "@/lib/cars/carResults";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
@@ -16,6 +17,19 @@ test("Package opener-free transfer authorizes a selected result once without wid
   process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "independent-fixture-package-result-handoff-secret";
   try {
     const expiresAt = Date.now() + 60_000;
+    const carSearch = {
+      pickupLocation: "CDG", dropoffLocation: "Paris Gare de Lyon", pickupDate: "2027-01-01", pickupTime: "10:00",
+      dropoffDate: "2027-01-02", dropoffTime: "11:30", driverAge: "35",
+      pickupLocationTarget: {
+        id: "airport:CDG", kind: "airport" as const, primaryLabel: "Charles de Gaulle Airport", supportingLabel: "Paris, France",
+        submittedValue: "CDG", codes: { iata: "CDG" }, providerBindings: [], verification: "verified" as const, selectionToken: "fixture-airport-selection-token",
+      },
+      dropoffLocationTarget: {
+        id: "rental-area:gare-de-lyon", kind: "rental-area" as const, primaryLabel: "Gare de Lyon", supportingLabel: "Paris, France",
+        submittedValue: "Paris Gare de Lyon", providerBindings: [], verification: "verified" as const, selectionToken: "fixture-rental-area-selection-token",
+      },
+    };
+    const carHref = buildCarDetailsHref("selected-car", carSearch);
     const makeBinding = (product: DealsProduct): HandoffSearchBinding => ({
       requestId: randomUUID(), bindingId: randomUUID(), originProduct: product, userId: null, sessionId: randomUUID(),
       transport: "web", environment: getPublicEnvironment(), expiresAt: Date.now() - 1,
@@ -24,7 +38,7 @@ test("Package opener-free transfer authorizes a selected result once without wid
     const cache = {
       flight: { binding: makeBinding("flight"), expiresAt, scope: "search" },
       hotel: { binding: makeBinding("hotel"), expiresAt: expiresAt - 3000, scope: "search" },
-      car: { binding: makeBinding("car"), expiresAt: Date.now() - 1, scope: "search" },
+      car: { binding: makeBinding("car"), expiresAt: Date.now() - 1, scope: "search", carDetailsPath: carHref },
     };
     const grants = Object.fromEntries(Object.entries(cache).map(([product, entry]) => [product, issueResultHandoffAuthorization(entry.binding, entry.scope, expiresAt, new Request(url, {
       headers: { "sec-fetch-site": "same-origin", [resultHandoffProtocolHeader]: "v2" },
@@ -68,11 +82,28 @@ test("Package opener-free transfer authorizes a selected result once without wid
     assert.equal((await post(request("hotel", "/hotels/details/%E0%A4%A"))).status, 400);
     assert.equal((await post(request("hotel", "/hotels/details/other-hotel"))).status, 400);
 
-    const carHref = "/cars/details/selected-car?pickupLocation=A&dropoffLocation=B&pickupDate=2027-01-01&pickupTime=10%3A00&dropoffDate=2027-01-02&dropoffTime=10%3A00&driverAge=35";
     const expiredCar = await post(request("car", carHref));
     assert.equal(expiredCar.status, 303, "expired recording evidence does not block the existing details action");
     assert.equal(expiredCar.headers.get("location"), carHref);
-    assert.equal((await post(request("car", `${carHref}&authorization=never-forward`))).status, 400);
+    cache.car.expiresAt = expiresAt;
+    const carAttempt = randomUUID();
+    for (const href of [
+      `${carHref}&authorization=never-forward`,
+      `${carHref}&offerId=other-rate`,
+      `${carHref}&driverAge=35`,
+      `https://external.example${carHref}`,
+      carHref.replace("/selected-car?", "/another-car?"),
+      carHref.replace("/selected-car?", "/extra/../selected-car?"),
+      carHref.replace("driverAge=35", "driverAge=36"),
+      carHref.replace("fixture-rental-area-selection-token", "spoofed-rental-area-selection-token"),
+      carHref.replace("pickupLocation=CDG", "pickupLocation=ORY"),
+      carHref.replace(/&dropoffLocationTarget=[^&]+/, ""),
+      buildCarDetailsHref("selected-car", { ...carSearch, pickupTime: "10:30" }),
+    ]) assert.equal((await post(request("car", href, { attempt: carAttempt }))).status, 400, href);
+    const car = await post(request("car", carHref, { attempt: carAttempt }));
+    assert.equal(car.status, 200, "refused paths must not consume the exact valid attempt");
+    assert.ok((await car.text()).includes(`location.replace(${JSON.stringify(carHref)})`));
+    assert.equal((await post(request("car", carHref, { attempt: carAttempt }))).status, 409);
     assert.equal((await post(request("flight", "", { site: "cross-site" }))).status, 403);
     const olderBrowser = await post(request("flight", "", { site: null }));
     assert.equal(olderBrowser.status, 303);
@@ -82,8 +113,8 @@ test("Package opener-free transfer authorizes a selected result once without wid
     assert.equal((await post(request("flight", "", { id: "unrelated-flight" }))).status, 303);
     currentUser = { userId: "other-account" };
     assert.equal((await post(request("flight", ""))).status, 303, "post-expiry sign-in does not inherit the guest authorization");
-    assert.equal(consumed.size, 2);
-    assert.equal(scheduledCleanup, 2, "schedule cleanup only for successful first exchanges");
+    assert.equal(consumed.size, 3);
+    assert.equal(scheduledCleanup, 3, "schedule cleanup only for successful first exchanges");
   } finally {
     if (before.mode === undefined) delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
     else process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = before.mode;

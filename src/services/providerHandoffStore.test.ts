@@ -86,3 +86,66 @@ test("durable result evidence links delayed history and deduplicates retries ind
     verifiedSearch: { ...attempt.verifiedSearch, bindingId: randomUUID() } });
   assert.equal(rejected?.correlation, "rejected");
 });
+
+test("anonymous receipt keeps verified origin apart from observed continuity and checks delayed history", async t => {
+  const mode = process.env.TRAVEL_PROVIDER_MODE;
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
+  t.after(() => {
+    if (mode === undefined) delete process.env.TRAVEL_PROVIDER_MODE; else process.env.TRAVEL_PROVIDER_MODE = mode;
+  });
+  const requestId = randomUUID();
+  const bindingId = randomUUID();
+  const originalId = randomUUID();
+  const replacementId = randomUUID();
+  const logs: Record<string, unknown>[] = [];
+  let storedSearch: Record<string, unknown> | null = null;
+  let searchSessionId = originalId;
+  const db = {
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
+      $executeRaw: async () => 1, $queryRaw: async () => [{ conflicts: false }],
+      handoffSearchOwnerClaim: { findUnique: async () => null },
+      searchHistory: { findUnique: async ({ where }: { where: { requestId: string } }) => {
+        assert.equal(where.requestId, requestId);
+        return storedSearch;
+      } },
+      redirectLog: { findUnique: async () => ({ userId: null, visitorId: null }),
+        create: async ({ data }: { data: { metadata: Record<string, unknown> } }) => {
+          logs.push(data.metadata);
+          return { id: `redirect-${logs.length}` };
+        },
+      },
+    }),
+  } as unknown as NonNullable<ReturnType<Parameters<typeof createProviderHandoffStore>[0]>>;
+  const store = createProviderHandoffStore(() => db, async () => {
+    storedSearch = { id: "original-search", userId: null, visitorId: null, type: "CAR",
+      query: { handoffBindingId: bindingId, environment: "staging", operationalSessionId: searchSessionId } };
+  });
+  const attempt = { type: "car" as const, userId: null, visitorId: null, resultId: "exact-selected-car",
+    provider: "Fixture provider", destinationUrl: "https://provider.example/exact", resultBindingId: bindingId,
+    verifiedSearch: { requestId, bindingId, owner: "guest" as const }, originatingGuestSessionId: originalId,
+    applicationSource: "WEB" as const, handoffDevice: { version: 1 as const, platform: "mobile" as const },
+    requestedAt: 1_800_000_000_000 };
+  const linked = await store.recordRedirect(attempt);
+  assert.equal(linked?.correlation, "linked");
+  assert.equal(linked?.searchHistoryId, "original-search");
+  assert.equal(logs[0].originatingGuestSessionId, originalId);
+  assert.equal(logs[0].operationalSessionId, undefined);
+  assert.equal(logs[0].correlationReason, "search_persistence_pending");
+  assert.deepEqual(logs[0].handoffDevice, { version: 1, platform: "mobile" });
+  const replacement = { ...attempt, operationalSessionId: replacementId, operationalSessionExpiresAtMs: 1_800_000_003_000 };
+  assert.equal((await store.recordRedirect(replacement))?.correlation, "linked");
+  assert.equal(logs[1].originatingGuestSessionId, originalId);
+  assert.equal(logs[1].operationalSessionId, replacementId);
+  assert.equal(logs[1].operationalSessionExpiresAtMs, replacement.operationalSessionExpiresAtMs);
+  searchSessionId = replacementId;
+  storedSearch = null;
+  assert.equal((await store.recordRedirect(replacement))?.correlation, "rejected");
+  assert.equal(logs[2].originatingGuestSessionId, originalId);
+  assert.equal(logs[2].correlationReason, "search_persistence_pending");
+  assert.equal((await store.recordRedirect(replacement))?.correlation, "rejected");
+  assert.equal(logs[3].originatingGuestSessionId, undefined);
+  assert.equal(logs[3].operationalRequestId, undefined);
+  assert.equal(logs[3].verifiedSearchResult, undefined);
+  assert.equal(logs[3].handoffDevice, undefined);
+  assert.equal(logs[3].correlationReason, "conflicting_evidence");
+});

@@ -4,9 +4,9 @@ import test from "node:test";
 import { prepareProviderHandoffEvidence, recordProviderHandoffActivity, type ProviderHandoffActivity } from "./providerHandoffActivity";
 import { createHandoffSearchBinding, handoffSearchProof } from "./handoffSearchBinding";
 import { createProviderHandoffStore, type AttributedHandoff } from "./providerHandoffStore";
-import { operationalSessionHeaderName, prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { operationalSessionCookieName, operationalSessionHeaderName, prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
 import { issueBrowserActivityConfirmation } from "@/lib/visitor-identity";
-import { analyticsConfirmationHeader, analyticsConfirmationVersion } from "@/lib/visitor-consent-constants";
+import { analyticsConfirmationHeader, analyticsConfirmationVersion, visitorDenialCookieName } from "@/lib/visitor-consent-constants";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 import { issueResultHandoffAuthorization } from "./resultHandoffAuthorization";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
@@ -261,6 +261,8 @@ test("supplementary evidence requires live original guest transfer authorization
   await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, acceptedAt: expiresAt - 1, authorizationExpiresAt: expiresAt - 1 });
   assert.deepEqual(rows.map(row => row.verifiedSearch?.owner), ["guest-to-registered", "guest-to-registered", "guest-to-registered"]);
   assert.deepEqual(rows.map(row => row.acceptedSearchResult?.acceptedAtMs), [expiresAt - 1, undefined, undefined]);
+  assert.deepEqual(rows.map(row => row.operationalSessionId), [session.reference.id, undefined, session.reference.id]);
+  assert.ok(rows.every(row => row.originatingGuestSessionId === undefined && row.guestTransferSessionExpiresAtMs === expiresAt));
 });
 
 test("replacement verification records authoritative acceptance after legacy evidence expires and never downgrades conflicting proofs", async t => {
@@ -276,31 +278,97 @@ test("replacement verification records authoritative acceptance after legacy evi
   process.env.TRAVEL_PROVIDER_MODE = "staging";
   const acceptedAt = 1_800_000_000_000;
   t.mock.method(Date, "now", () => acceptedAt);
-  const incoming = new Request("https://staging.kurioticket.com/api/redirect", { headers: {
-    "x-mobile-platform": "android", [resultHandoffProtocolHeader]: resultHandoffProtocol,
-  } });
-  const binding = { requestId: randomUUID(), bindingId: randomUUID(), sessionId: randomUUID(),
-    originProduct: "hotel", transport: "android", environment: "staging", userId: null, expiresAt: acceptedAt - 100 } as const;
-  const scope = randomUUID();
-  const resultHandoffAuthorization = issueResultHandoffAuthorization(binding, scope, acceptedAt + 2000, incoming).resultHandoffAuthorization;
-  assert.ok(resultHandoffAuthorization);
-  const evidence = { binding, references: [binding.requestId], requestedAt: acceptedAt - 10, acceptedAt,
-    authorizationExpiresAt: acceptedAt - 20, authorizationScope: scope, resultHandoffAuthorization,
-    selection: { resultId: handoff.resultId, expiresAt: acceptedAt + 1000, generation: { id: scope } } };
-  const recorded: AttributedHandoff[] = [];
-  const deps = { identity: async () => ({ visitorId: null, userId: null, applicationSource: "ANDROID" as const }),
-    redirect: async (value: AttributedHandoff) => { recorded.push(value); }, event: async () => assert.fail("no optional Analytics") };
-  await recordProviderHandoffActivity(incoming, handoff, deps, evidence);
-  await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, resultHandoffAuthorization: "invalid" });
-  await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, proof: "conflicting-legacy-proof" });
-  await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, resultHandoffAuthorization: undefined });
-  assert.equal(recorded[0].verifiedSearch?.owner, "guest");
-  assert.equal(recorded[0].acceptedSearchResult?.acceptedAtMs, acceptedAt);
-  assert.deepEqual(recorded[0].acceptedSearchResult?.authorization, { scope, expiresAtMs: acceptedAt + 2000 });
-  assert.ok(!JSON.stringify(recorded).includes(resultHandoffAuthorization));
-  assert.deepEqual(recorded.slice(1).map(row => row.correlationReason),
-    ["invalid_result_reference", "invalid_result_reference", "expired_result_reference"]);
-  assert.ok(recorded.slice(1).every(row => !row.verifiedSearch && !row.acceptedSearchResult));
+  for (const transport of ["ios", "android"] as const) {
+    const incoming = new Request("https://staging.kurioticket.com/api/redirect", { headers: {
+      "x-mobile-platform": transport, [resultHandoffProtocolHeader]: resultHandoffProtocol,
+    } });
+    const binding = { requestId: randomUUID(), bindingId: randomUUID(), sessionId: randomUUID(),
+      originProduct: "hotel", transport, environment: "staging", userId: null, expiresAt: acceptedAt - 100 } as const;
+    const scope = randomUUID();
+    const resultHandoffAuthorization = issueResultHandoffAuthorization(binding, scope, acceptedAt + 2000, incoming).resultHandoffAuthorization;
+    assert.ok(resultHandoffAuthorization);
+    const evidence = { binding, references: [binding.requestId], requestedAt: acceptedAt - 10, acceptedAt,
+      authorizationExpiresAt: acceptedAt - 20, authorizationScope: scope, resultHandoffAuthorization,
+      selection: { resultId: handoff.resultId, expiresAt: acceptedAt + 1000, generation: { id: scope } } };
+    const recorded: AttributedHandoff[] = [];
+    const deps = { identity: async () => ({ visitorId: null, userId: null, applicationSource: "UNKNOWN" as const }),
+      redirect: async (value: AttributedHandoff) => { recorded.push(value); }, event: async () => assert.fail("no optional Analytics") };
+    await recordProviderHandoffActivity(incoming, handoff, deps, evidence);
+    await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, resultHandoffAuthorization: "invalid" });
+    await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, proof: "conflicting-legacy-proof" });
+    await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, resultHandoffAuthorization: undefined });
+    const wrongTransport = new Request(incoming, { headers: { ...Object.fromEntries(incoming.headers),
+      "x-mobile-platform": transport === "ios" ? "android" : "ios" } });
+    await recordProviderHandoffActivity(wrongTransport, handoff, deps, evidence);
+    assert.equal(recorded[0].applicationSource, transport === "ios" ? "IOS" : "ANDROID");
+    assert.equal(recorded[0].verifiedSearch?.owner, "guest");
+    assert.equal(recorded[0].originatingGuestSessionId, binding.sessionId);
+    assert.equal(recorded[0].operationalSessionId, undefined);
+    assert.equal(recorded[0].guestAccess, undefined);
+    assert.equal(recorded[0].acceptedSearchResult?.acceptedAtMs, acceptedAt);
+    assert.deepEqual(recorded[0].acceptedSearchResult?.authorization, { scope, expiresAtMs: acceptedAt + 2000 });
+    assert.ok(!JSON.stringify(recorded).includes(resultHandoffAuthorization));
+    assert.deepEqual(recorded.slice(1).map(row => row.correlationReason),
+      ["invalid_result_reference", "invalid_result_reference", "expired_result_reference", "conflicting_evidence"]);
+    assert.ok(recorded.slice(1).every(row => !row.verifiedSearch && !row.acceptedSearchResult
+      && !row.originatingGuestSessionId && row.applicationSource === "UNKNOWN"));
+  }
+});
+
+test("valid V1 retains the original guest independently of current Web session and device", async t => {
+  const names = ["AUTH_SECRET", "TRAVEL_PROVIDER_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE", "NEXT_PUBLIC_APP_URL"] as const;
+  const before = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of names) {
+      if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name];
+    }
+  });
+  process.env.AUTH_SECRET = "synthetic-web-device-original-search-secret";
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
+  process.env.NEXT_PUBLIC_APP_URL = "https://staging.kurioticket.com";
+  delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+  const origin = process.env.NEXT_PUBLIC_APP_URL;
+  const startedAt = 1_800_000_000_000;
+  const acceptedAt = startedAt + 31 * 60_000;
+  const search = new Request(`${origin}/api/hotels/search`, { headers: { origin, "user-agent": "Mozilla/5.0 (Windows NT 10.0)" } });
+  const original = prepareOperationalSearchSession(search, startedAt)!;
+  const replacement = prepareOperationalSearchSession(search, acceptedAt - 1000)!;
+  const binding = createHandoffSearchBinding({ requestId: randomUUID(), originProduct: "hotel", request: search,
+    identity: { userId: null }, session: original, now: startedAt })!;
+  const { correlationProof: proof } = handoffSearchProof(binding);
+  assert.ok(proof);
+  const evidence = { binding, proof, references: [binding.requestId], requestedAt: acceptedAt - 10, acceptedAt,
+    selection: { resultId: handoff.resultId, expiresAt: acceptedAt + 1000 } };
+  const records: AttributedHandoff[] = [];
+  const deps = {
+    identity: async () => ({ visitorId: null, userId: null, applicationSource: "UNKNOWN" as const }),
+    redirect: async (value: AttributedHandoff) => { records.push(value); },
+    event: async () => assert.fail("no optional Analytics"), journey: async () => assert.fail("no optional journey"),
+  };
+  const mobile = new Request(`${origin}/api/redirect`, { headers: { origin, "sec-ch-ua-mobile": "?1",
+    cookie: `${operationalSessionCookieName}=${original.credential}; ${visitorDenialCookieName}=undecided` } });
+  const desktop = new Request(`${origin}/api/redirect`, { headers: { origin, "user-agent": "Mozilla/5.0 (X11; Linux x86_64)",
+    cookie: `${operationalSessionCookieName}=${replacement.credential}; ${visitorDenialCookieName}=undecided` } });
+  await recordProviderHandoffActivity(mobile, handoff, deps, evidence);
+  await recordProviderHandoffActivity(desktop, handoff, deps, evidence);
+  await recordProviderHandoffActivity(desktop, handoff, deps, { ...evidence, proof: undefined });
+  assert.deepEqual(records.map(row => row.originatingGuestSessionId), [original.reference.id, original.reference.id, undefined]);
+  assert.deepEqual(records.map(row => row.operationalSessionId), [undefined, replacement.reference.id, replacement.reference.id]);
+  assert.deepEqual(records.map(row => row.handoffDevice), [{ version: 1, platform: "mobile" }, { version: 1, platform: "desktop" }, undefined]);
+  assert.deepEqual(records.map(row => row.analyticsUndecidedObserved), [undefined, true, true]);
+  assert.equal(records[2].correlationReason, "identity_mismatch");
+  assert.ok(!JSON.stringify(records).includes(proof));
+  const durableEvidence = { ...evidence, requireDurable: true };
+  const missing = await recordProviderHandoffActivity(mobile, handoff, { ...deps, redirect: async () => null }, durableEvidence);
+  assert.equal(missing, false);
+  const failed = await recordProviderHandoffActivity(mobile, handoff, { ...deps, redirect: async () => { throw new Error("storage unavailable"); } }, durableEvidence);
+  assert.equal(failed, false);
+  for (const correlation of ["linked", "pending", "rejected", "unavailable"] as const) {
+    const redirect = async () => ({ id: "durable-handoff", correlation, userId: null, visitorId: null, created: true,
+      searchHistoryId: correlation === "linked" ? "original-search" : null });
+    assert.equal(await recordProviderHandoffActivity(mobile, handoff, { ...deps, redirect }, durableEvidence),
+      correlation === "linked" || correlation === "pending" ? undefined : false);
+  }
 });
 
 test("an anonymous handoff records its own bounded device on the existing operational log", async () => {

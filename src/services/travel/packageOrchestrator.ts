@@ -1,5 +1,7 @@
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import type { PackageProviderEvidence } from "@/lib/deals/packageSearchRecord";
+import type { NativePackageStagingHandoff } from "@/lib/deals/packageContinuityWire";
+import { nativePackageStagingCar, nativePackageStagingFlight, nativePackageStagingHotel } from "@/lib/deals/nativePackageStagingHandoff";
 import { toPublicFlight, toPublicHotel } from "@/lib/searchCache";
 import {
   buildCarApiPayload,
@@ -30,6 +32,7 @@ export type PackageComponent = {
   correlationProofExpiresAt?: number;
   resultHandoffAuthorization?: string;
   resultHandoffAuthorizationExpiresAt?: number;
+  nativeStagingHandoffs?: NativePackageStagingHandoff[];
 };
 
 export type CanonicalPackageSearchResponse = {
@@ -61,6 +64,7 @@ export async function searchPackage(
   handoff?: {
     bindHotelSnapshot?: (snapshot: string, progressive: boolean) => Promise<HotelSnapshotHandoffOrigin | undefined>;
     published: (product: DealsProduct, expiresAt: number, hotelSnapshot?: string) => void;
+    nativeStaging?: boolean;
   },
 ): Promise<CanonicalPackageSearchResponse> {
   const included = getIncludedProducts(query.mode);
@@ -95,7 +99,10 @@ export async function searchPackage(
       if (response.status === "partial") observeFailure?.("flight", "incomplete_results");
       if (response.results.length && aggregate.handoffAuthorizationExpiresAt) handoff?.published("flight", aggregate.handoffAuthorizationExpiresAt);
       const results = response.results.map(result => ({ ...result, providerHandoffAvailable: Boolean(resolveFlightHandoff(result)) }));
-      return { status: results.length ? "success" : "empty", results, warnings: response.warnings, source: response.source, requestId: response.requestId };
+      const nativeStagingHandoffs = handoff?.nativeStaging && aggregate.handoffAuthorizationExpiresAt
+        ? results.flatMap(nativePackageStagingFlight) : undefined;
+      return { status: results.length ? "success" : "empty", results, warnings: response.warnings, source: response.source, requestId: response.requestId,
+        ...(nativeStagingHandoffs?.length ? { nativeStagingHandoffs } : {}) };
     }) : failed("flight", "search_disabled"));
   if (included.hotel) tasks.hotel = overrides.hotel?.() ?? isFeatureEnabled("HOTEL_SEARCH_ENABLED").then((enabled) => enabled ? searchHotels(buildHotelApiPayload(query), {
     ...requestOptions("hotel"), bindSnapshot: handoff?.bindHotelSnapshot,
@@ -110,7 +117,10 @@ export async function searchPackage(
     if (response.status === "partial") observeFailure?.("hotel", "incomplete_results");
     const publication = aggregate.hotelHandoffPublication;
     if (response.results.length && publication) handoff?.published("hotel", publication.expiresAt, publication.snapshot);
-    return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
+    const nativeStagingHandoffs = handoff?.nativeStaging && publication
+      ? response.results.flatMap(nativePackageStagingHotel) : undefined;
+    return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId,
+      ...(nativeStagingHandoffs?.length ? { nativeStagingHandoffs } : {}) };
   }) : failed("hotel", "search_disabled"));
   if (included.car) tasks.car = overrides.car?.() ?? isFeatureEnabled("CAR_SEARCH_ENABLED").then((enabled) => enabled ? searchCars(buildCarApiPayload(query), requestOptions("car")).then((aggregate) => {
     observeProviders?.("car", aggregate.providerStatuses);
@@ -122,7 +132,10 @@ export async function searchPackage(
     if (response.status === "unavailable") return failed("car", "provider_unavailable");
     if (response.status === "partial") observeFailure?.("car", "incomplete_results");
     if (response.results.length && aggregate.handoffAuthorizationExpiresAt) handoff?.published("car", aggregate.handoffAuthorizationExpiresAt);
-    return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
+    const nativeStagingHandoffs = handoff?.nativeStaging && aggregate.handoffPublishedResultIds
+      ? response.results.filter(result => aggregate.handoffPublishedResultIds?.has(result.id)).flatMap(nativePackageStagingCar) : undefined;
+    return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId,
+      ...(nativeStagingHandoffs?.length ? { nativeStagingHandoffs } : {}) };
   }) : failed("car", "search_disabled"));
 
   const entries = await Promise.all(Object.entries(tasks).map(async ([product, task]) => {

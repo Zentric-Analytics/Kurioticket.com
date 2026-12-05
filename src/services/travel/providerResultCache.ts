@@ -267,7 +267,7 @@ export async function rememberProviderResults<T extends { id: string }>(
   results: T[],
   searchContext: unknown,
   now = Date.now(),
-  options: { requireComplete?: boolean; requiresHotelSnapshot?: boolean; onCarRowsCommitted?: (expiresAt: number) => void } = {},
+  options: { requireComplete?: boolean; requiresHotelSnapshot?: boolean; onCarRowsCommitted?: (expiresAt: number, resultIds: string[]) => void } = {},
 ) {
   results = results.filter(result=>!productionSandboxInventory(result));
   if (!results.length) return;
@@ -286,7 +286,8 @@ export async function rememberProviderResults<T extends { id: string }>(
     // A bulk ON CONFLICT statement cannot update the same row twice.
     const uniqueResults = [...new Map(results.map(result => [result.id, result])).values()];
     for (let offset = 0; offset < uniqueResults.length; offset += 50) {
-      const rows = uniqueResults.slice(offset, offset + 50).map(result => Prisma.sql`(
+      const batch = uniqueResults.slice(offset, offset + 50);
+      const rows = batch.map(result => Prisma.sql`(
         ${cacheKey(vertical, result.id)}, ${vertical}, ${result.id},
         ${JSON.stringify(result)}::jsonb, ${JSON.stringify(vertical === "hotel" && options.requiresHotelSnapshot && isHotelSnapshotResultId(result.id)
           ? certifiedHotelSnapshotContext(searchContext) : searchContext ?? null)}::jsonb,
@@ -318,7 +319,10 @@ export async function rememberProviderResults<T extends { id: string }>(
         if (options.requireComplete && persisted !== rows.length) throw new Error("Provider inventory publication incomplete");
         return persisted;
       }, { maxWait: 1000, timeout: 5000 }), deadline));
-      if (vertical === "car" && persisted > 0) options.onCarRowsCommitted?.(expiresAt.getTime());
+      if (vertical === "car" && persisted > 0) {
+        // A conflicted batch does not identify which exact rows were written.
+        options.onCarRowsCommitted?.(expiresAt.getTime(), persisted === batch.length ? batch.map(result => result.id) : []);
+      }
     }
   } catch {
     console.error("[provider-result-cache]", { event: "write_error", vertical });

@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { verifiedHandoffSearchJoin } from "@/services/adminHandoffEvidence";
 import { guestSessionOwnersSql, operationalGuestRowSql } from "./adminGuestSessionOwnership";
 import { deviceHistoryWindow, DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "./adminDeviceHistory";
 import { pageHistoryPlatformValues, pageHistoryTransport } from "./adminPageHistory";
@@ -38,22 +39,26 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
   const platforms = pageHistoryPlatformValues(query.platform ?? "all");
   const transport = pageHistoryTransport(query.platform ?? "all");
   const operational = (type: "search" | "handoff") => {
-    const table = type === "search" ? Prisma.sql`"SearchHistory" x` : Prisma.sql`"RedirectLog" x`;
-    const meta = type === "search" ? Prisma.sql`x."query"` : Prisma.sql`x."metadata"`;
-    const session = Prisma.sql`${meta}->>'operationalSessionId'`;
+    const table = type === "search" ? Prisma.sql`"SearchHistory" r` : Prisma.sql`"RedirectLog" r ${verifiedHandoffSearchJoin(false, true)}`;
+    const meta = type === "search" ? Prisma.sql`r."query"` : Prisma.sql`r."metadata"`;
+    const origin = type === "handoff" ? Prisma.sql`correlation."originatingGuestSessionId"` : Prisma.sql`NULL::text`;
+    const observedAllowed = type === "handoff" ? Prisma.sql`NOT correlation."suppressObservedGuest"` : Prisma.sql`TRUE`;
+    const session = Prisma.sql`COALESCE(${origin}, ${meta}->>'operationalSessionId')`;
     const source = Prisma.sql`${meta}->>'applicationSource'`;
     const webDevice = Prisma.sql`${source} = 'WEB' AND ${meta}->'guestAccess'->>'version' = '1'
       AND ${meta}->'guestAccess'->>'platform' IN ('desktop', 'mobile')`;
+    const handoffPlatform = type === "handoff" ? Prisma.sql`WHEN ${meta}->'handoffDevice'->'version' = '1'::jsonb
+      AND ${meta}->'handoffDevice'->>'platform' IN ('desktop', 'mobile') THEN ${meta}->'handoffDevice'->>'platform'` : Prisma.empty;
     // Native source already records a platform-bound app declaration. WEB
     // alone cannot establish desktop/mobile; only this request's saved
     // device observation can refine it. Legacy unobserved web stays coarse.
     const platform = Prisma.sql`CASE ${source} WHEN 'IOS' THEN 'ios' WHEN 'ANDROID' THEN 'android'
-      WHEN 'WEB' THEN CASE WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'platform' ELSE 'web' END
+      WHEN 'WEB' THEN CASE ${handoffPlatform} WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'platform' ELSE 'web' END
       ELSE 'unknown' END`;
     const ownerId = Prisma.sql`COALESCE(owner."canonicalVisitorId", owner."id")`;
     return Prisma.sql`
       SELECT ${ownerId} AS "guestId", 'operational'::text AS "guestSource",
-        ${type} || ':' || x."id" AS "recordId", ${type}::text AS "evidence",
+        ${type} || ':' || r."id" AS "recordId", ${type}::text AS "evidence",
         ${platform} AS "platform",
         CASE ${source} WHEN 'IOS' THEN 'iOS device' WHEN 'ANDROID' THEN 'Android device'
           ELSE CASE WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'deviceLabel' END END AS "deviceLabel",
@@ -61,16 +66,16 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
         CASE ${source} WHEN 'IOS' THEN 'iOS' WHEN 'ANDROID' THEN 'Android'
           ELSE CASE WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'os' END END AS "os",
         NULL::text AS "locationLabel",
-        ${type === "search" ? Prisma.sql`CASE WHEN jsonb_typeof(x."query" #> '{searchNetwork,countryCode}') = 'string' THEN x."query" #>> '{searchNetwork,countryCode}' END` : Prisma.sql`NULL::text`} AS "recordedCountryCode",
-        x."createdAt" AS "at"
+        ${type === "search" ? Prisma.sql`CASE WHEN jsonb_typeof(r."query" #> '{searchNetwork,countryCode}') = 'string' THEN r."query" #>> '{searchNetwork,countryCode}' END` : Prisma.sql`NULL::text`} AS "recordedCountryCode",
+        r."createdAt" AS "at"
       FROM ${table}
       JOIN session_owners owner ON owner."id" = ${session}
-      WHERE ${operationalGuestRowSql(meta, Prisma.sql`x."createdAt"`, Prisma.sql`x."userId"`, Prisma.sql`x."visitorId"`)}
+      WHERE (${origin} IS NOT NULL OR (${observedAllowed} AND (${operationalGuestRowSql(meta, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)})))
         AND ${meta}->>'environment' = ${environment}
         AND ${session} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
         AND COALESCE(${source}, 'UNKNOWN') <> 'BOT'
         AND NOT EXISTS (SELECT 1 FROM "Visitor" existing WHERE existing."id" = ${session})
-        AND ${accessDatePredicate(Prisma.sql`x."createdAt"`, window)}
+        AND ${accessDatePredicate(Prisma.sql`r."createdAt"`, window)}
         ${identityPredicate(ownerId)}
         ${query.platform && query.platform !== "all" ? Prisma.sql`AND ${platform} = ${query.platform}` : Prisma.empty}
     `;
@@ -105,7 +110,7 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
       ${platforms.length ? Prisma.sql`AND a."metadata"->>'platform' IN (${Prisma.join(platforms)})` : Prisma.empty}
       ${transport ? Prisma.sql`AND a."metadata"->>'transport' = ${transport}` : Prisma.empty}
   `;
-  return Prisma.sql`WITH session_owners AS MATERIALIZED (${guestSessionOwnersSql(environment, typeof id === "string" ? { profileIds: [id] } : id ? { profileIds: id } : undefined)})
+  return Prisma.sql`WITH session_owners AS MATERIALIZED (${guestSessionOwnersSql(environment, typeof id === "string" ? { profileIds: [id] } : id ? { profileIds: id } : undefined, true)})
     ${consented} UNION ALL ${operational("search")} UNION ALL ${operational("handoff")}`;
 }
 

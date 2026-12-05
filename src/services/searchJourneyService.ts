@@ -84,6 +84,12 @@ export type SearchHistoryInput = ApplicationAttribution & {
   completed?: boolean;
 };
 
+function matchesPackageContinuitySource(proof: PackageHistoryContinuity, source: unknown, originalSessionId: unknown) {
+  if (!proof.native) return source === "WEB";
+  return source === (proof.native.platform === "ios" ? "IOS" : "ANDROID") &&
+    originalSessionId === proof.native.originalSessionId;
+}
+
 function matchesPackageContinuity(
   parent: { requestId: string | null; userId: string | null }, query: Prisma.JsonObject,
   input: SearchHistoryInput, userId: string | null, now: number,
@@ -91,7 +97,8 @@ function matchesPackageContinuity(
   const proof = input.packageContinuity;
   return proof?.verified === true && proof.verifiedAt <= now && proof.verifiedAt < proof.expiresAt &&
     proof.parentRequestId === parent.requestId && parent.userId === userId &&
-    input.applicationSource === "WEB" && query.applicationSource === "WEB" && query.environment === getPublicEnvironment() &&
+    query.applicationSource === input.applicationSource && matchesPackageContinuitySource(proof, input.applicationSource, query.operationalSessionId) &&
+    query.environment === getPublicEnvironment() &&
     query.packageScope === "staged" && query.packageOwnerKind === (userId ? "registered" : "guest") &&
     query.packageContinuityAnchor === proof.anchor && query.packageContinuityExpiresAt === proof.expiresAt;
 }
@@ -516,8 +523,8 @@ export function createSearchJourneyService(
           const authority = input.packageContinuity;
           // A returned continuation credential must find its original parent.
           if (authority?.verified) return null;
-          if (authority && authority.parentRequestId === input.requestId && input.applicationSource === "WEB" &&
-              typeof query.operationalSessionId === "string" && authority.expiresAt > now().getTime()) {
+          if (authority && authority.parentRequestId === input.requestId && typeof query.operationalSessionId === "string" &&
+              matchesPackageContinuitySource(authority, input.applicationSource, query.operationalSessionId) && authority.expiresAt > now().getTime()) {
             query.packageContinuityAnchor = authority.anchor;
             query.packageContinuityExpiresAt = authority.expiresAt;
           }
