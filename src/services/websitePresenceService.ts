@@ -88,6 +88,7 @@ export async function getWebsitePresenceSnapshot(
           OR
           (v."currentUserId" IS NOT NULL
             AND u."status" = 'ACTIVE' AND u."emailVerified" IS NOT NULL
+            AND u."analyticsConsentChoice" IS DISTINCT FROM 'declined'
             AND EXISTS (
               SELECT 1 FROM "VisitorIdentityLink" l
               WHERE l."visitorId" = v."id" AND l."userId" = v."currentUserId"
