@@ -154,7 +154,9 @@ test("guest access directory and detail use the identical consent and operationa
   assert.match(text, /NOT EXISTS \(SELECT 1 FROM "VisitorIdentityLink"/);
   assert.match(text, /FROM "SearchHistory" x/);
   assert.match(text, /FROM "RedirectLog" x/);
-  assert.match(text, /x\."userId" IS NULL AND x\."visitorId" IS NULL/);
+  assert.match(text, /x\."userId" IS NULL/);
+  assert.match(text, /x\."visitorId" IS NULL OR/);
+  assert.match(text, /owner\."canonicalVisitorId"/);
   assert.match(text, /NOT EXISTS \(SELECT 1 FROM "Visitor" existing/);
   assert.match(text, /'operational'::text AS "guestSource"/);
   assert.match(text, /'consented'::text AS "guestSource"/);

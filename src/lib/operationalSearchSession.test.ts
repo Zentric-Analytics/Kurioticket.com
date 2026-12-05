@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  attachOperationalSearchSession, operationalSessionCookieName,
+  attachOperationalSearchSession, operationalSessionCookieName, operationalSessionMetadata,
   prepareOperationalSearchSession, readOperationalSearchSession,
 } from "./operationalSearchSession";
 
@@ -228,4 +228,20 @@ test("a misconfigured short AUTH_SECRET does not suppress a valid server-side fa
     if (fallback === undefined) delete process.env.NEXTAUTH_SECRET; else process.env.NEXTAUTH_SECRET = fallback;
     if (publicUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL; else process.env.NEXT_PUBLIC_APP_URL = publicUrl;
   }
+});
+
+
+test("operational consent observations are not grants and require the corresponding transport", () => {
+  const at = new Date("2026-12-05T10:00:00Z");
+  const reference = { id: "12345678-1234-4123-8123-123456789abc", expiresAt: at, environment: "staging" as const };
+  const request = (headers: Record<string, string>) => new Request("https://kurioticket.com/api/cars/search", { headers });
+  const browser = { "sec-fetch-site": "same-origin", cookie: "kt_analytics_denied=1" };
+  assert.equal(operationalSessionMetadata(reference, request(browser)).analyticsRefusalObserved, true);
+  assert.equal(operationalSessionMetadata(reference, request({ "sec-fetch-site": "same-origin" })).analyticsRefusalObserved, undefined);
+  const native = { ...reference, nativePlatform: "android" as const };
+  assert.equal(operationalSessionMetadata(native, request({ "x-mobile-platform": "android", "x-kt-analytics-choice": "declined" })).analyticsRefusalObserved, true);
+  assert.equal(operationalSessionMetadata(native, request({ "x-mobile-platform": "android", "x-kt-analytics-choice": "undecided" })).analyticsUndecidedObserved, true);
+  assert.equal(operationalSessionMetadata(native, request({ "x-mobile-platform": "ios", "x-kt-analytics-choice": "declined" })).analyticsRefusalObserved, undefined);
+  assert.equal(operationalSessionMetadata(native, request({ "x-mobile-platform": "android", "sec-fetch-site": "same-origin", "x-kt-analytics-choice": "declined" })).analyticsRefusalObserved, undefined);
+  assert.deepEqual(operationalSessionMetadata(native, request({ "x-mobile-platform": "android", "x-kt-analytics-choice": "granted" })), operationalSessionMetadata(native));
 });

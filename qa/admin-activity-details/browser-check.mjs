@@ -70,7 +70,7 @@ async function expectAlignedColumns(page) {
   for (const [key,value] of Object.entries(layout)) assert.equal(value,true,key+": "+JSON.stringify(layout));
 }
 async function expectHeaderTimePresentation(page, context) {
-  const facts = page.locator('section[aria-label="Customer identity"] dl > div');
+  const facts = page.locator('[data-testid="activity-identity-facts"] > div');
   for (const index of [0, 1]) {
     const timestamp = facts.nth(index).locator('dd time');
     await expect(timestamp).toHaveCount(1);
@@ -122,7 +122,7 @@ try {
   for(const width of [1536,1280,1024,768,390,320]) {
     await page.setViewportSize({width,height:900});
     await page.goto(url);
-    await expect(page.getByRole("heading",{name:"Visitor",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
 
     await expect(page.getByRole("heading",{name:"Recent activity"})).toBeVisible();
     await expect(page.getByRole("heading",{name:"Recent journeys"})).toHaveCount(0);
@@ -133,8 +133,15 @@ try {
     const outerCard=page.getByTestId("activity-page-card");
     await expect(outerCard).toHaveCount(1);
     await expect(outerCard.locator('section[aria-label="Customer identity"]')).toBeVisible();
+    const preferences = outerCard.getByRole("region",{name:"Cookie preferences"});
+    await expect(preferences).toBeVisible();
+    await expect(preferences.getByText("Essential cookies",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Always active",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Performance cookies",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Marketing cookies",{exact:true})).toBeVisible();
+    await expect(preferences.getByText("Not available",{exact:true})).toHaveCount(2);
     await expect(outerCard.locator('section[aria-label="Activity summary"]')).toBeVisible();
-    const facts=outerCard.locator('section[aria-label="Customer identity"] dl > div');
+    const facts=outerCard.locator('[data-testid="activity-identity-facts"] > div');
     await expect(facts).toHaveCount(3);
     assert.ok(await facts.evaluateAll(nodes=>nodes.every(node=>node.firstElementChild?.tagName==="DT" && node.lastElementChild?.tagName==="DD")));
     await expect(outerCard.getByTestId("identity-device-access")).toHaveCount(0);
@@ -337,7 +344,7 @@ try {
   await page.getByRole("button",{name:"History platform: iOS app"}).click();
   await page.getByRole("listbox",{name:"History platform"}).getByRole("option",{name:"Android app",exact:true}).click();
   await page.getByRole("button",{name:"Apply filters",exact:true}).click();
-  await expect(page.getByTestId("history-directory-row")).toContainText("Guest session");
+  await expect(page.getByTestId("history-directory-row")).toContainText("Guest");
   await page.getByTestId("history-directory-row").getByRole("link",{name:/View history for/}).click();
   await expect(page.getByTestId("guest-access-row")).toHaveCount(1);
   await expect(page.getByTestId("guest-access-row")).toContainText("Operational");
@@ -453,7 +460,7 @@ try {
   await page.getByRole("link",{name:"Back to Activity",exact:true}).click();
   await expect(countryAccess).toContainText("Nigeria");
   await page.goto(operationalPath + "?range=all");
-  await expect(page.getByText("Essential guest session",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/Manage guest/})).toHaveCount(0);
   await expect(page.getByRole("link",{name:"View recorded session activity"})).toHaveCount(0);
 

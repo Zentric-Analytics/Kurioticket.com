@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { operationalGuestRowSql } from "@/lib/adminGuestSessionOwnership";
 import type { AdminHandoffCorrelationReason, AdminHandoffScope } from "./adminOperationalReadContract";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { verifiedHistoricalHotelSnapshotSearchSql } from "./travel/hotelHandoffSnapshotEvidence";
@@ -38,7 +39,7 @@ const eligibleVisitor = Prisma.sql`EXISTS (
 )`;
 const verifiedResult = Prisma.sql`r."metadata"->'verifiedSearchResult'`;
 const verifiedGuest = Prisma.sql`COALESCE(correlation."searchHistoryId" IS NOT NULL AND ${verifiedResult}->>'owner' = 'guest', FALSE)`;
-const essentialGuest = Prisma.sql`(r."visitorId" IS NULL AND (${sessionEvidence} OR ${verifiedGuest}))`;
+const essentialGuest = Prisma.sql`((${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)}) AND (${sessionEvidence} OR (r."visitorId" IS NULL AND ${verifiedGuest})))`;
 const operationalRequestId = Prisma.sql`r."metadata"->>'operationalRequestId'`;
 const requestUuid = "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
 const requestPattern = new RegExp(requestUuid);

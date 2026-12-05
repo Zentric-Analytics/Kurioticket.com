@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "This hotel search expired. Search again." }, { status: 400 });
   }
   const recordedSearch = (userId: string | null) => ({ ...search, ...searchNetworkObservation(request),
-    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...handoffSearchHistoryMetadata(handoffSearchBinding),
     ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId, operationalHotelSnapshotOwner: userId ? "registered" : "guest" } : {}),
   });

@@ -83,7 +83,7 @@ try {
     await guest.getByRole("link",{name:"View Activity"}).click();
     await expect(page).toHaveURL(url=>url.pathname===guestPath);
     await directorySelected();
-    await expect(card.getByRole("heading",{name:"Guest session",exact:true})).toBeVisible();
+    await expect(card.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
     await expect(card.getByTestId("live-guest-location")).toHaveCount(1);
     await expect(card.getByTestId("live-guest-location")).toHaveText("Current location: Nigeria");
     await expect(page.getByRole("navigation",{name:"Breadcrumb"}).getByRole("link",{name:"Online Users",exact:true})).toHaveAttribute("href","/admin/users/online");
@@ -171,7 +171,8 @@ try {
       await page.goto(view(liveHref,false,{range:"all"}));
       await expect(page).toHaveURL(url=>url.pathname===recordedPath&&url.searchParams.get("range")==="all"&&url.searchParams.get("usersReturn")==="/admin/users/online");
       await directorySelected();
-      await expect(card.getByText(source,{exact:true})).toBeVisible();
+      await expect(card.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
+      await expect(card.getByRole("region",{name:"Cookie preferences"})).toBeVisible();
       await expect(card.locator("[data-activity-id]")).toHaveCount(operational?3:5);
       // The consented fixture has five tracked searches and one session with only unassociated selections.
       await expect(card.getByTestId("activity-metric-value")).toHaveText(operational?["2","—","—","1","—","—"]:["5","2","5","1","5","0"]);

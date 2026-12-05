@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "./prisma";
+import { guestSessionOwnersSql, type GuestSessionOwner } from "./adminGuestSessionOwnership";
 import { visitorFreeAccountAnalyticsWhere } from "./adminAnalyticsVisibility";
 import { guestAccessHistorySql, guestLatestRecordedLocationsSql } from "./adminGuestAccessSql";
 import { recordedGuestAccessLocation, recordedGuestLocationSummary } from "./guestAccessObservation";
@@ -296,6 +297,58 @@ test("registered directory dates and Last Seen respect Visitor withdrawal in Pos
     await db.analyticsEvent.deleteMany({ where: { userId } });
     await db.visitor.deleteMany({ where: { id: visitorId } });
     await db.user.deleteMany({ where: { id: userId } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  }
+});
+
+
+test("consent transition reconciles only exact signed guest sessions and preserves operational history after withdrawal", {
+  skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL,
+}, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const session = randomUUID(), visitor = randomUUID(), otherVisitor = randomUUID();
+  const otherSession = randomUUID(), conflictSession = randomUUID();
+  const before = randomUUID(), after = randomUUID(), crossEnv = randomUUID(), unrelated = randomUUID();
+  const conflictBefore = randomUUID(), conflictA = randomUUID(), conflictB = randomUUID(), handoff = randomUUID();
+  const at = new Date("2026-11-26T12:00:00Z"), now = new Date(+at + 60_000);
+  const metadata = (id: string, environment = "staging") => ({
+    environment, operationalSessionId: id, operationalSessionExpiresAtMs: +at + 600_000, applicationSource: "WEB",
+  });
+  const owner = async (id: string) => (await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql("staging", { sessionId: id })))[0];
+  const access = async (id: string) => db.$queryRaw<Array<{ recordId: string | null; total: bigint }>>(guestAccessHistorySql(id, { range: "all", page: 1 }, "staging", now));
+  try {
+    await db.visitor.createMany({ data: [visitor, otherVisitor].map(id => ({
+      id, tokenHash: randomUUID(), consentStatus: "GRANTED" as const, firstSeenAt: at, lastSeenAt: at,
+    })) });
+    await db.searchHistory.createMany({ data: [
+      { id: before, type: "CAR", createdAt: at, query: { ...metadata(session), analyticsRefusalObserved: true } },
+      { id: after, type: "CAR", visitorId: visitor, createdAt: new Date(+at + 1_000), query: metadata(session) },
+      { id: crossEnv, type: "CAR", visitorId: otherVisitor, createdAt: at, query: metadata(session, "production") },
+      { id: unrelated, type: "CAR", createdAt: at, query: metadata(otherSession) },
+      { id: conflictBefore, type: "CAR", createdAt: at, query: metadata(conflictSession) },
+      { id: conflictA, type: "CAR", visitorId: visitor, createdAt: at, query: metadata(conflictSession) },
+      { id: conflictB, type: "CAR", visitorId: otherVisitor, createdAt: at, query: metadata(conflictSession) },
+    ] });
+    await db.redirectLog.create({ data: { id: handoff, type: "CAR", visitorId: visitor, provider: "QA",
+      destinationUrl: "https://example.invalid", userType: "guest", sourcePage: "QA", createdAt: new Date(+at + 2_000), metadata: metadata(session) } });
+    assert.equal((await owner(session)).canonicalVisitorId, visitor);
+    assert.equal((await owner(conflictSession)).canonicalVisitorId, null);
+    assert.equal((await owner(otherSession)).canonicalVisitorId, null);
+    assert.equal((await access(session))[0].total, BigInt(0), "reconciled operation is shown once under its current visitor");
+    assert.ok((await access(visitor)).some(row => row.recordId === "search:" + before));
+    await db.visitor.update({ where: { id: visitor }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: now } });
+    assert.equal((await owner(session)).canonicalVisitorId, null);
+    assert.equal((await owner(session)).hasOperational, true);
+    assert.equal((await access(visitor))[0].total, BigInt(0), "retired Visitor ID has no operational fallback");
+    assert.deepEqual((await access(session)).map(row => row.recordId).sort(), ["search:" + before, "search:" + after, "handoff:" + handoff].sort());
+  } finally {
+    await db.redirectLog.deleteMany({ where: { id: handoff } });
+    await db.searchHistory.deleteMany({ where: { id: { in: [before, after, crossEnv, unrelated, conflictBefore, conflictA, conflictB] } } });
+    await db.visitor.deleteMany({ where: { id: { in: [visitor, otherVisitor] } } });
     await db.$disconnect();
     if (previous === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previous;

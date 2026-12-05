@@ -1,0 +1,54 @@
+import "server-only";
+import { Prisma } from "@/generated/prisma/client";
+import { withOptionalDb } from "@/lib/prisma";
+import { eligibleGuestVisitorWhere } from "@/lib/adminIdentityJourney";
+import { recordedOperationalAnalyticsPreference, unknownAnalyticsPreference, type AdminAnalyticsPreference } from "@/lib/adminCookiePreferences";
+import type { PublicEnvironment } from "@/lib/stagingSafety";
+import { guestOperationalIdPattern, guestSessionOwnersSql, operationalGuestRowSql, type GuestSessionOwner } from "@/lib/adminGuestSessionOwnership";
+
+/** Read only after the Admin route has established the profile's authorization.
+ * Do not link sessions to visitors, persist a new ID, infer refusal, or expose a credential.
+ * Account profiles do not have one reliable cross-device cookie choice. */
+export async function loadAdminGuestCookiePreferences(
+  id: string, source: "visitor" | "operational" | "account", environment: PublicEnvironment,
+): Promise<AdminAnalyticsPreference> {
+  if (source === "account") return unknownAnalyticsPreference;
+  return withOptionalDb<AdminAnalyticsPreference>(async db => {
+    if (source === "visitor") {
+      const visitor = await db.visitor.findFirst({ where: eligibleGuestVisitorWhere(id), select: { id: true } });
+      return visitor ? { status: "accepted", scope: "visitor" } : unknownAnalyticsPreference;
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return unknownAnalyticsPreference;
+    // Observe the latest operation, including rows without refusal evidence. Do not
+    // turn an old refusal into a current preference or infer one from a missing cookie.
+    const [latest] = await db.$queryRaw<Array<{ at: Date; refused: boolean; undecided: boolean; retired: boolean }>>(Prisma.sql`
+      WITH observations AS (
+        SELECT s."createdAt" AS "at", (s."query"->'analyticsRefusalObserved' = 'true'::jsonb) IS TRUE AS refused, (s."query"->'analyticsUndecidedObserved' = 'true'::jsonb) IS TRUE AS undecided, s."visitorId" IS NOT NULL AS retired
+        FROM "SearchHistory" s
+        WHERE ${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)}
+          AND s."query"->>'operationalSessionId' = ${id} AND s."query"->>'environment' = ${environment}
+          AND COALESCE(s."query"->>'applicationSource', 'UNKNOWN') <> 'BOT'
+        UNION ALL
+        SELECT r."createdAt" AS "at", (r."metadata"->'analyticsRefusalObserved' = 'true'::jsonb) IS TRUE AS refused, (r."metadata"->'analyticsUndecidedObserved' = 'true'::jsonb) IS TRUE AS undecided, r."visitorId" IS NOT NULL AS retired
+        FROM "RedirectLog" r
+        WHERE ${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)}
+          AND r."metadata"->>'operationalSessionId' = ${id} AND r."metadata"->>'environment' = ${environment}
+          AND COALESCE(r."metadata"->>'applicationSource', 'UNKNOWN') <> 'BOT'
+      )
+      SELECT "at", bool_and(refused) AS refused, bool_and(undecided) AS undecided, bool_and(retired) AS retired FROM observations
+      GROUP BY "at" ORDER BY "at" DESC LIMIT 1
+    `);
+    return recordedOperationalAnalyticsPreference(latest);
+  }, unknownAnalyticsPreference);
+}
+
+/** Canonical navigation only for an already recorded and unambiguous session.
+ * No owner guess, cookie mutation, historical grant, or new persistent mapping. */
+export async function loadAdminGuestCanonicalVisitor(id: string, environment: PublicEnvironment): Promise<string | null> {
+  if (!guestOperationalIdPattern.test(id)) return null;
+  return withOptionalDb<string | null>(async db => {
+    const owners = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql(environment, { sessionId: id }));
+    return owners.length === 1 && owners[0].id === id && owners[0].canonicalVisitorId !== id
+      ? owners[0].canonicalVisitorId : null;
+  }, null);
+}

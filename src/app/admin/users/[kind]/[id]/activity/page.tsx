@@ -3,6 +3,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AdminCustomerActivityWorkspace } from "@/components/admin/AdminCustomerActivityWorkspace";
+import { AdminCookiePreferences } from "@/components/admin/AdminCookiePreferences";
+import { loadAdminGuestCookiePreferences, loadAdminGuestCanonicalVisitor } from "@/services/adminGuestCookiePreferences";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivity";
 
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
@@ -15,7 +18,7 @@ import { ActivityFiltersBar } from "@/components/admin/ActivityFiltersBar";
 import { platformLabel } from "@/components/admin/AdminIdentityDeviceAccess";
 import { loadAdminGuestAccessHistory } from "@/services/adminGuestAccessService";
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
-import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 import { loadAdminDeviceSessions } from "@/services/adminDeviceSessionsService";
 import { pageHistoryHrefFromActivity } from "@/lib/adminPageHistory";
 import { deviceHistoryHrefFromActivity } from "@/lib/adminDeviceHistory";
@@ -95,6 +98,10 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const origin = adminUsersActivityReturn(raw, timeZone);
   const backHref = origin.href;
   const queryParams = liveActivityQueryParams(raw);
+  if (kind === "guest" && filtersResult.ok) {
+    const canonical = await loadAdminGuestCanonicalVisitor(id, getPublicEnvironment());
+    if (canonical && validActivityIdentity("guest", canonical)) redirect(activityHref("/admin/users/guest/" + encodeURIComponent(canonical) + "/activity", queryParams, { cursor: null, order: null }));
+  }
   if (!filtersResult.ok) return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <Link href={backHref} className={buttonClass}><ArrowLeft size={16} /> Back to Users</Link>
@@ -118,12 +125,13 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const data = result.data;
   const environment = data.environment;
   const operational = data.source === "operational";
-  const [deviceSessions, guestAccess, locations] = await Promise.all([
+  const [deviceSessions, guestAccess, locations, cookiePreferences] = await Promise.all([
     kind === "user" ? loadAdminDeviceSessions(id, timeZone, now, "all") : null,
     kind === "guest" ? loadAdminGuestAccessHistory(id, { range: "all", page: 1 }, timeZone, now) : null,
     kind === "guest" ? loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, environment, now, timeZone) : null,
+    loadAdminGuestCookiePreferences(id, data.source, environment),
   ]);
-  const recordedLocation = locations?.get(guestRecordedLocationKey(id, operational ? "operational" : "consented"));
+  const recordedLocation = latestGuestRecordedLocation(locations, id);
   const activityReturn = activityHref(basePath, queryParams, {});
   const range = typeof raw.range === "string" ? raw.range : "today";
   // Keep the reporting window while letting page visits ignore travel-specific filters.
@@ -143,8 +151,9 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
 
   return <AdminCustomerActivityWorkspace
     backHref={backHref} backLabel={origin.label}
-    title={kind === "guest" ? operational ? "Guest session" : "Visitor" : data.title}
-    badge={kind === "guest" ? operational ? "Essential guest session" : "Consented guest" : "Registered account"}
+    title={kind === "guest" ? "Guest" : data.title}
+    badge={kind === "guest" ? "Guest" : "Registered account"}
+    cookiePreferences={<AdminCookiePreferences analytics={cookiePreferences} timeZone={timeZone}/>}
     accountStatus={kind === "user" ? data.status === "ACTIVE" ? "Account enabled" : "Account " + data.status.toLowerCase().replaceAll("_", " ") : undefined}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
     avatar={(kind === "guest" ? "G" : (data.title || "U").slice(0,1)).toUpperCase()}

@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { guestSessionOwnersSql } from "./adminGuestSessionOwnership";
 import { directAccountAnalyticsSql } from "./adminAnalyticsVisibility";
 import { adminCalendarRange, adminLocalDate, adminStartOfLocalDay } from "./adminLocalTime";
 import { adminRollingRange } from "./adminReportingRanges";
@@ -192,27 +193,9 @@ export function adminIdentityPageSql(input: AdminIdentityPageRequest): Prisma.Sq
   // independent of search, role and status filters. Do not rescan the JSON logs.
   const operationalCte = includeOperational ? Prisma.sql`
     WITH all_operational_sessions AS MATERIALIZED (
-      SELECT a."sessionId" AS "id",
-        MIN(a."createdAt") AS "firstSeenAt",
-        MAX(a."createdAt") AS "lastSeenAt",
-        MAX(CASE WHEN a."expiresAtMs" ~ '^[0-9]{13}$' THEN a."expiresAtMs"::bigint ELSE NULL END) AS "expiresAtMs"
-      FROM (
-        SELECT s."query"->>'operationalSessionId' AS "sessionId", s."createdAt",
-          CASE WHEN jsonb_typeof(s."query"->'operationalSessionExpiresAtMs') = 'number' THEN s."query"->>'operationalSessionExpiresAtMs' END AS "expiresAtMs"
-        FROM "SearchHistory" s
-        WHERE s."userId" IS NULL AND s."visitorId" IS NULL
-          AND s."query"->>'environment' = ${environment}
-          AND s."query"->>'operationalSessionId' IS NOT NULL
-        UNION ALL
-        SELECT r."metadata"->>'operationalSessionId' AS "sessionId", r."createdAt",
-          CASE WHEN jsonb_typeof(r."metadata"->'operationalSessionExpiresAtMs') = 'number' THEN r."metadata"->>'operationalSessionExpiresAtMs' END AS "expiresAtMs"
-        FROM "RedirectLog" r
-        WHERE r."userId" IS NULL AND r."visitorId" IS NULL
-          AND r."metadata"->>'environment' = ${environment}
-          AND r."metadata"->>'operationalSessionId' IS NOT NULL
-      ) a
-      WHERE a."sessionId" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-      GROUP BY a."sessionId"
+      SELECT owner."id", owner."firstSeenAt", owner."lastSeenAt", owner."expiresAtMs"
+      FROM (${guestSessionOwnersSql(environment)}) owner
+      WHERE owner."hasOperational" AND owner."canonicalVisitorId" IS NULL
     ), operational_sessions AS (
       SELECT o."id", o."firstSeenAt", o."lastSeenAt", (${operationalStatus}) AS "guestStatus"
       FROM all_operational_sessions o

@@ -84,7 +84,7 @@ export async function recordProviderHandoffActivity(
     ...(verifiedSearch ? { verifiedSearch, requestedAt: evidence?.requestedAt } : {}),
     ...(evidence?.binding ? { resultBindingId: evidence.binding.bindingId } : {}),
     ...(correlationReason ? { correlationReason } : {}),
-    ...(operationalSession ? operationalSessionMetadata(operationalSession) : {}),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession, request) : {}),
     ...(guestAccess ? { guestAccess } : {}) }).catch(() => null);
   // A rejected/reused key or unavailable durable write must not create a
   // second, independent redirect count in the legacy analytics table.

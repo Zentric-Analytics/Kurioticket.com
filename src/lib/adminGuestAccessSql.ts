@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { guestSessionOwnersSql, operationalGuestRowSql } from "./adminGuestSessionOwnership";
 import { deviceHistoryWindow, DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "./adminDeviceHistory";
 import { pageHistoryPlatformValues, pageHistoryTransport } from "./adminPageHistory";
 import { pageViewCatalog, type PageViewKey } from "./pageViewCatalog";
@@ -49,8 +50,9 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
     const platform = Prisma.sql`CASE ${source} WHEN 'IOS' THEN 'ios' WHEN 'ANDROID' THEN 'android'
       WHEN 'WEB' THEN CASE WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'platform' ELSE 'web' END
       ELSE 'unknown' END`;
+    const ownerId = Prisma.sql`COALESCE(owner."canonicalVisitorId", owner."id")`;
     return Prisma.sql`
-      SELECT ${session} AS "guestId", 'operational'::text AS "guestSource",
+      SELECT ${ownerId} AS "guestId", 'operational'::text AS "guestSource",
         ${type} || ':' || x."id" AS "recordId", ${type}::text AS "evidence",
         ${platform} AS "platform",
         CASE ${source} WHEN 'IOS' THEN 'iOS device' WHEN 'ANDROID' THEN 'Android device'
@@ -62,13 +64,14 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
         ${type === "search" ? Prisma.sql`CASE WHEN jsonb_typeof(x."query" #> '{searchNetwork,countryCode}') = 'string' THEN x."query" #>> '{searchNetwork,countryCode}' END` : Prisma.sql`NULL::text`} AS "recordedCountryCode",
         x."createdAt" AS "at"
       FROM ${table}
-      WHERE x."userId" IS NULL AND x."visitorId" IS NULL
+      JOIN session_owners owner ON owner."id" = ${session}
+      WHERE ${operationalGuestRowSql(meta, Prisma.sql`x."createdAt"`, Prisma.sql`x."userId"`, Prisma.sql`x."visitorId"`)}
         AND ${meta}->>'environment' = ${environment}
         AND ${session} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
         AND COALESCE(${source}, 'UNKNOWN') <> 'BOT'
         AND NOT EXISTS (SELECT 1 FROM "Visitor" existing WHERE existing."id" = ${session})
         AND ${accessDatePredicate(Prisma.sql`x."createdAt"`, window)}
-        ${identityPredicate(session)}
+        ${identityPredicate(ownerId)}
         ${query.platform && query.platform !== "all" ? Prisma.sql`AND ${platform} = ${query.platform}` : Prisma.empty}
     `;
   };
@@ -102,7 +105,8 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
       ${platforms.length ? Prisma.sql`AND a."metadata"->>'platform' IN (${Prisma.join(platforms)})` : Prisma.empty}
       ${transport ? Prisma.sql`AND a."metadata"->>'transport' = ${transport}` : Prisma.empty}
   `;
-  return Prisma.sql`${consented} UNION ALL ${operational("search")} UNION ALL ${operational("handoff")}`;
+  return Prisma.sql`WITH session_owners AS MATERIALIZED (${guestSessionOwnersSql(environment, typeof id === "string" ? { profileIds: [id] } : id ? { profileIds: id } : undefined)})
+    ${consented} UNION ALL ${operational("search")} UNION ALL ${operational("handoff")}`;
 }
 
 /** Identical source and filters for directory counts and detail history. */

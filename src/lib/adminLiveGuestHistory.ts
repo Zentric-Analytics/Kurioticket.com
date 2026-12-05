@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { operationalGuestRowSql } from "./adminGuestSessionOwnership";
 import { adminLiveGuestReference } from "./adminLiveGuestReference";
 import type { OnlineIdentityRow } from "./adminOnlineUsersSnapshot";
 import { safeGuestPresenceActivityIdentity, type GuestPresenceActivityIdentity } from "./guestPresenceActivityIdentity";
@@ -97,12 +98,12 @@ export function liveGuestHistoryTargetSql(
     NOT EXISTS (SELECT 1 FROM "Visitor" v WHERE v."id" = ${identity.id})
     AND (
       EXISTS (SELECT 1 FROM "SearchHistory" s
-        WHERE s."userId" IS NULL AND s."visitorId" IS NULL AND s."createdAt" <= ${now}
+        WHERE ${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)} AND s."createdAt" <= ${now}
           AND s."query"->>'operationalSessionId' = ${identity.id}
           AND s."query"->>'environment' = ${environment}
           AND s."query"->>'applicationSource' = ${applicationSource})
       OR EXISTS (SELECT 1 FROM "RedirectLog" r
-        WHERE r."userId" IS NULL AND r."visitorId" IS NULL AND r."createdAt" <= ${now}
+        WHERE ${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)} AND r."createdAt" <= ${now}
           AND r."metadata"->>'operationalSessionId' = ${identity.id}
           AND r."metadata"->>'environment' = ${environment}
           AND r."metadata"->>'applicationSource' = ${applicationSource})

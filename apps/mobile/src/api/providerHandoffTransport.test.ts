@@ -60,6 +60,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     "../features/privacy/visitorIdentity": { visitorIdentity: {
       headers: async () => { onIdentity(); return context === null ? {} : { "x-kt-visitor": "test-visitor" }; },
       trackingContext: () => context,
+      snapshot: () => ({ loaded: true, choice: context === null ? "declined" : "granted", tracking: context !== null }),
     } },
     "../features/privacy/journeyResponseContext": { rememberJourneyResponseContext: () => undefined },
     "../features/auth/authApi": {},

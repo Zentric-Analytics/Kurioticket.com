@@ -37,12 +37,12 @@ test("population totals use one consistent and bounded DB read, not journey acti
   assert.match(populationCards, /min-\[1200px\]:grid-cols-4/);
   assert.match(populationCards, /min-\[900px\]:grid-cols-3/);
   assert.doesNotMatch(populationCards, /grid-cols-7/);
-  assert.match(populationCards, /label: "Consented guest"/);
-  assert.match(populationCards, /label: "Guest"/);
+  assert.match(populationCards, /label: "Analytics visitor identities"/);
+  assert.match(populationCards, /label: "Operational guest sessions"/);
   assert.match(populationCards, /label: "Total recorded accounts & guest sessions"/);
   assert.match(populationCards, /recordedAccountsAndGuestSessionsTotal\(metrics, operationalAllTimeCount\)/);
   assert.doesNotMatch(populationCards, /label: "Total recorded identities"/);
-  assert.match(populationCards, /label: "New guest"/);
+  assert.match(populationCards, /label: "New operational guest sessions"/);
   assert.doesNotMatch(populationCards, /label: "(?:New )?Non consented guest"/);
   assert.match(populationCards, /scope: "Recorded sessions · All time"/);
   assert.match(populationCards, /New recorded sessions · \$\{period\}/);
