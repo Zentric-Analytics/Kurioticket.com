@@ -256,6 +256,11 @@ model User {
   createdAt                DateTime                      @default(now())
   updatedAt                DateTime                      @updatedAt
   sessionVersion           Int                           @default(0)
+  // One explicit account-wide Analytics decision; null is not a grant.
+  analyticsConsentChoice    String?
+  analyticsConsentRevision  Int                           @default(0)
+  analyticsConsentUpdatedAt DateTime?
+  analyticsConsentEverGranted Boolean                    @default(false)
   accounts                 Account[]
   sessions                 Session[]
   savedFlights             SavedFlight[]
