@@ -4833,6 +4833,8 @@ export const translations: TranslationDictionary = {
   "deals.guided.carResults.errorTitle": "This car option could not be loaded",
   "deals.guided.carResults.errorBody":
     "Please retry the car search. Your confirmed trip selections are unchanged.",
+  "deals.guided.carResults.unsupportedSearch":
+    "The available providers cannot search these rental options. Try a different pickup or return location, or change your rental dates.",
   "deals.guided.carResults.emptyTitle":
     "No car planning options were found for this search",
   "deals.guided.carResults.emptyBody":

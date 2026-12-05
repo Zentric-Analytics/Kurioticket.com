@@ -77,7 +77,7 @@ test("guided shell uses breadcrumbs as primary navigation without changing share
   );
   assert.match(source, /data-deals-guided-journey-foundation/);
   assert.equal((source.match(/<h1/g) ?? []).length, 1);
-  assert.match(source, /<DealsHotelResultsStage key=\{search.submissionId\} search=\{search\} \/>/);
+  assert.match(source, /<DealsHotelResultsStage\s+key=\{search.submissionId\}\s+search=\{search\}\s+onModifySearch=\{\(\) => setEditorOpen\(true\)\}\s+\/>/);
   for (const forbidden of [
     "DealsSearchForm",
     "/api/hotels",
@@ -145,7 +145,7 @@ test("Hotel, Flight, and Car results journey stages hide redundant shell heading
     source,
     /headingRef\.current\?\.focus\(\{ preventScroll: true \}\)/,
   );
-  assert.match(source, /<DealsHotelResultsStage key=\{search.submissionId\} search=\{search\} \/>/);
+  assert.match(source, /<DealsHotelResultsStage\s+key=\{search.submissionId\}\s+search=\{search\}\s+onModifySearch=\{\(\) => setEditorOpen\(true\)\}\s+\/>/);
   assert.match(source, /<DealsHotelDetailsStage/);
   assert.doesNotMatch(source, /DealsFlightDetailsStage|flightId/);
   assert.match(source, /<DealsCarResultsStage/);
@@ -180,7 +180,7 @@ test("public Deals and package results contracts remain active", async () => {
   assert.match(results, /stagedHotelJourneyActive/);
   assert.match(handoff, /DealsHandoffClient/);
 });
-test("server client boundaries are keyed by scope and search fingerprint, not stage", async () => {
+test("guided shell remounts for a new submission and stays mounted between its stages", async () => {
   const [guided, results] = await Promise.all([
     readFile(
       new URL("../../../app/deals/journey/[stage]/page.tsx", import.meta.url),
@@ -194,8 +194,9 @@ test("server client boundaries are keyed by scope and search fingerprint, not st
   for (const source of [guided, results]) {
     assert.match(source, /buildDealsSearchFingerprint\(search\)/);
     assert.match(source, /buildDealsPlanContextKey/);
-    assert.match(source, /key=\{contextKey\}/);
   }
+  assert.match(results, /key=\{contextKey\}/);
+  assert.match(guided, /key=\{`\$\{contextKey\}:\$\{search\.submissionId \?\? ""\}`\}/);
   assert.doesNotMatch(guided, /buildDealsPlanContextKey\([^\n]*stage/);
 });
 
@@ -307,7 +308,7 @@ test("unavailable storage still renders either canonical first results stage wit
   );
   assert.match(
     shellSource,
-    /requiredStage === stage && stage === "hotel-results" \? \(\s*<DealsHotelResultsStage key=\{search.submissionId\} search=\{search\} \/>/,
+    /requiredStage === stage && stage === "hotel-results" \? \(\s*<DealsHotelResultsStage\s+key=\{search.submissionId\}\s+search=\{search\}\s+onModifySearch=\{\(\) => setEditorOpen\(true\)\}\s+\/>/,
   );
   assert.match(
     shellSource,

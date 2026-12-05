@@ -25,7 +25,7 @@ test("buildCarApiPayload mapping is exact and stable identity contains only car 
   differentLocation.carReturnToDifferentLocation = true;
   assert.deepEqual(buildDealsCarRequestPayload(differentLocation), { pickupLocation: "LAX", dropoffLocation: "SFO", pickupDate: "2026-10-01", pickupTime: "09:30", dropoffDate: "2026-10-05", dropoffTime: "18:00", driverAge: "35" });
   const identity = buildDealsCarRequestIdentity(differentLocation);
-  for (const [key, value] of Object.entries(buildDealsCarRequestPayload(differentLocation))) assert.match(identity, new RegExp(`${key}=${encodeURIComponent(value)}`));
+  for (const [key, value] of Object.entries(buildDealsCarRequestPayload(differentLocation))) assert.match(identity, new RegExp(`${key}=${encodeURIComponent(typeof value === "string" ? value : JSON.stringify(value))}`));
   assert.doesNotMatch(identity, /filter|sort|bookingUrl|price|searchPolicy/);
 });
 

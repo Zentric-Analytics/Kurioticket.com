@@ -8,6 +8,7 @@ import { createAdminOperationalReadService } from "./adminOperationalReadCore";
 import { recordedBotSearchRows, type RecordedBotSearch } from "./recordedBotSearchHistory";
 import { utcDayStart } from "./botActivityStore";
 import * as botStore from "./botActivityStore";
+import * as providerSearchOutcome from "./travel/providerSearchOutcome";
 import * as botEdge from "@/lib/botEdge";
 import * as botRegistry from "@/lib/botRegistry";
 import * as operatorNetwork from "@/lib/operatorCrawlerNetwork";
@@ -86,9 +87,11 @@ function journeyHandlers() {
     "@/services/requestActivityIdentity": { resolveRequestActivityIdentity: () => assert.fail("Bot created customer identity") },
     "@/services/analyticsService": { trackAnalyticsEvent: () => assert.fail("Bot emitted customer analytics") },
     "@/services/travel/flightAggregator": { searchFlights: provider("flight") },
+    "@/services/travel/providerSearchOutcome": providerSearchOutcome,
     "@/services/travel/hotelAggregator": { searchHotels: provider("hotel") },
     "@/services/travel/carAggregator": { searchCars: provider("car") },
     "./providerDiagnostics": { logNativeFlightProviderDiagnostics: () => undefined },
+    "./packageSearchRecord": jiti("@/lib/deals/packageSearchRecord"),
   };
   const orchestrator = loadIsolatedModule<typeof import("./travel/packageOrchestrator")>("src/services/travel/packageOrchestrator.ts", modules);
   const routes = {

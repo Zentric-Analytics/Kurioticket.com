@@ -4,7 +4,9 @@ import {
   validateCarsForm,
   type CarsFormValues,
 } from "@/lib/cars/carsSearchUtils";
-import type { CarSearchParams } from "@/lib/cars/types";
+import { parseCarLocationTarget, serializeCarLocationTarget } from "@/lib/cars/carSearchLocationTarget";
+import type { LocationBoundCarSearchParams } from "@/lib/cars/types";
+import { readHotelDestinationSelection } from "@/lib/hotels/destinationSelection";
 import { normalizeHotelDestinationSearchValue } from "@/data/hotelDestinations";
 
 export const dealsPackageModes = [
@@ -44,6 +46,7 @@ export type DealsSearch = {
   flightInfants: number;
   flightCabinClass: DealsCabinClass;
   hotelDestination: string;
+  hotelDestinationSelection?: string;
   hotelCheckIn: string;
   hotelCheckOut: string;
   hotelAdults: number;
@@ -51,6 +54,8 @@ export type DealsSearch = {
   hotelRooms: number;
   hotelPetFriendly: boolean;
   carPickupLocation: string;
+  carPickupSelection?: string;
+  carReturnSelection?: string;
   carReturnToDifferentLocation: boolean;
   carReturnLocation: string;
   carPickupDate: string;
@@ -251,7 +256,19 @@ export function parseDealsSearchParams(input: QueryInput): DealsSearch {
     bool(get(input, "carReturnToDifferentLocation")) &&
     Boolean(customCarReturnLocation);
   const submissionId = get(input, "submissionId");
+  const effectiveHotelDestination = stayDestinationLinked ? sharedDestination : hotelDestination;
+  const hotelSelection = readHotelDestinationSelection(
+    get(input, "hotelDestinationSelection"),
+    effectiveHotelDestination,
+  );
+  const effectiveCarPickup = carPickupLinked ? sharedDestination : carPickupLocation;
+  const carPickupSelection = serializeCarLocationTarget(matchingCarLocation(get(input, "carPickupSelection"), effectiveCarPickup.trim()));
+  const carReturnSelection = customCarReturn
+    ? serializeCarLocationTarget(matchingCarLocation(get(input, "carReturnSelection"), customCarReturnLocation))
+    : undefined;
   return {
+    ...(carPickupSelection ? { carPickupSelection } : {}),
+    ...(carReturnSelection ? { carReturnSelection } : {}),
     ...(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId) ? { submissionId } : {}),
     mode,
     flightTripType,
@@ -277,18 +294,15 @@ export function parseDealsSearchParams(input: QueryInput): DealsSearch {
     flightInfants: integer(get(input, "flightInfants"), defaults.flightInfants),
     flightCabinClass:
       cabin === "business" || cabin === "first" ? cabin : "economy",
-    hotelDestination: stayDestinationLinked
-      ? sharedDestination
-      : hotelDestination,
+    hotelDestination: effectiveHotelDestination,
+    ...(hotelSelection?.selectionToken ? { hotelDestinationSelection: JSON.stringify(hotelSelection) } : {}),
     hotelCheckIn: stayDatesLinked ? sharedTravelStartDate : hotelCheckIn,
     hotelCheckOut: stayDatesLinked ? sharedTravelEndDate : hotelCheckOut,
     hotelAdults: sharedAdults,
     hotelChildren: sharedChildren,
     hotelRooms: integer(get(input, "hotelRooms"), defaults.hotelRooms),
     hotelPetFriendly: bool(get(input, "hotelPetFriendly")),
-    carPickupLocation: carPickupLinked
-      ? sharedDestination
-      : carPickupLocation,
+    carPickupLocation: effectiveCarPickup,
     carReturnToDifferentLocation: customCarReturn,
     carReturnLocation: customCarReturn ? customCarReturnLocation : "",
     carPickupDate: carDatesLinked ? sharedTravelStartDate : carPickupDate,
@@ -310,7 +324,7 @@ export function parseDealsSearchParams(input: QueryInput): DealsSearch {
 export const serializeDealsSearchParams = (search: DealsSearch) => {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(search))
-    params.set(key, String(value));
+    if (value !== undefined) params.set(key, String(value));
   return params;
 };
 export const buildDealsResultsUrl = (search: DealsSearch) =>
@@ -325,19 +339,39 @@ export const buildFlightResultsUrl = (search: DealsSearch) => {
 };
 export const buildHotelResultsUrl = (search: DealsSearch) =>
   `/hotels/results?${new URLSearchParams({ destination: search.hotelDestination.trim(), checkIn: search.hotelCheckIn, checkOut: search.hotelCheckOut, guests: String(search.hotelAdults + search.hotelChildren), rooms: String(search.hotelRooms) })}`;
-export const buildCarApiPayload = (search: DealsSearch): CarSearchParams => ({
-  pickupLocation: search.carPickupLocation.trim(),
-  dropoffLocation: search.carReturnToDifferentLocation
-    ? search.carReturnLocation.trim()
-    : search.carPickupLocation.trim(),
-  pickupDate: search.carPickupDate,
-  pickupTime: search.carPickupTime,
-  dropoffDate: search.carReturnDate,
-  dropoffTime: search.carReturnTime,
-  driverAge: search.carDriverAge,
-});
-export const buildCarResultsUrl = (search: DealsSearch) =>
-  `/cars/results?${new URLSearchParams(buildCarApiPayload(search))}`;
+function matchingCarLocation(encoded: string | undefined, value: string) {
+  const target = encoded && encoded.length <= 4096 ? parseCarLocationTarget(encoded) : undefined;
+  return target?.selectionToken && target.submittedValue.trim() === value
+    ? { ...target, providerBindings: [] }
+    : undefined;
+}
+
+export function buildCarApiPayload(search: DealsSearch): LocationBoundCarSearchParams {
+  const pickupLocation = search.carPickupLocation.trim();
+  const dropoffLocation = search.carReturnToDifferentLocation ? search.carReturnLocation.trim() : pickupLocation;
+  const pickupTarget = matchingCarLocation(search.carPickupSelection, pickupLocation);
+  const dropoffTarget = search.carReturnToDifferentLocation
+    ? matchingCarLocation(search.carReturnSelection, dropoffLocation)
+    : pickupTarget;
+  return {
+    pickupLocation,
+    dropoffLocation,
+    ...(pickupTarget ? { pickupLocationTarget: pickupTarget } : {}),
+    ...(dropoffTarget ? { dropoffLocationTarget: dropoffTarget } : {}),
+    pickupDate: search.carPickupDate,
+    pickupTime: search.carPickupTime,
+    dropoffDate: search.carReturnDate,
+    dropoffTime: search.carReturnTime,
+    driverAge: search.carDriverAge,
+  };
+}
+export function buildCarResultsUrl(search: DealsSearch) {
+  const { pickupLocationTarget, dropoffLocationTarget, ...payload } = buildCarApiPayload(search);
+  const params = new URLSearchParams(payload);
+  if (pickupLocationTarget) params.set("pickupLocationTarget", JSON.stringify(pickupLocationTarget));
+  if (dropoffLocationTarget) params.set("dropoffLocationTarget", JSON.stringify(dropoffLocationTarget));
+  return `/cars/results?${params}`;
+}
 export const buildFlightApiPayload = (search: DealsSearch) => ({
   tripType: search.flightTripType,
   origin: normalizeIataCode(search.flightOriginCode),
@@ -352,13 +386,21 @@ export const buildFlightApiPayload = (search: DealsSearch) => ({
   infants: search.flightInfants,
   cabinClass: search.flightCabinClass,
 });
-export const buildHotelApiPayload = (search: DealsSearch) => ({
-  destination: normalizeHotelDestinationSearchValue(search.hotelDestination),
-  checkIn: search.hotelCheckIn,
-  checkOut: search.hotelCheckOut,
-  guests: search.hotelAdults + search.hotelChildren,
-  rooms: search.hotelRooms,
-});
+export function buildHotelApiPayload(search: DealsSearch) {
+  const selection = readHotelDestinationSelection(
+    search.hotelDestinationSelection ?? null,
+    search.hotelDestination,
+  );
+  const location = selection?.selectionToken ? selection : undefined;
+  return {
+    destination: location ? search.hotelDestination.trim() : normalizeHotelDestinationSearchValue(search.hotelDestination),
+    ...(location ? { destinationLocation: location } : {}),
+    checkIn: search.hotelCheckIn,
+    checkOut: search.hotelCheckOut,
+    guests: search.hotelAdults + search.hotelChildren,
+    rooms: search.hotelRooms,
+  };
+}
 
 export function validateFlightSearch(search: DealsSearch, today = todayIso()) {
   const errors: Record<string, string> = {};

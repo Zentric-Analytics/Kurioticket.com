@@ -12,6 +12,7 @@ import ts from "typescript";
 import { resolveSearchRequestId } from "@/lib/search-journey";
 import { hotelSearchRecordedStatus } from "@/lib/hotelSearchRecordedStatus";
 import { operationalSearchTransport, operationalSessionMetadata, type OperationalSessionReference } from "@/lib/operationalSearchSession";
+import * as providerSearchOutcome from "@/services/travel/providerSearchOutcome";
 import { returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
 import * as handoffSearchBinding from "@/services/handoffSearchBinding";
 import { countHotelInventory, readHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
@@ -75,6 +76,7 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
       flightSearchOptions.push(searchOptions);
       return aggregate;
     } },
+    "@/services/travel/providerSearchOutcome": providerSearchOutcome,
     "@/services/travel/hotelAggregator": { searchHotels: async (criteria: unknown) => { providerCriteria.push(criteria); return aggregate; }, searchHotelsByProvider: async (criteria: unknown) => { providerCriteria.push(criteria); return aggregate; } },
     "@/lib/feature-controls/service": { isFeatureEnabled: async () => true },
     "@/lib/operationalSearchSession": {
