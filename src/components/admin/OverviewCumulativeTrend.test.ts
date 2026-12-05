@@ -219,7 +219,7 @@ test("the shared graph trims only the initial idle buckets and preserves the ful
   assert.equal((fullTable.match(/<tr>/g) ?? []).length, partialTrends.times.length + 1);
   assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 2);
   assert.match(html, /data-trend-marker="WEB SUCCESS" data-trend-shared-endpoint="true"/);
-  assert.match(html, /data-trend-marker="BOT FAILED PARTIAL" data-trend-shared-endpoint="true"/);
+  assert.match(html, /data-trend-marker="IOS ANDROID BOT FAILED PARTIAL" data-trend-shared-endpoint="true"/);
   assert.match(html, /data-trend-overlap="WEB SUCCESS" data-trend-overlap-category="WEB"/);
   assert.equal((html.match(/data-testid="overview-trend-hover-area"/g) ?? []).length, 1);
   assert.doesNotMatch(html, /title="/);
