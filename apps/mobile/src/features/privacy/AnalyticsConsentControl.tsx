@@ -9,7 +9,7 @@ import { ChevronRight, Minus, Plus, X } from "lucide-react-native";
 import { useAppTheme } from "../../theme/AppTheme";
 import { appFonts } from "../../theme/typography";
 import { visitorIdentity, reportGuestAnalyticsPreference } from "./visitorIdentity";
-import { readExistingGuestOperationalSearchCredential } from "../../api/travelApi";
+import { readExistingGuestConsentCredential } from "../../api/travelApi";
 import { useNativeSectionTracking } from "./useNativePageViews";
 
 function useConsentSnapshot() {
@@ -95,7 +95,7 @@ function PrivacySheet({ visible, initial, editing, onOpen, onClose, onDone, curr
     setError(false);
     try {
       await visitorIdentity.choose(value);
-      const guestCredential = readExistingGuestOperationalSearchCredential();
+      const guestCredential = readExistingGuestConsentCredential();
       if (guestCredential) void reportGuestAnalyticsPreference(guestCredential, value);
       onDone();
     } catch {
