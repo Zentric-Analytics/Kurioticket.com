@@ -81,7 +81,7 @@ function native(
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => { throw Error("Non-hotel auth flow must not start hotel diagnostics"); } },
     "../features/privacy/visitorIdentity": {
-      visitorIdentity: { headers: async () => ({}), trackingContext: () => null },
+      visitorIdentity: { headers: async () => ({}), trackingContext: () => null, snapshot: () => ({ loaded: false, choice: "unknown", tracking: false }) },
     },
     "../features/privacy/journeyResponseContext": {},
     "../features/auth/authApi": auth,
