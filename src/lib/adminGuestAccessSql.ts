@@ -29,6 +29,7 @@ export function accountDevicePlatformPredicate(platform: DeviceHistoryQuery["pla
  * temporary presence IDs to visitors, or expose raw network data/credentials. */
 export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: PublicEnvironment, now: Date, id?: string | readonly string[], timeZone = "UTC") {
   const window = deviceHistoryWindow(query, now, timeZone);
+  const serviceProfiles = process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true";
   const identityPredicate = (column: Prisma.Sql) => typeof id === "string" ? Prisma.sql`AND ${column} = ${id}`
     : id ? id.length ? Prisma.sql`AND ${column} IN (${Prisma.join([...id])})` : Prisma.sql`AND FALSE`
     : Prisma.empty;
@@ -50,7 +51,7 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
     const platform = Prisma.sql`CASE ${source} WHEN 'IOS' THEN 'ios' WHEN 'ANDROID' THEN 'android'
       WHEN 'WEB' THEN CASE WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'platform' ELSE 'web' END
       ELSE 'unknown' END`;
-    const ownerId = Prisma.sql`COALESCE(owner."canonicalVisitorId", owner."id")`;
+    const ownerId = serviceProfiles ? Prisma.sql`COALESCE(p."id", owner."canonicalVisitorId", owner."id")` : Prisma.sql`COALESCE(owner."canonicalVisitorId", owner."id")`;
     return Prisma.sql`
       SELECT ${ownerId} AS "guestId", 'operational'::text AS "guestSource",
         ${type} || ':' || x."id" AS "recordId", ${type}::text AS "evidence",
@@ -64,8 +65,9 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
         ${type === "search" ? Prisma.sql`CASE WHEN jsonb_typeof(x."query" #> '{searchNetwork,countryCode}') = 'string' THEN x."query" #>> '{searchNetwork,countryCode}' END` : Prisma.sql`NULL::text`} AS "recordedCountryCode",
         x."createdAt" AS "at"
       FROM ${table}
-      JOIN session_owners owner ON owner."id" = ${session}
-      WHERE ${operationalGuestRowSql(meta, Prisma.sql`x."createdAt"`, Prisma.sql`x."userId"`, Prisma.sql`x."visitorId"`)}
+      ${serviceProfiles ? Prisma.sql`LEFT JOIN "GuestServiceProfile" p ON p."id" = x."guestServiceProfileId" AND p."environment" = ${environment} AND p."expiresAt" > ${now}
+        LEFT JOIN session_owners owner ON owner."id" = ${session}` : Prisma.sql`JOIN session_owners owner ON owner."id" = ${session}`}
+      WHERE ${serviceProfiles ? Prisma.sql`(p."id" IS NOT NULL AND x."userId" IS NULL OR (owner."id" IS NOT NULL AND ${operationalGuestRowSql(meta, Prisma.sql`x."createdAt"`, Prisma.sql`x."userId"`, Prisma.sql`x."visitorId"`)}))` : operationalGuestRowSql(meta, Prisma.sql`x."createdAt"`, Prisma.sql`x."userId"`, Prisma.sql`x."visitorId"`)}
         AND ${meta}->>'environment' = ${environment}
         AND ${session} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
         AND COALESCE(${source}, 'UNKNOWN') <> 'BOT'
@@ -130,7 +132,7 @@ export function guestAccessIdentityExistsSql(id: string, environment: PublicEnvi
       WHERE v."id" = ${id} AND v."currentUserId" IS NULL
         AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL
         AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id")
-    ) OR EXISTS (
+    ) ${process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true" ? Prisma.sql`OR EXISTS (SELECT 1 FROM "GuestServiceProfile" p WHERE p."id" = ${id} AND p."environment" = ${environment} AND p."expiresAt" > ${now})` : Prisma.empty} OR EXISTS (
       SELECT 1 FROM (${guestAccessRecordsSql({ range: "all", page: 1 }, environment, now, id)}) history
       WHERE "guestSource" = 'operational'
     ) AS "verified"`;
