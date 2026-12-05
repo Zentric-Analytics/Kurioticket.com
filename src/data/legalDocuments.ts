@@ -142,6 +142,7 @@ export const legalDocuments: LegalDocument[] = [
         paragraphs: [
           "Kurioticket may use cookies for authentication sessions, security, fraud prevention, preference storage, analytics, performance monitoring, and feature experiments.",
           "Some cookies are necessary for login, dashboard access, support tickets, saved travel features, security, and preferences. A short-lived operational search credential may be used for requested search-to-provider continuity independently of optional analytics consent. Necessary search and handoff records may be retained separately from that credential for troubleshooting, support and security in accordance with our retention policy.",
+          "Where available, if you choose to keep a guest search history, a separate first-party credential identifies your requested workspace on that browser or app for up to 90 days. It does not grant analytics consent. You can reset the workspace, which removes its association with search and handoff history but does not automatically erase necessary operational records.",
           enTranslations["legal.cookiePolicy.sections.use.paragraph3"],
         ],
       },
