@@ -42,6 +42,12 @@ test("mobile metadata and commercial action use native copy and order", () => {
   assert.doesNotMatch(card, /View Flight|viewFlight/);
 });
 
+test("guided package flights expose the selection action on mobile", () => {
+  assert.match(desktopCard, /<MobileFlightCard[\s\S]*?actionLabel=\{actionLabel\}[\s\S]*?actionAriaLabel=\{actionAriaLabel\}/);
+  assert.match(card, /actionLabel \?\? "View deals"/);
+  assert.match(card, /priceContext\}\. \$\{actionLabel/);
+});
+
 test("standalone mobile loading uses the quiet branded status presentation", () => {
   const preparing = results.indexOf("if (resultsUiPreparing) {");
   const guided = results.indexOf("if (guidedMode) return (", preparing);

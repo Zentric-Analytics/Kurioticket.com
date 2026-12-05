@@ -190,6 +190,8 @@ export function FlightCard({
         resultBadge={resultBadge}
         detailsHref={resolvedDetailsHref}
         providerLabel={providerLabel}
+        actionLabel={actionLabel}
+        actionAriaLabel={actionAriaLabel}
         onAction={onAction}
         onSelect={rememberDetailsContext}
       />

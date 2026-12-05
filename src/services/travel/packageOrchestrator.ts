@@ -14,6 +14,7 @@ import { isUnsupportedProviderSearch } from "@/services/travel/providerSearchOut
 import type { KayakRequestContext } from "./kayakMetasearchProvider";
 import { searchCars } from "@/services/travel/carAggregator";
 import { searchFlights } from "@/services/travel/flightAggregator";
+import { resolveFlightHandoff } from "@/services/travel/flightHandoff";
 import { searchHotels } from "@/services/travel/hotelAggregator";
 import type { HotelSnapshotHandoffOrigin } from "@/services/travel/hotelOperationalBinding";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
@@ -83,8 +84,8 @@ export async function searchPackage(
 
   if (included.flight) tasks.flight = overrides.flight?.() ?? isFeatureEnabled("FLIGHT_SEARCH_ENABLED").then((enabled) => enabled ? searchFlights(buildFlightApiPayload(query), {
     ...requestOptions("flight"),
-    // Bound persistence for the guided results before any offers are published.
-    ...(scope === "flight" ? { maxOffersPerProvider: 100 } : {}),
+    // Bound persistence for Package results before any offers are published.
+    maxOffersPerProvider: 100,
   })
     .then((aggregate) => {
       observeProviders?.("flight", aggregate.providerStatuses);
@@ -93,7 +94,8 @@ export async function searchPackage(
       if (response.status === "unavailable") return failed("flight", "provider_unavailable");
       if (response.status === "partial") observeFailure?.("flight", "incomplete_results");
       if (response.results.length && aggregate.handoffAuthorizationExpiresAt) handoff?.published("flight", aggregate.handoffAuthorizationExpiresAt);
-      return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId };
+      const results = response.results.map(result => ({ ...result, providerHandoffAvailable: Boolean(resolveFlightHandoff(result)) }));
+      return { status: results.length ? "success" : "empty", results, warnings: response.warnings, source: response.source, requestId: response.requestId };
     }) : failed("flight", "search_disabled"));
   if (included.hotel) tasks.hotel = overrides.hotel?.() ?? isFeatureEnabled("HOTEL_SEARCH_ENABLED").then((enabled) => enabled ? searchHotels(buildHotelApiPayload(query), {
     ...requestOptions("hotel"), bindSnapshot: handoff?.bindHotelSnapshot,

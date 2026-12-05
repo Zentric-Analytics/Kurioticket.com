@@ -53,7 +53,7 @@ test("package submit has a real canonical results route", () => {
   assert.doesNotMatch(form, /pathname: "\/(?:car|hotel|flight)-results"/);
   assert.match(route, /PackageResultsScreen/);
   assert.match(results, /travelApi\.searchPackages/);
-  assert.match(results, /packageOffers/);
+  assert.match(results, /value\.components\[stage\]/);
 });
 
 test("package destination uses customer-facing copy while preserving internal models", () => {
@@ -66,4 +66,19 @@ test("package destination uses customer-facing copy while preserving internal mo
   assert.match(products, /export function DealsScreen/);
   assert.match(products, /type PackageMode/);
   assert.match(products, /availability\.deals/);
+});
+
+test("native package review requires a selection for every included component", () => {
+  const results = source("src/features/flow/PackageResultsScreen.tsx");
+  const offers = source("src/features/flow/PackageOfferPicker.tsx");
+  assert.match(results, /<PackageOfferPicker[^\n]*products=\{visibleProducts\} loadStage=\{loadStage\}/);
+  assert.match(results, /journey: "staged", stage/);
+  assert.match(offers, /products\.every\(item => selections\[item\]\)/);
+  assert.match(offers, /Review your package/);
+  assert.match(offers, /results\.slice\(0, limit\)/);
+  assert.match(offers, /requestId: component\.requestId/);
+  assert.match(offers, /operationalRequestId: requestId/);
+  assert.match(results, /rememberSearch\(value\.components\[stage\]\?\.requestId, consentContext\)/);
+  assert.match(offers, /result\.providerHandoffAvailable === true/);
+  assert.match(offers, /result\.legs[\s\S]*?leg\.departureTime[\s\S]*?leg\.arrivalTime[\s\S]*?leg\.stops/);
 });

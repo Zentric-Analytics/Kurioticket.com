@@ -317,6 +317,20 @@ test("linked rentals use the arrival airport and preserve explicit pickup or ret
   assert.equal(buildCarApiPayload({ ...search, carReturnToDifferentLocation: true, carReturnLocation: "HOU" }).dropoffLocation, "HOU");
 });
 
+test("linked package searches resolve the native airport display label", () => {
+  const search = {
+    ...valid(),
+    flightDestinationCode: "IAH",
+    flightDestinationText: "Houston (IAH)",
+    hotelDestination: "Houston (IAH)",
+    carPickupLocation: "Houston (IAH)",
+    stayDestinationLinked: true,
+    carPickupLinked: true,
+  };
+  assert.equal(buildHotelApiPayload(search).destination, "Houston, United States");
+  assert.equal(buildCarApiPayload(search).pickupLocation, "IAH");
+});
+
 test("hidden products do not affect validation", () => {
   const search = valid();
   search.mode = "flight-car";

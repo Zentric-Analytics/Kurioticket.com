@@ -92,6 +92,49 @@ test("withdrawal and a queued action from an earlier consent generation leave th
 });
 
 for (const platform of ["android", "ios"]) {
+  test(`${platform}: staged packages keep component caches and handoff proofs separate`, async () => {
+    const stages = {
+      flight: { requestId, proof: "F".repeat(43) },
+      hotel: { requestId: eventId, proof: "H".repeat(43) },
+      car: { requestId: "78e1de9e-6dfe-494f-9fdb-83726d83bf66", proof: "C".repeat(43) },
+    };
+    const expires = Date.now() + 60_000;
+    const credential = `v2.${eventId}.${expires}.staging.${platform}.${token}`;
+    const h = nativeTravelApiHarness(platform, "0.3.0", base, async (url, init) => {
+      if (!url.endsWith("/packages/search")) return Response.json({ accepted: true, url: "https://provider.example/offer" });
+      const { stage } = JSON.parse(String(init?.body)) as { stage: keyof typeof stages };
+      const entry = stages[stage];
+      return Response.json({ requestId, status: "success", packageOffers: [], components: {
+        [stage]: { status: "success", results: [{ id: stage }], requestId: entry.requestId,
+          ...(stage === "flight" ? { correlationProof: entry.proof, correlationProofExpiresAt: expires } : {
+            resultHandoffAuthorization: `v2.${expires}.${entry.proof}`, resultHandoffAuthorizationExpiresAt: expires,
+          }) },
+      } }, { headers: { "X-Kt-Search-Session": credential } });
+    }, { registered: false });
+    for (const stage of ["flight", "hotel", "car"] as const) {
+      const body = { journey: "staged", stage };
+      const response = await h.api.searchPackages(body, { requestId });
+      assert.deepEqual(Object.keys(response.components), [stage]);
+      assert.equal(response.components[stage]?.requestId, stages[stage].requestId);
+      assert.ok(!Object.hasOwn(response.components[stage]!, "correlationProof"));
+      assert.ok(!Object.hasOwn(response.components[stage]!, "resultHandoffAuthorization"));
+      await h.api.searchPackages(body, { requestId });
+    }
+    assert.equal(h.calls.length, 3);
+    await h.api.flightRedirect("flight", { operationalRequestId: stages.flight.requestId });
+    await h.api.hotelRedirect("hotel", { operationalRequestId: stages.hotel.requestId });
+    await h.api.recordCarHandoff("car", "car-rate", { operationalRequestId: stages.car.requestId });
+    for (const [i, stage] of (["flight", "hotel", "car"] as const).entries()) {
+      const call = h.calls[3 + i];
+      const sent = JSON.parse(String(call.init.body));
+      assert.equal(sent.id ?? sent.resultId, stage);
+      assert.equal(sent.operationalRequestId, stages[stage].requestId);
+      if (stage === "flight") assert.equal(sent.correlationProof, stages[stage].proof);
+      else assert.equal(sent.resultHandoffAuthorization, `v2.${expires}.${stages[stage].proof}`);
+      assert.equal(new Headers(call.init.headers).get("x-kt-search-session"), credential);
+    }
+  });
+
   test(`${platform}: guest package retry and results return reuse the submission ID`, async () => {
     const credential = `v2.${eventId}.${Date.now() + 60_000}.staging.${platform}.${token}`;
     const h = nativeTravelApiHarness(platform, "0.3.0", base, async () => Response.json({

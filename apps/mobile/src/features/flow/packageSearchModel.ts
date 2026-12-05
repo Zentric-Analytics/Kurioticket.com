@@ -92,6 +92,52 @@ export function packageRouteParams(search: PackageSearch): Record<string, string
   return Object.fromEntries(Object.entries(search).map(([key, value]) => [key, String(value)]));
 }
 
+export function readPackageRouteParams(params: Record<string, string | string[] | undefined>): PackageSearch {
+  const base = createPackageSearch();
+  const read = (key: keyof PackageSearch) => {
+    const value = params[key];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const readNumber = (key: keyof PackageSearch, fallback: number) => {
+    const value = read(key);
+    return value && /^\d+$/.test(value) ? Number(value) : fallback;
+  };
+  const readBoolean = (key: keyof PackageSearch, fallback: boolean) => {
+    const value = read(key);
+    if (value === "true") return true;
+    if (value === "false") return false;
+    return fallback;
+  };
+  const mode = packageModes.find(option => option.value === read("mode"))?.value ?? base.mode;
+  const cabin = read("cabin");
+  return {
+    ...base,
+    mode,
+    cabin: cabin === "business" || cabin === "first" ? cabin : base.cabin,
+    origin: read("origin") ?? base.origin,
+    originCode: read("originCode") ?? base.originCode,
+    destination: read("destination") ?? base.destination,
+    destinationCode: read("destinationCode") ?? base.destinationCode,
+    startDate: read("startDate") ?? base.startDate,
+    endDate: read("endDate") ?? base.endDate,
+    adults: readNumber("adults", base.adults),
+    children: readNumber("children", base.children),
+    infants: readNumber("infants", base.infants),
+    rooms: readNumber("rooms", base.rooms),
+    petFriendly: readBoolean("petFriendly", base.petFriendly),
+    carPickupLocation: read("carPickupLocation") ?? base.carPickupLocation,
+    carPickupDate: read("carPickupDate") ?? base.carPickupDate,
+    carReturnDate: read("carReturnDate") ?? base.carReturnDate,
+    carPickupTime: read("carPickupTime") ?? base.carPickupTime,
+    carReturnTime: read("carReturnTime") ?? base.carReturnTime,
+    carDriverAge: readNumber("carDriverAge", base.carDriverAge),
+    stayDestinationLinked: readBoolean("stayDestinationLinked", base.stayDestinationLinked),
+    stayDatesLinked: readBoolean("stayDatesLinked", base.stayDatesLinked),
+    carPickupLinked: readBoolean("carPickupLinked", base.carPickupLinked),
+    carDatesLinked: readBoolean("carDatesLinked", base.carDatesLinked),
+  };
+}
+
 export function packageApiPayload(search: PackageSearch) {
   return {
     mode: search.mode,

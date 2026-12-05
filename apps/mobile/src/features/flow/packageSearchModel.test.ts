@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyPackageDates, applyPackageDestination, createPackageSearch, includedProducts, packageApiPayload, packageModes, packageRouteParams, swapPackageAirports, transitionPackageMode, updatePackageParty, validatePackageSearch } from "./packageSearchModel";
+import { applyPackageDates, applyPackageDestination, createPackageSearch, includedProducts, packageApiPayload, packageModes, packageRouteParams, readPackageRouteParams, swapPackageAirports, transitionPackageMode, updatePackageParty, validatePackageSearch } from "./packageSearchModel";
 
 test("package modes keep the exact customer order and internal mapping", () => {
   assert.deepEqual(packageModes, [
@@ -138,5 +138,19 @@ test("all four complete package modes serialize every included product", () => {
     if (included.flight) assert.equal(payload.flightOriginCode, "LOS");
     if (included.hotel) assert.equal(payload.hotelRooms, 1);
     if (included.car) assert.equal(payload.carPickupLocation, "London (LHR)");
+  }
+});
+
+
+test("native results restore submitted package settings across every mode", () => {
+  for (const { value: mode } of packageModes) {
+    const search = {
+      ...createPackageSearch(), mode, petFriendly: true,
+      carPickupLinked: false, carDatesLinked: false,
+      carPickupLocation: "HOU", carPickupDate: "2030-04-02", carReturnDate: "2030-04-05",
+    };
+    const restored = readPackageRouteParams(packageRouteParams(search));
+    assert.deepEqual(restored, search);
+    assert.deepEqual(packageApiPayload(restored), packageApiPayload(search));
   }
 });
