@@ -2,6 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "./prisma";
+import { createAccountAnalyticsPreferenceService } from "../services/accountAnalyticsPreferenceCore";
+import { createGuestAnalyticsObservationService } from "../services/guestAnalyticsObservationCore";
+import { createVisitorIdentityService } from "../services/visitorIdentityCore";
+import { lockConsentedVisitor } from "../services/visitorActivityIdentity";
+import { prepareOperationalSearchSession, operationalSessionMetadata } from "./operationalSearchSession";
 import { guestSessionOwnersSql, type GuestSessionOwner } from "./adminGuestSessionOwnership";
 import { visitorFreeAccountAnalyticsWhere } from "./adminAnalyticsVisibility";
 import { guestAccessHistorySql, guestLatestRecordedLocationsSql } from "./adminGuestAccessSql";
@@ -352,5 +357,99 @@ test("consent transition reconciles only exact signed guest sessions and preserv
     await db.$disconnect();
     if (previous === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previous;
+  }
+});
+
+
+test("account-wide Analytics revocation serializes with all device credentials and preserves essential work", { skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL }, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const userId = randomUUID(), otherId = randomUUID(), searchId = randomUUID();
+  const visitors: string[] = [];
+  const preference = createAccountAnalyticsPreferenceService(() => db);
+  const identity = createVisitorIdentityService(() => db);
+  try {
+    await db.user.createMany({ data: [userId, otherId].map(id => ({ id, email: id + "@qa.invalid", emailVerified: new Date() })) });
+    assert.deepEqual(await preference.readAccountAnalyticsPreference(userId), {
+      accountId: userId, choice: null, revision: 0, updatedAt: null, everGranted: false,
+    });
+    const accepted = await preference.setAccountAnalyticsPreference(userId, 0, "granted");
+    assert.equal(accepted.status, "ok");
+    assert.equal((await preference.setAccountAnalyticsPreference(otherId, 0, "granted")).status, "ok");
+    const credentials = [];
+    for (const platform of ["web", "android", "ios"]) {
+      const issued = await identity.registerAnalyticsVisitor({ userId, policyVersion: "qa-" + platform });
+      visitors.push(issued.id); credentials.push(issued);
+      assert.equal(await identity.resolveConsentedVisitorId(issued.token, userId), issued.id);
+    }
+    const independent = await identity.registerAnalyticsVisitor({ userId: otherId });
+    visitors.push(independent.id);
+    const declined = await preference.setAccountAnalyticsPreference(userId, 1, "declined");
+    assert.equal(declined.status, "ok");
+    assert.equal((await preference.readAccountAnalyticsPreference(userId))?.choice, "declined");
+    assert.equal((await preference.setAccountAnalyticsPreference(userId, 1, "granted")).status, "conflict");
+    for (const credential of credentials) {
+      assert.equal(await identity.resolveConsentedVisitorId(credential.token, userId), null);
+      assert.equal(await db.$transaction(tx => lockConsentedVisitor(tx, credential.id, userId)), false);
+      assert.equal((await db.visitor.findUniqueOrThrow({ where: { id: credential.id } })).consentStatus, "WITHDRAWN");
+      await assert.rejects(identity.registerAnalyticsVisitor({ userId, token: credential.token }));
+    }
+    await assert.rejects(identity.registerAnalyticsVisitor({ userId }));
+    assert.equal(await identity.resolveConsentedVisitorId(independent.token, otherId), independent.id);
+    await db.searchHistory.create({ data: { id: searchId, userId, type: "CAR", query: { environment: "staging" } } });
+    assert.equal((await db.searchHistory.findUniqueOrThrow({ where: { id: searchId } })).visitorId, null);
+    assert.equal((await preference.setAccountAnalyticsPreference(userId, 2, "granted")).status, "ok");
+    const fresh = await identity.registerAnalyticsVisitor({ userId, token: credentials[0].token });
+    visitors.push(fresh.id);
+    assert.notEqual(fresh.id, credentials[0].id);
+    assert.equal((await db.visitor.findUniqueOrThrow({ where: { id: credentials[0].id } })).consentStatus, "WITHDRAWN");
+  } finally {
+    await db.searchHistory.deleteMany({ where: { id: searchId } });
+    await db.visitor.deleteMany({ where: { id: { in: visitors } } });
+    await db.user.deleteMany({ where: { id: { in: [userId, otherId] } } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous;
+  }
+});
+
+test("guest choice requires an existing signed anonymous operation and expires with retained source", { skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL }, async () => {
+  const saved = { DATABASE_URL: process.env.DATABASE_URL, AUTH_SECRET: process.env.AUTH_SECRET, NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL };
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  process.env.AUTH_SECRET = "q".repeat(48);
+  process.env.NEXT_PUBLIC_APP_URL = "https://staging.kurioticket.com";
+  const db = getPrisma();
+  const record = createGuestAnalyticsObservationService(() => db);
+  const identity = createVisitorIdentityService(() => db);
+  const source = randomUUID();
+  const visitors: string[] = [];
+  try {
+    const origin = "https://staging.kurioticket.com";
+    const request = (cookie: string) => new Request(origin + "/api/identity/guest-consent", { method: "POST", headers: { origin, "sec-fetch-site": "same-origin", cookie } });
+    const prepared = prepareOperationalSearchSession(request(""), Date.now(), "staging")!;
+    const cookie = "kt_search_session=" + prepared.credential;
+    const key = { environment: "staging", sessionId: prepared.reference.id };
+    assert.equal(await record(request("kt_analytics_denied=1"), "declined"), false);
+    assert.equal(await record(request(cookie + "; kt_analytics_denied=1"), "declined"), false, "no standalone observation before a search");
+    await db.searchHistory.create({ data: { id: source, type: "CAR", query: {
+      environment: "staging", applicationSource: "WEB", ...operationalSessionMetadata(prepared.reference),
+    } } });
+    assert.equal(await record(request(cookie + "; kt_analytics_denied=1"), "declined"), true);
+    assert.equal((await db.guestAnalyticsObservation.findUniqueOrThrow({ where: { environment_sessionId: key } })).choice, "declined");
+    assert.equal(await record(request(cookie), "granted"), false, "no acceptance without a verified visitor grant");
+    const visitor = await identity.registerAnalyticsVisitor({});
+    visitors.push(visitor.id);
+    assert.equal(await record(request(cookie + "; kt_visitor=" + visitor.token), "granted"), true);
+    assert.equal((await db.guestAnalyticsObservation.findUniqueOrThrow({ where: { environment_sessionId: key } })).choice, "accepted");
+    await identity.withdrawAnalyticsConsent(visitor.token);
+    assert.equal(await record(request(cookie + "; kt_analytics_denied=1"), "declined"), true);
+    assert.equal((await db.guestAnalyticsObservation.findUniqueOrThrow({ where: { environment_sessionId: key } })).choice, "withdrawn");
+    await db.searchHistory.delete({ where: { id: source } });
+    assert.equal(await db.guestAnalyticsObservation.findUnique({ where: { environment_sessionId: key } }), null);
+  } finally {
+    await db.searchHistory.deleteMany({ where: { id: source } });
+    await db.visitor.deleteMany({ where: { id: { in: visitors } } });
+    await db.$disconnect();
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 });
