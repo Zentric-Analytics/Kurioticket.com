@@ -318,7 +318,8 @@ test("operational guest events appear directly in Activity without a second-page
   assert.doesNotMatch(page, /otherHref|encodeURIComponent\(id\) \+ "\/other"/);
   assert.match(unified, /data-activity-id=\{row\.id\}/);
   assert.doesNotMatch(unified, /View recorded session activity/);
-  assert.match(full, /operational \? "Essential operational activity"/);
+  assert.match(full, /identityType=\{kind === "guest" \? "Guest" : "Registered account"\}/);
+  assert.match(full, /coverage=\{operational \? "operational"/);
   assert.match(full, /<AdminFullActivityWorkspace/);
   // Unsupported guest categories remain in the shared navigation without a
   // fabricated destination; the duplicate fixed history links are removed.
