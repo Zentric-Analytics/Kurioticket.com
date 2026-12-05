@@ -28,7 +28,7 @@ export type ProviderHandoffActivity = {
   operationalHotelSnapshotId?: string;
   handoffId?: string;
 };
-export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & { userId: string | null; visitorId: string | null; operationalSessionId?: string | null; operationalSessionExpiresAtMs?: number; analyticsRefusalObserved?: true; analyticsUndecidedObserved?: true; guestAccess?: OperationalGuestDeviceObservation;
+export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & { userId: string | null; visitorId: string | null; guestServiceProfileId?: string; operationalSessionId?: string | null; operationalSessionExpiresAtMs?: number; analyticsRefusalObserved?: true; analyticsUndecidedObserved?: true; guestAccess?: OperationalGuestDeviceObservation;
   verifiedSearch?: VerifiedHandoffSearch; correlationReason?: HandoffCorrelationReason; requestedAt?: number; resultBindingId?: string;
   acceptedSearchResult?: AcceptedTravelHandoff };
 export type HandoffReceipt = {
@@ -227,8 +227,12 @@ export function createProviderHandoffStore(
         }
         const recordedAcceptance = correlation.correlation === "linked" || correlation.correlation === "pending" ? acceptedSearchResult : undefined;
         const replacement = recordedAcceptance?.authorization ? recordedAcceptance : undefined;
+        const guestServiceProfileId = !input.userId && input.guestServiceProfileId && input.operationalSessionId
+          ? await (await import("./guestServiceProfile")).recordGuestServiceProfile(tx, input.guestServiceProfileId, input.userId, visitorId, new Date())
+          : undefined;
         const redirect = await tx.redirectLog.create({ data: {
           handoffKey, userId: input.userId, visitorId,
+          ...(guestServiceProfileId ? { guestServiceProfileId } : {}),
           type: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
           provider: input.provider, route: input.route, price: input.price, currency: input.currency,
           destinationUrl: input.destinationUrl, userType: input.userId ? "user" : "guest",
