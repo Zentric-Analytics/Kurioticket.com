@@ -44,7 +44,7 @@ export function DealsCarResultsStage({
   onModifySearch,
 }: {
   search: DealsSearch;
-  onModifySearch: () => void;
+  onModifySearch?: () => void;
   onSelectCar: (car: DealsTripPlanCar, requestId?: string | null, offerId?: string) => void;
 }) {
   const journeyEvents = useJourneyEvents();
@@ -188,7 +188,7 @@ export function DealsCarResultsStage({
         <p className="mt-2 max-w-2xl leading-7 text-slate-600">
           {t(error === "unsupported_search" ? "deals.guided.carResults.unsupportedSearch" : "deals.guided.carResults.errorBody")}
         </p>
-        {error === "unsupported_search" ? (
+        {error === "unsupported_search" && onModifySearch ? (
           <Button type="button" className="mt-4 min-h-11" onClick={onModifySearch}>
             {t("deals.results.modifySearch")}
           </Button>

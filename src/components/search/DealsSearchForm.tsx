@@ -4779,7 +4779,7 @@ export function DealsSearchForm({
             onCommit={(nextValue, suggestion) => {
               const target = suggestion?.canonical;
               const selection = target?.selectionToken
-                ? serializeCarLocationTarget({ ...target, providerBindings: [] })
+                ? serializeCarLocationTarget({ ...target, verification: target.verification ?? "catalogue-only", providerBindings: [] })
                 : undefined;
               if (pickup) {
                 setSearch((current) => ({
