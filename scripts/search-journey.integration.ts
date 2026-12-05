@@ -178,6 +178,46 @@ test("package component handoff evidence does not count as a separate search", a
   assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: row.id } }), 0);
 });
 
+test("guided Package generations retain the verified parent without accepting a rolled-over session", async () => {
+  const parentRequestId = randomUUID();
+  const firstFlightId = randomUUID();
+  const secondFlightId = randomUUID();
+  const operationalSessionId = randomUUID();
+  const parent = (flightRequestId: string, observedAtMs: number, sessionId = operationalSessionId) => ({
+    requestId: parentRequestId, type: "PACKAGE" as const, applicationSource: "WEB" as const, resultCount: 1, latencyMs: 11,
+    status: "PARTIAL" as const, query: { mode: "hotel-flight", packageScope: "staged", operationalSessionId: sessionId, packageComponents: {
+      hotel: { outcome: "not_run", resultCount: null },
+      flight: { outcome: "success", resultCount: 1, requestId: flightRequestId, observedAtMs },
+    } },
+  });
+  const recordedParent = await journey.recordSearchHistory(parent(firstFlightId, 100));
+  assert.ok(recordedParent);
+  const relation = { parentRequestId, parentSearchHistoryId: recordedParent.id, stage: "flight" as const };
+  await journey.recordSearchHistory(parent(secondFlightId, 200));
+  const child = (requestId: string, sessionId = operationalSessionId) => ({
+    requestId, type: "FLIGHT" as const, countAsSearch: false as const, applicationSource: "WEB" as const,
+    packageComponent: relation, query: { operationalSessionId: sessionId, handoffBindingId: randomUUID() },
+    resultCount: 1, latencyMs: 10, status: "SUCCESS" as const,
+  });
+  const stored = await Promise.all([firstFlightId, secondFlightId].map(requestId => journey.recordSearchHistory(child(requestId))));
+  assert.ok(stored.every(Boolean));
+  const rows = await db.searchHistory.findMany({ where: { requestId: { in: [parentRequestId, firstFlightId, secondFlightId] } } });
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.filter(row => row.countAsSearch).map(row => row.requestId), [parentRequestId]);
+  for (const row of rows.filter(row => row.type === "FLIGHT")) {
+    assert.deepEqual((row.query as Record<string, unknown>).packageComponent, relation);
+    assert.equal(row.visitorId, null);
+    assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: row.id } }), 0);
+  }
+  const newSession = randomUUID();
+  const rejectedId = randomUUID();
+  assert.equal(await journey.recordSearchHistory(parent(rejectedId, 300, newSession)), null);
+  assert.ok(await journey.recordSearchHistory(child(rejectedId, newSession)));
+  const rejected = await db.searchHistory.findUniqueOrThrow({ where: { requestId: rejectedId } });
+  assert.equal((rejected.query as Record<string, unknown>).packageComponent, undefined);
+  assert.equal(rejected.countAsSearch, false);
+});
+
 async function waitForBlockedAccountWriters(expected: number) {
   const deadline = Date.now() + 1500;
   do {

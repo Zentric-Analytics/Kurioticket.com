@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { recordProviderHandoffActivity, type ProviderHandoffActivity } from "./providerHandoffActivity";
-import { createProviderHandoffStore } from "./providerHandoffStore";
-import { prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { prepareProviderHandoffEvidence, recordProviderHandoffActivity, type ProviderHandoffActivity } from "./providerHandoffActivity";
+import { createHandoffSearchBinding, handoffSearchProof } from "./handoffSearchBinding";
+import { createProviderHandoffStore, type AttributedHandoff } from "./providerHandoffStore";
+import { operationalSessionHeaderName, prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
 import { issueBrowserActivityConfirmation } from "@/lib/visitor-identity";
 import { analyticsConfirmationHeader, analyticsConfirmationVersion } from "@/lib/visitor-consent-constants";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
@@ -207,6 +209,56 @@ test("withdrawal during deferred correlation cannot restore stale visitor attrib
     journey: async () => { optionalCalls++; return null; },
   });
   assert.equal(optionalCalls, 0);
+});
+
+test("supplementary evidence requires live original guest transfer authorization at acceptance", async t => {
+  const secret = process.env.AUTH_SECRET;
+  const mode = process.env.TRAVEL_PROVIDER_MODE;
+  process.env.AUTH_SECRET = "synthetic-guest-transfer-acceptance-secret";
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
+  t.after(() => {
+    if (secret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = secret;
+    if (mode === undefined) delete process.env.TRAVEL_PROVIDER_MODE; else process.env.TRAVEL_PROVIDER_MODE = mode;
+  });
+
+  const issuedAt = 1_800_000_000_000;
+  const headers = { "x-mobile-platform": "ios", "x-kt-search-protocol": "v2" };
+  const search = new Request("https://staging.kurioticket.com/api/hotels/search", { headers });
+  const session = prepareOperationalSearchSession(search, issuedAt);
+  assert.ok(session);
+  const binding = createHandoffSearchBinding({ requestId: randomUUID(), originProduct: "hotel", request: search,
+    identity: { userId: null }, session, now: issuedAt });
+  assert.ok(binding);
+  const { correlationProof: proof } = handoffSearchProof(binding);
+  assert.ok(proof);
+  const expiresAt = session.reference.expiresAt.getTime();
+  const requestedAt = expiresAt - 2;
+  const incoming = new Request("https://staging.kurioticket.com/api/redirect", {
+    headers: { ...headers, [operationalSessionHeaderName]: session.credential, authorization: "Bearer synthetic-account-session" },
+  });
+  const rows: AttributedHandoff[] = [];
+  const deps = {
+    identity: async () => ({ userId: "registered-user", visitorId: null }),
+    redirect: async (input: AttributedHandoff) => { rows.push(input); },
+    event: async () => assert.fail("no optional events"),
+  };
+  const evidence = { binding, proof, references: [binding.requestId], requestedAt,
+    selection: { resultId: handoff.resultId, expiresAt: expiresAt + 1000 } };
+
+  let visitorReady = false;
+  const prepared = prepareProviderHandoffEvidence(incoming, handoff, { ...evidence, acceptedAt: expiresAt - 1 }, async (_request, _deps, beforeVisitor) => {
+    assert.ok(beforeVisitor);
+    await beforeVisitor;
+    visitorReady = true;
+    return deps.identity();
+  });
+  assert.equal(visitorReady, false);
+  await recordProviderHandoffActivity(incoming, handoff, deps, prepared);
+  assert.equal(visitorReady, true);
+  await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, acceptedAt: expiresAt });
+  await recordProviderHandoffActivity(incoming, handoff, deps, { ...evidence, acceptedAt: expiresAt - 1, authorizationExpiresAt: expiresAt - 1 });
+  assert.deepEqual(rows.map(row => row.verifiedSearch?.owner), ["guest-to-registered", "guest-to-registered", "guest-to-registered"]);
+  assert.deepEqual(rows.map(row => row.acceptedSearchResult?.acceptedAtMs), [expiresAt - 1, undefined, undefined]);
 });
 
 test("an anonymous handoff records its own bounded device on the existing operational log", async () => {

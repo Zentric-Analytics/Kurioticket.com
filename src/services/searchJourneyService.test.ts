@@ -21,7 +21,7 @@ test("journey activity expires after thirty minutes of inactivity", () => {
 });
 
 type Visitor = { id: string; consentStatus: string; trackingDisabledAt: Date | null; currentUserId: string | null; identityLinks: Array<{ userId: string }> };
-type History = { id: string; visitorId: string | null; userId: string | null; requestId: string; type: "FLIGHT" | "HOTEL" | "PACKAGE"; resultCount: number; latencyMs: number; status: "SUCCESS" | "PARTIAL" | "FAILED"; query: unknown };
+type History = { id: string; visitorId: string | null; userId: string | null; requestId: string; type: "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE"; resultCount: number; latencyMs: number; status: "SUCCESS" | "PARTIAL" | "FAILED"; query: unknown; countAsSearch?: boolean };
 type Journey = { id: string; visitorId: string; startedAt: Date; lastActivityAt: Date };
 type Event = { journeyId: string; eventKey: string; type: string; searchHistoryId: string | null; redirectLogId: string | null; provider: string | null; metadata?: unknown };
 
@@ -72,7 +72,7 @@ function fixture(countryLookup?: (ip: string) => Promise<string | null>) {
         },
         async create({ data }: { data: Omit<History, "id"> }) {
           assert.ok(!histories.some(row => row.requestId && row.requestId === data.requestId), "request IDs stay unique");
-          const row = { ...data, id: `history-${histories.length + 1}` };
+          const row = { ...data, id: `history-${histories.length + 1}`, countAsSearch: data.countAsSearch ?? true };
           histories.push(row);
           return structuredClone(row);
         },
@@ -527,4 +527,70 @@ test("package stages, retries and delayed writes update one counted parent per s
 
   await f.service.recordSearchHistory({ ...stage("hotel", hotel), requestId: randomUUID() });
   assert.equal(f.histories.length, 2);
+});
+
+test("guided Package retries retain each uncounted child's verified parent and reject conflicting lineage", async () => {
+  const f = fixture();
+  const operationalSessionId = randomUUID();
+  const parentRequestId = randomUUID();
+  const firstFlightId = randomUUID();
+  const secondFlightId = randomUUID();
+  const parent = (flightRequestId: string, observedAtMs: number): SearchHistoryInput => ({
+    requestId: parentRequestId, userId: "account", type: "PACKAGE", applicationSource: "WEB", resultCount: 1, latencyMs: 50,
+    status: "PARTIAL", query: { mode: "hotel-flight", packageScope: "staged", operationalSessionId, packageComponents: {
+      hotel: { outcome: "not_run", resultCount: null },
+      flight: { outcome: "success", resultCount: 1, requestId: flightRequestId, observedAtMs },
+    } },
+  });
+  const receipt = await f.service.recordSearchHistory(parent(firstFlightId, 100));
+  assert.ok(receipt);
+  const relation = { parentRequestId, parentSearchHistoryId: receipt.id, stage: "flight" as const };
+  const first: SearchHistoryInput = {
+    requestId: firstFlightId, userId: "account", type: "FLIGHT", applicationSource: "WEB", resultCount: 1, latencyMs: 50, status: "SUCCESS",
+    countAsSearch: false, packageComponent: relation, query: { operationalSessionId, handoffBindingId: randomUUID() },
+  };
+  assert.ok(await f.service.recordSearchHistory(first));
+  await f.service.recordSearchHistory(parent(secondFlightId, 200));
+  assert.ok(await f.service.recordSearchHistory({ ...first, requestId: secondFlightId, query: { ...first.query, handoffBindingId: randomUUID() } }));
+  const secondParent = await f.service.recordSearchHistory({ ...parent(firstFlightId, 100), requestId: randomUUID() });
+  assert.ok(secondParent);
+  await f.service.recordSearchHistory({ ...first, packageComponent: { ...relation, parentSearchHistoryId: secondParent.id } });
+  for (const child of f.histories.filter(row => row.type === "FLIGHT")) {
+    assert.equal(child.countAsSearch, false);
+    assert.deepEqual((child.query as Record<string, unknown>).packageComponent, relation);
+  }
+  assert.equal(f.histories.filter(row => row.countAsSearch).length, 2, "flight generations do not increase the Package search count");
+
+  const wrongStage = { ...relation, stage: "car" as const };
+  const mismatches: Array<Partial<SearchHistoryInput>> = [
+    { packageComponent: { ...relation, parentSearchHistoryId: secondParent.id } },
+    { packageComponent: { ...relation, parentRequestId: randomUUID() } },
+    { userId: "another-account" },
+    { type: "CAR", packageComponent: wrongStage },
+    { applicationSource: "IOS" },
+    { countAsSearch: undefined },
+    { query: { ...first.query, operationalSessionId: randomUUID() } },
+    { packageComponent: undefined, query: { ...first.query, packageComponent: relation } },
+  ];
+  for (const change of mismatches) {
+    const requestId = randomUUID();
+    assert.ok(await f.service.recordSearchHistory({ ...first, ...change, requestId }));
+    const child = f.histories.find(row => row.requestId === requestId);
+    assert.equal((child?.query as Record<string, unknown>).packageComponent, undefined);
+  }
+
+  const originalParent = f.histories.find(row => row.id === receipt.id)!;
+  originalParent.userId = null; // Account retirement detaches the account's history.
+  const guestRequestId = randomUUID();
+  assert.equal(await f.service.recordSearchHistory({ ...parent(guestRequestId, 300), userId: null }), null);
+  assert.ok(await f.service.recordSearchHistory({ ...first, requestId: guestRequestId, userId: null }));
+  const guestChild = f.histories.find(row => row.requestId === guestRequestId)!;
+  assert.equal((originalParent.query as Record<string, unknown>).packageOwnerKind, "registered");
+  assert.equal((guestChild.query as Record<string, unknown>).packageComponent, undefined);
+
+  delete (originalParent.query as Record<string, unknown>).packageOwnerKind;
+  const legacyRequestId = randomUUID();
+  assert.ok(await f.service.recordSearchHistory({ ...first, requestId: legacyRequestId, userId: null }));
+  const legacyChild = f.histories.find(row => row.requestId === legacyRequestId)!;
+  assert.equal((legacyChild.query as Record<string, unknown>).packageComponent, undefined);
 });

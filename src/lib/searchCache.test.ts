@@ -87,6 +87,19 @@ const flight = (
   badges: [],
 });
 
+function flightBinding(expiresAt: number) {
+  return {
+    requestId: crypto.randomUUID(),
+    bindingId: crypto.randomUUID(),
+    sessionId: crypto.randomUUID(),
+    expiresAt,
+    userId: "fixture-account",
+    transport: "web",
+    environment: "production",
+    originProduct: "flight",
+  } as const;
+}
+
 test("flight details projection keeps provider identity and handoff URLs private", () => {
   const details = toFlightDetailsOffer({
     ...flight("details", 15_000),
@@ -144,9 +157,7 @@ test("handoff cache reads preserve exact search cohorts and clean expired rows",
   const cache = createFlightResultCache(backend);
   const first = flight("first-search", now + 1_000);
   const second = flight("second-search", now + 120_000);
-  const original = { requestId: crypto.randomUUID(), bindingId: crypto.randomUUID(),
-    sessionId: crypto.randomUUID(), expiresAt: now + FLIGHT_CACHE_TTL_MS,
-    userId: "fixture-account", transport: "web", environment: "production", originProduct: "flight" } as const;
+  const original = flightBinding(now + FLIGHT_CACHE_TTL_MS);
   const later = { ...original, requestId: crypto.randomUUID(), bindingId: crypto.randomUUID() };
   await cache.remember([first], now, oneWaySearch, original.requestId, original);
   await cache.remember([second], now, oneWaySearch, later.requestId, later);
@@ -154,10 +165,73 @@ test("handoff cache reads preserve exact search cohorts and clean expired rows",
   const details = await cache.getDetailsContext(first.id, now + 1);
   assert.deepEqual(details?.compatibleFlights.map(offer => offer.id), [first.id]);
   assert.deepEqual(details?.search, oneWaySearch);
-  assert.deepEqual((await cache.getHandoff(first.id, now + 1))?.binding, original);
+  const handoff = await cache.getHandoff(first.id, now + 1);
+  assert.deepEqual(handoff?.binding, original);
+  assert.equal(handoff?.expiresAt, now + 1_000);
+  assert.ok(handoff?.generation?.id);
+  assert.deepEqual(details?.generations.get(first.id), handoff.generation);
+  assert.equal(details?.generations.has(second.id), false);
   assert.deepEqual((await cache.getHandoff(second.id, now + 60_001))?.binding, later);
   assert.equal(await cleanup.mock.calls.at(-1)?.result, 1);
   assert.equal(await cache.getHandoff(first.id, now + 60_001), null);
+});
+
+test("a v1 Flight cache row keeps a stable exact generation, while malformed new evidence is ignored", async () => {
+  const now = 10_000;
+  const binding = flightBinding(now + FLIGHT_CACHE_TTL_MS * 2);
+  const backend = createMemoryFlightCacheBackend();
+  const legacy = flight("legacy-result", 30_000);
+  await backend.write([{
+    publicResultId: legacy.id,
+    normalizedResult: legacy,
+    searchContext: { ...oneWaySearch, handoffSearchBinding: binding },
+    searchKey: "search",
+    itineraryKey: "itinerary",
+    expiresAt: 30_000,
+  }]);
+  const cache = createFlightResultCache(backend);
+  const original = await cache.getHandoff(legacy.id, now);
+  assert.ok(original?.generation?.id);
+  assert.deepEqual((await createFlightResultCache(backend).getHandoff(legacy.id, now + 1))?.generation, original.generation);
+
+  const sibling = flight("wrong-identity", 31_000);
+  await cache.remember([sibling], now, oneWaySearch, binding.requestId, binding);
+  const corruptedCache = createFlightResultCache({
+    ...backend,
+    async find(id, at) {
+      const stored = await backend.find(id, at);
+      if (stored?.searchContext?.flightPublication) stored.searchContext.flightPublication.resultId = legacy.id;
+      return stored;
+    },
+  });
+  const malformed = await corruptedCache.getHandoff(sibling.id, now);
+  assert.deepEqual(malformed?.binding, binding);
+  assert.equal(malformed.generation, undefined);
+  assert.equal(malformed.expiresAt, 31_000);
+});
+
+test("a conflicting Flight cache publication cannot replace an original binding or partially publish its batch", async () => {
+  const now = 10_000;
+  const backend = createMemoryFlightCacheBackend();
+  const cache = createFlightResultCache(backend);
+  const selected = flight("bound-result", 20_000);
+  const binding = flightBinding(21_000);
+  const other = flightBinding(22_000);
+  await cache.remember([selected], now, oneWaySearch, binding.requestId, binding);
+  const original = await cache.getHandoff(selected.id, now);
+  const exactRetry = await backend.find(selected.id, now);
+  assert.ok(exactRetry);
+  assert.deepEqual(await backend.write([exactRetry]), [selected.id]);
+
+  const newResult = flight("new-result-in-batch", 21_000);
+  const conflict = await cache.remember([newResult, selected], now + 1, oneWaySearch, other.requestId, other);
+  assert.equal(conflict.persisted, false);
+  assert.equal(await cache.getHandoff(newResult.id, now + 1), null);
+  assert.deepEqual(await cache.getHandoff(selected.id, now + 1), original);
+
+  const overwritten = { ...selected, price: selected.price + 1 };
+  assert.equal((await cache.remember([overwritten], now + 2, oneWaySearch, binding.requestId, binding)).persisted, false);
+  assert.deepEqual(await cache.getHandoff(selected.id, now + 2), original);
 });
 
 test("cache mapping survives application cache recreation", async () => {
@@ -179,8 +253,10 @@ test("provider expiry wins when sooner, application TTL wins when sooner, and ex
   ], 10_000, oneWaySearch);
 
   assert.equal((await cache.get("provider-sooner", 14_999))?.id, "provider-sooner");
+  assert.equal((await cache.getHandoff("provider-sooner", 14_999))?.expiresAt, 15_000);
   assert.equal(await cache.get("provider-sooner", 15_000), null);
   assert.equal((await cache.get("application-sooner", 10_000 + FLIGHT_CACHE_TTL_MS - 1))?.id, "application-sooner");
+  assert.equal((await cache.getHandoff("application-sooner", 10_000 + FLIGHT_CACHE_TTL_MS - 1))?.expiresAt, 10_000 + FLIGHT_CACHE_TTL_MS);
   assert.equal(await cache.get("application-sooner", 10_000 + FLIGHT_CACHE_TTL_MS), null);
   assert.equal(await cache.get("already-expired", 10_000), null);
 });

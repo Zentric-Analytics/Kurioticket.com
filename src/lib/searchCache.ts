@@ -12,21 +12,29 @@ import { getPrisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { getSearchLegs } from "@/lib/flights/flightSearchJourney";
 import { buildFlightItineraryKey } from "@/services/travel/flightOfferInventory";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { runCacheWrite } from "@/lib/search/cacheWriteGate";
 import { currentSearchDiagnostics, withCacheDiagnosticStage } from "@/lib/search/diagnosticContext";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import { readStoredHandoffSearchBinding, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
+import { readTravelResultGeneration, type TravelResultGeneration } from "@/services/travelResultProvenance";
 
 type CacheRecord<T> = {
   value: T;
   expiresAt: number;
 };
 
+type FlightPublication = TravelResultGeneration & { version: 1; bindingId: string; resultId: string };
+type FlightRefreshParents = ReadonlyMap<string, NonNullable<TravelResultGeneration["refreshedFrom"]>>;
+
 export type SharedFlightCacheRecord = {
   publicResultId: string;
   normalizedResult: NormalizedFlightResult;
-  searchContext: (FlightSearchParams & { handoffSearchBinding?: HandoffSearchBinding }) | null;
+  searchContext: (FlightSearchParams & {
+    handoffSearchBinding?: HandoffSearchBinding;
+    flightPublication?: FlightPublication | null;
+  }) | null;
   searchKey: string | null;
   itineraryKey: string;
   expiresAt: number;
@@ -94,7 +102,23 @@ function flightSearchCriteria(context: SharedFlightCacheRecord["searchContext"])
   if (!context) return null;
   const criteria = clone(context);
   delete criteria.handoffSearchBinding;
+  delete criteria.flightPublication;
   return criteria;
+}
+
+function flightResultGeneration(record: SharedFlightCacheRecord, binding: HandoffSearchBinding | undefined) {
+  if (binding?.originProduct !== "flight" || record.publicResultId !== record.normalizedResult.id) return;
+  const publication = record.searchContext?.flightPublication;
+  if (publication === undefined) {
+    // Legacy rows have a trusted exact result and binding, but no saved generation ID.
+    const id = createHash("sha256").update(JSON.stringify([
+      "flight-legacy-publication", record.publicResultId, binding.bindingId, record.expiresAt,
+    ])).digest("hex");
+    return { id };
+  }
+  if (publication?.version !== 1 || publication.bindingId !== binding.bindingId
+      || publication.resultId !== record.publicResultId) return;
+  return readTravelResultGeneration(publication);
 }
 
 function purgeExpired<T extends { expiresAt: number }>(cache: Map<string, T>, now = Date.now()) {
@@ -112,12 +136,14 @@ type PrismaFlightCacheRow = {
   expiresAt: Date;
 };
 
+class FlightCachePublicationConflict extends Error {}
+
 function fromPrismaRow(row: PrismaFlightCacheRow): SharedFlightCacheRecord {
   return {
     publicResultId: row.publicResultId,
     normalizedResult: clone(row.normalizedResult as NormalizedFlightResult),
     searchContext: row.searchContext
-      ? clone(row.searchContext as FlightSearchParams)
+      ? clone(row.searchContext as SharedFlightCacheRecord["searchContext"])
       : null,
     searchKey: row.searchKey,
     itineraryKey: row.itineraryKey,
@@ -138,17 +164,25 @@ export function createPrismaFlightCacheBackend(
       const db = getDatabase();
       // Bound statement size without exposing partial inventory: every batch
       // commits in one transaction, or every batch rolls back on failure.
-      return withCacheDiagnosticStage("individual-rows", true, () => runCacheWrite(() => db.$transaction(async tx => {
-        await tx.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
-        const ids: string[] = [];
-        for (let offset = 0; offset < records.length; offset += batchSize) {
-          const rows = await tx.$queryRaw<Array<{ publicResultId: string }>>(
-            buildFlightCacheUpsertQuery(records.slice(offset, offset + batchSize)),
-          );
-          ids.push(...rows.map(({ publicResultId }) => publicResultId));
+      return withCacheDiagnosticStage("individual-rows", true, () => runCacheWrite(async () => {
+        try {
+          return await db.$transaction(async tx => {
+            await tx.$executeRaw`SET LOCAL statement_timeout = '4000ms'`;
+            const ids: string[] = [];
+            for (let offset = 0; offset < records.length; offset += batchSize) {
+              const batch = records.slice(offset, offset + batchSize);
+              const rows = await tx.$queryRaw<Array<{ publicResultId: string }>>(buildFlightCacheUpsertQuery(batch));
+              if (rows.length !== batch.length) throw new FlightCachePublicationConflict();
+              ids.push(...rows.map(({ publicResultId }) => publicResultId));
+            }
+            return ids;
+          }, { maxWait: 1000, timeout: 10000 });
+        } catch (error) {
+          // A conflicting publication has rolled back. It is not a cache outage.
+          if (error instanceof FlightCachePublicationConflict) return [];
+          throw error;
         }
-        return ids;
-      }, { maxWait: 1000, timeout: 10000 })));
+      }));
     },
     async find(publicResultId, now) {
       const row = await getDatabase().flightResultCache.findFirst({
@@ -190,6 +224,8 @@ export function buildFlightCacheUpsertQuery(records: SharedFlightCacheRecord[]) 
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
   )`);
+  // A bound public ID identifies one publication. Provider refreshes assign a
+  // fresh public ID, and retries must not replace its owner or offer snapshot.
   return Prisma.sql`
     INSERT INTO "FlightResultCache" (
       "publicResultId",
@@ -209,6 +245,18 @@ export function buildFlightCacheUpsertQuery(records: SharedFlightCacheRecord[]) 
       "itineraryKey" = EXCLUDED."itineraryKey",
       "expiresAt" = EXCLUDED."expiresAt",
       "updatedAt" = CURRENT_TIMESTAMP
+    WHERE ("FlightResultCache"."searchContext"->'handoffSearchBinding')
+        IS NOT DISTINCT FROM (EXCLUDED."searchContext"->'handoffSearchBinding')
+      AND (
+        "FlightResultCache"."searchContext"->'handoffSearchBinding' IS NULL
+        OR (
+          "FlightResultCache"."normalizedResult" = EXCLUDED."normalizedResult"
+          AND "FlightResultCache"."searchContext" = EXCLUDED."searchContext"
+          AND "FlightResultCache"."searchKey" IS NOT DISTINCT FROM EXCLUDED."searchKey"
+          AND "FlightResultCache"."itineraryKey" = EXCLUDED."itineraryKey"
+          AND "FlightResultCache"."expiresAt" = EXCLUDED."expiresAt"
+        )
+      )
     RETURNING "publicResultId"
   `;
 }
@@ -217,6 +265,14 @@ export function createMemoryFlightCacheBackend(): SharedFlightCacheBackend {
   const rows = new Map<string, SharedFlightCacheRecord>();
   return {
     async write(records) {
+      const conflicts = records.some((record) => {
+        const existing = rows.get(record.publicResultId);
+        if (!existing) return false;
+        const binding = existing.searchContext?.handoffSearchBinding;
+        return !isDeepStrictEqual(binding, record.searchContext?.handoffSearchBinding)
+          || Boolean(binding && !isDeepStrictEqual(existing, record));
+      });
+      if (conflicts) return [];
       for (const record of records) rows.set(record.publicResultId, clone(record));
       return records.map(({ publicResultId }) => publicResultId);
     },
@@ -267,6 +323,7 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
       search?: FlightSearchParams,
       requestId?: string,
       handoffSearchBinding?: HandoffSearchBinding,
+      refreshParents?: FlightRefreshParents,
     ) {
       const records = results.flatMap((result) => {
         if (productionSandboxInventory(result)) return [];
@@ -275,10 +332,19 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           result.providerExpiresAt ?? Number.POSITIVE_INFINITY,
         );
         if (expiresAt <= now) return [];
+        const refreshedFrom = refreshParents?.get(result.id);
+        const flightPublication: FlightPublication | null =
+          handoffSearchBinding && (!refreshParents || refreshedFrom) ? {
+            version: 1, bindingId: handoffSearchBinding.bindingId, resultId: result.id, id: randomUUID(),
+            ...(refreshedFrom ? { refreshedFrom } : {}),
+          } : null;
         return [{
           publicResultId: result.id,
           normalizedResult: withoutUnusedRawProviderReference(result),
-          searchContext: search ? jsonClone({ ...search, ...(handoffSearchBinding ? { handoffSearchBinding } : {}) }) : null,
+          searchContext: search ? jsonClone({
+            ...search,
+            ...(handoffSearchBinding ? { handoffSearchBinding, flightPublication } : {}),
+          }) : null,
           searchKey: search ? searchCompatibilityIdentity(search) : null,
           itineraryKey: itineraryIdentity(result),
           expiresAt,
@@ -368,10 +434,14 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
         const record = await backend.find(publicResultId, now);
         console.info("[flight-result-cache]", { event: record ? "hit" : "miss" });
         await cleanup(now);
-        return record && !productionSandboxInventory(record.normalizedResult) ? {
+        if (!record || productionSandboxInventory(record.normalizedResult)) return null;
+        const binding = readStoredHandoffSearchBinding(record.searchContext?.handoffSearchBinding);
+        return {
           flight: record.normalizedResult,
-          binding: readStoredHandoffSearchBinding(record.searchContext?.handoffSearchBinding),
-        } : null;
+          binding,
+          expiresAt: record.expiresAt,
+          generation: flightResultGeneration(record, binding),
+        };
       } catch {
         console.error("[flight-result-cache]", { event: "read_error" });
         return null;
@@ -397,12 +467,20 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           ? await backend.findCompatible(selected.searchKey, selected.itineraryKey, now)
           : [selected];
         const binding = readStoredHandoffSearchBinding(selected.searchContext?.handoffSearchBinding);
+        const compatibleRows = compatible.filter(row =>
+          isDeepStrictEqual(row.searchContext?.handoffSearchBinding, binding)
+          && !productionSandboxInventory(row.normalizedResult));
+        const generations = new Map<string, TravelResultGeneration>();
+        for (const row of [...compatibleRows, selected]) {
+          const generation = flightResultGeneration(row, binding);
+          if (generation) generations.set(row.publicResultId, generation);
+        }
         return {
           flight: selected.normalizedResult,
           search: flightSearchCriteria(selected.searchContext),
           ...(binding ? { binding } : {}),
-          compatibleFlights: compatible.filter(row => row.searchContext?.handoffSearchBinding?.bindingId === binding?.bindingId)
-            .map(({ normalizedResult }) => normalizedResult).filter(result=>!productionSandboxInventory(result)),
+          compatibleFlights: compatibleRows.map(({ normalizedResult }) => normalizedResult),
+          generations,
         };
       } catch {
         console.error("[flight-result-cache]", { event: "details_context_read_error" });
@@ -425,16 +503,17 @@ export async function rememberFlights(
   search?: FlightSearchParams,
   requestId?: string,
   handoffSearchBinding?: HandoffSearchBinding,
+  refreshParents?: FlightRefreshParents,
 ) {
-  return flightResultCache.remember(results, now, search, requestId, handoffSearchBinding);
+  return flightResultCache.remember(results, now, search, requestId, handoffSearchBinding, refreshParents);
 }
 
 export async function getFlightFromCache(id: string, now = Date.now()) {
   return flightResultCache.get(id, now);
 }
 
-export async function getFlightHandoffFromCache(id: string) {
-  return flightResultCache.getHandoff(id);
+export async function getFlightHandoffFromCache(id: string, now = Date.now()) {
+  return flightResultCache.getHandoff(id, now);
 }
 
 /** Returns the server-owned search composition that produced this exact result. */
@@ -493,10 +572,16 @@ export function rememberHotels(
   }
 }
 
-export function getHotelFromCache(id: string, now = Date.now()) {
+export function getHotelHandoffFromCache(id: string, now = Date.now()) {
   purgeExpired(hotelCache, now);
-  const result = hotelCache.get(id)?.value;
-  return result && !productionSandboxInventory(result) ? clone(result) : null;
+  const entry = hotelCache.get(id);
+  return entry && !productionSandboxInventory(entry.value)
+    ? { hotel: clone(entry.value), expiresAt: entry.expiresAt }
+    : null;
+}
+
+export function getHotelFromCache(id: string, now = Date.now()) {
+  return getHotelHandoffFromCache(id, now)?.hotel ?? null;
 }
 
 export function getHotelDetailsCacheContext(

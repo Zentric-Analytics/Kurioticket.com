@@ -2671,7 +2671,9 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       if (!active || activeFlightSearchKeyRef.current !== searchKey) return;
       setFiltersReadySearchKey(null);
 
-      const shouldBypassSnapshot = userInitiatedRetryRef.current;
+      // Guided inventory belongs to its Package submission, even when a
+      // standalone search in this tab used exactly the same flight criteria.
+      const shouldBypassSnapshot = guidedMode || userInitiatedRetryRef.current;
       const snapshotState = shouldBypassSnapshot
         ? null
         : readFlightResultsSessionSnapshotForRefresh(searchKey);
@@ -2757,7 +2759,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
             body.departureDate,
           );
           rememberProof("flight", filteredResults, data);
-          if (typeof data.resultsCacheValidUntil === "number") {
+          if (!guidedMode && typeof data.resultsCacheValidUntil === "number") {
             writeFlightResultsSessionSnapshot(
               searchKey,
               filteredResults,

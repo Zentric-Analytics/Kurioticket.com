@@ -18,12 +18,14 @@ import {
   isFlightProviderOfferUsableAt,
 } from "./flightOfferInventory";
 import {
+  matchesExactFlightOffer,
   refreshExactFlightOffer,
   type RefreshExactFlightOffer,
 } from "./flightOfferRevalidation";
 import { resolveFlightHandoff } from "./flightHandoff";
 import { getDuffelFlightUpsellOffers } from "./providers/duffelProvider";
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
+import type { TravelResultGeneration } from "@/services/travelResultProvenance";
 
 const unavailableMessage =
   "This flight quote is no longer available. Please search again for current prices.";
@@ -345,6 +347,7 @@ export async function buildStandaloneFlightDetails({
   cachedAlternatives,
   search,
   handoffSearchBinding,
+  cachedGenerations,
   now = Date.now(),
   refresh = refreshExactFlightOffer,
   discoverUpsells = getDuffelFlightUpsellOffers,
@@ -353,6 +356,7 @@ export async function buildStandaloneFlightDetails({
   cachedAlternatives: NormalizedFlightResult[];
   search: FlightSearchParams;
   handoffSearchBinding?: HandoffSearchBinding;
+  cachedGenerations?: ReadonlyMap<string, TravelResultGeneration>;
   now?: number;
   refresh?: RefreshExactFlightOffer;
   discoverUpsells?: (providerOfferId: string, search: FlightSearchParams) => Promise<ProviderResult<NormalizedFlightResult>>;
@@ -363,7 +367,7 @@ export async function buildStandaloneFlightDetails({
   const selectedRefreshStartedAt = performance.now();
   const selected = await refresh({ cachedOffer: cachedSelected, search, now });
   const selectedRefreshMs = performance.now() - selectedRefreshStartedAt;
-  if (!selected.offer || !validatesSearchContext(selected.offer, search))
+  if (!selected.offer || !matchesExactFlightOffer(cachedSelected, selected.offer) || !validatesSearchContext(selected.offer, search))
     return { status: "unavailable", error: unavailableMessage };
 
   const selectedOffer = selected.offer;
@@ -397,20 +401,16 @@ export async function buildStandaloneFlightDetails({
     Boolean(offer.providerOfferId) &&
     itineraryIdentity(offer) === selectedIdentity,
   );
-  const refreshedOffers = [
-    selectedOffer,
-    ...alternativeResults.flatMap((result) =>
-      result.offer &&
-      validatesSearchContext(result.offer, search) &&
-      result.offer.currency === selectedOffer.currency &&
-      itineraryIdentity(result.offer) === selectedIdentity
-        ? [result.offer]
-        : [],
-    ),
-  ];
+  const refreshedAlternatives = alternativeResults.flatMap(({ offer }, index) => {
+    const cached = compatibleAlternatives[index];
+    return offer && matchesExactFlightOffer(cached, offer) && validatesSearchContext(offer, search)
+      && offer.currency === selectedOffer.currency && itineraryIdentity(offer) === selectedIdentity
+      ? [{ offer, parentId: cached.id }]
+      : [];
+  });
   const cachedFareOffers = [
     selectedOffer,
-    ...refreshedOffers.slice(1).filter((offer) => providerBrandIdentity(offer)),
+    ...refreshedAlternatives.map(({ offer }) => offer).filter((offer) => providerBrandIdentity(offer)),
   ];
   const upsellOfferIds = new Set(upsells.flatMap(({ providerOfferId }) => providerOfferId ? [providerOfferId] : []));
   const fareChoices = buildMaterialFareChoices(
@@ -421,8 +421,18 @@ export async function buildStandaloneFlightDetails({
     fareChoices.find(({ choice }) => choice.selectedOffer) ??
     fareChoices[0];
   if (!initial) return { status: "unavailable", error: unavailableMessage };
-  await rememberFlights([selectedOffer, ...upsells, ...refreshedOffers.slice(1)], now, search,
-    handoffSearchBinding?.requestId, handoffSearchBinding);
+  const replacements = [
+    ...[selectedOffer, ...upsells].map((offer) => ({ offer, parentId: cachedSelected.id })),
+    ...refreshedAlternatives,
+  ];
+  const refreshParents = new Map<string, NonNullable<TravelResultGeneration["refreshedFrom"]>>();
+  for (const { offer, parentId } of replacements) {
+    const parent = cachedGenerations?.get(parentId);
+    if (parent) refreshParents.set(offer.id, { resultId: parentId, generationId: parent.id });
+  }
+  const publication = await rememberFlights(replacements.map(({ offer }) => offer), now, search,
+    handoffSearchBinding?.requestId, handoffSearchBinding, refreshParents);
+  if (handoffSearchBinding && !publication.persisted) return { status: "unavailable", error: unavailableMessage };
   console.info("[flight-details:fare-discovery]", {
     selectedRefreshMs: Math.round(selectedRefreshMs),
     upsellDiscoveryMs: Math.round(upsellDiscoveryMs),

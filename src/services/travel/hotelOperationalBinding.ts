@@ -109,14 +109,15 @@ export function createHotelOperationalBindingStore(getDatabase: () => Database |
   async function resolve(snapshot: string, session: OperationalSessionReference | null | undefined, userId: string | null) {
     return (await resolveProgressive(snapshot, session, userId))?.requestId;
   }
-  async function readResult(result: { id: string; provider: string }, at = now()) {
+  async function readResultEvidence(result: { id: string; provider: string }, at = now()) {
     const snapshot = kayakHotelSnapshot(result);
-    return snapshot ? (await read(snapshot, at))?.handoffSearchBinding : undefined;
+    const row = snapshot ? await read(snapshot, at) : undefined;
+    return row?.handoffSearchBinding ? { binding: row.handoffSearchBinding, expiresAt: row.expiresAt } : undefined;
   }
-  return { remember, resolve, resolveProgressive, readResult };
+  return { remember, resolve, resolveProgressive, readResultEvidence };
 }
 const bindingStore = createHotelOperationalBindingStore(getOptionalPrisma);
 export const rememberHotelOperationalBinding = bindingStore.remember;
 export const resolveHotelOperationalBinding = bindingStore.resolve;
 export const resolveProgressiveHotelOperationalBinding = bindingStore.resolveProgressive;
-export const readHotelHandoffSearchBinding = bindingStore.readResult;
+export const readHotelHandoffSearchEvidence = bindingStore.readResultEvidence;

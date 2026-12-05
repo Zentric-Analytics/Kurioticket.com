@@ -1,0 +1,24 @@
+# Travel handoff provenance
+
+The signed operational session remains valid for 30 minutes. The existing v1 result proof remains valid for up to 60 minutes and continues to govern attribution. Browser and native clients use the existing public contracts. Phase 2 has no replacement proof issuer or authorization switch.
+
+## Accepted result evidence
+
+The provider action still passes its existing availability, exact result or rate, and destination checks. The recorder captures private evidence from that selected result with its existing cache deadline and, when available, its publication generation. Flight refreshes carry lineage only for the same exact supplier offer or an admitted descendant of the selected offer. Progressive Hotel evidence comes from the exact complete published generation or an eligible existing fallback. Car evidence identifies the exact rate. A private Hotel binding lookup keeps its existing bounded database read and the original 30-minute retention and progressive allowance.
+
+The redirect path captures the selection and starts identity verification before deferring the write. The activity recorder first applies the existing v1 checks at request entry. It adds the supplementary `RedirectLog.metadata.acceptedSearchResult` only if the selected result and required ownership evidence were also valid at server acceptance. The field contains the original search and binding IDs, product, environment, transport, selection, owner classification, request entry time and acceptance time. It contains no proof, signed session credential, account ID or raw supplier reference. `RedirectLog.createdAt` remains the insertion time. Historical v1 `verifiedSearchResult.acceptedAtMs` retains its request-entry meaning. Admin still uses the existing v1 join and exact delayed-history reconciliation. The supplementary metadata cannot create a search association.
+
+## Guest ownership and retention
+
+One claim is keyed by environment and original binding, across all sibling offers and refreshed descendants. The transaction takes the existing guest ownership advisory lock and commits the claim with the accepted or pending redirect. The claim stores a reference to that redirect and the original session deadline. Anonymous guest handoffs create no account claim. Existing exact legacy transfer evidence can protect the original owner after a temporary claim expires. The retained rolling check keeps the same conservative treatment of recent legacy rows during mixed-version operation. Cleanup removes expired temporary claims in bounded batches, while historical redirects follow their existing policy.
+
+Verified Package lineage is recorded on an uncounted component when its existing counted Package parent passes owner, environment, source, stage and signed-session checks. Component relationships do not turn Package planning or grouped native results into provider activity. A subsequent stage from a replaced session still needs a reviewed Package continuity mechanism. The Package search contract records that follow-up and the existing opener-free tab gap.
+
+## Rollout and rollback
+
+1. Apply the additive claim table and legacy evidence index migrations before enabling the Phase 2 writer. Use the existing reviewed migration procedure for each target environment. Application rollback can leave both migrations and accepted metadata in place.
+2. During mixed-version operation, keep v1 issuance, eligibility and transfer deadlines in force. The legacy and Phase 2 writers use the same advisory lock and emit compatible redirect markers while a v1 guest transfer is eligible. Phase 2 also reads exact legacy transfer evidence outside the rolling window. The existing v1 reader ignores the supplementary receipt field.
+3. Before any future issuer can grant authority beyond the v1 rules, require every live writer and rollback target to honor the common claim contract. Older writers do not read the claim table and cannot accept that rollout. Verify compatible readers, mixed-version traffic, migration state, claim cleanup and rollback on staging first.
+4. Roll back issuance before any future reader rollback, and retain the compatible writer, ownership ledger, existing accepted evidence and historical readers through the lifetime of all in-flight authorized results. Leave old historical records untouched.
+
+Phase 3 must integrate result-bound authorization across every supported Flight, Hotel, Car and Package action, including authorized refresh descendants, progressive Hotel publications, Package session rollover and first-party continuity for existing opener-free actions. It must verify browser and installed native behaviour on staging with each supported provider and consent state before retiring the 60-minute mechanism. Direct Car navigation remains independent of recording and a held URL alone does not establish provider availability or exact origin.

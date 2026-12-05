@@ -13,13 +13,15 @@ import {
 } from "@/lib/operationalSearchSession";
 import type { NormalizedFlightResult } from "@/lib/types";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
-import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
+import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { createProviderHandoffStore, handoffTrackingId, type HandoffReceipt } from "@/services/providerHandoffStore";
 import { revalidateFlightRedirectHandoff } from "@/services/travel/flightRedirectHandoff";
 
 const searchAt = Date.parse("2026-12-01T12:45:19.739Z");
 const sessionExpiresAt = searchAt + 12_295;
 const handoffAt = sessionExpiresAt + 4_696;
+const acceptedAt = handoffAt + 5;
+const cacheExpiresAt = handoffAt + 60_000;
 const account = "test-registered-account";
 const searchHistoryId = "test-original-flight-search";
 const selectedResult = "kayak-sandbox:scoped-snapshot:selected-flight";
@@ -41,12 +43,13 @@ function loadRoute(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const deferred: Array<() => Promise<unknown>> = [];
+  let clock = handoffAt;
   const dependencies: Record<string, unknown> = {
     "next/server": { after: (callback: () => Promise<unknown>) => deferred.push(callback), NextResponse: { json: Response.json } },
     "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
     "@/lib/searchCache": {
-      getFlightHandoffFromCache: async (id: string) => id === offer.id ? { flight: offer, binding } : null,
-      getHotelFromCache: () => null,
+      getFlightHandoffFromCache: async (id: string) => id === offer.id ? { flight: offer, binding, expiresAt: cacheExpiresAt, generation: { id: "flight-generation" } } : null,
+      getHotelHandoffFromCache: () => null,
     },
     "@/lib/hotels/hotelResultAvailability": {},
     "@/lib/stagingSafety": { isStagingEnvironment: () => true },
@@ -55,10 +58,16 @@ function loadRoute(
     "@/services/travel/providerResultCache": {},
     "@/services/travel/hotelOperationalBinding": {},
     "@/services/travel/flightRedirectHandoff": {
-      revalidateFlightRedirectHandoff: ({ cachedOffer }: { cachedOffer: NormalizedFlightResult }) =>
-        revalidateFlightRedirectHandoff({ cachedOffer, now: handoffAt }),
+      revalidateFlightRedirectHandoff: ({ cachedOffer }: { cachedOffer: NormalizedFlightResult }) => {
+        clock = acceptedAt;
+        return revalidateFlightRedirectHandoff({ cachedOffer, now: handoffAt });
+      },
     },
-    "@/services/providerHandoffActivity": { recordProviderHandoffActivity: record },
+    "@/services/providerHandoffActivity": {
+      prepareProviderHandoffEvidence: (...args: Parameters<typeof prepareProviderHandoffEvidence>) =>
+        prepareProviderHandoffEvidence(args[0], args[1], args[2], async () => ({ userId: account, visitorId: null, applicationSource: "IOS" })),
+      recordProviderHandoffActivity: record,
+    },
     "@/services/providerHandoffStore": { handoffTrackingId },
   };
   const exported = {} as { POST(request: Request): Promise<Response> };
@@ -69,14 +78,15 @@ function loadRoute(
       return dependencies[name];
     },
     URL,
-    Date: class extends Date { static now() { return handoffAt; } },
+    Date: class extends Date { static now() { return clock; } },
   });
   return { post: exported.POST, deferred };
 }
 
 for (const installedBuild of [true, false]) {
   test(`registered iOS ${installedBuild ? "installed" : "updated"} client links a valid flight 4.696 seconds after the operational session expired with Analytics disabled`, async t => {
-    t.mock.method(Date, "now", () => handoffAt);
+    let clock = handoffAt;
+    t.mock.method(Date, "now", () => clock);
     const originalSecret = process.env.AUTH_SECRET;
     const originalMode = process.env.TRAVEL_PROVIDER_MODE;
     process.env.AUTH_SECRET = "synthetic-test-secret-for-search-correlation-only";
@@ -158,6 +168,7 @@ for (const installedBuild of [true, false]) {
     assert.deepEqual(await response.json(), { url: destinationUrl });
     assert.equal(redirects.length, 0, "provider navigation does not wait for operational storage");
     assert.equal(route.deferred.length, 1);
+    clock = cacheExpiresAt + 1000;
     await route.deferred[0]();
     assert.equal(redirects.length, 1);
     assert.equal(redirects[0].price, 308);
@@ -169,6 +180,11 @@ for (const installedBuild of [true, false]) {
     assert.equal(metadata.operationalSessionId, undefined);
     assert.deepEqual(metadata.verifiedSearchResult, {
       version: 1, bindingId: binding.bindingId, owner: "registered", acceptedAtMs: handoffAt,
+    });
+    assert.deepEqual(metadata.acceptedSearchResult, {
+      version: 2, requestId, bindingId: binding.bindingId, product: "flight", environment: "staging", transport: "ios",
+      selection: { resultId: selectedResult, expiresAt: cacheExpiresAt, generation: { id: "flight-generation" } },
+      owner: "registered", requestedAtMs: handoffAt, acceptedAtMs: acceptedAt,
     });
     assert.equal(metadata.correlationReason, installedBuild ? undefined : "search_persistence_pending");
     assert.doesNotMatch(JSON.stringify(redirects[0]), new RegExp(correlationProof));

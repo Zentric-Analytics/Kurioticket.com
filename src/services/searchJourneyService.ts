@@ -1,4 +1,5 @@
 import { packageSearchStatus, readPackageComponents } from "@/lib/deals/packageSearchRecord";
+import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import { advanceHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
@@ -75,9 +76,32 @@ export type SearchHistoryInput = ApplicationAttribution & {
   /** Package accounting does not create new anonymous operational histories. */
   requiresActivityOwner?: boolean;
   countAsSearch?: false;
+  /** Private request scope backed by the counted Package write's receipt. */
+  packageComponent?: NonNullable<HandoffSearchBinding["packageComponent"]> & { parentSearchHistoryId: string };
   progressive?: boolean;
   completed?: boolean;
 };
+
+async function verifiedPackageComponent(tx: Prisma.TransactionClient, input: SearchHistoryInput, userId: string | null) {
+  const component = input.packageComponent;
+  const sessionId = input.query.operationalSessionId;
+  const source = input.applicationSource;
+  if (!component || input.countAsSearch !== false || input.type !== component.stage.toUpperCase() ||
+      !input.requestId || input.requestId === component.parentRequestId || typeof input.query.handoffBindingId !== "string" ||
+      typeof sessionId !== "string" || !sessionId || (source !== "WEB" && source !== "IOS" && source !== "ANDROID")) return;
+
+  const parent = await tx.searchHistory.findUnique({ where: { id: component.parentSearchHistoryId } });
+  if (!parent || parent.type !== "PACKAGE" || !parent.countAsSearch || parent.requestId !== component.parentRequestId ||
+      parent.userId !== userId || !parent.query || typeof parent.query !== "object" || Array.isArray(parent.query)) return;
+  const query = parent.query;
+  if (query.environment !== getPublicEnvironment() || query.applicationSource !== source || query.packageScope !== "staged" ||
+      query.packageOwnerKind !== (userId ? "registered" : "guest") ||
+      query.operationalSessionId !== sessionId || !readPackageComponents(query.packageComponents).some(part => part.product === component.stage)) return;
+
+  // The parent's latest component request may advance on retry. Each accepted
+  // child retains its own parent and stage without rewriting earlier children.
+  return { parentRequestId: component.parentRequestId, parentSearchHistoryId: component.parentSearchHistoryId, stage: component.stage };
+}
 
 /** Optional geolocation, only after the search row and journey event exist.
  * Never delay search recording or overwrite later verified network evidence. */
@@ -404,6 +428,7 @@ export function createSearchJourneyService(
           if (existing.type !== input.type) return null;
           if (input.type === "PACKAGE") {
             const previous = existing.query && typeof existing.query === "object" && !Array.isArray(existing.query) ? existing.query : {};
+            if (previous.packageOwnerKind === "registered" && !existing.userId) return null;
             const oldParts = readPackageComponents(previous.packageComponents);
             const newParts = readPackageComponents(input.query.packageComponents);
             // Older writers retried without component evidence. Acknowledge the
@@ -462,6 +487,13 @@ export function createSearchJourneyService(
           }
           return existing;
         }
+        const query = { ...input.query };
+        delete query.packageComponent;
+        delete query.packageOwnerKind;
+        // Account retirement can detach userId later. Preserve the original
+        // owner class so a formerly registered parent cannot become a guest parent.
+        if (input.type === "PACKAGE" && query.packageScope === "staged") query.packageOwnerKind = userId ? "registered" : "guest";
+        const packageComponent = await verifiedPackageComponent(tx, input, userId);
         return tx.searchHistory.create({ data: {
           userId,
           visitorId,
@@ -472,7 +504,7 @@ export function createSearchJourneyService(
           destination: input.destination || undefined,
           checkIn: input.checkIn || undefined,
           checkOut: input.checkOut || undefined,
-          query: withEnvironmentMetadata({ ...input.query, ...applicationMetadata(input) }) as Prisma.InputJsonValue,
+          query: withEnvironmentMetadata({ ...query, ...applicationMetadata(input), ...(packageComponent ? { packageComponent } : {}) }) as Prisma.InputJsonValue,
           resultCount: input.resultCount,
           latencyMs: input.latencyMs,
           status: input.completed === false ? "PARTIAL" : input.status,

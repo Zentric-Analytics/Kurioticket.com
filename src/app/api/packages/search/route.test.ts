@@ -1,5 +1,6 @@
 import * as handoffBinding from "@/services/handoffSearchBinding";
 import * as sandboxPolicy from "@/lib/productionSandboxPolicy";
+import { returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -46,7 +47,7 @@ const query = {
   stayDestinationLinked: false, stayDatesLinked: false, carPickupLinked: false, carDatesLinked: false,
 };
 
-function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked" } = {}) {
+function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked"; rejectParent?: boolean; availableStage?: "hotel" | "car" } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const recorded: Array<import("@/services/searchJourneyService").SearchHistoryInput> = [];
   const logs: Array<Record<string, unknown>> = [];
@@ -62,7 +63,7 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
         })),
     },
     "@/services/handoffSearchBinding": handoffBinding,
-    "@/services/travel/hotelOperationalBinding": { returnedKayakHotelSnapshot: () => undefined },
+    "@/services/travel/hotelOperationalBinding": { returnedKayakHotelSnapshot, rememberHotelOperationalBinding: async () => true },
 
     "@/lib/deals/dealsSearchParams": searchParams,
     "./packageSearchRecord": packageRecord,
@@ -79,8 +80,11 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
           searchParams.getIncludedProducts(search.mode)[product] && (scope === "all" || scope === product)).map(product => {
           observe(product, [{ provider: product === "flight" ? "Duffel" : "KAYAK", status: product === "car" ? "failed" : "success",
             latencyMs: 20, ...(product === "car" ? { errorReason: "provider_timeout" } : {}) }]);
-          return [product, { status: product === "hotel" ? "empty" : product === "car" ? "unavailable" : "success",
-            results: product === "flight" ? options.sandbox ? [{ sandboxDisplayOnly: true, sandboxRevision: "fixture-revision" }] : [1, 2] : [], requestId: binding?.originProduct === product ? binding.requestId : id + ":" + product }];
+          const flightResults = options.sandbox ? [{ sandboxDisplayOnly: true, sandboxRevision: "fixture-revision" }] : [1, 2];
+          const stagedResults = product === options.availableStage ? [{ id: `kayak-sandbox:${crypto.randomUUID()}:rate`, provider: "KAYAK sandbox" }] : [];
+          const results = product === "flight" ? flightResults : stagedResults;
+          return [product, { status: results.length ? "success" : product === "hotel" ? "empty" : "unavailable", results,
+            requestId: binding?.originProduct === product ? binding.requestId : id + ":" + product }];
         }));
         return { status: components.car ? "partial" : "success", mode: search.mode, query: search, components, packageOffers: [] };
       },
@@ -101,7 +105,10 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
       }, session) },
     "next/server": { after: (callback: () => Promise<unknown>) => deferred.push(callback) },
     "@/services/operationalActivityService": {
-      logSearchHistory: async (value: typeof recorded[number]) => { recorded.push(value); },
+      logSearchHistory: async (value: typeof recorded[number]) => {
+        recorded.push(value);
+        return value.type === "PACKAGE" && options.rejectParent ? null : { id: `history-${recorded.length}` };
+      },
       logProviderCall: async (value: Record<string, unknown>) => { logs.push(value); },
     },
   };
@@ -245,6 +252,29 @@ test("guided handoff evidence uses an uncounted component record and leaves the 
     assert.equal(component.requestId, payload.components.flight.requestId);
     assert.match(payload.components.flight.correlationProof, /^[A-Za-z0-9_-]{43}$/);
     assert.equal(typeof component.query.handoffBindingId, "string");
+    assert.equal(component.packageComponent?.parentRequestId, id);
+    assert.equal(component.packageComponent?.parentSearchHistoryId, "history-1");
+    assert.equal(component.packageComponent?.stage, "flight");
+    assert.equal("packageComponent" in payload.components.flight, false);
+
+    for (const stage of ["hotel", "car"] as const) {
+      const stageFixture = packageRouteFixture({ registered: true, availableStage: stage });
+      const stageSearch = await stageFixture.run("hotel-car", { "sec-fetch-site": "same-origin" }, stage);
+      const child = stageFixture.recorded[1];
+      assert.equal(child.type, stage.toUpperCase());
+      assert.equal(child.countAsSearch, false);
+      assert.equal(child.packageComponent?.parentRequestId, stageSearch.id);
+      assert.equal(child.packageComponent?.stage, stage);
+      assert.equal(child.requestId, stageSearch.payload.components[stage].requestId);
+      assert.match(stageSearch.payload.components[stage].correlationProof, /^[A-Za-z0-9_-]{43}$/);
+      assert.equal("packageComponent" in stageSearch.payload.components[stage], false);
+    }
+
+    const rejected = packageRouteFixture({ registered: true, rejectParent: true });
+    const attempt = await rejected.run("hotel-flight", { "sec-fetch-site": "same-origin" }, "flight");
+    assert.match(attempt.payload.components.flight.correlationProof, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(rejected.recorded[1].countAsSearch, false);
+    assert.equal(rejected.recorded[1].packageComponent, undefined, "the requested parent ID cannot substitute for a verified receipt");
   } finally {
     if (previous === undefined) delete process.env.AUTH_SECRET;
     else process.env.AUTH_SECRET = previous;
