@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { createVisitorToken, hashVisitorToken, isVisitorToken } from "@/lib/visitor-identity";
-import { isEligibleVisitorAccount, lockVisitorAccount, lockVisitorCredential } from "@/services/visitorActivityIdentity";
+import { accountAllowsVisitorAnalytics, lockVisitorAccount, lockVisitorCredential } from "@/services/visitorActivityIdentity";
 
 export type IdentityLinkSource = "SIGN_IN" | "SIGN_UP" | "ACCOUNT_API";
 export type VisitorIdentityDatabase = Pick<PrismaClient, "$transaction" | "visitor">;
@@ -77,14 +77,16 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
   async function registerAnalyticsVisitor(input: { token?: string | null; userId?: string | null; policyVersion?: string }) {
     const db = requiredDatabase();
     return db.$transaction(async tx => {
+      const account = input.userId ? await lockVisitorAccount(tx, input.userId) : null;
+      if (input.userId && !accountAllowsVisitorAnalytics(account)) throw new VisitorGrantWithdrawnError();
       if (isVisitorToken(input.token)) {
         const tokenHash = hashVisitorToken(input.token);
         await lockVisitorCredential(tx, tokenHash);
         const visitor = await tx.visitor.findUnique({ where: { tokenHash }, select: identitySelect });
         // An older grant can reach this lock after withdrawal. The retired
         // credential cannot authorize either a replacement or a reactivation.
-        if (visitor && !hasConsent(visitor)) throw new VisitorGrantWithdrawnError();
-        if (visitor && belongsToContext(visitor, input.userId ?? null)) {
+        if (visitor && !hasConsent(visitor) && account?.analyticsConsentChoice !== "granted") throw new VisitorGrantWithdrawnError();
+        if (visitor && hasConsent(visitor) && belongsToContext(visitor, input.userId ?? null)) {
           // A returning visit belongs to the existing identity. Refresh its
           // activity timestamp without changing firstSeenAt or counting a new grant.
           const touched = await tx.visitor.updateMany({
@@ -97,12 +99,15 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
           if (input.policyVersion && input.policyVersion !== visitor.consentRecords[0]?.policyVersion) {
             await tx.visitorConsent.create({ data: { visitorId: visitor.id, purpose: "ANALYTICS", status: "GRANTED", policyVersion: input.policyVersion } });
           }
+          if (input.userId && account?.analyticsConsentChoice === "granted" && !(await claimVisitor(tx, visitor.id, input.userId, "ACCOUNT_API"))) throw new Error("Visitor identity changed.");
           return { id: visitor.id, token: input.token, created: false };
         }
       }
       // Use a fresh identity after a confirmed withdrawal clears its credential,
       // for a known context change, or for an unrecognized client token.
-      return createVisitor(tx, input.policyVersion);
+      const created = await createVisitor(tx, input.policyVersion);
+      if (input.userId && account?.analyticsConsentChoice === "granted" && !(await claimVisitor(tx, created.id, input.userId, "ACCOUNT_API"))) throw new Error("Visitor identity changed.");
+      return created;
     });
   }
 
@@ -146,7 +151,7 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
   async function linkVisitorToUser(input: { token: string | null | undefined; userId: string; source: IdentityLinkSource }) {
     if (!isVisitorToken(input.token) || !input.userId) return null;
     return requiredDatabase().$transaction(async tx => {
-      if (!isEligibleVisitorAccount(await lockVisitorAccount(tx, input.userId))) return null;
+      if (!accountAllowsVisitorAnalytics(await lockVisitorAccount(tx, input.userId))) return null;
       const tokenHash = hashVisitorToken(input.token!);
       await lockVisitorCredential(tx, tokenHash);
       const visitor = await tx.visitor.findUnique({ where: { tokenHash }, select: identitySelect });
@@ -158,7 +163,7 @@ export function createVisitorIdentityService(getDatabase: () => VisitorIdentityD
   async function mergeAnalyticsVisitor(input: { token: string | null | undefined; userId: string; source: IdentityLinkSource }) {
     if (!isVisitorToken(input.token) || !input.userId) return null;
     return requiredDatabase().$transaction(async tx => {
-      if (!isEligibleVisitorAccount(await lockVisitorAccount(tx, input.userId))) return null;
+      if (!accountAllowsVisitorAnalytics(await lockVisitorAccount(tx, input.userId))) return null;
       const tokenHash = hashVisitorToken(input.token!);
       await lockVisitorCredential(tx, tokenHash);
       const visitor = await tx.visitor.findUnique({ where: { tokenHash }, select: identitySelect });
