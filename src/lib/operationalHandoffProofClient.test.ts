@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOperationalHandoffProofClient } from "./operationalHandoffProofClient";
+import { clearBrowserHandoffProofs, createOperationalHandoffProofClient } from "./operationalHandoffProofClient";
 import { resultHandoffTransferStorageKey } from "./resultHandoffAuthorizationWire";
 
 const firstProof = "A".repeat(43);
@@ -89,6 +89,67 @@ test("a server-exchanged Package grant is adopted once in the target tab", () =>
   b.setActor("account:one");
   b.setActor("account:two");
   assert.equal(b.prepareResultAuthorization("hotel", "selected-rate")(), undefined);
+});
+
+test("a hard reload preserves the first signed-in tab owner and clears proofs on a subsequent owner change", () => {
+  const now = 1_800_000_000_000;
+  const expires = now + 1000;
+  const proof = `v2.${expires}.${firstProof}`;
+  for (const replacement of ["guest", "account:replacement"]) {
+    const storage = makeStorage();
+    const client = () => createOperationalHandoffProofClient(() => now, () => storage);
+    const guest = client();
+    guest.setActor("guest");
+    guest.capture()("hotel", [quote("guest-hotel")], { correlationProof: firstProof, correlationProofExpiresAt: expires,
+      resultHandoffAuthorization: proof, resultHandoffAuthorizationExpiresAt: expires });
+
+    const registered = client();
+    registered.setActor("account:first");
+    assert.equal(registered.prepareResultAuthorization("hotel", "guest-hotel")(), proof);
+    registered.capture()("flight", [quote("owned-flight")], { correlationProof: secondProof, correlationProofExpiresAt: expires });
+
+    const sameAccount = client();
+    sameAccount.setActor("account:first");
+    assert.equal(sameAccount.prepare("hotel", "guest-hotel")(), firstProof);
+    assert.equal(sameAccount.prepare("flight", "owned-flight")(), secondProof);
+    assert.equal(sameAccount.prepareResultAuthorization("hotel", "guest-hotel")(), proof);
+
+    const nextAccount = client();
+    nextAccount.setActor(replacement);
+    assert.equal(nextAccount.prepare("hotel", "guest-hotel")(), undefined);
+    assert.equal(nextAccount.prepare("flight", "owned-flight")(), undefined);
+    assert.equal(nextAccount.prepareResultAuthorization("hotel", "guest-hotel")(), undefined);
+    nextAccount.setActor("account:third");
+    assert.equal(nextAccount.prepareResultAuthorization("hotel", "guest-hotel")(), undefined);
+  }
+});
+
+test("deliberate sign-out clears both stores and pending proof readers before navigation", () => {
+  const storage = makeStorage();
+  const now = 1_800_000_000_000;
+  const expires = now + 1000;
+  const proof = `v2.${expires}.${firstProof}`;
+  const make = () => createOperationalHandoffProofClient(() => now, () => storage);
+  const client = make();
+  client.setActor("account:first");
+  const capture = client.capture();
+  const response = { correlationProof: firstProof, correlationProofExpiresAt: expires,
+    resultHandoffAuthorization: proof, resultHandoffAuthorizationExpiresAt: expires };
+  capture("car", [quote("owned-car")], response);
+  const read = client.prepareResultAuthorization("car", "owned-car");
+  assert.equal(read(), proof);
+  storage.setItem(resultHandoffTransferStorageKey, "pending-transfer");
+
+  clearBrowserHandoffProofs(storage);
+  client.clear();
+  assert.equal(read(), undefined);
+  capture("car", [quote("late")], response);
+  assert.equal(storage.values.size, 0);
+
+  const restored = make();
+  restored.setActor("guest");
+  assert.equal(restored.prepare("car", "owned-car")(), undefined);
+  assert.equal(restored.prepareResultAuthorization("car", "late")(), undefined);
 });
 
 test("guest sign-in retains a candidate for server verification, while logout and switching clear proofs", () => {

@@ -214,7 +214,6 @@ function rememberResultAuthorization(
   const remainingMs = authorization.expiresAt - (now + serverClockOffsetMs);
   if (remainingMs <= 0) return;
   const ids = new Set(values.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 4096));
-  if (!ids.size) return;
   if (progressive && requestId) {
     // An admitted continuation republishes the complete original snapshot.
     for (const group of resultAuthorizations) {
@@ -223,6 +222,7 @@ function rememberResultAuthorization(
       }
     }
   }
+  if (!ids.size) return;
   resultAuthorizations = resultAuthorizations.flatMap(group => {
     if (group.product !== product) return [group];
     const remaining = new Set([...group.ids].filter(id => !ids.has(id)));
@@ -428,7 +428,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
     }
     // Read the handoff after storage and consent have settled. A proof-backed
     // handoff may use its original credential while valid, never a replacement.
-    const handoffIdentity = !options.handoff || currentIdentity();
+    const handoffIdentity = (!options.handoff && !options.flightDetailsResultId) || currentIdentity();
     const handoff = options.handoff?.({ current: handoffIdentity, registered: Boolean(actor) });
     const detailsAuthorization = options.flightDetailsResultId && currentIdentity()
       ? readResultAuthorization("flight", options.flightDetailsResultId) : undefined;

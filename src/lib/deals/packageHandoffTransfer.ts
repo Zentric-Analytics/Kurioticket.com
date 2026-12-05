@@ -71,13 +71,28 @@ export async function consumePackageHandoffExchange(digest: string, expiresAt: n
   } catch { return null; }
 }
 
+export async function pruneExpiredPackageHandoffExchanges(now = new Date(), db = getOptionalPrisma()) {
+  if (!db) return;
+  await db.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL statement_timeout = '200ms'`;
+    await tx.$executeRaw`
+      DELETE FROM "ProviderResultCache" WHERE "vertical" = ${exchangeVertical}
+        AND "expiresAt" <= ${now} AND "cacheKey" IN (
+          SELECT "cacheKey" FROM "ProviderResultCache"
+          WHERE "vertical" = ${exchangeVertical} AND "expiresAt" <= ${now}
+          ORDER BY "expiresAt" LIMIT 200 FOR UPDATE SKIP LOCKED
+        )
+    `;
+  }, { maxWait: 100, timeout: 500 }).catch(() => undefined);
+}
+
 const dependencies = {
   selectedResult,
   identity: (): Promise<{ userId: string } | null> => resolveOptionalWebApiSession(),
   consume: consumePackageHandoffExchange,
 };
 
-export function createPackageHandoffTransferHandler(deps: typeof dependencies = dependencies) {
+export function createPackageHandoffTransferHandler(deps: typeof dependencies = dependencies, afterExchange?: () => void) {
   return async function POST(originalRequest: Request) {
     // noreferrer form navigation can serialize Origin as null. Fetch Metadata
     // must still establish that the submission came from this exact origin.
@@ -119,10 +134,13 @@ export function createPackageHandoffTransferHandler(deps: typeof dependencies = 
 
     const expiry = Math.min(verified.authorizationExpiresAt, selected.expiresAt);
     const digest = createHash("sha256").update(JSON.stringify([exchangeVertical, selected.binding.bindingId, product, id, attempt])).digest("hex");
-    const firstUse = await deps.consume(digest, expiry);
+    // A search grant can outlive the selected generation's current deadline.
+    // Retain the nonce through that grant so republishing cannot reopen it.
+    const firstUse = await deps.consume(digest, verified.authorizationExpiresAt);
     if (firstUse === null) return fallback();
     if (!firstUse) return new Response(null, { status: 409, headers: noStore });
     if (expiry <= Date.now()) return fallback();
+    try { afterExchange?.(); } catch { /* Cleanup must not block continuation. */ }
 
     const nonce = randomBytes(18).toString("base64url");
     const js = (value: string) => JSON.stringify(value).replaceAll("<", "\\u003c");

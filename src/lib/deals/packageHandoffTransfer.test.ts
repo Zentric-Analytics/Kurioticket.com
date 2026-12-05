@@ -32,18 +32,19 @@ test("Package opener-free transfer authorizes a selected result once without wid
     assert.ok(Object.values(grants).every(Boolean));
     delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
     const consumed = new Set<string>();
+    let scheduledCleanup = 0;
     let currentUser: { userId: string } | null = null;
     const post = createPackageHandoffTransferHandler({
       selectedResult: async (product, id) => id === `selected-${product}` ? cache[product] : undefined,
       identity: async () => currentUser,
       consume: async (digest, expiry) => {
         assert.match(digest, /^[0-9a-f]{64}$/);
-        assert.ok(expiry <= expiresAt);
+        assert.equal(expiry, expiresAt, "retain replay protection through the signed grant even when inventory expires sooner");
         if (consumed.has(digest)) return false;
         consumed.add(digest);
         return true;
       },
-    });
+    }, () => { scheduledCleanup++; });
     const request = (product: DealsProduct, href: string, options: { attempt?: string; site?: string | null; authorization?: string; id?: string } = {}) => new Request(url, {
       method: "POST", headers: { origin: "null", ...(options.site === null ? {} : { "sec-fetch-site": options.site ?? "same-origin" }),
         "content-type": "application/x-www-form-urlencoded" },
@@ -82,6 +83,7 @@ test("Package opener-free transfer authorizes a selected result once without wid
     currentUser = { userId: "other-account" };
     assert.equal((await post(request("flight", ""))).status, 303, "post-expiry sign-in does not inherit the guest authorization");
     assert.equal(consumed.size, 2);
+    assert.equal(scheduledCleanup, 2, "schedule cleanup only for successful first exchanges");
   } finally {
     if (before.mode === undefined) delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
     else process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = before.mode;

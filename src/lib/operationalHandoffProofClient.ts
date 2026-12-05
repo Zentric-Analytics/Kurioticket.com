@@ -3,6 +3,8 @@ import { readResultHandoffAuthorization, resultHandoffTransferStorageKey } from 
 
 const key = "kt:handoff-proof:v1";
 const resultKey = "kt:handoff-proof:v2";
+const ownerKey = "kt:handoff-owner:v1";
+export const browserHandoffProofClearEvent = "kt:handoff-proof-clear";
 const maximumAgeMs = 60 * 60_000;
 const maximumSearches = 12;
 const proofFormat = /^[A-Za-z0-9_-]{43}$/;
@@ -25,6 +27,13 @@ export type CaptureOperationalHandoffProof = (product: OperationalHandoffProduct
 function browserStorage(): Storage | null {
   try { return typeof window === "undefined" ? null : window.sessionStorage; }
   catch { return null; }
+}
+
+export function clearBrowserHandoffProofs(storage = browserStorage()) {
+  try {
+    for (const item of [key, resultKey, ownerKey, resultHandoffTransferStorageKey]) storage?.removeItem(item);
+  } catch { /* A blocked storage write must not interrupt sign-out. */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(browserHandoffProofClearEvent));
 }
 
 function validEntry(value: unknown, now: number): value is Entry {
@@ -110,13 +119,21 @@ export function createOperationalHandoffProofClient(now = Date.now, getStorage =
       actor = next;
       if (!next) return; // Auth status is refreshing. Do not send a proof during it.
       if (!lastActor) {
+        let mayRestore = false;
         try {
-          const stored: unknown = JSON.parse(getStorage()?.getItem(key) ?? "null");
-          entries = Array.isArray(stored)
-            ? stored.slice(-maximumSearches).filter(entry => validEntry(entry, now()) && (next !== "guest" || !entry.account))
-            : [];
+          const storage = getStorage();
+          const previousOwner = storage?.getItem(ownerKey);
+          mayRestore = !previousOwner || previousOwner === next;
+          if (mayRestore) {
+            const stored: unknown = JSON.parse(storage?.getItem(key) ?? "null");
+            entries = Array.isArray(stored)
+              ? stored.slice(-maximumSearches).filter(entry => validEntry(entry, now()) && (next !== "guest" || !entry.account))
+              : [];
+          } else {
+            storage?.removeItem(resultHandoffTransferStorageKey);
+          }
         } catch { entries = []; }
-        restoreResults(next);
+        if (mayRestore) restoreResults(next);
         persist();
       } else if (lastActor !== next) {
         generation += 1;
@@ -129,6 +146,19 @@ export function createOperationalHandoffProofClient(now = Date.now, getStorage =
         // independently verified continuity to use it as a registered user.
       }
       lastActor = next;
+      // A hard navigation on sign-out must not make the last registered tab
+      // look like a new guest tab that may carry an earlier guest's grant.
+      try {
+        if (next === "guest") getStorage()?.removeItem(ownerKey);
+        else getStorage()?.setItem(ownerKey, next);
+      } catch { /* A private browsing policy may leave only in-memory state. */ }
+    },
+
+    clear() {
+      actor = null;
+      generation += 1;
+      entries = [];
+      resultEntries = [];
     },
 
     capture(): CaptureOperationalHandoffProof {

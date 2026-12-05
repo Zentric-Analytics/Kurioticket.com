@@ -21,7 +21,7 @@ import { createHotelOperationalBindingStore } from "../src/services/travel/hotel
 import { resolveRecordedHotelSnapshotRequest } from "../src/services/travel/hotelHandoffSnapshotEvidence";
 import { issuePackageContinuity, readPackageContinuity } from "../src/lib/deals/packageContinuity";
 import { packageContinuityHeader } from "../src/lib/deals/packageContinuityWire";
-import { consumePackageHandoffExchange } from "../src/lib/deals/packageHandoffTransfer";
+import { consumePackageHandoffExchange, pruneExpiredPackageHandoffExchanges } from "../src/lib/deals/packageHandoffTransfer";
 
 // This suite creates its own disposable database and refuses every remote target.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -260,6 +260,18 @@ test("a Package browser transfer can be consumed by only one concurrent PostgreS
   const stored = await db.providerResultCache.findUniqueOrThrow({ where: { cacheKey: `package-handoff-transfer-v2:${digest}` } });
   assert.equal(stored.expiresAt.getTime(), expiry);
   assert.deepEqual(stored.normalizedResult, {});
+
+  const cutoff = new Date();
+  const expiredDigest = randomUUID().replaceAll("-", "");
+  assert.equal(await consumePackageHandoffExchange(expiredDigest, cutoff.getTime() - 1, db), true);
+  const unrelatedKey = `hotel:${randomUUID()}`;
+  await db.providerResultCache.create({ data: {
+    cacheKey: unrelatedKey, vertical: "hotel", resultId: unrelatedKey, normalizedResult: {}, expiresAt: cutoff,
+  } });
+  await pruneExpiredPackageHandoffExchanges(cutoff, db);
+  assert.equal(await db.providerResultCache.findUnique({ where: { cacheKey: `package-handoff-transfer-v2:${expiredDigest}` } }), null);
+  assert.equal(await consumePackageHandoffExchange(digest, expiry, db), false, "cleanup cannot reopen an active exchange");
+  assert.ok(await db.providerResultCache.findUnique({ where: { cacheKey: unrelatedKey } }), "the exchange worker cannot remove unrelated cache entries");
 });
 
 async function waitForBlockedAccountWriters(expected: number) {

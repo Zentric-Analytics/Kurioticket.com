@@ -8,12 +8,15 @@ for (const width of [390, 1280]) {
     const bundle = componentBundle({
       provider: "src/components/auth/OperationalHandoffProvider.tsx",
       "@/lib/analyticsConsentClient": "src/lib/analyticsConsentClient.ts",
+      "@/lib/operationalHandoffProofClient": "src/lib/operationalHandoffProofClient.ts",
       tracking: "src/lib/cars/carHandoffTracking.ts",
     }, { "next-auth/react": 'exports.useSession = () => ({status:"unauthenticated", data:null});' });
     await withComponentBrowser(bundle, `
       const React = require("react");
       const {OperationalHandoffProvider, useOperationalHandoff} = require("provider");
       const {recordCarHandoffClick} = require("tracking");
+      const {clearBrowserHandoffProofs} = require("@/lib/operationalHandoffProofClient");
+      window.clearProofs = clearBrowserHandoffProofs;
       const {analyticsConsentStorageKey, setBrowserAnalyticsAccount, setBrowserAnalyticsConfirmation} = require("@/lib/analyticsConsentClient");
       window.receipts = [];
       let receiptNumber = 0;
@@ -71,6 +74,12 @@ for (const width of [390, 1280]) {
       assert.deepEqual(observed.map(({ url, payload, confirmation, protocol }) => [url, payload.resultId, payload.offerId,
         payload.correlationProof, payload.resultHandoffAuthorization, Boolean(confirmation), protocol]),
         [false, true, false, true].map(enabled => ["/api/cars/handoff", "original", "alternate-rate", undefined, authorization, enabled, "v2"]));
+
+      await page.evaluate(() => (window as unknown as { clearProofs: () => void }).clearProofs());
+      await page.getByRole("link", { name: "Continue" }).click();
+      await expect.poll(async () => (await receipts()).length).toBe(5);
+      assert.equal((await receipts())[4].payload.resultHandoffAuthorization, undefined);
+      assert.equal((await receipts())[4].payload.correlationProof, undefined);
     }, width);
   });
 }

@@ -4,7 +4,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useState, type Rea
 import { useSession } from "next-auth/react";
 import { setPackageContinuityActor } from "@/lib/deals/packageContinuityClient";
 import { createOperationalHandoffContext, type OperationalHandoffProduct, type OperationalHandoffReader } from "@/lib/operationalHandoffContext";
-import { createOperationalHandoffProofClient, type CaptureOperationalHandoffProof } from "@/lib/operationalHandoffProofClient";
+import { browserHandoffProofClearEvent, createOperationalHandoffProofClient, type CaptureOperationalHandoffProof } from "@/lib/operationalHandoffProofClient";
 
 type Handoff = {
   remember: (product: OperationalHandoffProduct, resultId: string, requestId: string | null) => void;
@@ -26,6 +26,11 @@ export function OperationalHandoffProvider({ children }: { children: ReactNode }
   const actor = status === "unauthenticated" ? "guest" : status === "authenticated" && session?.user?.id ? "account:" + session.user.id : null;
   const [context] = useState(() => createOperationalHandoffContext());
   const [proofs] = useState(() => createOperationalHandoffProofClient());
+  useLayoutEffect(() => {
+    const clear = () => { context.setActor(null); proofs.clear(); };
+    window.addEventListener(browserHandoffProofClearEvent, clear);
+    return () => window.removeEventListener(browserHandoffProofClearEvent, clear);
+  }, [context, proofs]);
   useLayoutEffect(() => {
     context.setActor(actor);
     proofs.setActor(actor);

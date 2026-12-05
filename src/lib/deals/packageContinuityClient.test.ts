@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activePackageContinuity, packageContinuityGeneration, setPackageContinuityActor } from "./packageContinuityClient";
+import { activePackageContinuity, clearPackageContinuity, packageContinuityGeneration, setPackageContinuityActor } from "./packageContinuityClient";
 
 test("Package tab continuity prunes expired grants and clears when the authenticated actor changes", () => {
   const initialStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
@@ -27,7 +27,16 @@ test("Package tab continuity prunes expired grants and clears when the authentic
     assert.equal(activePackageContinuity("third", active), active);
     setPackageContinuityActor("guest");
     assert.equal(activePackageContinuity("third"), undefined);
+
+    assert.equal(activePackageContinuity("signed-out", active), active);
+    clearPackageContinuity();
+    assert.equal(values.size, 0);
+    values.set("kt:package-continuity-owner:v1", "account:prior-document");
+    values.set("kt:package-continuity:v1", JSON.stringify({ reloaded: active }));
+    setPackageContinuityActor("account:replacement");
+    assert.equal(activePackageContinuity("reloaded"), undefined);
   } finally {
+    clearPackageContinuity();
     if (initialStorage) Object.defineProperty(globalThis, "sessionStorage", initialStorage);
     else Reflect.deleteProperty(globalThis, "sessionStorage");
   }
