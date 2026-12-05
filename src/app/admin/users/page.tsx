@@ -69,10 +69,12 @@ async function AdminUsersPage({ searchParams }: PageProps) {
   // Guests remain distinct records and only consent-eligible, unlinked guests are listed.
   // Returning consented visitors qualify by either their original visit or
   // their latest valid observation. Mirror the ordered SQL cohort exactly.
+  const serviceProfiles = process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true";
   const guestWhere = {
     ...(dateWhere ? { OR: [{ firstSeenAt: dateWhere }, { lastSeenAt: dateWhere }] } : {}),
     consentStatus: "GRANTED" as const, trackingDisabledAt: null,
     currentUserId: null, identityLinks: { none: {} },
+    ...(serviceProfiles ? { AND: [{ OR: [{ guestServiceProfileId: null }, { guestServiceProfile: { is: { OR: [{ environment: { not: environment } }, { expiresAt: { lte: now } }] } } }] }] } : {}),
     ...(q ? { id: { contains: prismaQuery, mode: "insensitive" as const } } : {}),
   };
   const showUsers = (tab === "ALL" || tab === "REGISTERED") && registeredEligibleForFilters;
@@ -87,11 +89,15 @@ async function AdminUsersPage({ searchParams }: PageProps) {
   // A single identity query supplies the operational guest cohort, timestamps,
   // and total. Account and consented visitor counts remain independent of tab.
   const result = await withOptionalDb<DirectoryResult | null>(async db => db.$transaction(async tx => {
-    const [registeredRows, consentedGuestCount] = await Promise.all([
+    const [registeredRows, consentedGuestCount, serviceProfileCount] = await Promise.all([
       registeredEligibleForFilters ? tx.$queryRaw<{ count: bigint }[]>(adminRegisteredIdentityCountSql({
         query: q, role, status, date, from, to, now, timeZone, environment,
       })) : Promise.resolve([{ count: BigInt(0) }]),
       consentedGuestsEligible ? tx.visitor.count({ where: guestWhere }) : Promise.resolve(0),
+      serviceProfiles && consentedGuestsEligible ? tx.guestServiceProfile.count({ where: {
+        environment, expiresAt: { gt: now }, ...(dateWhere ? { OR: [{ createdAt: dateWhere }, { lastSeenAt: dateWhere }] } : {}),
+        ...(q ? { id: { contains: prismaQuery, mode: "insensitive" as const } } : {}),
+      } }) : Promise.resolve(0),
     ]);
     const registeredCount = Number(registeredRows[0]?.count);
     if (!Number.isSafeInteger(registeredCount) || registeredCount < 0) throw new Error("Invalid registered identity count");
@@ -114,7 +120,7 @@ async function AdminUsersPage({ searchParams }: PageProps) {
       || (guestsEligibleForFilters && !q && scopedOperationalGuestCount > operationalAllTimeCount)) {
       throw new Error("Invalid or missing operational guest summaries");
     }
-    const guestCount = consentedGuestCount;
+    const guestCount = consentedGuestCount + serviceProfileCount;
     const sessionCount = guestsEligibleForFilters ? scopedOperationalGuestCount : 0;
     const pagination = adminUsersDirectoryPageBounds(requestedPage,
       (showUsers ? registeredCount : 0) + (showGuests ? guestCount : 0)
@@ -150,7 +156,7 @@ async function AdminUsersPage({ searchParams }: PageProps) {
       }
       // A withdrawn/linked visitor cannot reappear via an operational fallback.
       const record = identity.guestSource === "visitor" ? guestMap.get(identity.id)
-        : identity.guestSource === "operational" && identity.firstSeenAt && identity.lastSeenAt
+        : (identity.guestSource === "operational" || identity.guestSource === "profile") && identity.firstSeenAt && identity.lastSeenAt
           ? { id: identity.id, firstSeenAt: identity.firstSeenAt, lastSeenAt: identity.lastSeenAt } : null;
       return record ? [{ kind: "guest" as const, record, lastSeenAt: observed.get("guest:" + identity.id) ?? record.lastSeenAt,
         guestSource: identity.guestSource ?? undefined, guestStatus: identity.guestStatus ?? "UNAVAILABLE" }] : [];
