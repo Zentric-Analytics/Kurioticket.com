@@ -124,7 +124,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
     setBrowserAccountAnalyticsChoice(accountKey, preference.choice);
     if (preference.choice === "granted") setDenied(false); else setBlocked("account");
     setChoice(preference.choice);
-    setDraftAnalytics(preference.choice === "granted");
+    setDraftAnalytics(preference.choice !== "declined");
     setReady(true);
     if (preference.choice === null) {
       decisionPendingRef.current = false;
