@@ -148,7 +148,7 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const recentEvents = data.events;
   const allHref = activityHref(basePath + "/all", queryParams, { cursor: null });
   const activityMetricHref = (tab: string, stage?: string) => activityHref(basePath + "/all", queryParams, { tab, stage: stage ?? null, cursor: null });
-  const unsupported = "Not collected for this essential guest session.";
+  const unsupported = data.source === "profile" ? "Optional activity is available separately only with verified analytics consent." : "Not collected for this essential guest session.";
 
   return <AdminCustomerActivityWorkspace
     backHref={backHref} backLabel={origin.label}
