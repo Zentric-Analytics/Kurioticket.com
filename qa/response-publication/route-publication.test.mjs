@@ -95,6 +95,7 @@ async function exercise(product,{baseline=false,platform='web',optIn=true,revoke
     '@/services/analyticsService':{trackAnalyticsEvent:async()=>{throw Error('Consent-free fixture must not emit analytics');}},
     '@/services/travel/flightAggregator':{searchFlights:async()=>aggregate},
     '@/services/travel/hotelAggregator':{searchHotels:async()=>aggregate,searchHotelsByProvider:async()=>aggregate},
+    '@/services/travel/providerSearchOutcome':module('src/services/travel/providerSearchOutcome.ts'),
     '@/services/travel/carAggregator':{searchCars:async()=>aggregate},
     '@/lib/feature-controls/service':{isFeatureEnabled:async()=>true},
     '@/services/requestActivityIdentity':{resolveRequestActivityIdentity:async()=>({userId:null,visitorId:null,applicationSource:platform==='web'?'WEB':platform.toUpperCase()})},
