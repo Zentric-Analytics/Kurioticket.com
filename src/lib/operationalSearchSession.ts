@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { isSameOriginRequest, visitorTrackingDenied } from "@/lib/visitor-identity";
 import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafety";
+import { nativeAnalyticsChoiceHeader } from "@/lib/visitor-consent-constants";
 
 export const operationalSessionCookieName = "kt_search_session";
 export const operationalSessionHeaderName = "x-kt-search-session";
@@ -16,8 +17,13 @@ export type OperationalSessionReference = {
 /** Only non-secret, server-issued session evidence goes into activity records.
  * The signed credential itself must never be persisted in analytics or Admin. */
 export function operationalSessionMetadata(reference: OperationalSessionReference, request?: Request) {
+  const nativeChoice = request && reference.nativePlatform && operationalSearchTransport(request) === reference.nativePlatform
+    ? request.headers.get(nativeAnalyticsChoiceHeader) : null;
+  const refused = request && (!reference.nativePlatform && operationalSearchTransport(request) === "web"
+    ? visitorTrackingDenied(request, "web") : nativeChoice === "declined");
   return { operationalSessionId: reference.id, operationalSessionExpiresAtMs: reference.expiresAt.getTime(),
-    ...(request && visitorTrackingDenied(request) ? { analyticsRefusalObserved: true as const } : {}) };
+    ...(refused ? { analyticsRefusalObserved: true as const } : {}),
+    ...(nativeChoice === "undecided" ? { analyticsUndecidedObserved: true as const } : {}) };
 }
 
 export type PreparedOperationalSession = {
