@@ -207,6 +207,14 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
         onSaved: (confirmed) => {
           if (activeRef.current && !accountMutationRef.current && confirmed.accountKey === accountKey) window.dispatchEvent(new CustomEvent(analyticsConsentChangedEvent, { detail: { confirmed: confirmed.choice === "granted", accountKey: confirmed.accountKey, proof: confirmed.proof } }));
           if (!activeRef.current || !decisionPendingRef.current || confirmed.choice !== choiceRef.current) return;
+          if (!accountScoped && confirmed.accountKey === "guest" && confirmed.choice) {
+            // Only the explicit, completed decision, and only an existing signed
+            // session can create this minimal observation. Failure cannot block services.
+            void requestIdentity("/api/identity/guest-consent", {
+              method: "POST", credentials: "same-origin", cache: "no-store", keepalive: true,
+              headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice: confirmed.choice }),
+            }).catch(() => undefined);
+          }
           decisionPendingRef.current = false;
           setEditing(false);
           setDecisionPending(false);
