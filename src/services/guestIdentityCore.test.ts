@@ -92,6 +92,28 @@ test("eligible returns preserve the same ID beyond the original profile retentio
   assert.equal(records.size, 2);
 });
 
+test("selected 30-day credential and 60-day retention windows roll from last eligible activity", async () => {
+  const { core, records } = fixture();
+  const day = 86400;
+  const selected = { credentialLifetimeSeconds: 30 * day, profileRetentionSeconds: 60 * day };
+  const first = (await core.issueOrReuse(guest, null, selected, now))!;
+  assert.equal(+first.credentialExpiresAt, +at(30 * day));
+  assert.equal(+records.get(first.id)!.retainUntil, +at(60 * day));
+  for (const days of [20, 40, 60, 80]) {
+    const renewed = await core.issueOrReuse(guest, first.credential, selected, at(days * day));
+    assert.equal(renewed?.id, first.id);
+    assert.equal(renewed?.credential, first.credential);
+    assert.equal(+renewed!.credentialExpiresAt, +at((days + 30) * day));
+    assert.equal(+records.get(first.id)!.retainUntil, +at((days + 60) * day));
+  }
+  assert.equal(await core.resolve(guest, first.credential, selected, at(110 * day)), null);
+  assert.ok(+records.get(first.id)!.retainUntil > +at(139 * day));
+  assert.equal(+records.get(first.id)!.retainUntil, +at(140 * day));
+  const next = (await core.issueOrReuse(guest, first.credential, selected, at(110 * day)))!;
+  assert.notEqual(next.id, first.id);
+  assert.equal(+records.get(first.id)!.retainUntil, +at(140 * day));
+});
+
 test("read-only recognition and optional association cannot renew either deadline", async () => {
   const { core, records } = fixture();
   const first = (await core.issueOrReuse(guest, null, policy, now))!;

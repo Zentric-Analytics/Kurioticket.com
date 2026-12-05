@@ -12,6 +12,7 @@ export function approvedGuestIdentityPolicy(env: NodeJS.ProcessEnv = process.env
   if (!canonicalGuestIdentityReleaseReady || getPublicEnvironment() !== "staging" || env.KT_CANONICAL_GUEST_IDENTITY_APPROVED !== "true") return null;
   const seconds = (value: string | undefined) => value && /^[1-9][0-9]*$/.test(value) ? Number(value) : NaN;
   // Both durations roll from eligible renewal activity, not profile creation.
+  // Selected windows: 30 days (2592000s) and 60 days (5184000s).
   // Retention must be at least the credential window. Neither has a default.
   const credentialLifetimeSeconds = seconds(env.KT_CANONICAL_GUEST_CREDENTIAL_SECONDS);
   const profileRetentionSeconds = seconds(env.KT_CANONICAL_GUEST_RETENTION_SECONDS);
