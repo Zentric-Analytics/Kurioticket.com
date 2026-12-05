@@ -88,7 +88,7 @@ test("multi-city recent searches preserve every leg rather than silently becomin
 
 test("a bounded guided flight publication certifies only the selected offers", async () => {
  const previous = process.env.NODE_ENV;
- process.env.NODE_ENV = "test";
+ Object.assign(process.env,{NODE_ENV:"test"});
  try {
   const flight = flightSearchSchema.parse({tripType:"round-trip",origin:"LAX",destination:"SFO",departureDate:"2027-01-01",returnDate:"2027-01-04",adults:1,children:0,infants:0,travelers:1,cabinClass:"economy",currency:"USD"});
   const baseline = flightFixture(flight);
@@ -106,5 +106,5 @@ test("a bounded guided flight publication certifies only the selected offers", a
   assert.deepEqual(writes,[["fixture-flights:"+baseline.id]]);
   const unbounded = await searchFlights(flight,options);
   assert.deepEqual(unbounded.results.map(result=>result.id),["fixture-flights:"+baseline.id,"fixture-flights:"+later.id]);
- } finally {if(previous===undefined)Reflect.deleteProperty(process.env,"NODE_ENV");else process.env.NODE_ENV=previous;}
+ } finally {if(previous===undefined)Reflect.deleteProperty(process.env,"NODE_ENV");else Object.assign(process.env,{NODE_ENV:previous});}
 });
