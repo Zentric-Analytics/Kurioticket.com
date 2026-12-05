@@ -20,20 +20,20 @@ export function AdminCookiePreferences({ analytics = unknownAnalyticsPreference,
     { name: "Performance cookies", label: "Not available", Icon: MinusCircle, color: "text-[#64748B]" },
     { name: "Marketing cookies", label: "Not available", Icon: MinusCircle, color: "text-[#64748B]" },
   ];
-  return <section aria-label="Cookie preferences" data-testid="admin-cookie-preferences" className="min-w-0 space-y-2 border-t border-[#E2E8F0] pt-3">
-    <h2 className="text-[14px] font-semibold text-[#0F172A]">Cookie preferences</h2>
-    <dl className="max-w-xl space-y-2">
-      {rows.map(({ name, label, Icon, color }) => <div key={name} className="flex min-w-0 items-center justify-between gap-3 text-[13px]">
-        <dt className="flex min-w-0 items-center gap-2 text-[#334155]"><Icon size={16} className={color + " shrink-0"} aria-hidden="true"/>{name}</dt>
+  return <section aria-label="Cookie preferences" data-testid="admin-cookie-preferences" className="w-full min-w-0 max-w-[340px] space-y-2 rounded-xl border border-[#A3B8EB] bg-white p-3">
+    <h2 className="text-center text-[14px] font-semibold text-[#0F172A]">Cookie preferences</h2>
+    <dl className="space-y-1.5">
+      {rows.map(({ name, label, Icon, color }) => <div key={name} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
+        <dt className="flex min-w-0 items-center gap-1.5 text-[#334155]"><Icon size={16} className={color + " shrink-0"} aria-hidden="true"/>{name}</dt>
         <dd className={color + " shrink-0 font-medium"}>{label}</dd>
       </div>)}
     </dl>
     <p className="text-[12px] leading-5 text-[#64748B]">
-      {analytics.scope === "visitor" ? "Permission verified for this analytics visitor, not every device."
-        : analytics.status === "withdrawn" ? "A former recorded Analytics identity was withdrawn. The current device choice is not verified."
+      {analytics.scope === "visitor" ? "Consent verified for this visitor only."
+        : analytics.status === "withdrawn" ? "Previous consent withdrawn. Current device choice unverified."
         : analytics.scope === "operation" && analytics.observedAt
-          ? <>Choice observed during a recorded operation on <time dateTime={analytics.observedAt.toISOString()}>{new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone }).format(analytics.observedAt)}</time>. Current device choice may differ.</>
-          : "No verified consent choice is available for this profile. Missing analytics identity does not mean refused."}
+          ? <>Choice recorded on <time dateTime={analytics.observedAt.toISOString()}>{new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone }).format(analytics.observedAt)}</time>. Current device choice may differ.</>
+          : "No verified consent decision recorded for this profile."}
     </p>
   </section>;
 }
