@@ -10,6 +10,8 @@ import { DealsJourneyProgress } from "./DealsJourneyProgress";
 import { formatDisplayPrice } from "@/lib/currency/formatCurrency";
 import { getDealsHandoffSteps } from "@/lib/deals/dealsHandoffPresentation";
 import { getHandoffReadyDealsJourneyProgress } from "@/lib/deals/dealsJourneyProgress";
+import { transferPackageHandoff } from "@/lib/deals/guidedPackageSearchClient";
+import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
 import {
   getNextDealsProviderStep,
   type DealsTripPlan,
@@ -52,6 +54,7 @@ export function DealsHandoffExperience({
   recoveryHrefs,
 }: Props) {
   const { start } = useRouteProgress();
+  const handoff = useOperationalHandoff();
   const steps = useMemo(
     () => getDealsHandoffSteps(plan, now, locale, orderedProducts),
     [plan, now, locale, orderedProducts],
@@ -137,6 +140,12 @@ export function DealsHandoffExperience({
                   resultsPath={plan.resultsPath}
                   t={t}
                   onOpen={() => onOpen(step.product)}
+                  onTransfer={guided ? () => {
+                    const id = plan[step.product]?.id;
+                    if (!id || !step.href) return false;
+                    const { resultHandoffAuthorization } = handoff.prepare(step.product, id)();
+                    return Boolean(resultHandoffAuthorization && transferPackageHandoff(step.product, id, step.href, resultHandoffAuthorization));
+                  } : undefined}
                   onRecoveryNavigation={guided ? start : undefined}
                   unavailableHref={
                     guided ? recoveryHrefs?.[step.product] : undefined

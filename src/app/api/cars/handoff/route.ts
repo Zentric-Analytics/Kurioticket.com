@@ -39,6 +39,7 @@ export async function POST(request: Request) {
   }
   const body = await readBoundedJsonBody(request, 2048).catch(() => null) as {
     resultId?: unknown; offerId?: unknown; sourcePage?: unknown; handoffId?: unknown; requestId?: unknown; operationalRequestId?: unknown; correlationProof?: unknown;
+    resultHandoffAuthorization?: unknown;
   } | null;
   if (!body || !handoffTrackingId(body.handoffId)
     || typeof body.resultId !== "string" || typeof body.offerId !== "string"
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
   const context = cached?.searchContext as { nativeHandoffSearch?: Partial<NativeCarHandoffSearch>; handoffSearchBinding?: unknown } | null | undefined;
   const binding = readStoredHandoffSearchBinding(context?.handoffSearchBinding);
   if (native && !binding) {
-    if (!nativeSession?.nativePlatform || !operationalRequestId || body.correlationProof !== undefined) {
+    if (!nativeSession?.nativePlatform || !operationalRequestId || body.correlationProof !== undefined || body.resultHandoffAuthorization !== undefined) {
       return NextResponse.json({ error: "Verified native search reference required." }, { status: 403 });
     }
     const provenance = context?.nativeHandoffSearch;
@@ -105,6 +106,8 @@ export async function POST(request: Request) {
     ...(operationalRequestId ? { operationalRequestId } : {}),
     ...(handoffTrackingId(body.handoffId) ? { handoffId: handoffTrackingId(body.handoffId) } : {}),
   }, undefined, { binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId],
+    resultHandoffAuthorization: body.resultHandoffAuthorization,
+    authorizationScope: selection && generationId ? "search" : undefined,
     requestedAt, acceptedAt, selection, requireVerified: native && Boolean(binding), legacyExact: native && !binding });
   if (recorded === false) return NextResponse.json({ error: "Car search provenance unavailable." }, { status: 409 });
   if (native) return NextResponse.json({ accepted: true }, { headers: { "Cache-Control": "no-store" } });

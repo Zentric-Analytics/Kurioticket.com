@@ -32,10 +32,10 @@ async function cancelBody(body: ReadableStream<Uint8Array> | null) {
   await body.cancel("request body rejected").catch(() => {});
 }
 
-export async function readBoundedJsonBody(
+export async function readBoundedTextBody(
   request: BodyRequest,
-  maxBytes = MAX_PASSKEY_ASSERTION_BODY_BYTES,
-): Promise<unknown> {
+  maxBytes: number,
+): Promise<string> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new RangeError("maxBytes must be a positive safe integer");
 
   let expected: number | null;
@@ -79,13 +79,18 @@ export async function readBoundedJsonBody(
     offset += chunk.byteLength;
   }
 
-  let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     throw new BoundedJsonBodyError("INVALID_BODY");
   }
+}
 
+export async function readBoundedJsonBody(
+  request: BodyRequest,
+  maxBytes = MAX_PASSKEY_ASSERTION_BODY_BYTES,
+): Promise<unknown> {
+  const text = await readBoundedTextBody(request, maxBytes);
   try {
     return JSON.parse(text) as unknown;
   } catch {

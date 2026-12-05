@@ -12,6 +12,8 @@ import type { OperationalSessionReference } from "@/lib/operationalSearchSession
 import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
 import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, verifyHandoffSearchBinding, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
+import { issueResultHandoffAuthorization, verifyResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { resultHandoffProtocolHeader, resultHandoffProtocol } from "@/lib/resultHandoffAuthorizationWire";
 import { countHotelInventory, readHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 import { isProviderHotelResult } from "./hotelInventorySource";
 import { createHotelOperationalBindingStore, kayakHotelSnapshot, returnedKayakHotelSnapshot } from "./hotelOperationalBinding";
@@ -152,7 +154,7 @@ test("later progressive rates retain their original binding for the bounded extr
   assert.equal(await store.readResultEvidence(result(snapshot, "late-page-rate")), undefined);
 });
 
-test("actual redirect captures the selected hotel rate and binding before deferred recording", async () => {
+test("actual redirect captures the selected hotel rate and binding before deferred recording", async (t) => {
   const source = readFileSync("src/app/api/redirect/route.ts", "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exported: { POST?: (request: Request) => Promise<Response> } = {};
@@ -172,6 +174,8 @@ test("actual redirect captures the selected hotel rate and binding before deferr
     static override now() { return routeTimes.shift() ?? now(); }
   }
   const generation = { id: randomUUID() };
+  let certified = false;
+  let fallbackFailure = false;
   const readIds: string[] = [];
   const stubs: Record<string, unknown> = {
     "@/shared/search/diagnostics": { createSearchDiagnostics },
@@ -185,7 +189,9 @@ test("actual redirect captures the selected hotel rate and binding before deferr
     "@/lib/stagingSafety": { isStagingEnvironment: () => true },
     "@/services/travel/flightRedirectHandoff": { revalidateFlightRedirectHandoff: () => { throw new Error("not a flight"); } },
     "@/services/travel/kayakSandboxPublic": { sandboxBookingUrl: (value: string) => value },
-    "@/services/travel/providerResultCache": { getHotelHandoffResult: async (id: string) => id === offer.id ? { hotel: offer, expiresAt, generation } : null },
+    "@/services/travel/providerResultCache": { getHotelHandoffResult: async (id: string) => id === offer.id
+      ? { hotel: offer, expiresAt, generation, ...(certified ? { authorization: { binding, legacyExpiresAt: authorizationExpiresAt } } : {}) }
+      : null },
     "@/services/providerHandoffActivity": {
       prepareProviderHandoffEvidence: (...[request, activity, evidence]: Parameters<typeof prepareProviderHandoffEvidence>) => {
         const captured = prepareProviderHandoffEvidence(request, activity, evidence, identity);
@@ -204,6 +210,10 @@ test("actual redirect captures the selected hotel rate and binding before deferr
       kayakHotelSnapshot,
       readHotelHandoffSearchEvidence: async (value: { id: string; provider: string }, at: number) => {
         readIds.push(value.id);
+        if (fallbackFailure) {
+          await new Promise(resolve => setTimeout(resolve, 25));
+          throw new Error("synthetic bounded private lookup failure");
+        }
         return store.readResultEvidence(value, at);
       },
     },
@@ -255,18 +265,67 @@ test("actual redirect captures the selected hotel rate and binding before deferr
     }
     assert.equal(records.length, 3);
     assert.deepEqual(readIds, [offer.id, offer.id, offer.id]);
+
+    const keys = ["TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET"] as const;
+    const previous = keys.map(key => process.env[key]);
+    t.after(() => keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index];
+    }));
+    process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
+    process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-hotel-certified-result-grant-test";
+    const headers = { "sec-fetch-site": "same-origin", [resultHandoffProtocolHeader]: resultHandoffProtocol };
+    const makeRequest = (proof?: string) => new Request("https://fixture.example/api/redirect", {
+      method: "POST", headers, body: JSON.stringify({ type: "hotel", id: offer.id, resultHandoffAuthorization: proof }),
+    });
+    const proof = issueResultHandoffAuthorization(binding, "search", expiresAt, makeRequest()).resultHandoffAuthorization;
+    assert.ok(proof);
+    // The legacy read is fault-injected. The modern miss must not pick up
+    // customer identity or block the existing provider URL.
+    fallbackFailure = true;
+    const legacyStart = performance.now();
+    const legacy = await exported.POST(makeRequest());
+    const legacyMs = performance.now() - legacyStart;
+    assert.equal(legacy.status, 200);
+    assert.deepEqual(await legacy.json(), { url: offer.bookingUrl });
+    await tasks.shift()!();
+    assert.equal(records.at(-1)?.acceptedSearchResult, undefined);
+    assert.equal(readIds.length, 4);
+
+    certified = true;
+    routeTimes = [authorizationExpiresAt + 1, authorizationExpiresAt + 1];
+    const certifiedStart = performance.now();
+    const modern = await exported.POST(makeRequest(proof));
+    const certifiedMs = performance.now() - certifiedStart;
+    assert.equal(modern.status, 200);
+    assert.deepEqual(await modern.json(), { url: offer.bookingUrl });
+    await tasks.shift()!();
+    const receipt = records.at(-1)?.acceptedSearchResult;
+    assert.equal(receipt?.selection.resultId, offer.id);
+    assert.equal(receipt?.selection.generation?.id, generation.id);
+    assert.equal(receipt?.authorization?.scope, "search");
+    assert.equal(receipt?.authorization?.expiresAtMs, expiresAt);
+    assert.equal(readIds.length, 4, "the certified route must skip the additional private read");
     assert.equal(analyticsEvents, 0);
+    t.diagnostic(`Synthetic redirect with 25 ms private lookup delay: legacy ${legacyMs.toFixed(2)} ms, certified ${certifiedMs.toFixed(2)} ms`);
   } finally {
     if (previousMode === undefined) delete process.env.TRAVEL_PROVIDER_MODE;
     else process.env.TRAVEL_PROVIDER_MODE = previousMode;
   }
 });
 
-test("actual Android progressive route refuses an ownership-changing replay before calling the provider", async () => {
+test("Android progressive route authorizes a later publication only for the original owner and cursor", async (t) => {
+  const keys = ["TRAVEL_PROVIDER_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET"] as const;
+  const previous = keys.map(key => process.env[key]);
+  t.after(() => keys.forEach((key, index) => {
+    if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index];
+  }));
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
+  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
+  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-hotel-result-protocol-v2-authorization-test";
   const source = readFileSync("src/app/api/mobile/v1/hotels/progressive/route.ts", "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exported: { POST?: (request: Request) => Promise<Response> } = {};
-  const { store, session } = fixture(Date.now());
+  const { store, session, now, advance, rows } = fixture(Date.now());
   const tasks: Array<() => Promise<unknown>> = [];
   const histories: Array<{ requestId: string; query: Record<string, unknown> }> = [];
   let providerCalls = 0;
@@ -277,10 +336,15 @@ test("actual Android progressive route refuses an ownership-changing replay befo
     "node:crypto": { createHmac, randomUUID, timingSafeEqual },
     "@/services/travel/hotelAggregator": {
       hotelSearchRequiresCanonicalResponse: () => false,
-      searchHotelBatch: async (_search: unknown, _context: unknown, snapshotId: string, checkpoint?: unknown) => {
+      searchHotelBatch: async (_search: unknown, _context: unknown, snapshotId: string, checkpoint: unknown, options: {
+        bindSnapshot: (snapshot: string, progressive: boolean) => Promise<{ binding: HandoffSearchBinding; legacyExpiresAt: number } | undefined>;
+      }) => {
         providerCalls++;
         const first = { ...result(snapshotId, "1:1"), propertyGroupId: "same-property" }, second = { ...result(snapshotId, "1:2"), propertyGroupId: "same-property" };
+        const origin = await options.bindSnapshot(snapshotId, !checkpoint);
+        assert.ok(origin, "the supplier publication needs the original bound snapshot");
         return { supported: true, results: checkpoint ? [second] : [first], cumulative: checkpoint ? [first, second] : [first],
+          hotelHandoffPublication: { snapshot: snapshotId, ...origin, expiresAt: now() + 30 * 60_000 },
           batch: { providerRows: 2, checkpoint: checkpoint ? null : { nextPage: 1, total: 2, pageHashes: ["a".repeat(43)] } } };
       },
     },
@@ -309,7 +373,15 @@ test("actual Android progressive route refuses an ownership-changing replay befo
     "@/lib/searchCache": { toPublicHotel: (value: unknown) => value },
     "@/lib/travel/searchContract": { classifyHotels: (results: unknown[], _warnings: unknown[], requestId: string) => ({ results, requestId, status: "available" }) },
     "@/services/travel/hotelOperationalBinding": { rememberHotelOperationalBinding: store.remember,
-      resolveProgressiveHotelOperationalBinding: store.resolveProgressive, returnedKayakHotelSnapshot },
+      resolveProgressiveHotelOperationalBinding: store.resolveProgressive, returnedKayakHotelSnapshot,
+      rememberHotelSnapshotHandoffOrigin: async (snapshot: string, binding: HandoffSearchBinding, reference: OperationalSessionReference, progressive: boolean) => {
+        let legacyExpiresAt: number | undefined;
+        const bound = await store.remember(snapshot, binding.requestId, reference, binding.userId, binding,
+          { progressive, onRemembered: (expiresAt) => { legacyExpiresAt = expiresAt; } });
+        return bound ? { binding, legacyExpiresAt } : undefined;
+      },
+    },
+    "@/services/resultHandoffAuthorization": { issueResultHandoffAuthorization },
     "@/services/handoffSearchBinding": { createHandoffSearchBinding, handoffSearchHistoryMetadata,
       handoffSearchProof: (binding: HandoffSearchBinding | undefined) => binding ? { correlationProof: binding.bindingId } : {} },
     "@/lib/hotels/hotelResultAccounting": { countHotelInventory },
@@ -321,14 +393,20 @@ test("actual Android progressive route refuses an ownership-changing replay befo
       return stubs[name];
     } });
   assert.ok(exported.POST);
-  const post = async (body: unknown, actor = "account-a", sessionChange = "same") => exported.POST!(new Request("https://fixture.example/api/mobile/v1/hotels/progressive", {
-    method: "POST", headers: { "x-mobile-platform": "android", "x-fixture-actor": actor, "x-fixture-session": sessionChange }, body: JSON.stringify(body),
+  const post = (body: unknown, actor = "account-a", sessionChange = "same", upgraded = true) => exported.POST!(new Request("https://fixture.example/api/mobile/v1/hotels/progressive", {
+    method: "POST", headers: { "x-mobile-platform": "android", "x-fixture-actor": actor, "x-fixture-session": sessionChange,
+      ...(upgraded ? { [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}) }, body: JSON.stringify(body),
   }));
-  const first = await post({ search: { destination: "Paris", checkIn: "2099-01-01", checkOut: "2099-01-02", guests: 1, rooms: 1 } });
+  const search = { destination: "Paris", checkIn: "2099-01-01", checkOut: "2099-01-02", guests: 1, rooms: 1 };
+  const first = await post({ search });
   assert.equal(first.status, 200);
-  const page = await first.json() as { nextCursor: string; requestId: string; correlationProof: string };
+  const page = await first.json() as { nextCursor: string; requestId: string; correlationProof: string;
+    resultHandoffAuthorization: string; resultHandoffAuthorizationExpiresAt: number };
   assert.ok(page.nextCursor);
   assert.ok(page.correlationProof);
+  assert.match(page.resultHandoffAuthorization, /^v2\./);
+  assert.equal(page.resultHandoffAuthorizationExpiresAt, now() + 30 * 60_000);
+  assert.equal(first.headers.get("cache-control"), "private, no-store");
   await tasks.shift()!();
   assert.equal(providerCalls, 1);
   assert.equal(histories.length, 1);
@@ -340,26 +418,42 @@ test("actual Android progressive route refuses an ownership-changing replay befo
   assert.equal((await post({ cursor: page.nextCursor }, "account-a", "changed")).status, 400);
   assert.equal(providerCalls, 1, "a replay must not change cached inventory");
   assert.equal(tasks.length, 0, "a replay must not write search history");
+  const firstPrivateCutoff = [...rows.values()][0].expiresAt.getTime();
+  advance(45_000);
   const final = await post({ cursor: page.nextCursor });
   assert.equal(final.status, 200);
   const lastPage = await final.json();
   assert.equal(lastPage.nextCursor, null);
   assert.equal(lastPage.correlationProof, page.correlationProof);
+  assert.notEqual(lastPage.resultHandoffAuthorization, page.resultHandoffAuthorization);
+  assert.equal(lastPage.resultHandoffAuthorizationExpiresAt, page.resultHandoffAuthorizationExpiresAt + 45_000);
+  assert.equal([...rows.values()][0].expiresAt.getTime(), firstPrivateCutoff, "a continuation cannot extend v1 retention");
+  const binding = (await store.resolveProgressive(String(histories[0].query.operationalHotelSnapshotId), session, "account-a"))?.handoffSearchBinding;
+  assert.ok(binding);
+  const reread = (proof: string) => verifyResultHandoffAuthorization({
+    request: new Request("https://fixture.example/api/redirect", { headers: {
+      "x-mobile-platform": "android", [resultHandoffProtocolHeader]: resultHandoffProtocol,
+    } }),
+    binding, scope: "search", proof, resultExpiresAt: lastPage.resultHandoffAuthorizationExpiresAt,
+    userId: "account-a", session: null, references: [page.requestId], now: page.resultHandoffAuthorizationExpiresAt,
+  });
+  assert.deepEqual(reread(page.resultHandoffAuthorization), { reason: "expired_result_reference" });
+  assert.deepEqual(reread(lastPage.resultHandoffAuthorization), {
+    verified: { requestId: page.requestId, bindingId: binding.bindingId, owner: "registered" },
+    authorizationExpiresAt: lastPage.resultHandoffAuthorizationExpiresAt,
+  });
   await tasks.shift()!();
   assert.equal(histories.length, 2);
   assert.equal(histories[1].requestId, page.requestId);
   assert.equal(histories[1].query.operationalHotelSnapshotId, histories[0].query.operationalHotelSnapshotId);
   assert.equal(histories[1].query.handoffBindingId, histories[0].query.handoffBindingId);
   assert.deepEqual(readHotelResultAccounting(histories[1].query, 2), { version: 1, offerCount: 2, propertyCount: 1 });
-  const previous = process.env.TRAVEL_PROVIDER_MODE;
-  process.env.TRAVEL_PROVIDER_MODE = "staging";
-  try {
-    const guest = await post({ search: { destination: "Paris", checkIn: "2099-01-01", checkOut: "2099-01-02", guests: 1, rooms: 1 } }, "");
-    assert.equal(guest.status, 200);
-    await tasks.shift()!();
-    assert.deepEqual(histories.at(-1)?.query.guestAccess, { version: 1, platform: "android", deviceLabel: "Android device", browser: null, os: "Android" });
-    assert.ok(histories.slice(0, 2).every(history => !Object.hasOwn(history.query, "guestAccess")), "registered history does not acquire anonymous device metadata");
-  } finally {
-    if (previous === undefined) delete process.env.TRAVEL_PROVIDER_MODE; else process.env.TRAVEL_PROVIDER_MODE = previous;
-  }
+  const guest = await post({ search }, "", "same", false);
+  assert.equal(guest.status, 200);
+  const legacyGuest = await guest.json();
+  assert.ok(legacyGuest.correlationProof);
+  assert.equal(legacyGuest.resultHandoffAuthorization, undefined);
+  await tasks.shift()!();
+  assert.deepEqual(histories.at(-1)?.query.guestAccess, { version: 1, platform: "android", deviceLabel: "Android device", browser: null, os: "Android" });
+  assert.ok(histories.slice(0, 2).every(history => !Object.hasOwn(history.query, "guestAccess")), "registered history does not acquire anonymous device metadata");
 });

@@ -46,7 +46,8 @@ import type {
   FlightDetailsOffer,
   FlightDetailsResponse,
 } from "@/lib/flights/flightDetailsContract";
-import { flightDetailsRouteLabel } from "@/lib/flights/flightDetailsContract";
+import { flightDetailsAuthorizedResultIds, flightDetailsHandoffReference, flightDetailsRouteLabel } from "@/lib/flights/flightDetailsContract";
+import { resultHandoffAuthorizationHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { nativeFlightDealSelection } from "@/lib/flights/nativeFlightDealSelection";
 import type { FlightLeg, FlightProviderCondition, FlightSegment } from "@/lib/types";
 import { invalidateSavedFlightsClientCache } from "@/lib/saved-flight-events";
@@ -66,7 +67,7 @@ const fareTabSections = {
 
 export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resultsHref: string }) {
   const journeyEvents = useJourneyEvents();
-  const operationalHandoff = useOperationalHandoff();
+  const { prepare: prepareOperationalHandoff, prepareLegacy: prepareLegacyHandoff, captureProof } = useOperationalHandoff();
   const searchParams = useSearchParams();
   const { status: sessionStatus } = useSession();
   const detailsQuery = searchParams.toString();
@@ -82,6 +83,8 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   const [redirecting, setRedirecting] = useState(false);
   const [selectedFareKey, setSelectedFareKey] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
+  const [reloadOffer, setReloadOffer] = useState<{ originalId: string; offerId: string } | null>(null);
+  const detailsId = reloadOffer?.originalId === id ? reloadOffer.offerId : id;
   const [activeTab, setActiveTab] = useState<FareTab>("deals");
   const [selectedDealOfferId, setSelectedDealOfferId] = useState<string | null>(null);
   const [savedFlightBackendId, setSavedFlightBackendId] = useState<string | null>(null);
@@ -95,8 +98,14 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/flights/details?id=${encodeURIComponent(id)}${detailsQuery ? `&${detailsQuery}` : ""}`, {
+    const { resultHandoffAuthorization } = prepareOperationalHandoff("flight", detailsId)();
+    const rememberProof = captureProof();
+    fetch(`/api/flights/details?id=${encodeURIComponent(detailsId)}${detailsQuery ? `&${detailsQuery}` : ""}`, {
       signal: controller.signal,
+      headers: {
+        [resultHandoffProtocolHeader]: resultHandoffProtocol,
+        ...(resultHandoffAuthorization ? { [resultHandoffAuthorizationHeader]: resultHandoffAuthorization } : {}),
+      },
     })
       .then(async (result) => {
         const data = (await result.json()) as FlightDetailsResponse;
@@ -105,6 +114,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
       })
       .then((data) => {
         if (controller.signal.aborted) return;
+        rememberProof("flight", flightDetailsAuthorizedResultIds(data).map((id) => ({ id })), data);
         setResponse(data);
         setLoadedDetailContext(detailContext);
         setError("");
@@ -120,7 +130,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
         }
       });
     return () => controller.abort();
-  }, [detailContext, detailsQuery, id, reloadToken]);
+  }, [captureProof, detailContext, detailsId, detailsQuery, prepareOperationalHandoff, reloadToken]);
 
   const available = response?.status === "available" ? response : null;
   const openedFlight = available && loadedDetailContext === detailContext ? available.flight : null;
@@ -221,18 +231,21 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
     setRedirecting(true);
     setError("");
     const handoff = journeyEvents.prepareHandoff("flight", id);
-    const operationalReference = operationalHandoff.prepare("flight", id);
+    const operationalReference = flightDetailsHandoffReference(
+      prepareLegacyHandoff("flight", id)(), prepareOperationalHandoff("flight", offerId)(),
+    );
     try {
       const result = await fetch("/api/redirect", {
         method: "POST",
         referrerPolicy: "origin",
-        headers: { "Content-Type": "application/json", ...browserActivityConfirmationHeaders() },
-        body: JSON.stringify({ id: offerId, type: "flight", sourcePage: "flight_details", ...handoff(), ...operationalReference() }),
+        headers: { "Content-Type": "application/json", ...browserActivityConfirmationHeaders(), [resultHandoffProtocolHeader]: resultHandoffProtocol },
+        body: JSON.stringify({ id: offerId, type: "flight", sourcePage: "flight_details", ...handoff(), ...operationalReference }),
       });
       const data = (await result.json()) as { url?: string; error?: string; code?: string };
       if (result.status === 409 && data.code === "offer_changed") {
         if (!providerWindow.closed) providerWindow.close();
         setNotice("The provider updated this offer. Review the refreshed price and fare terms before continuing.");
+        setReloadOffer({ originalId: id, offerId });
         setReloadToken((value) => value + 1);
         setRedirecting(false);
         return;

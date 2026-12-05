@@ -38,7 +38,7 @@ import {
   rememberFlights,
   setFlightResultCacheBackendForTests,
 } from "@/lib/searchCache";
-import { flightDetailsRouteLabel, flightDetailsTotalLabel } from "@/lib/flights/flightDetailsContract";
+import { flightDetailsHandoffReference, flightDetailsRouteLabel, flightDetailsTotalLabel } from "@/lib/flights/flightDetailsContract";
 import { buildFareDisplayRows, canUseOfferAirlineLogo, compactFareTerms, formatItineraryDepartureDate, resolveSegmentCarrierName } from "@/components/results/flightDetails/flightDetailsPresentation";
 import {
   buildMaterialFareChoices,
@@ -663,8 +663,22 @@ test("all Flight Details deal paths reserve and safely navigate a provider tab",
   assert.doesNotMatch(handoff, /window\.location\.href\s*=/);
   assert.equal((handoff.match(/providerWindow\.close\(\)/g) ?? []).length, 2);
   assert.match(handoff, /result\.status === 409 && data\.code === "offer_changed"[\s\S]*?providerWindow\.close\(\)/);
+  assert.match(handoff, /"offer_changed"[\s\S]*?setReloadOffer\(\{ originalId: id, offerId \}\)/);
+  assert.match(source, /\/api\/flights\/details\?id=\$\{encodeURIComponent\(detailsId\)\}/);
   assert.equal((source.match(/onViewDeal=\{continueToOffer\}/g) ?? []).length, 2);
   assert.match(source, /onViewDeal=\{continueToOffer\}/);
+});
+
+test("a refreshed Flight grant replaces the original legacy proof only for the exact selected fare", () => {
+  const original = { operationalRequestId: "original-flight-search", correlationProof: "previous-valid-legacy-proof" };
+  const selected = { resultHandoffAuthorization: "refreshed-valid-result-authorization" };
+  assert.deepEqual(flightDetailsHandoffReference(original, selected), {
+    operationalRequestId: original.operationalRequestId,
+    resultHandoffAuthorization: selected.resultHandoffAuthorization,
+  });
+  assert.deepEqual(flightDetailsHandoffReference({
+    ...original, resultHandoffAuthorization: "unrelated-original-result-authorization",
+  }, {}), original);
 });
 
 test("Flight Details reuses Flight Results selected-currency conversion and symbols", async () => {

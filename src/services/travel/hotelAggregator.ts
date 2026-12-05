@@ -9,8 +9,15 @@ import { searchKayakHotels, type KayakRequestContext } from "./kayakMetasearchPr
 import { getHotelSearchSnapshotCohort, rememberHotelSearchCohort, rememberProviderResults } from "./providerResultCache";
 import { persistHotelInventory } from "./persistHotelInventory";
 import { isHotelSnapshotResultId, HotelSnapshotPublicationError } from "./hotelSnapshotPublication";
+import { returnedKayakHotelSnapshot, type HotelSnapshotHandoffOrigin } from "./hotelOperationalBinding";
+
+type BindHotelSnapshot = (snapshot: string, progressive: boolean) => Promise<HotelSnapshotHandoffOrigin | undefined>;
+type HotelHandoffPublication = HotelSnapshotHandoffOrigin & { snapshot: string; expiresAt: number };
+type HotelAggregate = AggregatedResult<NormalizedHotelResult> & { hotelHandoffPublication?: HotelHandoffPublication };
+type PersistHotelResults = (...args: Parameters<typeof persistHotelProviderResults>) => Promise<HotelHandoffPublication | void>;
+
 type HotelSearchOptions = { signal?: AbortSignal; deadlineMs?: number; requestId?: string; providers?: readonly ProviderRegistration<"hotels">[]; kayak?: KayakRequestContext; defer?: (task: () => Promise<void>) => void;
-  dependencies?: { searchKayak: typeof searchKayakHotels; persist: typeof persistHotelProviderResults } };
+  bindSnapshot?: BindHotelSnapshot; dependencies?: { searchKayak: typeof searchKayakHotels; persist: PersistHotelResults } };
 
 export type HotelProviderMode = "kayak-sandbox";
 
@@ -26,10 +33,18 @@ async function persistHotelProviderResults(
   search: HotelSearchParams,
   defer?: HotelSearchOptions["defer"],
   individualResults: NormalizedHotelResult[] = results,
-) {
+  options: { bindSnapshot?: BindHotelSnapshot; progressive?: boolean } = {},
+): Promise<HotelHandoffPublication | undefined> {
+  const snapshot = options.bindSnapshot ? returnedKayakHotelSnapshot(results) : undefined;
+  const publishedAt = Date.now();
+  const origin = snapshot ? await options.bindSnapshot?.(snapshot, options.progressive === true) : undefined;
+  let hotelHandoffPublication: HotelHandoffPublication | undefined;
+  const handoff = snapshot && origin ? {
+    snapshot, origin, onCertified: (expiresAt: number) => { hotelHandoffPublication = { snapshot, ...origin, expiresAt }; },
+  } : undefined;
   await persistHotelInventory(
     async () => {
-      const published = await rememberHotelSearchCohort(results, search);
+      const published = await rememberHotelSearchCohort(results, search, publishedAt, handoff);
       if (!published && results.some(row => isHotelSnapshotResultId(row.id))) throw new HotelSnapshotPublicationError();
       return published;
     },
@@ -40,6 +55,7 @@ async function persistHotelProviderResults(
   // memory write must not shadow newer rates or expose a rejected candidate.
   const legacy = results.filter(row => !isHotelSnapshotResultId(row.id));
   if (legacy.length) rememberHotels(legacy, search);
+  return hotelHandoffPublication;
 }
 
 /** Provider-only search mode used by gated diagnostics while retaining the canonical Hotel UI contract. */
@@ -47,7 +63,7 @@ export async function searchHotelsByProvider(
   search: HotelSearchParams,
   provider: HotelProviderMode,
   options: HotelSearchOptions = {},
-): Promise<AggregatedResult<NormalizedHotelResult>> {
+): Promise<HotelAggregate> {
   const startedAt = Date.now();
   if (provider !== "kayak-sandbox") {
     return {
@@ -63,7 +79,9 @@ export async function searchHotelsByProvider(
     options.dependencies && registration.id === "kayak" ? {...registration, readiness:()=>({configured:true,enabled:true}), execute: (query: HotelSearchParams, context: import("./providerRegistry").ProviderExecutionContext) => options.dependencies!.searchKayak(query, context.kayak)} : registration), search, options);
   const inventory = providerStatuses.flatMap(provider => provider.results);
   const results = [...inventory].sort(compareHotelsByAvailablePrice);
-  await (options.dependencies?.persist ?? persistHotelProviderResults)(results, search, options.defer);
+  const hotelHandoffPublication = await (options.dependencies?.persist ?? persistHotelProviderResults)(
+    results, search, options.defer, results, { bindSnapshot: options.bindSnapshot },
+  );
 
   console.info("[search:inventory-accounting]",{requestId:options.requestId,product:"hotels",stages:inventoryAccounting([{stage:"normalized",rows:inventory},{stage:"deduplicated",rows:results}])});
   return {
@@ -71,6 +89,7 @@ export async function searchHotelsByProvider(
     providerStatuses,
     warnings: providerSearchWarnings(providerStatuses, results.length),
     latencyMs: Date.now() - startedAt,
+    ...(hotelHandoffPublication ? { hotelHandoffPublication } : {}),
   };
 }
 
@@ -78,7 +97,7 @@ export async function searchHotelsByProvider(
 export async function searchHotels(
   search: HotelSearchParams,
   options: HotelSearchOptions = {},
-): Promise<AggregatedResult<NormalizedHotelResult>> {
+): Promise<HotelAggregate> {
   const startedAt = Date.now();
   const providerStatuses = await runRegisteredProviders(providersFor("hotels", options.providers).map(registration =>
     options.dependencies && registration.id === "kayak" ? {...registration, readiness:()=>({configured:true,enabled:true}), execute: (query: HotelSearchParams, context: import("./providerRegistry").ProviderExecutionContext) => options.dependencies!.searchKayak(query, context.kayak)} : registration), search, options);
@@ -86,13 +105,16 @@ export async function searchHotels(
   const results = dedupeHotels(inventory).sort(
     compareHotelsByAvailablePrice,
   );
-  await (options.dependencies?.persist ?? persistHotelProviderResults)(results, search, options.defer);
+  const hotelHandoffPublication = await (options.dependencies?.persist ?? persistHotelProviderResults)(
+    results, search, options.defer, results, { bindSnapshot: options.bindSnapshot },
+  );
   console.info("[search:inventory-accounting]",{requestId:options.requestId,product:"hotels",stages:inventoryAccounting([{stage:"normalized",rows:inventory},{stage:"deduplicated",rows:results}])});
   return {
     results,
     providerStatuses,
     warnings: providerSearchWarnings(providerStatuses, results.length),
     latencyMs: Date.now() - startedAt,
+    ...(hotelHandoffPublication ? { hotelHandoffPublication } : {}),
   };
 }
 
@@ -109,7 +131,7 @@ export function dedupeHotels(results: NormalizedHotelResult[]) {
 }
 
 /** Authoritative hotel business service used by the signed legacy transport. */
-export async function searchHotelBatch(search:HotelSearchParams, context:KayakRequestContext, snapshot:string, checkpoint?:import("./kayakSandbox").KayakHotelBatchCheckpoint, options: {providers?:readonly ProviderRegistration<"hotels">[];getCohort?:typeof getHotelSearchSnapshotCohort;persist?:typeof persistHotelProviderResults;defer?:HotelSearchOptions["defer"]} = {}) {
+export async function searchHotelBatch(search:HotelSearchParams, context:KayakRequestContext, snapshot:string, checkpoint?:import("./kayakSandbox").KayakHotelBatchCheckpoint, options: {providers?:readonly ProviderRegistration<"hotels">[];getCohort?:typeof getHotelSearchSnapshotCohort;persist?: PersistHotelResults; defer?: HotelSearchOptions["defer"]; bindSnapshot?: BindHotelSnapshot} = {}) {
   const registration=providersFor("hotels",options.providers).find(provider=>provider.id==="kayak");
   if(!registration?.hotelBatch || !registeredProviderReady(registration) || !registration.supports(search)) return {supported:false as const};
   const outcome=await settleWithDeadline(signal=>registration.hotelBatch!(search,{...context,signal},snapshot,checkpoint),registration.timeoutMs,context.signal,()=>null);
@@ -118,6 +140,8 @@ export async function searchHotelBatch(search:HotelSearchParams, context:KayakRe
   const previous=checkpoint ? (await (options.getCohort??getHotelSearchSnapshotCohort)(search,snapshot)).filter(row=>row.id.startsWith("kayak-sandbox:"+snapshot+":")) : [];
   if(checkpoint && !previous.length) throw new Error("Hotel snapshot expired");
   const cumulative=dedupeHotels([...previous,...outcome.results]);
-  await (options.persist??persistHotelProviderResults)(cumulative,search,options.defer,outcome.results);
-  return {...outcome,cumulative};
+  const hotelHandoffPublication = await (options.persist ?? persistHotelProviderResults)(
+    cumulative, search, options.defer, outcome.results, { bindSnapshot: options.bindSnapshot, progressive: Boolean(outcome.batch.checkpoint) },
+  );
+  return { ...outcome, cumulative, ...(hotelHandoffPublication ? { hotelHandoffPublication } : {}) };
 }

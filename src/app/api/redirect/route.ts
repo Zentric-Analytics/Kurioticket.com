@@ -27,7 +27,8 @@ export async function POST(request: Request) {
   if (productionSandboxHost() && process.env.DUFFEL_API_KEY?.startsWith("duffel_test_")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
   const staging = isStagingEnvironment();
   const body = await request.json().catch(() => ({})) as {
-    id?: string; type?: "flight" | "hotel"; sourcePage?: unknown; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown; correlationProof?: unknown;
+    id?: string; type?: "flight" | "hotel"; sourcePage?: unknown; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown;
+    correlationProof?: unknown; resultHandoffAuthorization?: unknown;
   };
   if (productionSandboxHost() && typeof body?.id === "string" && body.id.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
   if (staging && (typeof body?.id !== "string" || !previewAllowsKayakSandboxHandoff(body))) {
@@ -150,8 +151,10 @@ export async function POST(request: Request) {
   };
   // Capture the private binding before marking acceptance for deferred recording.
   // A lookup failure leaves the verified provider URL available.
-  const hotelEvidence = operationalHotelSnapshotId && hotelTarget
-    ? await readHotelHandoffSearchEvidence(hotelTarget, requestedAt).catch(() => undefined) : undefined;
+  const certifiedHotel = operationalHotelSnapshotId ? cachedHotel?.authorization : undefined;
+  const hotelEvidence = certifiedHotel ? { binding: certifiedHotel.binding, expiresAt: certifiedHotel.legacyExpiresAt }
+    : operationalHotelSnapshotId && hotelTarget
+      ? await readHotelHandoffSearchEvidence(hotelTarget, requestedAt).catch(() => undefined) : undefined;
   const acceptedAt = Date.now();
   const binding = cachedFlight?.binding ?? hotelEvidence?.binding;
   const selected = cachedFlight?.generation ? cachedFlight : cachedHotel;
@@ -160,6 +163,8 @@ export async function POST(request: Request) {
   const supplierExpiry = body.type === "flight" ? (target as NormalizedFlightResult).providerExpiresAt : undefined;
   const evidence = prepareProviderHandoffEvidence(request, activity, {
     binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId], requestedAt, acceptedAt,
+    resultHandoffAuthorization: body.resultHandoffAuthorization,
+    authorizationScope: cachedFlight?.authorizationScope ?? (certifiedHotel ? "search" : undefined),
     ...(hotelEvidence ? { authorizationExpiresAt: hotelEvidence.expiresAt } : {}),
     ...(selected ? { selection: { resultId: body.id,
       expiresAt: Math.min(selected.expiresAt, supplierExpiry ?? Number.POSITIVE_INFINITY), generation: selected.generation } } : {}),

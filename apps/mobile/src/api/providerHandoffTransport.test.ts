@@ -10,6 +10,7 @@ import { createSearchDiagnostics, measureSearchPreparation } from "../../../../s
 import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
+import * as resultHandoffWire from "../../../../src/lib/resultHandoffAuthorizationWire";
 import { createNativeHotelPerformance } from "../../../../src/shared/search/nativeHotelPerformance";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
@@ -27,6 +28,8 @@ type SearchReply = {
   proof?: string;
   proofLifetimeMs?: number;
   serverClockOffsetMs?: number;
+  authorizationLifetimeMs?: number;
+  resultId?: string | null;
   wait?: Promise<void>;
   onStart?: () => void;
 };
@@ -66,6 +69,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     "../features/auth/authApi": {},
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata },
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
+    "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("./travelApi.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -76,6 +80,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     searchHotelsProgressive: (body: Record<string, unknown>, cursor: string | null, options?: { continuationRequestId: string }) => Promise<{ requestId: string }>;
     searchCars: (body: Record<string, unknown>) => Promise<{ requestId: string }>;
     flightRedirect: (id: string, options?: RedirectOptions) => Promise<{ url: string }>;
+    flightDetails: (id: string) => Promise<unknown>;
     hotelRedirect: (id: string, options?: RedirectOptions) => Promise<{ url: string }>;
     recordCarHandoff: (resultId: string, offerId: string, options: RedirectOptions) => Promise<unknown>;
   } } = {};
@@ -84,7 +89,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     require: (name: string) => { assert.ok(name in dependencies, `unexpected dependency ${name}`); return dependencies[name]; },
     __DEV__: false, AbortController, setTimeout, clearTimeout, Date: class extends Date { static now() { return now; } }, performance, URLSearchParams, console,
     fetch: async (url: string, init: RequestInit) => {
-      calls.push({ url, body: JSON.parse(init.body as string), headers: { ...init.headers } as Record<string, string> });
+      calls.push({ url, body: init.body ? JSON.parse(init.body as string) : {}, headers: { ...init.headers } as Record<string, string> });
       if (failRequest) { failRequest = false; throw new Error("network failure"); }
       if (url.endsWith("/search") || url.endsWith("/hotels/progressive")) {
         const reply = searchReplies.shift();
@@ -92,8 +97,12 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
         const signedSession = reply?.sessionRemainingMs === undefined ? credential
           : `v2.${reply.sessionId ?? searchId}.${serverNow + reply.sessionRemainingMs}.staging.${platform}.${"a".repeat(43)}`;
         const data = {
-          requestId: reply?.id ?? searchId, results: [{ id: "result" }],
+          requestId: reply?.id ?? searchId, results: reply?.resultId === null ? [] : [{ id: reply?.resultId ?? "result" }],
           ...(reply?.proof ? { correlationProof: reply.proof, correlationProofExpiresAt: serverNow + (reply.proofLifetimeMs ?? 30 * 60_000) } : {}),
+          ...(reply?.authorizationLifetimeMs ? {
+            resultHandoffAuthorization: `v2.${serverNow + reply.authorizationLifetimeMs}.${resultProof}`,
+            resultHandoffAuthorizationExpiresAt: serverNow + reply.authorizationLifetimeMs,
+          } : {}),
         };
         reply?.onStart?.();
         await reply?.wait;
@@ -101,6 +110,10 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
           "X-Kt-Search-Session": signedSession,
           ...(reply?.serverClockOffsetMs !== undefined ? { Date: new Date(serverNow).toUTCString() } : {}),
         } });
+      }
+      if (url.includes("/api/flights/details?")) {
+        return Response.json({ status: "available", resultHandoffAuthorization: `v2.${now + 30 * 60_000}.${otherResultProof}`,
+          resultHandoffAuthorizationExpiresAt: now + 30 * 60_000, resultHandoffAuthorizationResultIds: ["descendant"] });
       }
       if (url.endsWith("/api/cars/handoff")) return Response.json({ accepted: true });
       return Response.json({ url: "https://provider.test/booking" });
@@ -222,6 +235,70 @@ test("native car tracking cancels changed search context and keeps a logical rep
   h.switchAccountDuringIdentity();
   await assert.rejects(h.api.recordCarHandoff("cached-car", "seller-offer", options), { code: "cancelled" });
   assert.equal(h.calls.length, 3);
+});
+
+test("iOS and Android dispatch only result-bound evidence for actual returned results", async () => {
+  for (const platform of ["ios", "android"] as const) {
+    const h = fixture(platform, { registered: false, analytics: false });
+    h.queueSearchReply({ sessionRemainingMs: 1000, proof: resultProof, proofLifetimeMs: 2000, authorizationLifetimeMs: 120_000, serverClockOffsetMs: 15_000 });
+    const response = await h.api.searchFlights({});
+    assert.equal("resultHandoffAuthorization" in response, false, "grant does not enter the results presentation model");
+    h.advanceTime(10_000);
+    await h.api.flightRedirect("result", { operationalRequestId: searchId });
+    const actual = h.calls.at(-1)!;
+    assert.match(String(actual.body.resultHandoffAuthorization), /^v2\./);
+    assert.equal(actual.body.correlationProof, undefined);
+    assert.equal(actual.headers["X-Kt-Search-Session"], undefined);
+    await h.api.flightRedirect("other-result", { operationalRequestId: searchId });
+    assert.equal(h.calls.at(-1)?.body.resultHandoffAuthorization, undefined);
+    h.switchAccount();
+    h.logOut();
+    await h.api.flightRedirect("result", { operationalRequestId: searchId });
+    assert.equal(h.calls.at(-1)?.body.resultHandoffAuthorization, undefined);
+  }
+});
+
+test("Flight details reissues a grant only to returned descendant IDs and never in URL or presentation", async () => {
+  const h = fixture("ios", { registered: false, analytics: false });
+  h.queueSearchReply({ authorizationLifetimeMs: 10_000, sessionRemainingMs: 1000 });
+  await h.api.searchFlights({});
+  h.advanceTime(1000);
+  const details = await h.api.flightDetails("result") as Record<string, unknown>;
+  const request = h.calls.at(-1)!;
+  const source = request.headers[resultHandoffWire.resultHandoffAuthorizationHeader];
+  assert.ok(source);
+  assert.ok(!request.url.includes(source));
+  assert.equal(details.resultHandoffAuthorization, undefined);
+  h.advanceTime(10_000);
+  await h.api.flightRedirect("descendant", { operationalRequestId: searchId });
+  assert.match(String(h.calls.at(-1)?.body.resultHandoffAuthorization), new RegExp(`${otherResultProof}$`));
+  await h.api.flightRedirect("result", { operationalRequestId: searchId });
+  assert.equal(h.calls.at(-1)?.body.resultHandoffAuthorization, undefined);
+});
+
+test("Flight details drops the original account credentials if identity changes during preparation", async () => {
+  const h = fixture("ios", { registered: true });
+  h.queueSearchReply({ authorizationLifetimeMs: 60_000 });
+  await h.api.searchFlights({});
+  h.switchAccountDuringIdentity();
+  await h.api.flightDetails("result");
+  const headers = h.calls.at(-1)!.headers;
+  assert.equal(headers.Authorization, undefined);
+  assert.equal(headers["x-kt-visitor"], undefined);
+  assert.equal(headers[resultHandoffWire.resultHandoffAuthorizationHeader], undefined);
+});
+
+test("an empty final Android Hotel page renews the certified snapshot's previous results", async () => {
+  const h = fixture("android", { registered: false, analytics: false });
+  h.queueSearchReply({ authorizationLifetimeMs: 2000, sessionRemainingMs: 10_000 });
+  await h.api.searchHotelsProgressive({}, null);
+  h.advanceTime(1000);
+  h.queueSearchReply({ authorizationLifetimeMs: 60_000, resultId: null });
+  await h.api.searchHotelsProgressive({}, "final-page", { continuationRequestId: searchId });
+  h.advanceTime(2000);
+  await h.api.hotelRedirect("result", { operationalRequestId: searchId });
+  assert.match(String(h.calls.at(-1)?.body.resultHandoffAuthorization), /^v2\./);
+  assert.equal(h.calls.at(-1)?.body.operationalRequestId, searchId);
 });
 
 test("iOS and Android preserve original flight, hotel and car results through session expiry with every consent and identity combination", async () => {

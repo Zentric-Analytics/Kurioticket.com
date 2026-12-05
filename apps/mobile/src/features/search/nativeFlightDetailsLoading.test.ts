@@ -90,7 +90,7 @@ test("loading presentation remains isolated from success and existing failure st
   assert.match(details, /state !== "available" \|\| !details \|\| !selected/);
   assert.match(details, /This flight is no longer available/);
   assert.match(details, /We couldn’t load this flight/);
-  assert.match(details, /label="Retry" onPress=\{reload\}/);
+  assert.ok(details.includes('label="Retry" onPress={() => reload()}'));
   assert.match(details, /testID="flight-details-scroll-content"/);
   assert.match(details, /testID="fare-information-deck"/);
 });

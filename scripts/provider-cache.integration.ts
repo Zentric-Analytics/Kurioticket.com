@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { getPrisma } from "../src/lib/prisma";
-import { rememberProviderResults, getProviderResult, getProviderResultWithContext, rememberHotelSearchCohort, getHotelSearchCohort } from "../src/services/travel/providerResultCache";
+import { rememberProviderResults, getProviderResult, getProviderResultWithContext, rememberHotelSearchCohort, getHotelSearchCohort, getHotelHandoffResult } from "../src/services/travel/providerResultCache";
 import type { NormalizedHotelResult } from "../src/lib/types";
 import { createPrismaFlightCacheBackend, type SharedFlightCacheRecord } from "../src/lib/searchCache";
 import { GET as hotelDetails } from "../src/app/api/hotels/details/route";
 import { deleteExpiredCacheBatch } from "../src/lib/cacheMaintenance";
 import { persistHotelInventory } from "../src/services/travel/persistHotelInventory";
+import type { HotelSnapshotHandoffOrigin } from "../src/services/travel/hotelOperationalBinding";
 import { fork } from "node:child_process";
 import { HotelSnapshotPublicationError, HOTEL_SNAPSHOT_CERTIFICATE_KEY, HOTEL_SNAPSHOT_CERTIFICATE } from "../src/services/travel/hotelSnapshotPublication";
 import type { Prisma } from "../src/generated/prisma/client";
@@ -213,7 +214,21 @@ test("PostgreSQL persists every batched offer, duplicate update and complete coh
       const snapshot = randomUUID();
       const deferredSearch = { ...search, destinationId: "place:fixture", guests: 2, adults: 1, children: 1 };
       const deferred = { ...original, id: `kayak-sandbox:${snapshot}:deferred`, propertyGroupId: `${snapshot}:hotel` };
-      assert.equal(await rememberHotelSearchCohort([deferred], deferredSearch), true);
+      const publishedAt = Date.now();
+      const origin: HotelSnapshotHandoffOrigin = {
+        binding: { requestId: randomUUID(), bindingId: randomUUID(), sessionId: randomUUID(),
+          userId: null, transport: "android", originProduct: "hotel", environment: "staging",
+          expiresAt: publishedAt + 60 * 60_000 },
+        legacyExpiresAt: publishedAt + 200,
+      };
+      const certified: number[] = [];
+      const onCertified = (expiresAt: number) => { certified.push(expiresAt); };
+      assert.equal(await rememberHotelSearchCohort([deferred], deferredSearch, publishedAt, { snapshot, origin, onCertified }), true);
+      const afterPrivateExpiry = await getHotelHandoffResult(deferred.id, origin.legacyExpiresAt + 1);
+      assert.deepEqual(afterPrivateExpiry?.authorization, origin, "the manifest keeps origin after the private compatibility deadline");
+      assert.ok(afterPrivateExpiry?.generation?.id);
+      assert.deepEqual(certified, [publishedAt + 30 * 60_000]);
+      assert.equal(afterPrivateExpiry.expiresAt, certified[0]);
       assert.equal(await db.providerResultCache.findUnique({ where: { cacheKey: "hotel:" + deferred.id } }), null);
       assert.deepEqual(await getProviderResultWithContext("hotel", deferred.id), { result: deferred, searchContext: deferredSearch });
       const query = new URLSearchParams({ id: deferred.id, ...search, guests: "2", rooms: "1" });
@@ -235,7 +250,9 @@ test("PostgreSQL persists every batched offer, duplicate update and complete coh
       const failedSnapshot = randomUUID();
       const failed = { ...deferred, id: `kayak-sandbox:${failedSnapshot}:failed`, propertyGroupId: `${failedSnapshot}:hotel` };
       try {
-        await assert.rejects(rememberHotelSearchCohort([failed], deferredSearch), HotelSnapshotPublicationError);
+        await assert.rejects(rememberHotelSearchCohort([failed], deferredSearch, Date.now(),
+          { snapshot: failedSnapshot, origin, onCertified }), HotelSnapshotPublicationError);
+        assert.deepEqual(certified, [publishedAt + 30 * 60_000], "rolled-back publication cannot issue authorization");
         assert.equal(await db.providerResultCache.count({ where: { resultId: { endsWith: ":snapshot:" + failedSnapshot } } }), 0,
           "a rejected lookup must roll back its same-statement complete manifest");
         assert.equal(await db.providerResultCache.findUnique({ where: { cacheKey: `hotel:__hotel-snapshot-lookup-v1__:${failedSnapshot}` } }), null);
@@ -244,6 +261,31 @@ test("PostgreSQL persists every batched offer, duplicate update and complete coh
       // Let the intentional publication failure's circuit cooldown expire so
       // the following lock test still exercises a genuine database timeout.
       await new Promise(resolve => setTimeout(resolve, 5100));
+    });
+    await t.test("committed exact Car rows keep their original search and cache deadline", async () => {
+      const original = { id: `kayak-sandbox:${randomUUID()}:vehicle`, offers: [{ id: "rate-first" }] };
+      const independent = { id: `kayak-sandbox:${randomUUID()}:vehicle`, offers: [{ id: "rate-second" }] };
+      const first = { pickupLocation: "Same airport", handoffSearchBinding: { bindingId: randomUUID() } };
+      const second = { pickupLocation: "Same airport", handoffSearchBinding: { bindingId: randomUUID() } };
+      const publishedAt = Date.now();
+      const deadline = publishedAt + 30 * 60_000;
+      const deadlines: number[] = [];
+      const options = { onCarRowsCommitted: (expiresAt: number) => { deadlines.push(expiresAt); } };
+      await rememberProviderResults("car", [original], first, publishedAt, options);
+      assert.deepEqual(deadlines, [deadline]);
+      await rememberProviderResults("car", [{ ...original, offers: independent.offers }], second, publishedAt + 1000, options);
+      assert.deepEqual(deadlines, [deadline], "a conflicting publication cannot issue authorization");
+      await rememberProviderResults("car", [original], first, publishedAt + 1000, options);
+      assert.deepEqual(deadlines, [deadline], "a retry cannot extend the original result's deadline");
+      await rememberProviderResults("car", [independent], second, publishedAt + 1000, options);
+      assert.deepEqual(deadlines, [deadline, deadline + 1000]);
+      assert.deepEqual(await getProviderResultWithContext("car", original.id, deadline - 1), {
+        result: original, searchContext: first, expiresAt: new Date(deadline),
+      });
+      assert.equal(await getProviderResultWithContext("car", original.id, deadline), null);
+      assert.deepEqual(await getProviderResultWithContext("car", independent.id, deadline), {
+        result: independent, searchContext: second, expiresAt: new Date(deadline + 1000),
+      });
     });
     // A blocked database must not hold the response indefinitely or proceed
     // with thousands of queued writes. Use only this disposable table.

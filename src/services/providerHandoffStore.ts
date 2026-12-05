@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { pruneExpiredHandoffSearchClaims } from "@/lib/cacheMaintenance";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
@@ -9,6 +9,7 @@ import { applicationMetadata, type ApplicationAttribution } from "@/lib/applicat
 import type { OperationalGuestDeviceObservation } from "@/lib/operationalGuestDeviceObservation";
 import { handoffSearchMaxLifetimeMs, type HandoffCorrelationReason, type VerifiedHandoffSearch } from "./handoffSearchBinding";
 import { matchesAcceptedTravelHandoff, type AcceptedTravelHandoff } from "./travelResultProvenance";
+import { verifiedReplacementHandoffSql } from "./historicalHandoffAuthorization";
 
 export type ProviderHandoffActivity = {
   type: "flight" | "hotel" | "car";
@@ -73,7 +74,8 @@ async function hasConflictingPriorGuestClaim(tx: Prisma.TransactionClient, input
           -- Do not promote ambiguous rows into a new claim.
           r."createdAt" >= ${legacyLookback}
           OR (
-            r."metadata" #> '{verifiedSearchResult,version}' = '1'::jsonb
+            (r."metadata" #> '{verifiedSearchResult,version}' = '1'::jsonb
+              OR ${verifiedReplacementHandoffSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."type"::text`)})
             AND r."metadata"->>'environment' = ${getPublicEnvironment()}
             AND r."metadata"->>'operationalRequestId' = ${verified.requestId}
             AND (r."metadata"->>'requestId' IS NULL OR r."metadata"->>'requestId' = ${verified.requestId})
@@ -103,8 +105,9 @@ async function correlate(tx: Prisma.TransactionClient, input: AttributedHandoff,
     if (visitorId && search.visitorId && search.visitorId !== visitorId) {
       const originalVisitor = await tx.visitor.findUnique({ where: { id: search.visitorId },
         select: { consentStatus: true, trackingDisabledAt: true } });
+      const authorizedAt = input.acceptedSearchResult?.authorization ? input.acceptedSearchResult.acceptedAtMs : input.requestedAt;
       if (originalVisitor?.consentStatus !== "WITHDRAWN" || !originalVisitor.trackingDisabledAt
-        || originalVisitor.trackingDisabledAt.getTime() > (input.requestedAt ?? Date.now())) {
+        || originalVisitor.trackingDisabledAt.getTime() > (authorizedAt ?? Date.now())) {
         return { searchHistoryId: null, correlation: "rejected" as const };
       }
     }
@@ -142,6 +145,11 @@ export function createProviderHandoffStore(
     try {
       const db = getDatabase();
       if (!db) return null;
+      const accepted = input.acceptedSearchResult;
+      const acceptedMatches = accepted && input.verifiedSearch
+        && matchesAcceptedTravelHandoff(accepted, input.verifiedSearch, input.type, input.resultId, input.requestedAt);
+      // Replacement ownership always comes with matching authoritative acceptance.
+      if (accepted?.authorization && !acceptedMatches) return null;
       let requestId = handoffTrackingId(input.requestId);
       // Only record a candidate when the server verified a short-lived session.
       // Admin verifies the exact original search against session, owner, product
@@ -175,10 +183,7 @@ export function createProviderHandoffStore(
             operationalRequestId = undefined;
           }
         }
-        const accepted = input.acceptedSearchResult;
-        const acceptedSearchResult = input.verifiedSearch && accepted
-          && matchesAcceptedTravelHandoff(accepted, input.verifiedSearch, input.type, input.resultId, input.requestedAt)
-          ? accepted : undefined;
+        const acceptedSearchResult = input.verifiedSearch && acceptedMatches ? accepted : undefined;
         const handoffKey = providerHandoffKey({ ...input, visitorId });
         // The visitor lock serializes consenting activity; this key also covers
         // unconsented/anonymous retries without inventing a visitor identity.
@@ -200,7 +205,11 @@ export function createProviderHandoffStore(
             || (!input.verifiedSearch && input.operationalSessionId && metadata.operationalSessionId !== input.operationalSessionId)) return null;
           // Context changes may omit optional correlation on a retry. Preserve
           // the original attempt's reference, then recheck its current owner.
-          correlationInput = { ...input, requestId: handoffTrackingId(metadata.requestId) };
+          const originalVerification = metadataObject(metadata.verifiedSearchResult);
+          const originalAt = typeof originalVerification.acceptedAtMs === "number" && Number.isSafeInteger(originalVerification.acceptedAtMs)
+            ? Math.min(existing.createdAt?.getTime() ?? originalVerification.acceptedAtMs, originalVerification.acceptedAtMs)
+            : existing.createdAt?.getTime() ?? input.requestedAt;
+          correlationInput = { ...input, requestId: handoffTrackingId(metadata.requestId), requestedAt: originalAt, acceptedSearchResult: undefined };
           const retainedVisitor = existing.visitorId === visitorId ? visitorId : null;
           return { id: existing.id, created: false, visitorId: retainedVisitor, userId: input.userId,
             ...await correlate(tx, correlationInput, retainedVisitor) };
@@ -210,11 +219,14 @@ export function createProviderHandoffStore(
           : input.verifiedSearch && correlation.correlation === "rejected" ? "conflicting_evidence" : undefined);
         // Legacy writers recognize any guest transfer marker as a claim. Do
         // not publish one for an attempt already contradicted by SearchHistory.
-        if (input.verifiedSearch?.owner === "guest-to-registered" && correlation.correlation === "rejected") {
+        if ((input.verifiedSearch?.owner === "guest-to-registered" || acceptedSearchResult?.authorization)
+          && correlation.correlation === "rejected") {
           input = { ...input, verifiedSearch: undefined };
           requestId = undefined;
           operationalRequestId = undefined;
         }
+        const recordedAcceptance = correlation.correlation === "linked" || correlation.correlation === "pending" ? acceptedSearchResult : undefined;
+        const replacement = recordedAcceptance?.authorization ? recordedAcceptance : undefined;
         const redirect = await tx.redirectLog.create({ data: {
           handoffKey, userId: input.userId, visitorId,
           type: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
@@ -222,9 +234,10 @@ export function createProviderHandoffStore(
           destinationUrl: input.destinationUrl, userType: input.userId ? "user" : "guest",
           sourcePage: providerHandoffSourcePage(input.type, input.sourcePage) ?? "unknown",
           metadata: withEnvironmentMetadata({ ...applicationMetadata(input), resultId: input.resultId, ...(requestId && (visitorId || (!input.verifiedSearch && !operationalHotelSnapshotId && input.operationalSessionId)) ? { requestId } : {}), ...(operationalRequestId ? { operationalRequestId } : {}), ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}), ...(input.operationalSessionId ? { operationalSessionId: input.operationalSessionId, ...(Number.isSafeInteger(input.operationalSessionExpiresAtMs) ? { operationalSessionExpiresAtMs: input.operationalSessionExpiresAtMs } : {}) } : {}),
-            ...(input.verifiedSearch ? { verifiedSearchResult: { version: 1, bindingId: input.verifiedSearch.bindingId,
-              owner: input.verifiedSearch.owner, ...(input.requestedAt !== undefined ? { acceptedAtMs: input.requestedAt } : {}) } } : {}),
-            ...(acceptedSearchResult && (correlation.correlation === "linked" || correlation.correlation === "pending") ? { acceptedSearchResult } : {}),
+            ...(input.verifiedSearch ? { verifiedSearchResult: { version: replacement ? 2 : 1, bindingId: input.verifiedSearch.bindingId,
+              owner: input.verifiedSearch.owner, ...(replacement ? { acceptedAtMs: replacement.acceptedAtMs }
+                : input.requestedAt !== undefined ? { acceptedAtMs: input.requestedAt } : {}) } } : {}),
+            ...(recordedAcceptance ? { acceptedSearchResult: recordedAcceptance } : {}),
             ...(!input.userId && !visitorId && input.operationalSessionId && input.analyticsRefusalObserved === true ? { analyticsRefusalObserved: true } : {}),
             ...(!input.userId && !visitorId && input.operationalSessionId && input.analyticsUndecidedObserved === true && input.analyticsRefusalObserved !== true ? { analyticsUndecidedObserved: true } : {}),
             ...(reason ? { correlationReason: reason } : {}),
@@ -236,7 +249,7 @@ export function createProviderHandoffStore(
         if (claimKey && !existingClaim && input.userId && input.verifiedSearch?.owner === "guest-to-registered"
           && (correlation.correlation === "linked" || correlation.correlation === "pending")
           && typeof claimExpiresAt === "number" && Number.isSafeInteger(claimExpiresAt)
-          && claimExpiresAt > (input.requestedAt ?? Date.now())) {
+          && claimExpiresAt > (replacement?.acceptedAtMs ?? input.requestedAt ?? Date.now())) {
           await tx.handoffSearchOwnerClaim.create({ data: {
             ...claimKey, redirectLogId: redirect.id, expiresAt: new Date(claimExpiresAt),
           } });

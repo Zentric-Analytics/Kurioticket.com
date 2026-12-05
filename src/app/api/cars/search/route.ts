@@ -22,6 +22,7 @@ import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { searchLocationSchema } from "@/lib/locations/searchTargetSchema";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 
 const noStore = { "Cache-Control": "no-store" };
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
@@ -105,7 +106,7 @@ export async function POST(request: Request) {
     handoffSearchBinding = operationalSession && operationalSearchTransport(request) ? createHandoffSearchBinding({ requestId, originProduct: "car",
       identity: await requestActivityIdentity(), session: operationalSession, request }) : undefined;
     const reference = operationalSession?.reference;
-    const { results, status, warnings, providerStatuses, unsupported } = await withSearchDiagnosticContext("car", requestId, () => searchCars(search, {
+    const { results, status, warnings, providerStatuses, unsupported, handoffAuthorizationExpiresAt } = await withSearchDiagnosticContext("car", requestId, () => searchCars(search, {
       requestId,
       ...(handoffSearchBinding ? { handoffSearchBinding } : {}),
       ...(reference?.nativePlatform ? {
@@ -180,8 +181,10 @@ export async function POST(request: Request) {
         // Provider diagnostics are optional and must not affect the search response.
       }
     });
+    const authorization = handoffSearchBinding && handoffAuthorizationExpiresAt !== undefined && response.results.length
+      ? issueResultHandoffAuthorization(handoffSearchBinding, "search", handoffAuthorizationExpiresAt, request) : {};
     return attachOperationalSearchSession(diagnosticSearchResponse("car", requestId, {
-      ...response, ...(results.length ? handoffSearchProof(handoffSearchBinding) : {}),
+      ...response, ...(results.length ? handoffSearchProof(handoffSearchBinding) : {}), ...authorization,
     }, { headers: noStore }), operationalSession);
   } catch {
     bot?.outcome("FAILED");

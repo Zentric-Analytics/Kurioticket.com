@@ -76,6 +76,7 @@ test("Compare deals seller offers remain scoped without selection-triggered page
   const modules: Record<string, string> = {};
   const read = (file: string) => readFileSync(file, "utf8");
   for (const [name, file] of Object.entries({ react: "react/cjs/react.production.js", "react-dom": "react-dom/cjs/react-dom.production.js", "react-dom/client": "react-dom/cjs/react-dom-client.production.js", "react/jsx-runtime": "react/cjs/react-jsx-runtime.production.js", scheduler: "scheduler/cjs/scheduler.production.js" })) modules[name] = read(`node_modules/${file}`);
+  modules["fast-sha256"] = read(createRequire(import.meta.url).resolve("fast-sha256"));
   modules["lucide-react"] = "const React=require('react');module.exports=new Proxy({}, {get:(_,name)=>()=>React.createElement('svg',{'data-icon':String(name),'aria-hidden':true})});";
   modules["next/link"] = "module.exports={__esModule:true,default:props=>require('react').createElement('a',props,props.children)};";
   modules["@/components/region/RegionProvider"] = "exports.useRegion=()=>({selectedOption:{currency:'USD'}});";

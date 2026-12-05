@@ -11,6 +11,8 @@ import test, { type TestContext } from "node:test";
 import ts from "typescript";
 import { attachOperationalSearchSession, operationalSessionMetadata, type PreparedOperationalSession } from "@/lib/operationalSearchSession";
 import * as handoffSearchBinding from "@/services/handoffSearchBinding";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 
 const requestId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const query = {
@@ -19,7 +21,7 @@ const query = {
   dropoffDate: "2099-05-02", dropoffTime: "10:00", driverAge: "30",
 };
 
-function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "available" | "unavailable"; consent?: boolean; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location" } = {}) {
+function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "available" | "unavailable"; consent?: boolean; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location"; updatedClient?: boolean; committedExpiry?: number } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const histories: Array<Record<string, unknown>> = [];
   const analytics: Array<Record<string, unknown>> = [];
@@ -40,7 +42,9 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
   let attachCalls = 0;
   let providerLogCalls = 0;
   const request = new Request("https://staging.kurioticket.com/api/cars/search", {
-    method: "POST", headers: { "content-type": "application/json", "x-search-request-id": requestId, ...(options.agent ? { "user-agent": options.agent } : {}), ...(options.verifiedCrawler ? { "user-agent": options.verifiedCrawler } : {}) },
+    method: "POST", headers: { "content-type": "application/json", "x-search-request-id": requestId,
+      ...(options.updatedClient ? { "x-mobile-platform": "ios", [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}),
+      ...(options.agent ? { "user-agent": options.agent } : {}), ...(options.verifiedCrawler ? { "user-agent": options.verifiedCrawler } : {}) },
     body: JSON.stringify(query),
   });
   const session: PreparedOperationalSession | null = options.session === false ? null : {
@@ -51,6 +55,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
   const fakeSearch = {
     results: options.unsupported || options.status === "unavailable" ? [] : [{ id: "car-offer" }],
     status: options.unsupported ? "unavailable" : options.status ?? "available", warnings: [], providerStatuses: [provider], unsupported: Boolean(options.unsupported),
+    handoffAuthorizationExpiresAt: options.committedExpiry,
   };
   const dependencies: Record<string, unknown> = {
     "@/lib/search/diagnosticContext": { withSearchDiagnosticContext },
@@ -81,7 +86,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
     "next/server": { after: (callback: () => Promise<unknown>) => { deferred.push(callback); } },
     "@/lib/operationalSearchSession": {
       operationalSessionMetadata,
-      operationalSearchTransport: () => null,
+      operationalSearchTransport: () => options.updatedClient ? "ios" : null,
       prepareOperationalSearchSession: (value: Request) => {
         check(value === request && ++prepareCalls === 1, "prepare exactly one session for the actual request");
         return session;
@@ -92,6 +97,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
       },
     },
     "@/services/handoffSearchBinding": handoffSearchBinding,
+    "@/services/resultHandoffAuthorization": { issueResultHandoffAuthorization },
     "@/lib/search-journey": { resolveSearchRequestId: (value: string | null) => {
       check(value === requestId, "use the incoming request ID");
       return requestId;
@@ -159,6 +165,41 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
     },
   };
 }
+
+test("Car search issues result authorization only for enabled clients and committed exact inventory", async t => {
+  const config = {
+    TRAVEL_PROVIDER_MODE: "staging", AUTH_SECRET: "synthetic-legacy-car-key-used-only-in-fixture",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "synthetic-result-car-key-used-only-in-fixture",
+  };
+  const keys = [...Object.keys(config), "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE"];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  t.after(() => { for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; });
+  Object.assign(process.env, config);
+  delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+  const committedExpiry = Date.now() + 60_000;
+
+  const disabled = await fixture(t, { updatedClient: true, committedExpiry, consent: false }).post();
+  const disabledBody = await disabled.json();
+  assert.equal(disabled.status, 200);
+  assert.equal(disabledBody.resultHandoffAuthorization, undefined);
+  assert.equal(typeof disabledBody.correlationProof, "string");
+
+  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
+  const noCommit = await fixture(t, { updatedClient: true, consent: false }).post();
+  const noCommitBody = await noCommit.json();
+  assert.equal(noCommit.status, 200);
+  assert.equal(noCommitBody.resultHandoffAuthorization, undefined);
+  assert.equal(typeof noCommitBody.correlationProof, "string");
+
+  const enabled = await fixture(t, { updatedClient: true, committedExpiry, consent: false }).post();
+  const enabledBody = await enabled.json();
+  assert.equal(enabled.status, 200);
+  assert.match(enabledBody.resultHandoffAuthorization, /^v2\./);
+  assert.equal(enabledBody.resultHandoffAuthorizationExpiresAt, committedExpiry);
+  assert.equal(typeof enabledBody.correlationProof, "string");
+  assert.deepEqual(enabledBody.results, [{ id: "car-offer" }]);
+  assert.equal(enabledBody.handoffAuthorizationExpiresAt, undefined);
+});
 
 test("ordinary car admission denial returns retry guidance before preparation or provider dispatch", async (t) => {
   const f = fixture(t, { rateAllowed: false });

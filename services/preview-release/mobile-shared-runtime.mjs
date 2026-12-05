@@ -44,6 +44,7 @@ export const mobileSharedRuntime = new Set([
   "src/lib/providerHandoffClient.ts",
   "src/lib/region/countryDisplayNames.ts",
   "src/lib/region/supportedRegions.ts",
+  "src/lib/resultHandoffAuthorizationWire.ts",
   "src/lib/search-journey.ts",
   "src/lib/search/hotelLocationFieldDisplay.ts",
   "src/lib/search/locationFieldDisplay.ts",

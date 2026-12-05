@@ -68,7 +68,8 @@ test("handoffs carry the original result selection context for alternate fares a
   const flight = source("./flightDetails/StandaloneFlightDetails.tsx");
   const hotel = source("./HotelDetailsClient.tsx");
   assert.match(flight, /const handoff = journeyEvents.prepareHandoff\("flight", id\)/);
-  assert.match(flight, /JSON.stringify\(\{ id: offerId, type: "flight", sourcePage: "flight_details", \.\.\.handoff\(\), \.\.\.operationalReference\(\) \}\)/);
+  assert.match(flight, /prepareLegacyHandoff\("flight", id\)\(\), prepareOperationalHandoff\("flight", offerId\)\(\)/);
+  assert.match(flight, /JSON.stringify\(\{ id: offerId, type: "flight", sourcePage: "flight_details", \.\.\.handoff\(\), \.\.\.operationalReference \}\)/);
   assert.match(hotel, /const handoff = journeyEvents.prepareHandoff\("hotel", id\)/);
   assert.match(hotel, /id: offerId,[\s\S]*?type: "hotel",[\s\S]*?\.\.\.handoff\(\)/);
   const redirect = source("./RedirectClient.tsx");
@@ -77,17 +78,20 @@ test("handoffs carry the original result selection context for alternate fares a
   assert.doesNotMatch(redirect, /params.get\("(?:requestId|handoffId|visitorToken)"\)/);
 });
 
-test("requested provider continuity is independent from optional analytics and is sent only on handoff", () => {
+test("requested provider continuity is independent of Analytics and stays on first-party transport", () => {
   const auth = readFileSync(new URL("../auth/AuthProvider.tsx", import.meta.url), "utf8");
   const operational = readFileSync(new URL("../auth/OperationalHandoffProvider.tsx", import.meta.url), "utf8");
   const proofs = readFileSync(new URL("../../lib/operationalHandoffProofClient.ts", import.meta.url), "utf8");
   assert.match(auth, /<OperationalHandoffProvider>\s*<JourneyEventsProvider>/);
   assert.doesNotMatch(operational + proofs, /browserAllowsAnalytics|captureContext|analyticsConsent|localStorage|fetch\(/i, "proof storage has no Analytics or transport dependency");
   assert.match(proofs, /window\.sessionStorage/, "valid proofs can survive a page reload within the tab");
-  for (const [card, detail, product] of [["./FlightCard.tsx","./flightDetails/StandaloneFlightDetails.tsx","flight"],["./HotelCard.tsx","./HotelDetailsClient.tsx","hotel"]]) {
-    assert.ok(source(card).includes('operationalHandoff.remember("' + product + '"'));
-    assert.ok(source(detail).includes('operationalHandoff.prepare("' + product + '", id)'));
-    assert.match(source(detail), /\.\.\.operationalReference\(\)/);
-  }
+  assert.match(source("./FlightCard.tsx"), /operationalHandoff.remember\("flight"/);
+  const flight = source("./flightDetails/StandaloneFlightDetails.tsx");
+  assert.match(flight, /prepareOperationalHandoff\("flight", detailsId\)/);
+  assert.match(flight, /\[resultHandoffAuthorizationHeader\]: resultHandoffAuthorization/);
+  assert.match(flight, /\.\.\.operationalReference \}\)/);
+  assert.match(source("./HotelCard.tsx"), /operationalHandoff.remember\("hotel"/);
+  assert.match(source("./HotelDetailsClient.tsx"), /operationalHandoff.prepare\("hotel", id\)/);
+  assert.match(source("./HotelDetailsClient.tsx"), /\.\.\.operationalReference\(\)/);
   assert.match(source("./RedirectClient.tsx"), /\.\.\.action.current.operational\(\)/);
 });

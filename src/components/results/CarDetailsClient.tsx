@@ -282,7 +282,7 @@ export function CarDetailsExperience({
           kind: "sandbox-handoff",
           label: copy("carDetails.continueDeal"),
           href: selectedSandboxHref,
-          onClick: () => recordCarHandoffClick(car.id, primaryOffer!.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)().correlationProof),
+          onClick: () => recordCarHandoffClick(car.id, primaryOffer!.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)()),
         }
       : {
           kind: "standalone-disabled-provider",
@@ -299,7 +299,7 @@ export function CarDetailsExperience({
           kind: "sandbox-handoff",
           label: copy("carDetails.continueDeal"),
           href,
-          onClick: () => recordCarHandoffClick(car.id, offer.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)().correlationProof),
+          onClick: () => recordCarHandoffClick(car.id, offer.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)()),
         }
       : {
           kind: "standalone-disabled-provider",
@@ -1070,7 +1070,7 @@ export function CarDetailsClient({
         kind: "sandbox-handoff",
         label: copy("carDetails.continueDeal"),
         href: sandboxHref,
-        onClick: () => recordCarHandoffClick(car.id, getPrimaryCarOffer(car)!.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)().correlationProof),
+        onClick: () => recordCarHandoffClick(car.id, getPrimaryCarOffer(car)!.id, "car-details", requestId, operationalHandoff.prepare("car", car.id)()),
       }
     : {
         kind: "standalone-disabled-provider",

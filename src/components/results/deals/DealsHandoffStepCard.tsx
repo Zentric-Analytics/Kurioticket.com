@@ -18,6 +18,7 @@ type Props = {
   displayCurrency: string;
   resultsPath: string;
   onOpen: () => boolean | void;
+  onTransfer?: () => boolean;
   onRecoveryNavigation?: () => void;
   t: (key: string) => string;
   unavailableHref?: string;
@@ -32,6 +33,7 @@ export function DealsHandoffStepCard({
   displayCurrency,
   resultsPath,
   onOpen,
+  onTransfer,
   onRecoveryNavigation,
   t,
   unavailableHref,
@@ -252,6 +254,7 @@ export function DealsHandoffStepCard({
               rel="noopener noreferrer"
               onClick={(event) => {
                 if (onOpen() === false) event.preventDefault();
+                if (!event.defaultPrevented && onTransfer?.()) event.preventDefault();
               }}
               className={`mt-5 inline-flex min-h-11 w-full whitespace-nowrap items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-center text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${step.status === "next" ? "bg-[#004BB8] text-white" : "border border-[#004BB8] text-[#004BB8]"}`}
             >

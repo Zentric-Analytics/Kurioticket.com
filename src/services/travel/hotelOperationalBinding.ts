@@ -32,6 +32,22 @@ export function returnedKayakHotelSnapshot(results: ReadonlyArray<{ id: string; 
   return snapshots.size === 1 ? snapshots.values().next().value : undefined;
 }
 
+export type HotelSnapshotHandoffOrigin = {
+  binding: HandoffSearchBinding;
+  legacyExpiresAt: number;
+};
+
+export function readHotelSnapshotHandoffOrigin(value: unknown, snapshot: string): HotelSnapshotHandoffOrigin | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !("snapshot" in value) ||
+      value.snapshot !== snapshot || !("binding" in value) || !("legacyExpiresAt" in value)) return;
+  const binding = readStoredHandoffSearchBinding(value.binding);
+  const legacyExpiresAt = value.legacyExpiresAt;
+  if (binding?.originProduct !== "hotel" || binding.environment !== "staging" ||
+      typeof legacyExpiresAt !== "number" || !Number.isSafeInteger(legacyExpiresAt) ||
+      legacyExpiresAt <= 0 || legacyExpiresAt > binding.expiresAt) return;
+  return { binding, legacyExpiresAt };
+}
+
 type Database = Pick<PrismaClient, "$transaction">;
 export function createHotelOperationalBindingStore(getDatabase: () => Database | null, now = Date.now) {
   function eligible(snapshot: string, session: OperationalSessionReference | null | undefined, at: number): session is OperationalSessionReference {
@@ -39,7 +55,7 @@ export function createHotelOperationalBindingStore(getDatabase: () => Database |
       snapshotUuid.test(session.id) && Number.isFinite(session.expiresAt.getTime()) && session.expiresAt.getTime() > at);
   }
   async function remember(snapshot: string, requestId: string, session: OperationalSessionReference | null | undefined, userId: string | null,
-    binding?: HandoffSearchBinding, options: { progressive?: boolean } = {}): Promise<boolean> {
+    binding?: HandoffSearchBinding, options: { progressive?: boolean; onRemembered?: (expiresAt: number) => void } = {}): Promise<boolean> {
     const at = now();
     if (!snapshotUuid.test(snapshot) || !session || session.environment !== "staging" ||
         !snapshotUuid.test(session.id) || !Number.isFinite(session.expiresAt.getTime()) || !uuid.test(requestId)) return false;
@@ -66,7 +82,9 @@ export function createHotelOperationalBindingStore(getDatabase: () => Database |
           expiresAt,
         }], skipDuplicates: true });
       }, { maxWait: 500, timeout: 1000 });
-      return inserted.count === 1;
+      if (inserted.count !== 1) return false;
+      options.onRemembered?.(expiresAt.getTime());
+      return true;
     } catch {
       // Cache unavailability must not block valid search inventory.
       return false;
@@ -104,7 +122,7 @@ export function createHotelOperationalBindingStore(getDatabase: () => Database |
     if (value.operationalSessionId !== session.id || value.userId !== userId || typeof value.requestId !== "string" || !uuid.test(value.requestId)) return undefined;
     if (value.operationalSessionExpiresAtMs !== undefined &&
         (typeof value.operationalSessionExpiresAtMs !== "number" || value.operationalSessionExpiresAtMs <= at)) return undefined;
-    return { requestId: value.requestId, handoffSearchBinding };
+    return { requestId: value.requestId, handoffSearchBinding, expiresAt: row.expiresAt };
   }
   async function resolve(snapshot: string, session: OperationalSessionReference | null | undefined, userId: string | null) {
     return (await resolveProgressive(snapshot, session, userId))?.requestId;
@@ -121,3 +139,14 @@ export const rememberHotelOperationalBinding = bindingStore.remember;
 export const resolveHotelOperationalBinding = bindingStore.resolve;
 export const resolveProgressiveHotelOperationalBinding = bindingStore.resolveProgressive;
 export const readHotelHandoffSearchEvidence = bindingStore.readResultEvidence;
+
+/** Bind the existing private compatibility row before embedding its exact cutoff in a publication. */
+export async function rememberHotelSnapshotHandoffOrigin(
+  snapshot: string, binding: HandoffSearchBinding, session: OperationalSessionReference, progressive = false,
+): Promise<HotelSnapshotHandoffOrigin | undefined> {
+  let legacyExpiresAt: number | undefined;
+  const bound = await rememberHotelOperationalBinding(snapshot, binding.requestId, session, binding.userId, binding, {
+    progressive, onRemembered: (expiresAt) => { legacyExpiresAt = expiresAt; },
+  });
+  return bound && legacyExpiresAt !== undefined ? { binding, legacyExpiresAt } : undefined;
+}

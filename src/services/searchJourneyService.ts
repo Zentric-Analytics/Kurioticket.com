@@ -1,4 +1,5 @@
 import { packageSearchStatus, readPackageComponents } from "@/lib/deals/packageSearchRecord";
+import type { PackageHistoryContinuity } from "@/lib/deals/packageContinuity";
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import { advanceHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
@@ -78,11 +79,24 @@ export type SearchHistoryInput = ApplicationAttribution & {
   countAsSearch?: false;
   /** Private request scope backed by the counted Package write's receipt. */
   packageComponent?: NonNullable<HandoffSearchBinding["packageComponent"]> & { parentSearchHistoryId: string };
+  packageContinuity?: PackageHistoryContinuity;
   progressive?: boolean;
   completed?: boolean;
 };
 
-async function verifiedPackageComponent(tx: Prisma.TransactionClient, input: SearchHistoryInput, userId: string | null) {
+function matchesPackageContinuity(
+  parent: { requestId: string | null; userId: string | null }, query: Prisma.JsonObject,
+  input: SearchHistoryInput, userId: string | null, now: number,
+) {
+  const proof = input.packageContinuity;
+  return proof?.verified === true && proof.verifiedAt <= now && proof.verifiedAt < proof.expiresAt &&
+    proof.parentRequestId === parent.requestId && parent.userId === userId &&
+    input.applicationSource === "WEB" && query.applicationSource === "WEB" && query.environment === getPublicEnvironment() &&
+    query.packageScope === "staged" && query.packageOwnerKind === (userId ? "registered" : "guest") &&
+    query.packageContinuityAnchor === proof.anchor && query.packageContinuityExpiresAt === proof.expiresAt;
+}
+
+async function verifiedPackageComponent(tx: Prisma.TransactionClient, input: SearchHistoryInput, userId: string | null, now: number) {
   const component = input.packageComponent;
   const sessionId = input.query.operationalSessionId;
   const source = input.applicationSource;
@@ -96,7 +110,8 @@ async function verifiedPackageComponent(tx: Prisma.TransactionClient, input: Sea
   const query = parent.query;
   if (query.environment !== getPublicEnvironment() || query.applicationSource !== source || query.packageScope !== "staged" ||
       query.packageOwnerKind !== (userId ? "registered" : "guest") ||
-      query.operationalSessionId !== sessionId || !readPackageComponents(query.packageComponents).some(part => part.product === component.stage)) return;
+      (query.operationalSessionId !== sessionId && !matchesPackageContinuity(parent, query, input, userId, now)) ||
+      !readPackageComponents(query.packageComponents).some(part => part.product === component.stage)) return;
 
   // The parent's latest component request may advance on retry. Each accepted
   // child retains its own parent and stage without rewriting earlier children.
@@ -407,7 +422,7 @@ export function createSearchJourneyService(
     }
   }
 
-  async function recordSearchHistory(input: SearchHistoryInput) {
+  async function recordSearchHistory(input: SearchHistoryInput, deferCompletion?: (complete: () => Promise<void>) => void) {
     try {
       const db = getDatabase();
       if (!db) return null;
@@ -436,9 +451,11 @@ export function createSearchJourneyService(
             if (!oldParts.length && !newParts.length) return sameOwner ? existing : null;
             const sameSession = typeof previous.operationalSessionId === "string"
               && previous.operationalSessionId === input.query.operationalSessionId && existing.userId === userId;
-            if ((!sameOwner && !sameSession) || !oldParts.length || previous.environment !== getPublicEnvironment()
+            const verifiedContinuation = typeof input.query.operationalSessionId === "string" &&
+              matchesPackageContinuity(existing, previous, input, userId, now().getTime());
+            if ((!sameOwner && !sameSession && !verifiedContinuation) || !oldParts.length || previous.environment !== getPublicEnvironment()
               || previous.applicationSource !== input.applicationSource
-              || previous.operationalSessionId !== input.query.operationalSessionId
+              || (!verifiedContinuation && previous.operationalSessionId !== input.query.operationalSessionId)
               || previous.mode !== input.query.mode || previous.packageScope !== input.query.packageScope
               || oldParts.length !== newParts.length
               || oldParts.some((part, index) => {
@@ -490,10 +507,22 @@ export function createSearchJourneyService(
         const query = { ...input.query };
         delete query.packageComponent;
         delete query.packageOwnerKind;
+        delete query.packageContinuityAnchor;
+        delete query.packageContinuityExpiresAt;
         // Account retirement can detach userId later. Preserve the original
         // owner class so a formerly registered parent cannot become a guest parent.
-        if (input.type === "PACKAGE" && query.packageScope === "staged") query.packageOwnerKind = userId ? "registered" : "guest";
-        const packageComponent = await verifiedPackageComponent(tx, input, userId);
+        if (input.type === "PACKAGE" && query.packageScope === "staged") {
+          query.packageOwnerKind = userId ? "registered" : "guest";
+          const authority = input.packageContinuity;
+          // A returned continuation credential must find its original parent.
+          if (authority?.verified) return null;
+          if (authority && authority.parentRequestId === input.requestId && input.applicationSource === "WEB" &&
+              typeof query.operationalSessionId === "string" && authority.expiresAt > now().getTime()) {
+            query.packageContinuityAnchor = authority.anchor;
+            query.packageContinuityExpiresAt = authority.expiresAt;
+          }
+        }
+        const packageComponent = await verifiedPackageComponent(tx, input, userId, now().getTime());
         return tx.searchHistory.create({ data: {
           userId,
           visitorId,
@@ -509,21 +538,30 @@ export function createSearchJourneyService(
           latencyMs: input.latencyMs,
           status: input.completed === false ? "PARTIAL" : input.status,
         } });
-      });
-      if (history?.visitorId && input.countAsSearch !== false && input.completed !== false) {
-        await recordJourneyEvent({
-          visitorId: history.visitorId,
-          userId,
-          type: "SEARCH_COMPLETED",
-          eventKey: journeyEventKey("search", history.id),
-          product: history.type,
-          searchHistoryId: history.id,
-          metadata: { requestId: input.requestId || undefined, resultCount: history.resultCount, status: history.status, ...applicationMetadata(input) },
-        });
-      }
-      if (history) await enrichRecordedSearchCountry(db, history, countryLookup);
-      if (history && input.countAsSearch !== false && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);
-      return history ? { id: history.id } : null;
+      }, deferCompletion ? { maxWait: 500, timeout: 1_000 } : undefined);
+      if (!history) return null;
+      const complete = async () => {
+        if (history.visitorId && input.countAsSearch !== false && input.completed !== false) {
+          await recordJourneyEvent({
+            visitorId: history.visitorId,
+            userId,
+            type: "SEARCH_COMPLETED",
+            eventKey: journeyEventKey("search", history.id),
+            product: history.type,
+            searchHistoryId: history.id,
+            metadata: { requestId: input.requestId || undefined, resultCount: history.resultCount, status: history.status, ...applicationMetadata(input) },
+          });
+        }
+        await enrichRecordedSearchCountry(db, history, countryLookup);
+        if (input.countAsSearch !== false && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);
+      };
+      if (deferCompletion) deferCompletion(complete);
+      else await complete();
+      const authority = input.packageContinuity;
+      const stored = history.query && typeof history.query === "object" && !Array.isArray(history.query) ? history.query : {};
+      const continuityIssued = authority?.verified === false && stored.packageContinuityAnchor === authority.anchor &&
+        stored.packageContinuityExpiresAt === authority.expiresAt;
+      return { id: history.id, ...(continuityIssued ? { continuityIssued: true as const } : {}) };
     } catch {
       return null;
     }

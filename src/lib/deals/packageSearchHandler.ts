@@ -1,6 +1,7 @@
 import { productionSandboxHost, withProductionSandboxRequest } from "@/lib/productionSandboxPolicy";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
-import { returnedKayakHotelSnapshot, rememberHotelOperationalBinding } from "@/services/travel/hotelOperationalBinding";
+import { returnedKayakHotelSnapshot, rememberHotelOperationalBinding, rememberHotelSnapshotHandoffOrigin } from "@/services/travel/hotelOperationalBinding";
+import { canIssueResultHandoffAuthorization, issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import type { CanonicalPackageSearchResponse, PackageComponent } from "@/services/travel/packageOrchestrator";
 import { withBotSearch } from "@/lib/botSecurity";
 import {
@@ -20,6 +21,10 @@ import { withOperationalGuestDevice } from "@/lib/operationalGuestDeviceObservat
 import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { searchNetworkObservation } from "@/lib/searchNetworkObservation";
 import { packageSearchStatus, type PackageRecordedComponent, type PackageProviderEvidence } from "./packageSearchRecord";
+import { issuePackageContinuity, readPackageContinuity, type PackageHistoryContinuity } from "./packageContinuity";
+import { packageContinuityHeader } from "./packageContinuityWire";
+import { getGuidedDealsFirstProduct } from "./dealsGuidedJourneyOrder";
+import { DEALS_TRIP_PLAN_TTL_MS } from "./dealsTripPlan";
 
 type PublishedPackage = Omit<CanonicalPackageSearchResponse, "components"> & {
   components: Partial<Record<DealsProduct, Omit<PackageComponent, "status"> & {
@@ -36,7 +41,12 @@ const date = (value: string | undefined) => value ? new Date(value) : null;
 export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnabled) {
   return async function POST(request: Request) {
     let published: PublishedPackage | undefined;
-    const response = await withBotSearch(request, async bot => withProductionSandboxRequest(request, async () => {
+    let continuity: PackageHistoryContinuity | undefined;
+    let invitation: { id: string; userId: string | null; stage: DealsProduct; expiresAt: number;
+      accept: (result: PublishedPackage, authority: PackageHistoryContinuity) => ReturnType<typeof logSearchHistory>;
+    } | undefined;
+    let initialParent: Awaited<ReturnType<typeof logSearchHistory>>;
+    let response = await withBotSearch(request, async bot => withProductionSandboxRequest(request, async () => {
       const crawler = bot?.crawler ?? null;
       const requestId = bot?.requestId ?? resolveSearchRequestId(request.headers.get("x-search-request-id"));
       const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: noStore });
@@ -69,12 +79,15 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       const operationalSession = crawler ? null : prepareOperationalSearchSession(request);
       const resolveIdentity = () => resolveRequestActivityIdentity(request, undefined, operationalSession);
       const guidedOwner = stage !== undefined && stageProduct && operationalSession ? await resolveIdentity() : undefined;
+      if (guidedOwner?.applicationSource === "WEB") continuity = readPackageContinuity(request, requestId, guidedOwner.userId);
       const binding = guidedOwner && stageProduct ? createHandoffSearchBinding({
         requestId: crypto.randomUUID(), originProduct: stageProduct, identity: guidedOwner, session: operationalSession, request,
         packageComponent: { parentRequestId: requestId, stage: stageProduct },
       }) : undefined;
       const providerEvidence: Partial<Record<DealsProduct, PackageProviderEvidence[]>> = {};
       const failureReasons: Partial<Record<DealsProduct, string>> = {};
+      let authorizationExpiresAt: number | undefined;
+      let hotelSnapshotId: string | undefined;
       const result = await searchPackage(query, requestId, {}, journey === "staged" ? stageProduct : "all", (product, providers) => {
         // Persist provider error codes only. Free-form upstream errors can contain request data.
         providerEvidence[product] = providers.map(({ provider, status, latencyMs, errorReason, ...diagnostic }) => ({
@@ -85,10 +98,19 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         trackId: operationalSession?.reference.id,
         clientIp: getKayakClientIp(request),
         userAgent: request.headers.get("user-agent") || undefined,
-      }, binding);
+      }, binding, binding ? {
+        ...(binding.originProduct === "hotel" && operationalSession ? {
+          bindHotelSnapshot: (snapshot, progressive) => rememberHotelSnapshotHandoffOrigin(snapshot, binding, operationalSession.reference, progressive),
+        } : {}),
+        published: (product, expiresAt, snapshot) => {
+          if (product === binding.originProduct) {
+            authorizationExpiresAt = expiresAt;
+            hotelSnapshotId = snapshot;
+          }
+        },
+      } : undefined);
       let publishedBinding = binding;
-      let hotelSnapshotId: string | undefined;
-      if (binding?.originProduct === "hotel") {
+      if (binding?.originProduct === "hotel" && !hotelSnapshotId) {
         const hotelResults = result.components.hotel?.results as Array<{ id: string; provider: string }> | undefined;
         hotelSnapshotId = operationalSession?.reference.environment === "staging" && hotelResults
           ? returnedKayakHotelSnapshot(hotelResults) : undefined;
@@ -96,9 +118,19 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
           hotelSnapshotId, binding.requestId, operationalSession.reference, binding.userId, binding,
         ))) publishedBinding = undefined;
       }
+      let invitationExpiry: number | undefined;
       if (publishedBinding) {
         const component = result.components[publishedBinding.originProduct];
-        if (component?.results.length) Object.assign(component, handoffSearchProof(publishedBinding));
+        if (component?.results.length) {
+          Object.assign(component, handoffSearchProof(publishedBinding), authorizationExpiresAt === undefined ? {} :
+            issueResultHandoffAuthorization(publishedBinding, "search", authorizationExpiresAt, request));
+          if (!continuity && authorizationExpiresAt !== undefined && guidedOwner?.applicationSource === "WEB" &&
+              stageProduct === getGuidedDealsFirstProduct(query.mode) && canIssueResultHandoffAuthorization(request)) {
+            // The first selection can start the existing plan any time before
+            // the original component's final authorized result expires.
+            invitationExpiry = authorizationExpiresAt + DEALS_TRIP_PLAN_TTL_MS;
+          }
+        }
       }
       bot?.outcome(result.status.toUpperCase());
 
@@ -128,13 +160,14 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         };
       });
       const network = searchNetworkObservation(request);
-      after(async () => {
-        const components = describeComponents(published ?? result);
-        const identity = crawler
-          ? { applicationSource: "BOT" as const, userId: null, visitorId: null }
-          : guidedOwner ?? await resolveIdentity();
-        const parent = await logSearchHistory(withOperationalGuestDevice(request, {
+      const activityIdentity = async () => crawler
+        ? { applicationSource: "BOT" as const, userId: null, visitorId: null }
+        : guidedOwner ?? await resolveIdentity();
+      function writeParent(components: PackageRecordedComponent[], identity: Awaited<ReturnType<typeof activityIdentity>>,
+        authority: PackageHistoryContinuity | undefined, defer?: typeof after) {
+        return logSearchHistory(withOperationalGuestDevice(request, {
           ...identity, requestId, type: "PACKAGE",
+          ...(authority ? { packageContinuity: authority } : {}),
           origin: flight?.origin ?? car?.pickupLocation,
           destination: query.sharedDestination || hotel?.destination || flight?.destination || car?.pickupLocation,
           checkIn: date(query.sharedTravelStartDate || flight?.departureDate || hotel?.checkIn || car?.pickupDate),
@@ -147,13 +180,23 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
           },
           resultCount: components.reduce((sum, component) => sum + (component.resultCount ?? 0), 0),
           latencyMs, status: packageSearchStatus(components),
-        }));
+        }), defer);
+      }
+      if (invitationExpiry !== undefined && guidedOwner && stageProduct) invitation = {
+        id: requestId, userId: guidedOwner.userId, stage: stageProduct, expiresAt: invitationExpiry,
+        accept: (result, authority) => writeParent(describeComponents(result), guidedOwner, authority, after),
+      };
+      after(async () => {
+        const components = describeComponents(published ?? result);
+        const identity = await activityIdentity();
+        const parent = initialParent ?? await writeParent(components, identity, continuity);
         const stageRecord = publishedBinding && components.find(part => part.product === publishedBinding.originProduct);
         if (publishedBinding && stageRecord?.resultCount) await logSearchHistory({
           ...identity,
           countAsSearch: false,
           type: publishedBinding.originProduct === "flight" ? "FLIGHT" : publishedBinding.originProduct === "hotel" ? "HOTEL" : "CAR",
           requestId: publishedBinding.requestId,
+          ...(continuity ? { packageContinuity: continuity } : {}),
           ...(parent && publishedBinding.packageComponent ? {
             packageComponent: { ...publishedBinding.packageComponent, parentSearchHistoryId: parent.id },
           } : {}),
@@ -190,12 +233,31 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
           available.some(part => part.status === "partial") ? "partial" : published.status;
         const components = Object.fromEntries(Object.entries(published.components).map(([product, part]) => {
           if (part.status === "unavailable") {
-            const { correlationProof: _proof, correlationProofExpiresAt: _expires, ...unavailable } = part;
+            const unavailable = { ...part };
+            delete unavailable.correlationProof;
+            delete unavailable.correlationProofExpiresAt;
+            delete unavailable.resultHandoffAuthorization;
+            delete unavailable.resultHandoffAuthorizationExpiresAt;
             return [product, unavailable];
           }
           return [product, part.status === "partial" ? { ...part, status: "success" } : part];
         }));
-        return Response.json({ ...published, status, components }, { headers: response.headers });
+        response = Response.json({ ...published, status, components }, { headers: response.headers });
+      }
+    }
+    if (invitation && response.ok) {
+      const result = published ?? await response.clone().json() as PublishedPackage;
+      const component = result.components[invitation.stage];
+      if (component?.results.some(row => row && typeof row === "object" && !(row as { sandboxDisplayOnly?: boolean }).sandboxDisplayOnly)) {
+        const issued = issuePackageContinuity(request, invitation.id, invitation.userId, invitation.expiresAt);
+        if (issued) {
+          initialParent = await invitation.accept(result, issued.history);
+          if (initialParent?.continuityIssued) {
+            continuity = issued.history;
+            response.headers.set(packageContinuityHeader, issued.credential);
+            response.headers.append("Set-Cookie", issued.cookie);
+          }
+        }
       }
     }
     return response;

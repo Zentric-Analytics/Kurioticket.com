@@ -42,7 +42,10 @@ test("loaded Flight content drives a non-interactive protected layer while contr
   assert.match(available, /scrollEventThrottle=\{16\}/);
   assert.match(available, /testID="flight-details-hero"[^>]*onLayout=\{\(\{ nativeEvent \}\)=>measureHeaderHero\(nativeEvent\.layout\.height\)\}/);
   assert.match(available, /testID="flight-details-itinerary-overlap"[^>]*onLayout=\{\(\{ nativeEvent \}\)=>measureHeaderForeground\(nativeEvent\.layout\.y\)\}/);
-  assert.match(flight, /const reload = useCallback\(\(\) => \{ resetHeaderProtection\(\); setRevision\(\(value\) => value \+ 1\); \}, \[resetHeaderProtection\]\);/);
+  const reloadStart = flight.indexOf("const reload = useCallback");
+  const reload = flight.slice(reloadStart, flight.indexOf("  useEffect", reloadStart));
+  const reset = reload.indexOf("resetHeaderProtection()");
+  assert.ok(reset >= 0 && reload.indexOf("setRevision(", reset) > reset, "retry resets header protection before reloading");
   assert.match(flight, /protectedHeader:\{position:"absolute",left:0,right:0,top:0,zIndex:10,elevation:11\}/);
   assert.match(flight, /heroBackControl:\{position:"absolute",left:16,width:44,height:44,zIndex:20\}/);
   assert.match(flight, /androidFlatControlLayer:\{elevation:0\}/);

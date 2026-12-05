@@ -1,10 +1,61 @@
 import { NextResponse } from "next/server";
+import { getMobileSession } from "@/lib/mobile-auth";
+import { operationalSearchTransport, readOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { resultHandoffAuthorizationHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { resolveOptionalWebApiSession } from "@/lib/web-api-auth";
 import {
   getFlightDetailsCacheContext,
 } from "@/lib/searchCache";
 import {
   buildProviderAwareFlightDetails,
 } from "@/services/travel/standaloneFlightDetails";
+import {
+  canIssueResultHandoffAuthorization,
+  issueResultHandoffAuthorization,
+  verifyResultHandoffAuthorization,
+} from "@/services/resultHandoffAuthorization";
+
+type CachedFlightDetails = NonNullable<Awaited<ReturnType<typeof getFlightDetailsCacheContext>>>;
+
+function flightDetailsAuthorization(request: Request, cached: CachedFlightDetails) {
+  const binding = cached.binding;
+  if (!binding || cached.flight.provider.trim().toLowerCase() !== "duffel"
+    || !cached.authorizations.has(cached.flight.id) || !canIssueResultHandoffAuthorization(request)) return;
+  const transport = operationalSearchTransport(request);
+  if (!transport || binding.transport !== transport) return;
+  const proof = request.headers.get(resultHandoffAuthorizationHeader) ?? undefined;
+  // A guest must present the existing authorization even while their signed
+  // operational session is live. Details lookup alone confers no authority.
+  if (!binding.userId && proof === undefined) return;
+  return {
+    verifyParents: async (parentIds: readonly string[]) => {
+      const authorized = new Set<string>();
+      let userId: string | null;
+      let trustedTransport: "ios" | "android" | undefined;
+      try {
+        if (transport === "web") userId = (await resolveOptionalWebApiSession())?.userId ?? null;
+        else {
+          const account = await getMobileSession(request);
+          userId = account?.user.status === "ACTIVE" ? account.user.id : null;
+          if (account?.platform === "ios" || account?.platform === "android") trustedTransport = account.platform;
+        }
+      } catch {
+        return authorized;
+      }
+      const now = Date.now();
+      const session = readOperationalSearchSession(request, now);
+      for (const parentId of parentIds) {
+        const parent = cached.authorizations.get(parentId);
+        if (parent && "verified" in verifyResultHandoffAuthorization({
+          request, binding, scope: parent.scope, proof, resultExpiresAt: parent.expiresAt,
+          userId, session, references: [], trustedTransport, now,
+        })) authorized.add(parentId);
+      }
+      return authorized;
+    },
+    issue: (scope: string, expiresAt: number) => issueResultHandoffAuthorization(binding, scope, expiresAt, request),
+  };
+}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -36,10 +87,11 @@ export async function GET(request: Request) {
     search,
     handoffSearchBinding: cached.binding,
     cachedGenerations: cached.generations,
+    resultAuthorization: flightDetailsAuthorization(request, cached),
   });
   return NextResponse.json(details, {
     status: details.status === "available" ? 200 : 409,
-    headers: { "Cache-Control": "no-store" },
+    headers: { "Cache-Control": "private, no-store" },
   });
 }
 

@@ -5,6 +5,7 @@ import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory"
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
+import { resultHandoffProtocol, resultHandoffProtocolHeader, type ResultHandoffAuthorizationResponse } from "@/lib/resultHandoffAuthorizationWire";
 import { boundedJourneyFilterSelections, normalizeJourneySortMode, normalizeJourneySortChoice, sameFilterSelections, type JourneyFilterGroup, type JourneyFilterSelectionGroup } from "@/lib/search-journey";
 import { displayedJourneyRequest, journeyRequestId } from "@/lib/journeyEventClient";
 import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
@@ -2738,7 +2739,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
       const rememberProof = captureProof();
       (fetchSearch ? fetchSearch(mainInventoryRetryGeneration > 0) : fetch("/api/flights/search", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-sandbox-results-policy": "1" },
+        headers: { "Content-Type": "application/json", "x-sandbox-results-policy": "1", [resultHandoffProtocolHeader]: resultHandoffProtocol },
         body: JSON.stringify(body),
         signal: requestDeadline.signal,
       }))
@@ -2749,7 +2750,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
             throw new Error("Flight search unavailable");
           }
 
-          return data as { results: PublicFlightResult[]; resultsCacheValidUntil?: number; requestId?: string; correlationProof?: string; correlationProofExpiresAt?: number };
+          return data as { results: PublicFlightResult[]; resultsCacheValidUntil?: number; requestId?: string; correlationProof?: string; correlationProofExpiresAt?: number } & ResultHandoffAuthorizationResponse;
         })
         .then((data) => {
           if (!active || activeFlightSearchKeyRef.current !== searchKey) return;
