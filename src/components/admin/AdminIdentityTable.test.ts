@@ -121,12 +121,12 @@ test("guest status labels distinguish identity eligibility, expiry and unavailab
     { kind: "guest", guestSource: "operational", guestStatus: "INACTIVE", record: { id: "qa-guest-expired", firstSeenAt: at, lastSeenAt: at } },
     { kind: "guest", guestSource: "operational", record: { id: "qa-guest-unknown", firstSeenAt: at, lastSeenAt: at } },
   ] });
-  for (const status of ["Active", "Inactive", "Unavailable"]) assert.match(html, new RegExp('data-testid="guest-directory-status"[^>]*>' + status + '</span>'));
+  for (const status of ["Active", "Expired", "Unavailable"]) assert.match(html, new RegExp('data-testid="guest-directory-status"[^>]*>' + status + '</span>'));
   assert.match(html, /not live presence/);
 });
 
 
-test("both guest identity sources have one Guest display classification", () => {
+test("unlinked sessions are explicitly distinguished from guest identities", () => {
   const html = render({ rows: [
     { kind: "guest", guestSource: "visitor", record: { id: "qa-visitor", firstSeenAt: at, lastSeenAt: at } },
     { kind: "guest", guestSource: "operational", record: { id: "qa-session", firstSeenAt: at, lastSeenAt: at } },
@@ -134,4 +134,9 @@ test("both guest identity sources have one Guest display classification", () => 
   assert.doesNotMatch(html, /Essential guest<|Consented guest</);
   assert.match(html, /qa-visitor/);
   assert.match(html, /qa-session/);
+  assert.match(html, /Copy guest ID: qa-visitor/);
+  assert.match(html, /Copy session ID: qa-session/);
+  assert.match(html, /View activity/);
+  assert.match(html, /View session/);
+  assert.doesNotMatch(html, /Guest ID: qa-session/);
 });
