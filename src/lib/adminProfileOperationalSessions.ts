@@ -60,6 +60,7 @@ export function adminProfileOperationalSessionsSql(
         AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT'
         AND ${sessionId} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
         AND ${evidence}
+        ${search ? Prisma.sql`AND a."countAsSearch" = TRUE` : Prisma.empty}
         AND (${owner})
         ${window.gte ? Prisma.sql`AND a."createdAt" >= ${window.gte}` : Prisma.empty}
         ${window.lt ? Prisma.sql`AND a."createdAt" < ${window.lt}` : Prisma.empty}
