@@ -1,6 +1,6 @@
 # Canonical guest identity — foundation and rollout contract
 
-Status: **incomplete integration draft; do not merge or enable**. This replaces the identity architecture proposal, not the deployed consent behavior. It does not restore PR #7125's optional history workspace or choose its 90-day duration.
+Status: **integrated implementation candidate; verification and release approval pending**. Do not enable or merge before review and required checks. This replaces the identity architecture proposal, not the deployed consent behavior. It does not restore PR #7125's optional history workspace or choose its 90-day duration.
 
 ## Existing defect
 
@@ -24,13 +24,16 @@ The foundation accepts an explicit trusted policy parameter, with no default dur
 - Request activity identity resolves an independently held canonical credential only after anonymous access is established and only for operational searches or handoffs; no optional observer uses it. The operational writers recheck the canonical owner in their transactions before assigning new records.
 - Existing credential lifetimes, cookie preference implementation, Analytics gates and operational-session signature/expiry are unchanged.
 
-## Remaining implementation and release gates
+- Verified optional Visitor association on anonymous consent grant and operational writes. An existing association cannot move to another guest. Withdrawal leaves the parent identity in place; an account claim detaches the Visitor from the anonymous parent. Native consent requests can present an existing credential without issuing one.
+- Canonical Admin directory, population counts, main activity, cookie preference observations, access history, page history and journey readers. Direct operational records and independently eligible optional records resolve through the retained parent. Proven exact handoff origin takes precedence over the current credential. Unlinked historical records remain separate; no inferred backfill.
+- A bounded environment-scoped retention cleanup function and PostgreSQL regression fixture covering multiple expired operational sessions, refusal, grant, withdrawal, regrant, alias suppression, access history, isolation and credential reset.
 
-1. Approve classification, issuance trigger and bounded retention. Verify the new web/native adapters and finish first-search ordering, reset client integration, unsupported Web Locks/storage behavior, orphan issuance cleanup, and native startup. Confirm no duplicate profiles on ambiguous responses or concurrent tabs. Keep the hard release gate closed until acceptance.
-2. Verify the new writer links across all search products, progressive/duplicate requests, package continuations and exact/deferred handoff provenance. Reconcile original versus current guest owner without broadening any existing handoff authorization. Do not attach account records to an anonymous profile.
-3. Link only eligible consented Visitor credentials to the existing canonical guest. Keep optional activity subject to the existing grant, withdrawal, revocation and account-switch checks; preserve the canonical operational owner on changes, never reactivate retired Analytics credentials, and do not retroactively collect unconsented history. Detach or suppress ineligible optional links.
-4. Make the canonical guest the single Admin profile, not a new category. Update directory, detail, searches, activity, handoffs, counts, cookie preference display and navigation together. Do not count linked session/Visitor aliases as separate guests. Legacy unlinked records remain honestly identified as such; do not claim distinct-person counts.
-5. Implement and schedule bounded environment-scoped credential retirement and association deletion at the approved retention boundaries; apply FK SET NULL without deleting necessary operational logs. Handle policy reductions and revocations. Review migration and retention performance on PostgreSQL.
-6. Run regression and staging QA across guest entry, refusal, grant, withdrawal, regrant, session rotations, browser reload/clear, account transitions, concurrent first visit, old app builds, storage/network failure, provider handoff and all Admin readers. Verify updated native builds. Keep the cookie-prompt fix and existing cookie lifespans untouched.
+## Verification and release gates
 
-Until these gates are complete, the server hard release gate must remain false. No runtime issuance or canonical attribution can occur; existing Admin behavior is unchanged. Full repository checkout remains blocked by DNS. The six isolated original core tests were rerun successfully (Node TypeScript import extension adjusted for the standalone runner), but do not verify the new integration.
+1. Approve the user-facing service purpose, necessity/classification, issuance trigger and explicit bounded retention; there is no default lifetime. No change to the existing cookie prompts, optional Analytics lifetime or 30-minute operational sessions.
+2. Verify first-search ordering, concurrent web tabs, reset behavior, unsupported Web Locks/storage, native startup and updated app builds, and recovery from ambiguous responses. Legacy clients without a canonical credential retain their existing behavior.
+3. Verify writer links across search products, progressive/duplicate requests, package continuations, deferred and exact handoff provenance, account transitions and all Admin navigation. The canonical profile is not a distinct-person count or authority to revive withdrawn Analytics. Existing single-Visitor management actions must not be broadened to multiple Visitors without authorization review.
+4. Configure and verify scheduling of bounded cleanup at the approved retention boundary. Validate the migration, policy changes and FK SET NULL behavior on PostgreSQL.
+5. Run repository checks, the new PostgreSQL regression fixture, browser/native acceptance and review before rollout. The six original isolated core tests passed earlier, but the new integration has not been executed locally: repository checkout is blocked by GitHub DNS in the execution environment.
+
+The hard server release gate remains false. This candidate contains the canonical identity and core Admin/Analytics association code, not a live activation. Production and staging issuance must remain disabled until the above requirements are satisfied.
