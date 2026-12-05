@@ -64,7 +64,7 @@ test("changed guided Modify Search makes the new draft navigation authoritative"
   );
 
   assert.ok(
-    submit.indexOf("setPendingSearchFingerprint(nextFingerprint)") <
+    submit.indexOf("setPendingSearch(true)") <
       submit.indexOf("removeDealsStagedJourneyPlan()"),
   );
   assert.ok(
@@ -75,21 +75,22 @@ test("changed guided Modify Search makes the new draft navigation authoritative"
     submit,
     /buildDealsJourneyUrl\(getFirstDealsJourneyStage\(draft\.mode\), \{ \.\.\.draft, submissionId: crypto\.randomUUID\(\) \}\)/,
   );
+  assert.match(submit, /nextFingerprint === fingerprint && !locationSelectionChanged/);
   assert.doesNotMatch(submit, /plan: null|unresolvedDealsPlanState/);
   assert.doesNotMatch(submit, /setEditorOpen\(false\)/);
 
   assert.match(
     source,
-    /if \(pendingSearchFingerprint \|\| !resolved \|\| requiredStage === stage\)/,
+    /if \(pendingSearch \|\| !resolved \|\| requiredStage === stage\)/,
   );
   assert.match(
     source,
     /requiredStage === stage && stage === "review" && plan \? \(\s*<DealsReviewStage/,
   );
-  assert.match(source, /active: resolved && !pendingSearchFingerprint/);
-  assert.match(source, /pending=\{Boolean\(pendingSearchFingerprint\)\}/);
+  assert.match(source, /active: resolved && !pendingSearch/);
+  assert.match(source, /pending=\{pendingSearch\}/);
   assert.match(
     source,
-    /const closeEditor = \(\) => \{\s*if \(pendingSearchFingerprint\) return;/,
+    /const closeEditor = \(\) => \{\s*if \(pendingSearch\) return;/,
   );
 });

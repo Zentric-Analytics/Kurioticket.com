@@ -180,7 +180,7 @@ test("public Deals and package results contracts remain active", async () => {
   assert.match(results, /stagedHotelJourneyActive/);
   assert.match(handoff, /DealsHandoffClient/);
 });
-test("server client boundaries are keyed by scope and search fingerprint, not stage", async () => {
+test("guided shell remounts for a new submission and stays mounted between its stages", async () => {
   const [guided, results] = await Promise.all([
     readFile(
       new URL("../../../app/deals/journey/[stage]/page.tsx", import.meta.url),
@@ -194,8 +194,9 @@ test("server client boundaries are keyed by scope and search fingerprint, not st
   for (const source of [guided, results]) {
     assert.match(source, /buildDealsSearchFingerprint\(search\)/);
     assert.match(source, /buildDealsPlanContextKey/);
-    assert.match(source, /key=\{contextKey\}/);
   }
+  assert.match(results, /key=\{contextKey\}/);
+  assert.match(guided, /key=\{`\$\{contextKey\}:\$\{search\.submissionId \?\? ""\}`\}/);
   assert.doesNotMatch(guided, /buildDealsPlanContextKey\([^\n]*stage/);
 });
 

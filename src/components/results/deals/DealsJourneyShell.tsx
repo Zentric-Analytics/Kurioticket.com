@@ -105,9 +105,7 @@ export function DealsJourneyShell({
   const resolved = planState.resolvedContextKey === contextKey;
   const [planStatus, setPlanStatus] = useState<GuidedPlanState>("loading");
   const [editorOpen, setEditorOpen] = useState(invalid);
-  const [pendingSearchFingerprint, setPendingSearchFingerprint] = useState<
-    string | null
-  >(null);
+  const [pendingSearch, setPendingSearch] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [confirmingHotel, setConfirmingHotel] = useState(false);
   const [confirmationFailure, setConfirmationFailure] = useState<{
@@ -181,7 +179,7 @@ export function DealsJourneyShell({
   const lifecycleNow = useDealsStagedJourneyLifecycle({
     fingerprint,
     plan,
-    active: resolved && !pendingSearchFingerprint,
+    active: resolved && !pendingSearch,
     onSnapshot,
     onRefresh,
   });
@@ -196,7 +194,7 @@ export function DealsJourneyShell({
       )
     : stage;
   useEffect(() => {
-    if (pendingSearchFingerprint || !resolved || requiredStage === stage)
+    if (pendingSearch || !resolved || requiredStage === stage)
       return;
     const timer = window.setTimeout(() => {
       setAnnouncement(t("deals.guided.routeCorrected"));
@@ -205,7 +203,7 @@ export function DealsJourneyShell({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [
-    pendingSearchFingerprint,
+    pendingSearch,
     requiredStage,
     resolved,
     router,
@@ -219,33 +217,25 @@ export function DealsJourneyShell({
       headingRef.current?.focus({ preventScroll: true });
   }, [requiredStage, resolved, stage]);
   useEffect(() => {
-    if (!pendingSearchFingerprint) return;
-    if (fingerprint === pendingSearchFingerprint) {
-      const appliedTimer = window.setTimeout(() => {
-        setPendingSearchFingerprint(null);
-        setEditorOpen(false);
-      }, 0);
-      return () => window.clearTimeout(appliedTimer);
-    }
-    const pendingFingerprint = pendingSearchFingerprint;
+    if (!pendingSearch) return;
+    // The new submission remounts the shell. If navigation fails, restore
+    // the current plan and keep the editor open so the customer can retry.
     const timer = window.setTimeout(() => {
-      setPendingSearchFingerprint((current) =>
-        current === pendingFingerprint ? null : current,
-      );
+      setPendingSearch(false);
       setAnnouncement(t("deals.results.editor.updateFailed"));
       setEditorOpen(true);
       if (plan?.searchFingerprint === fingerprint)
         writeDealsStagedJourneyPlan(plan);
     }, 10000);
     return () => window.clearTimeout(timer);
-  }, [fingerprint, pendingSearchFingerprint, plan, t]);
+  }, [fingerprint, pendingSearch, plan, t]);
   useEffect(() => {
     if (confirmationFailure)
       confirmationAlertRef.current?.focus({ preventScroll: true });
   }, [confirmationFailure]);
 
   const closeEditor = () => {
-    if (pendingSearchFingerprint) return;
+    if (pendingSearch) return;
     setEditorOpen(false);
     requestAnimationFrame(() =>
       modifyButtonRef.current?.focus({ preventScroll: true }),
@@ -262,7 +252,7 @@ export function DealsJourneyShell({
       closeEditor();
       return;
     }
-    setPendingSearchFingerprint(nextFingerprint);
+    setPendingSearch(true);
     setAnnouncement(t("deals.results.editor.updatingAnnouncement"));
     start();
     removeDealsStagedJourneyPlan();
@@ -398,10 +388,10 @@ export function DealsJourneyShell({
   const allowedStageSurface = displayPlanStatus !== "fingerprint-mismatch" && displayPlanStatus !== "invalid"
     && displayPlanStatus !== "expired" && (displayPlanStatus !== "storage-unavailable" || canRenderStoragelessFirstResults);
   useEffect(() => {
-    if (invalid || pendingSearchFingerprint || !resolved || requiredStage !== stage || !allowedStageSurface) return;
+    if (invalid || pendingSearch || !resolved || requiredStage !== stage || !allowedStageSurface) return;
     if (stage === "flight-details" || stage === "car-details" || (stage === "review" && !plan)) return;
     journeyEvents.observeCommittedPackageStage(stage, stage === "hotel-details" ? hotelId : null);
-  }, [allowedStageSurface, hotelId, invalid, journeyEvents, pendingSearchFingerprint, plan, requiredStage, resolved, stage]);
+  }, [allowedStageSurface, hotelId, invalid, journeyEvents, pendingSearch, plan, requiredStage, resolved, stage]);
   const clearConfirmationFailure = () => {
     const product = confirmationFailure?.product;
     setConfirmationFailure(null);
@@ -440,7 +430,7 @@ export function DealsJourneyShell({
             onSubmit={submitSearch}
             onClose={closeEditor}
             onDraftChange={() => undefined}
-            pending={Boolean(pendingSearchFingerprint)}
+            pending={pendingSearch}
           />
         )}
         {resolved && (

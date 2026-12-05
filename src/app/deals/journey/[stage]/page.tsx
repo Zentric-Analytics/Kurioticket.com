@@ -39,7 +39,7 @@ export default async function DealsJourneyPage({
     <>
       <AppHeader flushDesktopBottom hideDesktopTravelNav />
       <DealsJourneyShell
-        key={contextKey}
+        key={`${contextKey}:${search.submissionId ?? ""}`}
         stage={stage}
         search={search}
         invalid={invalid}
