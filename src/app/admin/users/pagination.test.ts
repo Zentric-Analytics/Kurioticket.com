@@ -56,12 +56,14 @@ function fixture(size = 45, queryFailure = false) {
     visitor: {
       count: async ({ where }: { where: ReturnType<typeof canonicalGuest.legacyGuestOwnerWhere> }) => {
         assert.equal(inTransaction, true);
-        assert.deepEqual(where.NOT, canonicalGuest.legacyGuestOwnerWhere("staging", now).NOT);
+        assert.equal(where.NOT.guestIdentity.is.environment, "staging");
+        assert.equal(+where.NOT.guestIdentity.is.retainUntil.gt, +now);
         return guests.length;
       },
       findMany: async ({ where }: { where: ReturnType<typeof canonicalGuest.legacyGuestOwnerWhere> & { id: { in: string[] } } }) => {
         assert.equal(inTransaction, true);
-        assert.deepEqual(where.NOT, canonicalGuest.legacyGuestOwnerWhere("staging", now).NOT);
+        assert.equal(where.NOT.guestIdentity.is.environment, "staging");
+        assert.equal(+where.NOT.guestIdentity.is.retainUntil.gt, +now);
         hydrated.push({ kind: "guest", ids: where.id.in });
         return guests.filter(row => where.id.in.includes(row.id)).reverse();
       },
