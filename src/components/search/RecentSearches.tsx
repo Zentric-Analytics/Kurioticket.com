@@ -1,5 +1,7 @@
 "use client";
 
+import { GuestServiceProfilePanel } from "./GuestServiceProfilePanel";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -240,6 +242,7 @@ export function RecentSearches() {
         </div>
       </div>
 
+      {sessionStatus === "unauthenticated" ? <GuestServiceProfilePanel /> : null}
       {!rememberEnabled ? <p className="rounded-xl border border-slate-200 bg-white/70 p-3 text-sm text-slate-600">Recent searches are not being saved on this device. Existing history is hidden until you turn this back on or clear it.</p> : entries.length ? <div className="grid auto-cols-[206px] grid-flow-col gap-2.5 overflow-x-auto pb-1.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden md:grid-flow-row md:grid-cols-3 md:auto-cols-auto md:overflow-visible lg:grid-cols-4">
         {entries.map((entry) => (
           <article key={entry.id} className="h-full min-w-0">
