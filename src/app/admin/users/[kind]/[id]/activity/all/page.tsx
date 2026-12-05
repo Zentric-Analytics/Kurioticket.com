@@ -59,7 +59,8 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   if (result.status === "not_found") notFound();
   if (result.status !== "ok") return <div className="space-y-4">{breadcrumb}<AdminEmptyState title="Activity history unavailable" message={result.status === "invalid_cursor" ? "The page link no longer matches the selected filters." : "Recorded activity could not be loaded. This does not mean no activity exists."} action={<Link href={activityHref(path,newestParams,{cursor:null})} className={linkClass}>Return to newest activity</Link>}/></div>;
   const data = result.data;
-  const operational = data.source === "operational";
+  const sessionOnly = data.source === "operational";
+  const operational = sessionOnly || data.source === "profile";
   // This is the identity's dated all-time location summary, not a filter result.
   const locations = kind === "guest" ? await loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, data.environment, now, timeZone) : null;
   const recordedLocation = latestGuestRecordedLocation(locations, id);
@@ -73,11 +74,11 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   const unavailableCategory = operational && ["pages","selections","interactions"].includes(filters.tab);
   const unavailableStage = operational && !["all","SEARCH_COMPLETED","PROVIDER_HANDOFF_STARTED"].includes(filters.stage);
   const operationalUnavailable = "This activity is not collected for an essential guest session. Choose All activity to see its recorded searches and handoffs.";
-  return <AdminFullActivityWorkspace backHref={back} title={kind === "guest" ? "Guest" : data.title}
+  return <AdminFullActivityWorkspace backHref={back} title={sessionOnly ? "Guest session" : kind === "guest" ? "Guest" : data.title}
     identityType={kind === "guest" ? "Guest" : "Registered account"}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
     identityDetails={<div className="mt-1.5 space-y-1">
-      <AdminIdentityReference kind={kind} id={id} />
+      <AdminIdentityReference kind={sessionOnly ? "session" : kind} id={id} />
       {kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}
     </div>}
     journeyAction={filters.tab === "access" ? {label:"View access history",href:accessHref}
