@@ -1,0 +1,39 @@
+# Canonical guest identity — foundation and rollout contract
+
+Status: **integrated implementation candidate; verification and release approval pending**. Do not enable or merge before review and required checks. This replaces the identity architecture proposal, not the deployed consent behavior. It does not restore PR #7125's optional history workspace or choose its 90-day duration.
+
+## Existing defect
+
+The Admin directory presently unions eligible Analytics Visitors and anonymous operational sessions. The latter rotate after 30 minutes; the former require an Analytics grant and are retired after withdrawal. The existing reconciliation only works for a proved session cohort and an eligible Visitor. Neither is an independent durable guest identity. A consent choice is not an identity change.
+
+## Target
+
+One canonical GuestIdentity is the parent for a recognized anonymous browser or app installation. Operational sessions remain independently signed and retain their 30-minute expiry. SearchHistory and RedirectLog can carry an independently verified guest owner; a Visitor can be associated only while its own existing consent and ownership rules permit it. The new parent is not an account, another displayed guest row, or a permission to collect page views, journeys, or behavioral analytics. No automatic user/account merge. Previously consented or unconsented historical rows must not be assigned by inference or fingerprinting.
+
+## Classification and retention decision
+
+A persistent identifier is not Essential merely because the Admin needs a stable count. Before issuance, document the user-requested service purpose, necessity, lawful basis, disclosure, approved credential lifetime, association retention, reset/deletion, and platform-specific storage rules. If the purpose is not necessary, use an appropriate consent mechanism rather than labeling it Essential. An Analytics choice must not itself issue, rotate, or retire a service credential. See Nigeria NDPC GAID (2025), Article 19, and ICO storage/access technology guidance on strictly necessary services. These references do not determine the legal status of every deployment.
+
+The foundation accepts an explicit trusted policy parameter, with no default durations. Its expiry is absolute and not refreshed by recognition; any approved alternative expiry semantics must be implemented and tested explicitly. Synthetic test intervals are not policy. A cleared client credential ends recognition; it does not prove that an independently retained server record should be deleted immediately. No raw credential is stored in the database, recorded as metadata, or displayed in Admin.
+
+## Implemented in this draft
+
+- Nullable canonical guest-owner relations on SearchHistory, RedirectLog and Visitor, with no backfill.
+- Scoped hashed credential lifecycle and explicit expiry/retirement primitives.
+- Separate, staged web and native issuance/reset routes, a web HttpOnly credential adapter and native device-only secure-storage transport. No new public UI or Analytics dependency. Clients are opt-in build flagged, and server issuance has a hard release gate.
+- Request activity identity resolves an independently held canonical credential only after anonymous access is established and only for operational searches or handoffs; no optional observer uses it. The operational writers recheck the canonical owner in their transactions before assigning new records.
+- Existing credential lifetimes, cookie preference implementation, Analytics gates and operational-session signature/expiry are unchanged.
+
+- Verified optional Visitor association on anonymous consent grant and operational writes. An existing association cannot move to another guest. Withdrawal leaves the parent identity in place; an account claim detaches the Visitor from the anonymous parent. Native consent requests can present an existing credential without issuing one.
+- Canonical Admin directory, population counts, main activity, cookie preference observations, access history, page history and journey readers. Direct operational records and independently eligible optional records resolve through the retained parent. Proven exact handoff origin takes precedence over the current credential. Unlinked historical records remain separate; no inferred backfill.
+- A bounded environment-scoped retention cleanup function and PostgreSQL regression fixture covering multiple expired operational sessions, refusal, grant, withdrawal, regrant, alias suppression, access history, isolation and credential reset.
+
+## Verification and release gates
+
+1. Approve the user-facing service purpose, necessity/classification, issuance trigger and explicit bounded retention; there is no default lifetime. No change to the existing cookie prompts, optional Analytics lifetime or 30-minute operational sessions.
+2. Verify first-search ordering, concurrent web tabs, reset behavior, unsupported Web Locks/storage, native startup and updated app builds, and recovery from ambiguous responses. Legacy clients without a canonical credential retain their existing behavior.
+3. Verify writer links across search products, progressive/duplicate requests, package continuations, deferred and exact handoff provenance, account transitions and all Admin navigation. The canonical profile is not a distinct-person count or authority to revive withdrawn Analytics. Existing single-Visitor management actions must not be broadened to multiple Visitors without authorization review.
+4. Configure and verify scheduling of bounded cleanup at the approved retention boundary. Validate the migration, policy changes and FK SET NULL behavior on PostgreSQL.
+5. Run repository checks, the new PostgreSQL regression fixture, browser/native acceptance and review before rollout. The six original isolated core tests passed earlier, but the new integration has not been executed locally: repository checkout is blocked by GitHub DNS in the execution environment.
+
+The hard server release gate remains false. This candidate contains the canonical identity and core Admin/Analytics association code, not a live activation. Production and staging issuance must remain disabled until the above requirements are satisfied.

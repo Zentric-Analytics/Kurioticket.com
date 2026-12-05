@@ -55,7 +55,7 @@ async function claimVisitor(tx: Prisma.TransactionClient, id: string, userId: st
   // A conditional database write also protects against legacy or concurrent writers.
   const claimed = await tx.visitor.updateMany({
     where: { id, consentStatus: "GRANTED", trackingDisabledAt: null, ...contextWhere(userId) },
-    data: { currentUserId: userId, lastSeenAt: new Date() },
+    data: { currentUserId: userId, lastSeenAt: new Date(), guestIdentityId: null },
   });
   if (claimed.count !== 1) return false;
   await tx.visitorIdentityLink.upsert({

@@ -71,6 +71,7 @@ function native(
   const { travelApi } = load<{ travelApi: typeof TravelApi }>("api/travelApi.ts", {
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },
     "../config/apiUrl": config,
+    "../storage/canonicalGuestIdentity": { nativeCanonicalGuestEnabled: () => false, ensureNativeCanonicalGuest: async () => null },
     "../storage/sessionStorage": storage,
     "react-native": reactNative,
     "expo-constants": constants,

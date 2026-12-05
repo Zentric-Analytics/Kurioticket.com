@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { retainedCanonicalHandoffSql } from "@/lib/adminCanonicalGuest";
 import { guestOperationalIdPattern, operationalGuestRowSql, retiredGuestVisitorSql } from "@/lib/adminGuestSessionEvidence";
 import type { AdminHandoffCorrelationReason, AdminHandoffScope } from "./adminOperationalReadContract";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
@@ -120,6 +121,7 @@ function verifiedResultSearchConditions(): Prisma.Sql {
 
 const guestOriginColumns = Prisma.sql`${resolvedGuestOrigin} AS "originatingGuestSessionId",
   originating_guest."searchAt" AS "originSearchAt", originating_guest."searchExpiry" AS "originSearchExpiry",
+  originating_guest."guestIdentityId" AS "originGuestIdentityId",
   (${recordedGuestOrigin} IS NOT NULL AND ${resolvedGuestOrigin} IS NULL AND matching_visitor."id" IS NULL) AS "suppressObservedGuest"`;
 
 function guestOriginJoins(search: Prisma.Sql): Prisma.Sql {
@@ -130,7 +132,7 @@ function guestOriginJoins(search: Prisma.Sql): Prisma.Sql {
       AND matching_visitor."consentStatus" = 'GRANTED' AND matching_visitor."trackingDisabledAt" IS NULL
     LEFT JOIN LATERAL (
       SELECT ${session} AS "sessionId", ${search}."createdAt" AS "searchAt",
-        ${search}."query"->>'operationalSessionExpiresAtMs' AS "searchExpiry"
+        ${search}."query"->>'operationalSessionExpiresAtMs' AS "searchExpiry", ${search}."guestIdentityId"
       WHERE matching_visitor."id" IS NULL AND conflicting_event."redirectLogId" IS NULL
         AND (${visitor} IS NULL OR ${retiredGuestVisitorSql(visitor)} OR EXISTS (
           SELECT 1 FROM "Visitor" prior WHERE prior."id" = ${visitor} AND prior."consentStatus" = 'GRANTED'
@@ -278,7 +280,8 @@ export function guestHandoffOwnershipChangesSql(ids: readonly string[], environm
     ${window.gte ? Prisma.sql`AND ${at} >= ${window.gte}` : Prisma.empty}
     ${window.lt ? Prisma.sql`AND ${at} < ${window.lt}` : Prisma.empty}
     ${window.lte ? Prisma.sql`AND ${at} <= ${window.lte}` : Prisma.empty}`;
-  return Prisma.sql`SELECT r."id", correlation."originatingGuestSessionId" AS "originId"
+  return Prisma.sql`SELECT r."id", CASE WHEN ${retainedCanonicalHandoffSql(environment)} IS NOT NULL
+      THEN NULL ELSE correlation."originatingGuestSessionId" END AS "originId"
     FROM "RedirectLog" r ${verifiedHandoffSearchJoin(false, true)}
     WHERE r."userId" IS NULL AND r."metadata"->>'environment' = ${environment}
       AND (${recordedGuestOrigin} IS NOT NULL OR ${verifiedResult}->>'owner' = 'guest')
@@ -417,4 +420,30 @@ export function handoffEvidenceForActivitySql(ids: string[], environment: Public
     FROM "RedirectLog" r ${verifiedHandoffSearchJoin(includeCanonical)}
     WHERE r."metadata"->>'environment' = ${environment}
       AND r."id" IN (${Prisma.join(ids)})`;
+}
+
+
+/** Only adjust already verified guest-origin receipts. Exact original
+ * canonical ownership outranks a different currently held guest credential.
+ * The same existing correlation verifier resolves deferred source writes. */
+export function canonicalGuestHandoffChangesSql(id: string, environment: PublicEnvironment,
+  window: { gte?: Date; lt?: Date; lte?: Date }, legacySessions: readonly string[]) {
+  const parent = retainedCanonicalHandoffSql(environment);
+  const related = Prisma.sql`(
+    r."guestIdentityId" = ${id}
+    OR EXISTS (SELECT 1 FROM "Visitor" v WHERE v."id" = r."visitorId" AND v."guestIdentityId" = ${id})
+    OR (${verifiedResult}->>'owner' = 'guest' AND ${operationalRequestId} IN (
+      SELECT s."requestId" FROM "SearchHistory" s WHERE s."guestIdentityId" = ${id}
+        AND s."userId" IS NULL AND s."query"->>'environment' = ${environment}
+    ))
+    OR ${candidateGuestHandoffSessionSql(legacySessions, environment)}
+  )`;
+  return Prisma.sql`SELECT r."id", COALESCE(${parent} = ${id}, FALSE) AS "belongs"
+    FROM "RedirectLog" r ${verifiedHandoffSearchJoin(false, true)}
+    WHERE r."userId" IS NULL AND r."metadata"->>'environment' = ${environment}
+      AND ${related}
+      AND (correlation."suppressObservedGuest" OR correlation."originatingGuestSessionId" IS NOT NULL)
+      ${window.gte ? Prisma.sql`AND r."createdAt" >= ${window.gte}` : Prisma.empty}
+      ${window.lt ? Prisma.sql`AND r."createdAt" < ${window.lt}` : Prisma.empty}
+      ${window.lte ? Prisma.sql`AND r."createdAt" <= ${window.lte}` : Prisma.empty}`;
 }

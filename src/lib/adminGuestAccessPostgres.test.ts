@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { associateCanonicalGuestVisitor } from "../services/guestIdentityAssociation";
+import { guestCredentialHash, createGuestIdentityCore } from "../services/guestIdentityCore";
 import { getPrisma } from "./prisma";
 import { createAccountAnalyticsPreferenceService } from "../services/accountAnalyticsPreferenceCore";
 import { createGuestAnalyticsObservationService } from "../services/guestAnalyticsObservationCore";
@@ -568,5 +570,106 @@ test("guest choice requires an existing signed anonymous operation and expires w
     await db.visitor.deleteMany({ where: { id: { in: visitors } } });
     await db.$disconnect();
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+});
+
+
+test("one canonical guest owns operations across sessions, refusal, grant, withdrawal and regrant", {
+  skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL,
+}, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const at = new Date(Date.now() - 3 * 3600_000);
+  const environment = "staging" as const;
+  const scope = { environment, transport: "web" as const };
+  const actor = { kind: "guest" as const, scope };
+  // Synthetic acceptance fixture, not the deployed retention policy.
+  const policy = { credentialLifetimeSeconds: 24 * 3600, profileRetentionSeconds: 48 * 3600 };
+  const core = createGuestIdentityCore({
+    findActive: (scope, credentialHash, now) => db.guestIdentity.findFirst({
+      where: { ...scope, credentialHash, credentialExpiresAt: { gt: now }, retainUntil: { gt: now } },
+      select: { id: true, credentialExpiresAt: true },
+    }),
+    async insert(record) { await db.guestIdentity.create({ data: { ...record, lastSeenAt: record.createdAt } }); },
+    async retire(scope, credentialHash) { await db.guestIdentity.updateMany({ where: { ...scope, credentialHash }, data: { credentialHash: null } }); },
+  });
+  const identity = createVisitorIdentityService(() => db);
+  const sessions = Array.from({ length: 4 }, () => randomUUID());
+  const searches = sessions.map(() => randomUUID());
+  const handoff = randomUUID(), foreign = randomUUID();
+  const visitorIds: string[] = [], profileIds: string[] = [];
+  try {
+    const first = (await core.issueOrReuse(actor, null, policy, at))!;
+    profileIds.push(first.id);
+    const other = (await core.issueOrReuse(actor, null, policy, at))!;
+    profileIds.push(other.id);
+    assert.notEqual(first.id, other.id);
+    assert.equal((await db.guestIdentity.findUniqueOrThrow({ where: { id: first.id } })).credentialHash, guestCredentialHash(first.credential));
+    async function search(index: number, visitorId: string | null, refused: boolean) {
+      const now = new Date(+at + index * 1800_000 + index * 1000);
+      const recognized = await core.resolve(actor, first.credential, policy, now);
+      assert.equal(recognized?.id, first.id);
+      await db.searchHistory.create({ data: { id: searches[index], type: "CAR", visitorId,
+        guestIdentityId: recognized!.id, createdAt: now, query: { environment, applicationSource: "WEB",
+          operationalSessionId: sessions[index], operationalSessionExpiresAtMs: +now + 600_000,
+          ...(refused ? { analyticsRefusalObserved: true } : {}) } } });
+    }
+    await search(0, null, true);
+    await search(1, null, true);
+    const grant = await identity.registerAnalyticsVisitor({ policyVersion: "test-policy" });
+    visitorIds.push(grant.id);
+    const link = (id: string, visitor: string) => db.$transaction(async tx => {
+      if (!await lockConsentedVisitor(tx, visitor, null)) return false;
+      await tx.$queryRaw`SELECT "id" FROM "GuestIdentity" WHERE "id" = ${id} FOR UPDATE`;
+      return associateCanonicalGuestVisitor(tx, id, visitor);
+    });
+    assert.equal(await link(first.id, grant.id), true);
+    assert.equal(await link(other.id, grant.id), false, "a Visitor cannot move between proved guests");
+    await search(2, grant.id, false);
+    const handoffAt = new Date(+at + 3600_000 + 3000);
+    await db.redirectLog.create({ data: { id: handoff, type: "CAR", visitorId: grant.id, guestIdentityId: first.id,
+      provider: "QA", userType: "guest", sourcePage: "QA", destinationUrl: "https://example.invalid", createdAt: handoffAt,
+      metadata: { environment, applicationSource: "WEB", operationalSessionId: sessions[2], operationalSessionExpiresAtMs: +handoffAt + 600_000 } } });
+    await identity.withdrawAnalyticsConsent(grant.token);
+    assert.equal(await identity.resolveConsentedVisitorId(grant.token, null), null);
+    assert.equal((await db.visitor.findUniqueOrThrow({ where: { id: grant.id } })).guestIdentityId, first.id,
+      "withdrawal retires optional tracking, not the essential profile");
+    const regrant = await identity.registerAnalyticsVisitor({ policyVersion: "test-policy" });
+    visitorIds.push(regrant.id);
+    assert.notEqual(regrant.id, grant.id);
+    assert.equal(await link(first.id, regrant.id), true);
+    await search(3, regrant.id, false);
+    await db.searchHistory.create({ data: { id: foreign, type: "CAR", guestIdentityId: other.id, query: {
+      environment, applicationSource: "WEB", operationalSessionId: randomUUID(), operationalSessionExpiresAtMs: Date.now() + 600_000 } } });
+    for (const session of sessions) {
+      const [owner] = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql(environment, { sessionId: session }));
+      assert.equal(owner.canonicalVisitorId, first.id);
+      assert.equal(owner.hasOperational, false, "a directly owned session is not another directory identity");
+    }
+    const request: AdminIdentityPageRequest = { query: "", role: "ALL", status: "ALL", showUsers: false,
+      showGuests: true, showOperationalGuests: true, environment, allIdentities: true, limit: 100, offset: 0, now: new Date() };
+    const directory = await db.$queryRaw<AdminIdentityDirectoryRow[]>(adminIdentityPageSql(request)!);
+    assert.equal(directory.filter(row => row.id === first.id && row.guestSource === "profile").length, 1);
+    assert.equal(directory.filter(row => row.id && [...sessions, ...visitorIds].includes(row.id)).length, 0);
+    const access = await db.$queryRaw<Array<{ guestId: string; recordId: string; total: bigint }>>(
+      guestAccessHistorySql(first.id, { range: "all", page: 1 }, environment, new Date()));
+    assert.equal(Number(access[0].total), 5);
+    assert.ok(access.every(row => row.guestId === first.id));
+    assert.deepEqual(access.map(row => row.recordId).sort(), [...searches.map(id => "search:" + id), "handoff:" + handoff].sort());
+    const production = await db.$queryRaw<Array<{ total: bigint }>>(
+      guestAccessHistorySql(first.id, { range: "all", page: 1 }, "production", new Date()));
+    assert.equal(production[0].total, BigInt(0));
+    await core.retire(actor, first.credential);
+    assert.equal(await core.resolve(actor, first.credential, policy, new Date()), null);
+    assert.ok(await db.guestIdentity.findUnique({ where: { id: first.id } }), "credential reset is not history deletion");
+  } finally {
+    await db.redirectLog.deleteMany({ where: { id: handoff } });
+    await db.searchHistory.deleteMany({ where: { id: { in: [...searches, foreign] } } });
+    await db.visitor.deleteMany({ where: { id: { in: visitorIds } } });
+    await db.guestIdentity.deleteMany({ where: { id: { in: profileIds } } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
   }
 });

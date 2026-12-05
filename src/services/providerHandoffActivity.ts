@@ -53,7 +53,7 @@ const dependencies: ActivityDependencies = {
 };
 
 function handoffIdentity(request: Request, resolve: ActivityDependencies["identity"], beforeVisitor?: Promise<void>) {
-  return resolve(request, undefined, beforeVisitor)
+  return resolve(request, undefined, beforeVisitor, true)
     .catch(() => ({ userId: null, visitorId: null, applicationSource: "UNKNOWN" as const }));
 }
 

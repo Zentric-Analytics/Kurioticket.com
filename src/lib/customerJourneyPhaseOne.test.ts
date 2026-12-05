@@ -11,7 +11,13 @@ test("existing optional customer actions use the same consented, environment-sco
   assert.match(reader, /metadata: true/);
   assert.match(filters, /"RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED"/);
   assert.match(reader, /stages\.filter\(stage => stage !== "PROVIDER_HANDOFF_STARTED"\)/);
-  assert.match(reader, /journey: \{ visitor: kind === "guest" \? eligibleGuestVisitorWhere\(id\) : eligibleJourneyLinkedVisitorWhere\(id\) \}/);
+  assert.match(reader, /journey: \{ visitor: kind === "guest" \? guestVisitorWhere : eligibleJourneyLinkedVisitorWhere\(id\) \}/);
+  assert.match(reader, /const guestVisitorWhere = profile \? canonicalGuestVisitorWhere\(id, environment\)\s+: \{ \.\.\.eligibleGuestVisitorWhere\(id\), \.\.\.legacyOwner \}/);
+  const canonical = read("src/lib/adminCanonicalGuest.ts");
+  assert.match(canonical, /guestIdentityId: id, guestIdentity: \{ is: retainedCanonicalGuestWhere\(environment, now\) \}/);
+  assert.match(canonical, /consentStatus: "GRANTED", trackingDisabledAt: null, currentUserId: null, identityLinks: \{ none: \{\} \}/);
+  assert.match(reader, /searchHistory: \{ is: searchOwner \}/);
+  assert.match(reader, /redirectLog: \{ is: redirectOwner \}/);
   assert.match(reader, /canonicalForVisitor/);
   assert.match(reader, /environmentScope\.journey/);
   assert.match(reader, /primaryReferenceRequired/);

@@ -1,5 +1,6 @@
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { canonicalGuestIdPattern, retainedCanonicalGuestSql } from "@/lib/adminCanonicalGuest";
 import { isJourneySourcePath, journeySourcePath, safeJourneySearchEditFields } from "@/lib/search-journey";
 import { toAdminPageView } from "@/lib/adminPageView";
 import { pageViewCanLink, pageViewCatalog } from "@/lib/pageViewCatalog";
@@ -170,7 +171,11 @@ function eligibleEvents(scope: AdminJourneyScope, selection: { journeyId?: strin
         )
         ${identity}
         ${scope.userId ? Prisma.sql`AND v."currentUserId" = ${scope.userId}` : Prisma.empty}
-        ${scope.visitorId ? Prisma.sql`AND v."id" = ${scope.visitorId}` : Prisma.empty}
+        ${scope.visitorId ? canonicalGuestIdPattern.test(scope.visitorId) ? Prisma.sql`
+          AND v."currentUserId" IS NULL AND ${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, scope.environment)} = ${scope.visitorId}
+          AND (s."id" IS NULL OR s."guestIdentityId" IS NULL OR s."guestIdentityId" = ${scope.visitorId})
+          AND (r."id" IS NULL OR r."guestIdentityId" IS NULL OR r."guestIdentityId" = ${scope.visitorId})`
+          : Prisma.sql`AND v."id" = ${scope.visitorId}` : Prisma.empty}
     )`;
 }
 

@@ -661,11 +661,16 @@ model SearchHistory {
   visitor     Visitor?     @relation(fields: [visitorId], references: [id], onDelete: SetNull)
   journeyEvents JourneyEvent[]
 
+  // Canonical guest owner; independent of the optional Analytics Visitor credential.
+  guestIdentityId String?
+  guestIdentity GuestIdentity? @relation(fields: [guestIdentityId], references: [id], onDelete: SetNull)
+
   @@index([userId])
   @@index([visitorId])
   @@index([type])
   @@index([origin, destination])
   @@index([createdAt])
+  @@index([guestIdentityId, createdAt])
 }
 
 model PriceAlert {
@@ -817,11 +822,16 @@ model RedirectLog {
   visitor        Visitor?     @relation(fields: [visitorId], references: [id], onDelete: SetNull)
   journeyEvents  JourneyEvent[]
 
+  // Canonical guest owner; independent of the optional Analytics Visitor credential.
+  guestIdentityId String?
+  guestIdentity GuestIdentity? @relation(fields: [guestIdentityId], references: [id], onDelete: SetNull)
+
   @@index([userId])
   @@index([visitorId])
   @@index([type])
   @@index([provider])
   @@index([createdAt])
+  @@index([guestIdentityId, createdAt])
 }
 
 // Temporary uniqueness guard for a guest search claimed by an account. The
@@ -1222,9 +1232,14 @@ model Visitor {
   journeys           SearchJourney[]
   redirectLogs       RedirectLog[]
 
+  // Canonical guest owner; independent of the optional Analytics Visitor credential.
+  guestIdentityId String?
+  guestIdentity GuestIdentity? @relation(fields: [guestIdentityId], references: [id], onDelete: SetNull)
+
   @@index([currentUserId, lastSeenAt])
   @@index([consentStatus, lastSeenAt])
   @@index([websitePresenceEnvironment, websitePresenceAt])
+  @@index([guestIdentityId])
 }
 
 /// A short-lived, consented visitor session that groups search-funnel activity.
@@ -1443,4 +1458,25 @@ model GuestAnalyticsObservation {
   @@id([environment, sessionId])
   @@index([searchHistoryId])
   @@index([redirectLogId])
+}
+
+
+// Canonical guest identity foundation. It is not a second Admin profile, an
+// account, or an Analytics permission. No automatic issuance is wired in this
+// phase. Credential and association retention must be explicitly approved.
+model GuestIdentity {
+  id                  String @id
+  credentialHash      String? @unique
+  environment         String
+  transport           String
+  createdAt           DateTime @default(now())
+  lastSeenAt          DateTime @default(now())
+  credentialExpiresAt DateTime
+  retainUntil         DateTime
+  searches            SearchHistory[]
+  handoffs            RedirectLog[]
+  analyticsVisitors   Visitor[]
+
+  @@index([environment, credentialExpiresAt])
+  @@index([environment, retainUntil])
 }

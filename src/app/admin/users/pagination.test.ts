@@ -6,6 +6,7 @@ import React, { type ReactNode } from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as identity from "../../../lib/adminIdentityDirectory";
+import * as canonicalGuest from "../../../lib/adminCanonicalGuest";
 import * as pagination from "../../../lib/adminUsersDirectoryPagination";
 import * as navigation from "../../../lib/adminUsersNavigation";
 import type { IdentityRow } from "../../../components/admin/AdminIdentityTable";
@@ -53,9 +54,17 @@ function fixture(size = 45, queryFailure = false) {
       },
     },
     visitor: {
-      count: async () => { assert.equal(inTransaction, true); return guests.length; },
-      findMany: async ({ where }: { where: { id: { in: string[] } } }) => {
-        assert.equal(inTransaction, true); hydrated.push({ kind: "guest", ids: where.id.in });
+      count: async ({ where }: { where: ReturnType<typeof canonicalGuest.legacyGuestOwnerWhere> }) => {
+        assert.equal(inTransaction, true);
+        assert.equal(where.NOT.guestIdentity.is.environment, "staging");
+        assert.equal(+where.NOT.guestIdentity.is.retainUntil.gt, +now);
+        return guests.length;
+      },
+      findMany: async ({ where }: { where: ReturnType<typeof canonicalGuest.legacyGuestOwnerWhere> & { id: { in: string[] } } }) => {
+        assert.equal(inTransaction, true);
+        assert.equal(where.NOT.guestIdentity.is.environment, "staging");
+        assert.equal(+where.NOT.guestIdentity.is.retainUntil.gt, +now);
+        hydrated.push({ kind: "guest", ids: where.id.in });
         return guests.filter(row => where.id.in.includes(row.id)).reverse();
       },
     },
@@ -113,6 +122,7 @@ function fixture(size = 45, queryFailure = false) {
     "@/lib/adminLocalTime": { formatAdminTimeZoneLabel: () => "UTC" },
     "@/lib/auth-guards": { requireAdminSession: async () => { authorized += 1; return { user: { id: "fixture-admin" } }; } },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
+    "@/lib/adminCanonicalGuest": canonicalGuest,
     "@/lib/adminIdentityDirectory": {
       ...identity,
       adminRegisteredIdentityCountSql: (input: Parameters<typeof identity.adminRegisteredIdentityCountSql>[0]) => {

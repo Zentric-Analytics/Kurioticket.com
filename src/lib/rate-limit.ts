@@ -76,6 +76,7 @@ export const RATE_LIMIT_POLICIES: readonly RateLimitPolicy[] = [
     "page-view:", "activity-interaction:", "web-presence:", "admin-behavioral-activity:",
     "visitor-consent:", "visitor-merge:", "journey-event:",
     "account-analytics-consent:", "guest-consent-observation:"].map(key => ({ key, maxBuckets: 4_096 })),
+  { key: "canonical-guest:", maxBuckets: 1_024 },
   // Presence uses existing four/three hexadecimal-character groups, not raw IPs.
   { key: "presence-heartbeat:", maxBuckets: 65_536 },
   { key: "presence-admission:", maxBuckets: 4_097 },
