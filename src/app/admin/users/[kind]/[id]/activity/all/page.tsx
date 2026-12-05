@@ -1,6 +1,6 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireAdminSession } from "@/lib/auth-guards";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
@@ -11,6 +11,8 @@ import { journeyHistoryHrefFromActivity } from "@/lib/adminActivityOverview";
 import { pageHistoryHrefFromActivity } from "@/lib/adminPageHistory";
 import { deviceHistoryHrefFromActivity } from "@/lib/adminDeviceHistory";
 import { loadAdminUnifiedActivity } from "@/services/adminUnifiedActivityService";
+import { loadAdminGuestCanonicalVisitor } from "@/services/adminGuestCookiePreferences";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminFullActivityWorkspace, FULL_ACTIVITY_CATEGORIES } from "@/components/admin/AdminFullActivityWorkspace";
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminUnifiedActivityList } from "@/components/admin/AdminUnifiedActivityList";
@@ -49,6 +51,10 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   const breadcrumb = <Link href={back} className={linkClass}><ArrowLeft size={15} aria-hidden="true"/> Back to Activity</Link>;
   if (!parsed.ok || Array.isArray(input.cursor) || incompatible) return <div className="space-y-4">{breadcrumb}<AdminEmptyState title="Invalid activity filters" message={!parsed.ok ? parsed.error : incompatible ? "Product, interface and travel activity filters do not apply to this category." : "Invalid activity page."} action={<Link href={path} className={linkClass}>Reset filters</Link>}/></div>;
   const filters = parsed.filters;
+  if (kind === "guest") {
+    const canonical = await loadAdminGuestCanonicalVisitor(id, getPublicEnvironment());
+    if (canonical && validActivityIdentity("guest", canonical)) redirect(activityHref("/admin/users/guest/" + encodeURIComponent(canonical) + "/activity/all", newestParams, { cursor: null }));
+  }
   const result = await loadAdminUnifiedActivity(kind,id,filters,cursor,now);
   if (result.status === "not_found") notFound();
   if (result.status !== "ok") return <div className="space-y-4">{breadcrumb}<AdminEmptyState title="Activity history unavailable" message={result.status === "invalid_cursor" ? "The page link no longer matches the selected filters." : "Recorded activity could not be loaded. This does not mean no activity exists."} action={<Link href={activityHref(path,newestParams,{cursor:null})} className={linkClass}>Return to newest activity</Link>}/></div>;
