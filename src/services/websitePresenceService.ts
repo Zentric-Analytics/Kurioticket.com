@@ -4,7 +4,7 @@ import { getOptionalPrisma } from "@/lib/prisma";
 import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafety";
 import { hashVisitorToken, isVisitorToken } from "@/lib/visitor-identity";
 import { websitePresenceWindowSeconds, mayRecordWebsitePresence, checkedPresenceCount } from "@/lib/website-presence";
-import { isEligibleVisitorAccount, lockVisitorAccount, lockVisitorCredential } from "@/services/visitorActivityIdentity";
+import { accountAllowsVisitorAnalytics, lockVisitorAccount, lockVisitorCredential } from "@/services/visitorActivityIdentity";
 
 type PresenceResult = {
   status: "ok";
@@ -27,7 +27,7 @@ export async function recordWebsitePresenceHeartbeat(token: string | null, userI
   try {
     const tokenHash = hashVisitorToken(token);
     return await db.$transaction(async tx => {
-      if (userId && !isEligibleVisitorAccount(await lockVisitorAccount(tx, userId))) return "not_tracked" as const;
+      if (userId && !accountAllowsVisitorAnalytics(await lockVisitorAccount(tx, userId))) return "not_tracked" as const;
 
       // Serialise with consent withdrawal and account changes; hold the visitor
       // row lock until the timestamp is written.
