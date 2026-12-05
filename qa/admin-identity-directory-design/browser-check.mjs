@@ -87,7 +87,9 @@ try {
     await expect(population.locator('[data-testid="user-population-metric"]').nth(6)
       .getByText("New operational guest sessions", {exact:true})).toBeVisible();
     await expect(population).not.toContainText("Consented guest identities");
-    await expect(population).toContainText("Total recorded accounts & guest sessions");
+    await expect(population).toContainText("Total recorded identities");
+    await expect(population).not.toContainText("Total recorded accounts & guest sessions");
+    await expect(tabs().getByRole("link", {name:"Sessions (0)"})).toBeVisible();
     await expect(population.getByRole("note")).toHaveCount(0);
     await expect(population.locator('[data-testid="user-population-metric"] [title]')).toHaveCount(0);
     await expect(population.locator('[data-testid="user-population-metric"]').nth(3)).toContainText("Recorded sessions · All time");
@@ -230,6 +232,7 @@ try {
   const guest = page.locator("tbody tr").nth(2);
   await expect(guest).toContainText("Guest");
   await expect(guest.getByRole("link", {name:/^Guest ID: /})).toBeVisible();
+  await expect(guest.getByRole("link", {name:"View activity"})).toBeVisible();
   await expect(guest.getByRole("button", {name:/^Copy guest ID: /})).toBeVisible();
   const observedTimes = await page.locator('td[data-label="Last Seen"] time').evaluateAll(
     nodes => nodes.map(node => Date.parse(node.getAttribute("dateTime"))),
