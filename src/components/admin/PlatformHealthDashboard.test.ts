@@ -128,7 +128,8 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.match(overview, /data-trend-marker="WEB IOS ANDROID UNKNOWN" data-trend-shared-endpoint="true"/);
     assert.equal((overview.match(/data-trend-overlap="WEB IOS ANDROID UNKNOWN"/g) ?? []).length, 3);
     assert.match(overview, /data-trend-category="BOT" data-trend-final="7"/);
-    assert.match(overview, /data-trend-marker="BOT"[^>]*bg-\[#0C1B2B\][^>]*border-color:#FB923C/);
+    assert.match(overview, /data-trend-marker="BOT"[^>]*bg-\[#0C1B2B\][^>]*border-color:#111111;box-shadow:0 0 0 1px #E2E8F0/);
+    assert.match(overview, /data-trend-outline="BOT"[^>]*stroke="#E2E8F0"/);
     assert.match(overview, /data-trend-category="UNKNOWN" data-trend-final="12"/);
     assert.doesNotMatch(overview, /data-trend-overlap="[^"]*\bBOT\b/);
     for (const density of ["compact", "small", "medium", "wide"]) {
