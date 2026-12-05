@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { associateCanonicalGuestVisitor } from "../services/guestIdentityAssociation";
 import { guestCredentialHash, createGuestIdentityCore } from "../services/guestIdentityCore";
+import { renewActiveGuestCredential } from "../services/guestIdentityRenewal";
 import { getPrisma } from "./prisma";
 import { createAccountAnalyticsPreferenceService } from "../services/accountAnalyticsPreferenceCore";
 import { createGuestAnalyticsObservationService } from "../services/guestAnalyticsObservationCore";
@@ -591,6 +592,7 @@ test("one canonical guest owns operations across sessions, refusal, grant, withd
       where: { ...scope, credentialHash, credentialExpiresAt: { gt: now }, retainUntil: { gt: now } },
       select: { id: true, credentialExpiresAt: true },
     }),
+    renewActive: (scope, hash, now, expiry) => renewActiveGuestCredential(db, scope, hash, now, expiry),
     async insert(record) { await db.guestIdentity.create({ data: { ...record, lastSeenAt: record.createdAt } }); },
     async retire(scope, credentialHash) { await db.guestIdentity.updateMany({ where: { ...scope, credentialHash }, data: { credentialHash: null } }); },
   });
@@ -604,6 +606,23 @@ test("one canonical guest owns operations across sessions, refusal, grant, withd
     profileIds.push(first.id);
     const other = (await core.issueOrReuse(actor, null, policy, at))!;
     profileIds.push(other.id);
+    const returnAt = new Date(+at + 1800_000);
+    const renewed = (await core.issueOrReuse(actor, first.credential, policy, returnAt))!;
+    assert.equal(renewed.id, first.id);
+    assert.equal(renewed.credential, first.credential);
+    assert.equal(+renewed.credentialExpiresAt, +returnAt + policy.credentialLifetimeSeconds * 1000);
+    const retained = await db.guestIdentity.findUniqueOrThrow({ where: { id: first.id } });
+    assert.equal(+retained.retainUntil, +at + policy.profileRetentionSeconds * 1000);
+    assert.equal(+retained.lastSeenAt, +returnAt);
+    const older = await core.issueOrReuse(actor, first.credential, policy, at);
+    assert.equal(+older!.credentialExpiresAt, +renewed.credentialExpiresAt);
+    // Exercise the exact production atomic write for scope, expiration and cap.
+    const hash = guestCredentialHash(first.credential)!;
+    assert.equal(await renewActiveGuestCredential(db, { ...scope, environment: "production" }, hash, returnAt, retained.retainUntil), null);
+    assert.equal(await renewActiveGuestCredential(db, { ...scope, transport: "android" }, hash, returnAt, retained.retainUntil), null);
+    const capped = await renewActiveGuestCredential(db, scope, hash, returnAt, new Date(+retained.retainUntil + 1000));
+    assert.equal(+capped!.credentialExpiresAt, +retained.retainUntil);
+    assert.equal(await renewActiveGuestCredential(db, scope, hash, retained.retainUntil, new Date(+retained.retainUntil + 1000)), null);
     assert.notEqual(first.id, other.id);
     assert.equal((await db.guestIdentity.findUniqueOrThrow({ where: { id: first.id } })).credentialHash, guestCredentialHash(first.credential));
     async function search(index: number, visitorId: string | null, refused: boolean) {
@@ -662,6 +681,7 @@ test("one canonical guest owns operations across sessions, refusal, grant, withd
     assert.equal(production[0].total, BigInt(0));
     await core.retire(actor, first.credential);
     assert.equal(await core.resolve(actor, first.credential, policy, new Date()), null);
+    assert.equal(await renewActiveGuestCredential(db, scope, guestCredentialHash(first.credential)!, new Date(), new Date(Date.now() + 1000)), null);
     assert.ok(await db.guestIdentity.findUnique({ where: { id: first.id } }), "credential reset is not history deletion");
   } finally {
     await db.redirectLog.deleteMany({ where: { id: handoff } });

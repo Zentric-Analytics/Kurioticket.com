@@ -15,7 +15,9 @@ export type GuestIdentityActor =
   | { kind: "guest"; scope: GuestIdentityScope }
   | { kind: "account" | "unverified" };
 export type GuestIdentityPolicy = {
+  /** Sliding inactivity window; not a search-session or Analytics lifetime. */
   credentialLifetimeSeconds: number;
+  /** Absolute profile retention from creation, never extended by renewal. */
   profileRetentionSeconds: number;
 };
 export type GuestIdentityRecord = {
@@ -30,6 +32,8 @@ export type GuestIdentityRecord = {
 export type GuestIdentityReference = Pick<GuestIdentityRecord, "id" | "credentialExpiresAt">;
 export type GuestIdentityStore = {
   findActive(scope: GuestIdentityScope, hash: string, now: Date): Promise<GuestIdentityReference | null>;
+  /** Atomically renew a still-active, scoped credential, capped by retainUntil. */
+  renewActive(scope: GuestIdentityScope, hash: string, now: Date, requestedExpiry: Date): Promise<GuestIdentityReference | null>;
   insert(record: GuestIdentityRecord): Promise<void>;
   retire(scope: GuestIdentityScope, hash: string): Promise<void>;
 };
@@ -68,8 +72,17 @@ export function createGuestIdentityCore(store: GuestIdentityStore) {
     // A storage failure is not a missing identity. Propagate it rather than
     // inventing another profile. A future service boundary must fail open for
     // the actual search while leaving attribution unknown.
-    const existing = await resolve(actor, credential, policy, now);
-    if (existing) return { ...existing, credential: credential!, created: false as const };
+    const hash = guestCredentialHash(credential);
+    // Renewal is deliberately separate from read-only recognition. A consent
+    // association or an operational history lookup cannot extend retention.
+    if (hash) {
+      const existing = await store.renewActive(actor.scope, hash, now, expiry.credentialExpiresAt);
+      if (existing) {
+        if (!canonicalGuestIdPattern.test(existing.id) || !Number.isFinite(+existing.credentialExpiresAt)
+            || +existing.credentialExpiresAt <= +now) throw new Error("Invalid renewed guest identity");
+        return { ...existing, credential: credential!, created: false as const };
+      }
+    }
     const token = randomBytes(32).toString("base64url");
     const record: GuestIdentityRecord = {
       id: "g_" + randomUUID(), credentialHash: guestCredentialHash(token)!,

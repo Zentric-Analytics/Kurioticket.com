@@ -22,6 +22,15 @@ function fixture() {
         && +row.credentialExpiresAt > +now && +row.retainUntil > +now);
       return row ? { id: row.id, credentialExpiresAt: row.credentialExpiresAt } : null;
     },
+    async renewActive(scope, hash, now, requestedExpiry) {
+      if (unavailable) throw new Error("database unavailable");
+      const row = [...records.values()].find(row =>
+        row.credentialHash === hash && row.environment === scope.environment && row.transport === scope.transport
+        && +row.credentialExpiresAt > +now && +row.retainUntil > +now);
+      if (!row) return null;
+      row.credentialExpiresAt = new Date(Math.min(+row.retainUntil, Math.max(+row.credentialExpiresAt, +requestedExpiry)));
+      return { id: row.id, credentialExpiresAt: row.credentialExpiresAt };
+    },
     async insert(record) { records.set(record.id, record); },
     async retire(scope, hash) {
       for (const row of records.values()) {
@@ -43,7 +52,7 @@ test("no approved retention or verified anonymous actor means no identity is iss
   assert.equal(records.size, 0);
 });
 
-test("the same proved guest survives multiple 30-minute operational-session rotations without renewing credential expiry", async () => {
+test("the same proved guest survives multiple 30-minute session rotations with bounded sliding renewal", async () => {
   const { core, records } = fixture();
   const first = await core.issueOrReuse(guest, null, policy, now);
   assert.ok(first?.created);
@@ -55,9 +64,43 @@ test("the same proved guest survives multiple 30-minute operational-session rota
     const existing = await core.issueOrReuse(guest, first.credential, policy, at(seconds));
     assert.equal(existing?.id, first.id);
     assert.equal(existing?.created, false);
-    assert.equal(+existing!.credentialExpiresAt, +first.credentialExpiresAt);
+    assert.equal(existing?.credential, first.credential);
+    assert.equal(+existing!.credentialExpiresAt, +at(Math.min(seconds + policy.credentialLifetimeSeconds, policy.profileRetentionSeconds)));
+    assert.equal(+records.get(first.id)!.retainUntil, +at(policy.profileRetentionSeconds));
   }
   assert.equal(records.size, 1);
+});
+
+test("a valid return after the original expiry keeps the same ID but cannot cross absolute retention", async () => {
+  const { core, records } = fixture();
+  const first = (await core.issueOrReuse(guest, null, policy, now))!;
+  const returned = (await core.issueOrReuse(guest, first.credential, policy, at(3600)))!;
+  assert.equal(+returned.credentialExpiresAt, +at(10800));
+  assert.equal((await core.issueOrReuse(guest, first.credential, policy, at(8000)))?.id, first.id);
+  assert.equal((await core.resolve(guest, first.credential, policy, at(10799)))?.id, first.id);
+  assert.equal(await core.resolve(guest, first.credential, policy, at(10800)), null);
+  const replacement = (await core.issueOrReuse(guest, first.credential, policy, at(10800)))!;
+  assert.notEqual(replacement.id, first.id);
+  assert.equal(records.size, 2);
+});
+
+test("read-only recognition and optional association cannot renew a credential", async () => {
+  const { core, records } = fixture();
+  const first = (await core.issueOrReuse(guest, null, policy, now))!;
+  assert.equal((await core.resolve(guest, first.credential, policy, at(3600)))?.id, first.id);
+  assert.equal(+records.get(first.id)!.credentialExpiresAt, +at(7200));
+  const replacement = (await core.issueOrReuse(guest, first.credential, policy, at(7200)))!;
+  assert.notEqual(replacement.id, first.id, "inactivity expiry cannot be renewed");
+});
+
+test("out-of-order returns cannot shorten expiry or change the profile boundary", async () => {
+  const { core, records } = fixture();
+  const first = (await core.issueOrReuse(guest, null, policy, now))!;
+  await core.issueOrReuse(guest, first.credential, policy, at(3600));
+  const older = await core.issueOrReuse(guest, first.credential, policy, at(1800));
+  assert.equal(older?.id, first.id);
+  assert.equal(+older!.credentialExpiresAt, +at(10800));
+  assert.equal(+records.get(first.id)!.retainUntil, +at(10800));
 });
 
 test("recognition cannot use a bare Guest ID or a credential belonging to another deployment or transport", async () => {
@@ -76,7 +119,7 @@ test("reset and approved expiry end recognition without deleting independently r
   await core.retire(guest, first.credential);
   assert.equal(await core.resolve(guest, first.credential, policy, at(1)), null);
   assert.ok(records.has(first.id));
-  const second = (await core.issueOrReuse(guest, null, policy, at(1)))!;
+  const second = (await core.issueOrReuse(guest, first.credential, policy, at(1)))!;
   assert.notEqual(second.id, first.id);
   assert.equal(await core.resolve(guest, second.credential, policy, at(7201)), null);
   assert.ok(records.has(second.id));

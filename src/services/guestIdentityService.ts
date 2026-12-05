@@ -9,6 +9,7 @@ import { associateCanonicalGuestVisitor } from "./guestIdentityAssociation";
 export { associateCanonicalGuestVisitor } from "./guestIdentityAssociation";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { createGuestIdentityCore } from "./guestIdentityCore";
+import { renewActiveGuestCredential } from "./guestIdentityRenewal";
 
 function requiredDatabase() {
   const db = getOptionalPrisma();
@@ -22,7 +23,8 @@ export const canonicalGuestIdentity = createGuestIdentityCore({
     where: { ...scope, credentialHash, credentialExpiresAt: { gt: now }, retainUntil: { gt: now } },
     select: { id: true, credentialExpiresAt: true },
   }),
-  async insert(record) { await requiredDatabase().guestIdentity.create({ data: record }); },
+  renewActive: (scope, hash, now, expiry) => renewActiveGuestCredential(requiredDatabase(), scope, hash, now, expiry),
+  async insert(record) { await requiredDatabase().guestIdentity.create({ data: { ...record, lastSeenAt: record.createdAt } }); },
   async retire(scope, credentialHash) {
     await requiredDatabase().guestIdentity.updateMany({
       where: { ...scope, credentialHash },
