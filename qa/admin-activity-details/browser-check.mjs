@@ -140,6 +140,24 @@ try {
     await expect(preferences.getByText("Performance cookies",{exact:true})).toBeVisible();
     await expect(preferences.getByText("Marketing cookies",{exact:true})).toBeVisible();
     await expect(preferences.getByText("Not available",{exact:true})).toHaveCount(2);
+    const compactPreferences=await preferences.evaluate(element=>{
+      const frame=element.getBoundingClientRect(), style=getComputedStyle(element);
+      const rows=[...element.querySelectorAll("dl > div")];
+      return {
+        compact:frame.width<=341 && frame.width>0,
+        bordered:parseFloat(style.borderTopWidth)>0 && parseFloat(style.borderTopLeftRadius)>=8,
+        contained:element.scrollWidth<=element.clientWidth+1,
+        adjacent:rows.length===4 && rows.every(row=>{
+          const label=row.querySelector("dt").getBoundingClientRect();
+          const value=row.querySelector("dd").getBoundingClientRect();
+          const inline=value.top<label.bottom;
+          return inline ? value.left-label.right>=-1 && value.left-label.right<=12
+            : value.top-label.bottom<=4 && Math.abs(value.left-label.left)<=2;
+        }),
+      };
+    });
+    assert.deepEqual(compactPreferences,{compact:true,bordered:true,contained:true,adjacent:true},"Cookie preferences must stay inside a compact outlined box with nearby status labels");
+
     await expect(outerCard.locator('section[aria-label="Activity summary"]')).toBeVisible();
     const facts=outerCard.locator('[data-testid="activity-identity-facts"] > div');
     await expect(facts).toHaveCount(3);
