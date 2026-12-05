@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 
 /**
- * Server-side identity foundation only. No live route issues this credential.
+ * Server-side canonical guest identity lifecycle. Issuance remains deployment-gated.
  * The caller must independently verify anonymous service access and supply
  * an approved purpose-specific retention policy. Neither Analytics permission
  * nor an operational search-session ID can authorize this identity.

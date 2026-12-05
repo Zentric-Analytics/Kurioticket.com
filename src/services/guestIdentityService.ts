@@ -5,6 +5,8 @@ import { canonicalGuestActor, readCanonicalGuestCredential } from "@/lib/canonic
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { canonicalGuestIdPattern } from "./guestIdentityCore";
 import { lockConsentedVisitor } from "./visitorActivityIdentity";
+import { associateCanonicalGuestVisitor } from "./guestIdentityAssociation";
+export { associateCanonicalGuestVisitor } from "./guestIdentityAssociation";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { createGuestIdentityCore } from "./guestIdentityCore";
 
@@ -60,18 +62,6 @@ export async function lockCanonicalGuestOwner(
   return rows.length === 1 ? rows[0].id : undefined;
 }
 
-
-/** Both identities have been independently proved. The caller already holds
- * the consented Visitor lock and the canonical owner lock, in that order.
- * Never reassign an already associated Visitor to a different guest. */
-export async function associateCanonicalGuestVisitor(tx: Prisma.TransactionClient, id: string, visitorId: string) {
-  await tx.visitor.updateMany({
-    where: { id: visitorId, consentStatus: "GRANTED", trackingDisabledAt: null,
-      currentUserId: null, identityLinks: { none: {} },
-      OR: [{ guestIdentityId: null }, { guestIdentityId: id }] },
-    data: { guestIdentityId: id },
-  });
-}
 
 /** Called on an explicitly successful anonymous Analytics grant. No new guest
  * credential is minted by the consent operation. A failed optional association
