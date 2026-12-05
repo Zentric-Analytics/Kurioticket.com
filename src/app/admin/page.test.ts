@@ -680,7 +680,13 @@ test("Overview details use bottom-right blue chevrons and preserve full-card des
 
 test("Search Activity keeps all five platform legends and three performance legends, including zero values", () => {
   assert.match(platformSummary, /const chartSegments = searches\s*\? \[\.\.\.segments, \{ category: "UNKNOWN"/);
-  assert.doesNotMatch(platformSummary, /unverifiedSearches > 0\s*\?/);
+  // The investigation notice is allowed to appear only when there are unverified searches.
+  // The *chart categories*, however, must always contain Unverified even at zero.
+  const chartConstruction = platformSummary.slice(
+    platformSummary.indexOf("const chartSegments ="),
+    platformSummary.indexOf("const performanceSegments ="),
+  );
+  assert.doesNotMatch(chartConstruction, /unverifiedSearches > 0\s*\?/);
   for (const category of ["SUCCESS", "FAILED", "PARTIAL"]) {
     assert.match(platformSummary, new RegExp('category: "' + category + '" as const'));
   }
