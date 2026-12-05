@@ -338,12 +338,12 @@ test("consent transition reconciles only exact signed guest sessions and preserv
     assert.equal((await owner(session)).canonicalVisitorId, visitor);
     assert.equal((await owner(conflictSession)).canonicalVisitorId, null);
     assert.equal((await owner(otherSession)).canonicalVisitorId, null);
-    assert.equal((await access(session))[0].total, 0n, "reconciled operation is shown once under its current visitor");
+    assert.equal((await access(session))[0].total, BigInt(0), "reconciled operation is shown once under its current visitor");
     assert.ok((await access(visitor)).some(row => row.recordId === "search:" + before));
     await db.visitor.update({ where: { id: visitor }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: now } });
     assert.equal((await owner(session)).canonicalVisitorId, null);
     assert.equal((await owner(session)).hasOperational, true);
-    assert.equal((await access(visitor))[0].total, 0n, "retired Visitor ID has no operational fallback");
+    assert.equal((await access(visitor))[0].total, BigInt(0), "retired Visitor ID has no operational fallback");
     assert.deepEqual((await access(session)).map(row => row.recordId).sort(), ["search:" + before, "search:" + after, "handoff:" + handoff].sort());
   } finally {
     await db.redirectLog.deleteMany({ where: { id: handoff } });
