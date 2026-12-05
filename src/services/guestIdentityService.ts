@@ -23,7 +23,7 @@ export const canonicalGuestIdentity = createGuestIdentityCore({
     where: { ...scope, credentialHash, credentialExpiresAt: { gt: now }, retainUntil: { gt: now } },
     select: { id: true, credentialExpiresAt: true },
   }),
-  renewActive: (scope, hash, now, expiry) => renewActiveGuestCredential(requiredDatabase(), scope, hash, now, expiry),
+  renewActive: (scope, hash, now, deadlines) => renewActiveGuestCredential(requiredDatabase(), scope, hash, now, deadlines),
   async insert(record) { await requiredDatabase().guestIdentity.create({ data: { ...record, lastSeenAt: record.createdAt } }); },
   async retire(scope, credentialHash) {
     await requiredDatabase().guestIdentity.updateMany({

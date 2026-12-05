@@ -22,13 +22,14 @@ function fixture() {
         && +row.credentialExpiresAt > +now && +row.retainUntil > +now);
       return row ? { id: row.id, credentialExpiresAt: row.credentialExpiresAt } : null;
     },
-    async renewActive(scope, hash, now, requestedExpiry) {
+    async renewActive(scope, hash, now, deadlines) {
       if (unavailable) throw new Error("database unavailable");
       const row = [...records.values()].find(row =>
         row.credentialHash === hash && row.environment === scope.environment && row.transport === scope.transport
         && +row.credentialExpiresAt > +now && +row.retainUntil > +now);
       if (!row) return null;
-      row.credentialExpiresAt = new Date(Math.min(+row.retainUntil, Math.max(+row.credentialExpiresAt, +requestedExpiry)));
+      row.credentialExpiresAt = new Date(Math.max(+row.credentialExpiresAt, +deadlines.credentialExpiresAt));
+      row.retainUntil = new Date(Math.max(+row.retainUntil, +deadlines.retainUntil));
       return { id: row.id, credentialExpiresAt: row.credentialExpiresAt };
     },
     async insert(record) { records.set(record.id, record); },
@@ -52,7 +53,7 @@ test("no approved retention or verified anonymous actor means no identity is iss
   assert.equal(records.size, 0);
 });
 
-test("the same proved guest survives multiple 30-minute session rotations with bounded sliding renewal", async () => {
+test("the same proved guest survives multiple 30-minute session rotations with sliding credential and profile retention", async () => {
   const { core, records } = fixture();
   const first = await core.issueOrReuse(guest, null, policy, now);
   assert.ok(first?.created);
@@ -65,42 +66,50 @@ test("the same proved guest survives multiple 30-minute session rotations with b
     assert.equal(existing?.id, first.id);
     assert.equal(existing?.created, false);
     assert.equal(existing?.credential, first.credential);
-    assert.equal(+existing!.credentialExpiresAt, +at(Math.min(seconds + policy.credentialLifetimeSeconds, policy.profileRetentionSeconds)));
-    assert.equal(+records.get(first.id)!.retainUntil, +at(policy.profileRetentionSeconds));
+    assert.equal(+existing!.credentialExpiresAt, +at(seconds + policy.credentialLifetimeSeconds));
+    assert.equal(+records.get(first.id)!.retainUntil, +at(seconds + policy.profileRetentionSeconds));
   }
   assert.equal(records.size, 1);
 });
 
-test("a valid return after the original expiry keeps the same ID but cannot cross absolute retention", async () => {
+test("eligible returns preserve the same ID beyond the original profile retention date", async () => {
   const { core, records } = fixture();
   const first = (await core.issueOrReuse(guest, null, policy, now))!;
-  const returned = (await core.issueOrReuse(guest, first.credential, policy, at(3600)))!;
-  assert.equal(+returned.credentialExpiresAt, +at(10800));
-  assert.equal((await core.issueOrReuse(guest, first.credential, policy, at(8000)))?.id, first.id);
-  assert.equal((await core.resolve(guest, first.credential, policy, at(10799)))?.id, first.id);
-  assert.equal(await core.resolve(guest, first.credential, policy, at(10800)), null);
-  const replacement = (await core.issueOrReuse(guest, first.credential, policy, at(10800)))!;
+  for (const seconds of [3600, 8000, 12000, 18000, 24000]) {
+    const returned = await core.issueOrReuse(guest, first.credential, policy, at(seconds));
+    assert.equal(returned?.id, first.id);
+    assert.equal(returned?.credential, first.credential);
+    assert.equal(+returned!.credentialExpiresAt, +at(seconds + policy.credentialLifetimeSeconds));
+    assert.equal(+records.get(first.id)!.retainUntil, +at(seconds + policy.profileRetentionSeconds));
+  }
+  const credentialEnd = 24000 + policy.credentialLifetimeSeconds;
+  assert.equal((await core.resolve(guest, first.credential, policy, at(credentialEnd - 1)))?.id, first.id);
+  assert.equal(await core.resolve(guest, first.credential, policy, at(credentialEnd)), null);
+  const retainedUntil = +records.get(first.id)!.retainUntil;
+  const replacement = (await core.issueOrReuse(guest, first.credential, policy, at(credentialEnd)))!;
   assert.notEqual(replacement.id, first.id);
+  assert.equal(+records.get(first.id)!.retainUntil, retainedUntil, "expired credentials cannot extend a retained profile");
   assert.equal(records.size, 2);
 });
 
-test("read-only recognition and optional association cannot renew a credential", async () => {
+test("read-only recognition and optional association cannot renew either deadline", async () => {
   const { core, records } = fixture();
   const first = (await core.issueOrReuse(guest, null, policy, now))!;
   assert.equal((await core.resolve(guest, first.credential, policy, at(3600)))?.id, first.id);
   assert.equal(+records.get(first.id)!.credentialExpiresAt, +at(7200));
+  assert.equal(+records.get(first.id)!.retainUntil, +at(10800));
   const replacement = (await core.issueOrReuse(guest, first.credential, policy, at(7200)))!;
   assert.notEqual(replacement.id, first.id, "inactivity expiry cannot be renewed");
 });
 
-test("out-of-order returns cannot shorten expiry or change the profile boundary", async () => {
+test("out-of-order returns cannot shorten either deadline", async () => {
   const { core, records } = fixture();
   const first = (await core.issueOrReuse(guest, null, policy, now))!;
   await core.issueOrReuse(guest, first.credential, policy, at(3600));
   const older = await core.issueOrReuse(guest, first.credential, policy, at(1800));
   assert.equal(older?.id, first.id);
   assert.equal(+older!.credentialExpiresAt, +at(10800));
-  assert.equal(+records.get(first.id)!.retainUntil, +at(10800));
+  assert.equal(+records.get(first.id)!.retainUntil, +at(14400));
 });
 
 test("recognition cannot use a bare Guest ID or a credential belonging to another deployment or transport", async () => {
@@ -118,8 +127,10 @@ test("reset and approved expiry end recognition without deleting independently r
   const first = (await core.issueOrReuse(guest, null, policy, now))!;
   await core.retire(guest, first.credential);
   assert.equal(await core.resolve(guest, first.credential, policy, at(1)), null);
+  const oldRetention = +records.get(first.id)!.retainUntil;
   assert.ok(records.has(first.id));
   const second = (await core.issueOrReuse(guest, first.credential, policy, at(1)))!;
+  assert.equal(+records.get(first.id)!.retainUntil, oldRetention);
   assert.notEqual(second.id, first.id);
   assert.equal(await core.resolve(guest, second.credential, policy, at(7201)), null);
   assert.ok(records.has(second.id));

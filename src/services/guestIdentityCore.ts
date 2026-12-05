@@ -17,7 +17,7 @@ export type GuestIdentityActor =
 export type GuestIdentityPolicy = {
   /** Sliding inactivity window; not a search-session or Analytics lifetime. */
   credentialLifetimeSeconds: number;
-  /** Absolute profile retention from creation, never extended by renewal. */
+  /** Profile retention measured from the last eligible renewal, not creation. */
   profileRetentionSeconds: number;
 };
 export type GuestIdentityRecord = {
@@ -32,8 +32,8 @@ export type GuestIdentityRecord = {
 export type GuestIdentityReference = Pick<GuestIdentityRecord, "id" | "credentialExpiresAt">;
 export type GuestIdentityStore = {
   findActive(scope: GuestIdentityScope, hash: string, now: Date): Promise<GuestIdentityReference | null>;
-  /** Atomically renew a still-active, scoped credential, capped by retainUntil. */
-  renewActive(scope: GuestIdentityScope, hash: string, now: Date, requestedExpiry: Date): Promise<GuestIdentityReference | null>;
+  /** Atomically renew both deadlines for a still-active scoped credential. */
+  renewActive(scope: GuestIdentityScope, hash: string, now: Date, deadlines: Pick<GuestIdentityRecord, "credentialExpiresAt" | "retainUntil">): Promise<GuestIdentityReference | null>;
   insert(record: GuestIdentityRecord): Promise<void>;
   retire(scope: GuestIdentityScope, hash: string): Promise<void>;
 };
@@ -76,7 +76,7 @@ export function createGuestIdentityCore(store: GuestIdentityStore) {
     // Renewal is deliberately separate from read-only recognition. A consent
     // association or an operational history lookup cannot extend retention.
     if (hash) {
-      const existing = await store.renewActive(actor.scope, hash, now, expiry.credentialExpiresAt);
+      const existing = await store.renewActive(actor.scope, hash, now, expiry);
       if (existing) {
         if (!canonicalGuestIdPattern.test(existing.id) || !Number.isFinite(+existing.credentialExpiresAt)
             || +existing.credentialExpiresAt <= +now) throw new Error("Invalid renewed guest identity");
