@@ -9,7 +9,7 @@ import { createSearchDiagnostics, measureSearchPreparation } from "../../../../.
 import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import { createNativeHotelPerformance } from "../../../../../src/shared/search/nativeHotelPerformance";
-export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null}}={}) {
+export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null;snapshot?: () => {loaded:boolean;choice:"unknown"|"declined"|"granted";tracking:boolean}}}={}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const journeyResponses:unknown[]=[];
   const journeyContexts: Array<number | null> = [];
@@ -32,7 +32,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     "expo-crypto": { randomUUID: () => "00000000-0000-4000-8000-000000000001" },
     "./exploreCatalogueContract": { parseMobileExploreCatalogue: () => null },
     "../features/search/flightSearchDiagnostics": { logFlightSearchCheckpoint: () => {} },
-    "../features/privacy/visitorIdentity": { visitorIdentity: options.visitor ?? { headers: async () => ({}), trackingContext: () => null } },
+    "../features/privacy/visitorIdentity": { visitorIdentity: { headers: async () => ({}), trackingContext: () => null, snapshot: () => ({ loaded: false, choice: "unknown", tracking: false }), ...options.visitor } },
     "../features/privacy/journeyResponseContext": { rememberJourneyResponseContext: (data:unknown, context: number | null) => {
       journeyResponses.push(data);
       journeyContexts.push(context);
