@@ -64,6 +64,7 @@ export type ClientJourneyEventInput = ApplicationAttribution & {
 export type SearchHistoryInput = ApplicationAttribution & {
   userId?: string | null;
   visitorId?: string | null;
+  guestIdentityId?: string;
   requestId?: string | null;
   type: "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE";
   origin?: string | null;
@@ -530,9 +531,12 @@ export function createSearchJourneyService(
           }
         }
         const packageComponent = await verifiedPackageComponent(tx, input, userId, now().getTime());
+        const guestIdentityId = !userId && input.guestIdentityId && typeof query.operationalSessionId === "string" && input.applicationSource !== "BOT"
+          ? await (await import("./guestIdentityService")).lockCanonicalGuestOwner(tx, input.guestIdentityId, userId, now()) : undefined;
         return tx.searchHistory.create({ data: {
           userId,
           visitorId,
+          ...(guestIdentityId ? { guestIdentityId } : {}),
           requestId: input.requestId || undefined,
           type: input.type,
           countAsSearch: input.countAsSearch,
