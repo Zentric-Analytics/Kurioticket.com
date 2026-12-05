@@ -124,3 +124,14 @@ test("guest status labels distinguish identity eligibility, expiry and unavailab
   for (const status of ["Active", "Inactive", "Unavailable"]) assert.match(html, new RegExp('data-testid="guest-directory-status"[^>]*>' + status + '</span>'));
   assert.match(html, /not live presence/);
 });
+
+
+test("both guest identity sources have one Guest display classification", () => {
+  const html = render({ rows: [
+    { kind: "guest", guestSource: "visitor", record: { id: "qa-visitor", firstSeenAt: at, lastSeenAt: at } },
+    { kind: "guest", guestSource: "operational", record: { id: "qa-session", firstSeenAt: at, lastSeenAt: at } },
+  ] });
+  assert.doesNotMatch(html, /Essential guest<|Consented guest</);
+  assert.match(html, /qa-visitor/);
+  assert.match(html, /qa-session/);
+});
