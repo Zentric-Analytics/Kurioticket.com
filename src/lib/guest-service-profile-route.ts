@@ -10,7 +10,7 @@ export function createGuestServiceProfileHandlers(expected: "web" | "native",
   const json = (body: unknown, status = 200) => NextResponse.json(body, { status,
     headers: { "Cache-Control": "private, no-store", Vary: "Cookie, X-Kt-Guest-Service, Authorization" } });
   const cookie = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", path: "/api" };
-  async function guard(request: Request) {
+  async function guard(request: Request): Promise<{ error: NextResponse } | { transport: "web" | "ios" | "android" }> {
     const transport = operationalSearchTransport(request);
     if (!transport || (expected === "web" ? transport !== "web" : transport === "web") || request.headers.has("authorization")) {
       return { error: json({ error: "Guest access required." }, 403) } as const;
