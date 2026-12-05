@@ -67,8 +67,8 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   const unavailableCategory = operational && ["pages","selections","interactions"].includes(filters.tab);
   const unavailableStage = operational && !["all","SEARCH_COMPLETED","PROVIDER_HANDOFF_STARTED"].includes(filters.stage);
   const operationalUnavailable = "This activity is not collected for an essential guest session. Choose All activity to see its recorded searches and handoffs.";
-  return <AdminFullActivityWorkspace backHref={back} title={data.title}
-    identityType={operational ? "Essential operational activity" : data.source === "visitor" ? "Consented guest" : "Registered account"}
+  return <AdminFullActivityWorkspace backHref={back} title={kind === "guest" ? "Guest" : data.title}
+    identityType={kind === "guest" ? "Guest" : "Registered account"}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
     identityDetails={<div className="mt-1.5 space-y-1">
       <AdminIdentityReference kind={kind} id={id} />
