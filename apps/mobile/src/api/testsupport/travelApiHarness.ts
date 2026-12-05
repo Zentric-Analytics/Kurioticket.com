@@ -48,6 +48,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
   });
   return { api: exported.travelApi, captureAccountActivity: exported.captureNativeAccountActivity, headers: exported.carSearchClientHeaders as (platform: string, version?: string) => Record<string,string>, calls,journeyResponses,journeyContexts,diagnostics,
     existingOperationalCredential: exported.readExistingGuestOperationalSearchCredential as () => string | null,
+    existingConsentCredential: exported.readExistingGuestConsentCredential as () => string | null,
     subscribeOperationalCredential: exported.subscribeOperationalSearchCredential as (listener: () => void) => () => void,
     setSession: (next: HarnessSession) => { session = next; sessionListeners.forEach(listener => listener(next)); },
   };
