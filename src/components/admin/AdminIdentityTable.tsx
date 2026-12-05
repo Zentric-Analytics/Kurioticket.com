@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { UserRound } from "lucide-react";
+import { ArrowRight, UserRound } from "lucide-react";
 import { AdminIdentityReference } from "./AdminIdentityReference";
 import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
 import type { RecordedGuestLocation } from "@/lib/guestAccessObservation";
@@ -70,6 +70,7 @@ export function AdminIdentityTable({
   const active = new URLSearchParams(directory);
   const hasSearch = Boolean(active.get("q"));
   const currentTab = active.get("tab") || active.get("identity") || "ALL";
+  const sessionsOnly = currentTab === "SESSIONS";
   const activityHref = (kind: "guest" | "user", id: string) =>
     adminUsersActivityHref(kind, id, pageHref, timeZone)
     ?? "/admin/users/" + kind + "/" + encodeURIComponent(id) + "/activity?range=today";
@@ -84,7 +85,7 @@ export function AdminIdentityTable({
       >
         <table className="w-full min-w-[1080px] table-fixed text-left text-[13px]">
           <caption className="sr-only">
-            Registered accounts and recorded guest identities or sessions, sorted by {sort === "newest" ? "latest recorded activity" : sort.replaceAll("_", " ")}
+            {sessionsOnly ? "Unlinked operational guest sessions" : "Registered accounts and verified guest identities"}, sorted by {sort === "newest" ? "latest recorded activity" : sort.replaceAll("_", " ")}
           </caption>
           <colgroup>
             <col className="w-[25%]" />
@@ -119,7 +120,8 @@ export function AdminIdentityTable({
               const record = row.record;
               const lastSeen = row.lastSeenAt ?? (row.kind === "guest" ? row.record.lastSeenAt : null);
               const user = row.kind === "user" ? row.record : null;
-              const name = user ? user.name || "Unnamed user" : "Guest";
+              const isSession = row.kind === "guest" && row.guestSource === "operational";
+              const name = user ? user.name || "Unnamed user" : isSession ? "Guest session" : "Guest";
               return (
                 <tr
                   key={`${row.kind}:${record.id}`}
@@ -154,7 +156,7 @@ export function AdminIdentityTable({
                     </div>
                   </td>
                   <td data-label="Type" className="px-3 py-1.5 text-[13px] font-normal text-[#334155]">
-                    {user ? `Registered · ${label(user.role)}` : "Guest"}
+                    {user ? `Registered · ${label(user.role)}` : isSession ? "Session" : "Guest"}
                   </td>
                   <td data-label="Status" className="px-3 py-1.5">
                     {user ? (
@@ -172,7 +174,7 @@ export function AdminIdentityTable({
                           : row.kind === "guest" && row.guestStatus === "INACTIVE" ? "Recorded session has expired"
                           : "No verified session expiry is recorded"}
                         className={`text-[13px] font-medium ${row.kind === "guest" && row.guestStatus === "ACTIVE" ? "text-[#047857]" : "text-[#64748B]"}`}>
-                        {label(row.kind === "guest" ? row.guestStatus ?? "UNAVAILABLE" : "UNAVAILABLE")}
+                        {isSession && row.kind === "guest" && row.guestStatus === "INACTIVE" ? "Expired" : label(row.kind === "guest" ? row.guestStatus ?? "UNAVAILABLE" : "UNAVAILABLE")}
                       </span>
                     )}
                   </td>
@@ -191,7 +193,11 @@ export function AdminIdentityTable({
                       : <span aria-label="No recorded last seen" className="text-[13px] text-[#64748B]">—</span>}
                   </td>
                   <td data-label="Activity" className="min-w-0 px-3 py-1.5">
-                    <AdminIdentityReference kind={row.kind} id={record.id} href={activityHref(row.kind, record.id)} />
+                    <AdminIdentityReference kind={isSession ? "session" : row.kind} id={record.id} href={activityHref(row.kind, record.id)} />
+                    <Link href={activityHref(row.kind, record.id)} prefetch={false}
+                      className="focus-ring mt-1 inline-flex items-center gap-1 rounded-sm text-[12px] font-medium text-[#004BB8] hover:underline">
+                      {isSession ? "View session" : "View activity"} <ArrowRight aria-hidden="true" size={13}/>
+                    </Link>
                   </td>
 
                 </tr>
@@ -203,7 +209,7 @@ export function AdminIdentityTable({
                   colSpan={6}
                   className="px-4 py-12 text-center text-[13px] text-[#475569]"
                 >
-                  <p className="font-medium text-foreground">No users match your filters</p>
+                  <p className="font-medium text-foreground">{sessionsOnly ? "No sessions match your filters" : "No users match your filters"}</p>
                   <div className="mt-2 flex items-center justify-center gap-4">
                     {hasSearch ? <Link href={href({ q: "" })}
                       className="focus-ring rounded-sm font-medium text-blue hover:underline">Clear search</Link> : null}
