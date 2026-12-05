@@ -15,6 +15,7 @@ import { visitorFreeAccountAnalyticsWhere } from "@/lib/adminAnalyticsVisibility
 import { essentialAccountAuditPurpose, optionalAnalyticsPurpose } from "@/lib/activityTrackingContract";
 import { adminRegisteredLastSeenSql, escapePrismaContainsQuery } from "@/lib/adminIdentityDirectory";
 import { getOptionalPrisma } from "@/lib/prisma";
+import { adminProfileOperationalSessionsSql, profileOperationalSessionsFromRows, type ProfileOperationalSessions, type ProfileOperationalSessionRow } from "@/lib/adminProfileOperationalSessions";
 import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafety";
 import { pageViewCatalog, pageViewInfo, type PageViewKey } from "@/lib/pageViewCatalog";
 import { toAdminPageView } from "@/lib/adminPageView";
@@ -183,6 +184,8 @@ export type IdentityActivityRecord = {
   adminNavigationAvailable?: boolean;
   /** Operational search records do not imply a consented analytics identity. */
   source: "account" | "visitor" | "operational";
+  /** Recent verified operational search sessions, with exact period total. */
+  operationalSessions?: ProfileOperationalSessions | null;
 };
 export type ActivityReadResult =
   | { status: "ok"; data: IdentityActivityRecord }
@@ -863,6 +866,15 @@ export async function loadAdminIdentityActivity(
         lastSeenAvailable = false;
       }
     }
+    let operationalSessions: ProfileOperationalSessions | null | undefined;
+    if (overview && !isOperationalGuest && filters.tab === "all" && filters.stage === "all" && filters.product === "all" && !filters.q && filters.interface !== "admin") {
+      try {
+        operationalSessions = profileOperationalSessionsFromRows(await db.$queryRaw<ProfileOperationalSessionRow[]>(
+          adminProfileOperationalSessionsSql(kind, id, environment, window)));
+      } catch {
+        operationalSessions = null;
+      }
+    }
     return {
       status: "ok",
       data: {
@@ -878,6 +890,7 @@ export async function loadAdminIdentityActivity(
         source: kind === "user" ? "account" : isOperationalGuest ? "operational" : "visitor",
         events: page,
         summary,
+        ...(operationalSessions !== undefined ? { operationalSessions } : {}),
         nextCursor: hasMore && last ? encodeActivityCursor(last, kind, id, filters, environment) : null,
       },
     };
