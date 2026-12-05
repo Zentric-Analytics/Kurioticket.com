@@ -58,11 +58,23 @@ export async function recordGuestServiceProfile(
 
 type Transport = "web" | "ios" | "android";
 
+/** Purge a bounded batch for this deployment. Expired credentials are already
+ * rejected by every reader/writer, even before physical cleanup. */
+export async function pruneExpiredGuestServiceProfiles(now = new Date()) {
+  const db = getOptionalPrisma();
+  if (!db) throw new Error("Guest service unavailable");
+  const where = { environment: getPublicEnvironment(), expiresAt: { lte: now } };
+  const expired = await db.guestServiceProfile.findMany({ where, orderBy: { expiresAt: "asc" }, take: 100, select: { id: true } });
+  if (!expired.length) return 0;
+  return (await db.guestServiceProfile.deleteMany({ where: { ...where, id: { in: expired.map(p => p.id) } } })).count;
+}
+
 export async function createGuestServiceProfile(request: Request, transport: Transport) {
   const db = getOptionalPrisma();
   if (!db) throw new Error("Guest service unavailable");
   const credential = readGuestServiceCredential(request);
   const now = new Date();
+  await pruneExpiredGuestServiceProfiles(now);
   const current = credential && await db.guestServiceProfile.findFirst({
     where: { tokenHash: hashGuestServiceToken(credential.token), environment: getPublicEnvironment(), transport, expiresAt: { gt: now } },
     select: safeProfile,
@@ -85,9 +97,9 @@ export async function readGuestServiceProfile(request: Request) {
     where: { tokenHash: hashGuestServiceToken(credential.token), transport: credential.transport,
       environment: getPublicEnvironment(), expiresAt: { gt: new Date() } },
     select: { ...safeProfile,
-      searches: { where: { userId: null, countAsSearch: true }, orderBy: { createdAt: "desc" }, take: 20,
+      searches: { where: { userId: null, countAsSearch: true, query: { path: ["environment"], equals: getPublicEnvironment() } }, orderBy: { createdAt: "desc" }, take: 20,
         select: { id: true, type: true, origin: true, destination: true, status: true, createdAt: true } },
-      handoffs: { where: { userId: null }, orderBy: { createdAt: "desc" }, take: 20,
+      handoffs: { where: { userId: null, metadata: { path: ["environment"], equals: getPublicEnvironment() } }, orderBy: { createdAt: "desc" }, take: 20,
         select: { id: true, type: true, provider: true, route: true, createdAt: true } },
     },
   });
