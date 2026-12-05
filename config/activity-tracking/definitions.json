@@ -376,6 +376,7 @@
     "src/services/providerHandoffActivity.ts#6b7b30c9f8c6d84b": { "definition": "customer.provider-handoff" },
     "src/services/providerHandoffActivity.ts#2ea4dc520b95b2cf": { "definition": "customer.provider-handoff" },
     "src/app/admin/users/[kind]/[id]/activity/page.tsx#4a5f07f3396e7c5e": { "exclusion": "Canonical Admin Guest activity navigation after exact server-recorded operational session ownership is verified. No new employee or customer behavioral event is collected by this redirect; the destination retains the existing Admin navigation policy." },
+    "src/app/admin/users/[kind]/[id]/activity/all/page.tsx#5f6c8bc39812b093": { "exclusion": "Canonical Admin Guest full-history navigation after exact server-recorded operational session ownership is verified. Resets the old identity cursor; does not collect a new behavioral event or bypass destination authorization." },
     "src/components/results/CarDetailsClient.tsx#d196f23f9c2a1f80": { "definition": "customer.provider-handoff" },
     "src/components/results/CarDetailsClient.tsx#1b10395fff93f795": { "definition": "customer.search-decision" },
     "src/components/results/CarDetailsClient.tsx#d196f23f9c2a1f80": { "definition": "customer.provider-handoff" },
