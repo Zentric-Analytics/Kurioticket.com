@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { adminSearchPalette, needsNavyTrendOutline } from "@/lib/adminSearchPalette";
 import { OverviewCumulativeTrend, overviewTrendAxisWidth } from "./OverviewCumulativeTrend";
 import type { OverviewSearchTrends } from "@/lib/overviewSearchTrends";
 import { handoffReturnHref } from "@/lib/adminReferralHandoffNavigation";
@@ -27,7 +28,7 @@ function MetricLegend({ total, segments, label, stacked = false }: { total: numb
           {segments.map(item => (
             <div key={item.label} data-legend-metric={item.label} className="flex min-w-0 items-baseline gap-1">
               <dt className="flex min-w-0 items-baseline gap-1.5 break-words text-xs leading-4 text-[#E2E8F0]">
-                <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: item.color }} />
+                <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: item.color, boxShadow: needsNavyTrendOutline(item.color) ? "0 0 0 1px #E2E8F0" : undefined }} />
                 <span className="min-w-0 break-words">{item.labelContent ?? item.label}</span>
               </dt>
               <dd className="shrink-0 text-xs font-semibold leading-4 tabular-nums text-[#E2E8F0]"><span aria-hidden="true">= </span>{numberFormat.format(item.value)}</dd>
@@ -54,12 +55,11 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
   const scopedTrends = trends && trends.environment === data.environment && trends.window.from === window.from && trends.window.to === window.to ? trends : null;
   const displayedPlatforms = platformOptions.filter(option => option.value !== "UNKNOWN" && option.value !== "ALL");
   const unverifiedSearches = searches?.applications.UNKNOWN.total ?? 0;
-  const colors = { WEB: "#60A5FA", IOS: "#C084FC", ANDROID: "#22D3EE", BOT: "#FB923C" } as const;
   const segments = searches ? displayedPlatforms.map(option => ({
     category: option.value,
     label: applicationLabel(option.value),
     value: searches.applications[option.value].total,
-    color: colors[option.value],
+    color: adminSearchPalette[option.value],
     labelContent: (
       <Link href={searchInvestigationHref(window, option.value)} prefetch={false}
         className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] inline-block max-w-full break-words rounded hover:text-[#93C5FD] hover:underline">
@@ -69,12 +69,12 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
   })) : [];
   // Unverified platform searches are part of All Platforms, not Bots.
   const chartSegments = unverifiedSearches > 0
-    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: "#CBD5E1" }]
+    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: adminSearchPalette.UNKNOWN }]
     : segments;
   const performanceSegments = performance ? [
-    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: "#4ADE80" },
-    { category: "FAILED" as const, label: "Failed", value: performance.failed, color: "#FB7185" },
-    { category: "PARTIAL" as const, label: "Partial", value: performance.partial, color: "#FACC15" },
+    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: adminSearchPalette.SUCCESS },
+    { category: "FAILED" as const, label: "Failed", value: performance.failed, color: adminSearchPalette.FAILED },
+    { category: "PARTIAL" as const, label: "Partial", value: performance.partial, color: adminSearchPalette.PARTIAL },
   ] : [];
   const handoffSegments = handoffs ? [
     { category: "FLIGHT" as const, label: "Flights", value: handoffs.flights, color: "#60A5FA" },

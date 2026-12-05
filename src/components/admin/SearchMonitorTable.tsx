@@ -1,5 +1,6 @@
 "use client";
 import { hotelResultSummary } from "@/lib/hotels/hotelResultAccounting";
+import { adminSearchPalette } from "@/lib/adminSearchPalette";
 
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -139,7 +140,11 @@ function SearchMonitorTableState({
                 <td data-label="Created" className="px-2 py-3 align-top">{formatViewerTimestamp(search.createdAt, timeZone, referenceNow)}</td>
                 <td data-label="Product" className="px-2 py-3 align-top font-semibold text-[#111827]">{search.packageSearch?.combination ?? productLabel(search.product)}</td>
                 <td data-label="Platform" className="break-words px-2 py-3 align-top">
-                  {search.product === "PACKAGE" && (!search.applicationSource || search.applicationSource === "UNKNOWN") ? "Not recorded" : searchActivityPlatformLabel(search.applicationSource, search.webPlatform)}
+                  <span className="inline-flex items-start gap-1.5">
+                    <span aria-hidden="true" className="mt-[5px] size-2 shrink-0 rounded-full border border-slate-300"
+                      style={{ backgroundColor: adminSearchPalette[search.applicationSource ?? "UNKNOWN"] }} />
+                    <span>{search.product === "PACKAGE" && (!search.applicationSource || search.applicationSource === "UNKNOWN") ? "Not recorded" : searchActivityPlatformLabel(search.applicationSource, search.webPlatform)}</span>
+                  </span>
                   {search.appVersion ? <span className="mt-0.5 block text-[11px] text-slate-500">v{search.appVersion}</span> : null}
                 </td>
                 <td data-label="Route / stay" className="min-w-0 px-2 py-3 align-top">
@@ -199,16 +204,12 @@ function SearchMonitorTableState({
 }
 
 function MonitorStatus({ status, label }: { label?: string; status: "SUCCESS" | "PARTIAL" | "FAILED" }) {
-  const value = {
-    SUCCESS: { label: "Complete", dot: "bg-emerald-500", text: "text-emerald-700" },
-    PARTIAL: { label: "Partial", dot: "bg-amber-400", text: "text-amber-700" },
-    FAILED: { label: "Failed", dot: "bg-rose-500", text: "text-rose-700" },
-  }[status];
-
+  const labels = { SUCCESS: "Complete", PARTIAL: "Partial", FAILED: "Failed" } as const;
   return (
-    <span className={"inline-flex items-center gap-1.5 font-semibold " + value.text}>
-      <span className={"h-1.5 w-1.5 rounded-full " + value.dot} />
-      {label ?? value.label}
+    <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827]">
+      <span aria-hidden="true" className="size-2 shrink-0 rounded-full border border-slate-300"
+        style={{ backgroundColor: adminSearchPalette[status] }} />
+      {label ?? labels[status]}
     </span>
   );
 }

@@ -1,0 +1,34 @@
+import type { ApplicationSource } from "./application-source";
+
+/** Shared search-only color meanings across the Admin Overview and Search Activity. */
+export const adminSearchPalette = {
+  WEB: "#0047FF",       // Website
+  IOS: "#6221A6",       // iOS
+  ANDROID: "#A65A2A",   // Android
+  BOT: "#111111",       // Bots
+  UNKNOWN: "#8F98A7",   // Unverified / source not recorded
+  SUCCESS: "#087A38",   // Successful
+  PARTIAL: "#F5E500",   // Partial
+  FAILED: "#FF289B",    // Failed
+} as const satisfies Record<ApplicationSource | "SUCCESS" | "PARTIAL" | "FAILED", string>;
+
+function relativeLuminance(color: string): number | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return null;
+  const channels = [0, 2, 4].map(offset => {
+    const value = parseInt(match[1].slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+
+const navyLuminance = relativeLuminance("#0C1B2B") ?? 0;
+
+/** Keep approved hues exact; draw a neutral casing around low-contrast lines on navy. */
+export function needsNavyTrendOutline(color: string): boolean {
+  const foreground = relativeLuminance(color);
+  if (foreground === null) return false;
+  const contrast = (Math.max(foreground, navyLuminance) + 0.05)
+    / (Math.min(foreground, navyLuminance) + 0.05);
+  return contrast < 3;
+}
