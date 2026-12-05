@@ -6,6 +6,8 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { Prisma } from "../generated/prisma/client";
+import * as handoffEvidence from "../services/adminHandoffEvidence";
 import { sourceActivitySeek } from "./adminIdentityActivity";
 import { pageViewInfo } from "./pageViewCatalog";
 
@@ -250,6 +252,13 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
             ? [{ id, searchHistoryId: verifiedHandoffLinks.get(id) }] : []);
       }
       if (query?.reassignedHandoffs) return [];
+      if (query?.sql?.includes('AS "canonicalVisitorId"')) {
+        assert.equal(kind, "guest");
+        assert.ok(query.values.includes("staging") && query.values.includes(id));
+        // These consented rows have no recorded link to an operational session.
+        return [];
+      }
+      assert.match(query?.sql ?? "", /AS "(?:firstSeenAt|lastSeenAt)"/, "Unexpected raw activity query");
       return [{ firstSeenAt: baseTime, lastSeenAt: baseTime }];
     },
     async $transaction(action: (tx: Row) => Promise<unknown>, options: Row) {
@@ -262,12 +271,14 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
   };
   const productionOverrides = {
     "server-only": {},
-    "@/generated/prisma/client": { Prisma: { AnyNull: jsonAnyNull, TransactionIsolationLevel: { RepeatableRead: "RepeatableRead" }, sql: () => ({}) } },
+    "@/generated/prisma/client": {
+      Prisma: { AnyNull: jsonAnyNull, TransactionIsolationLevel: Prisma.TransactionIsolationLevel,
+        sql: Prisma.sql, empty: Prisma.empty, join: Prisma.join },
+    },
     "@/lib/prisma": { getOptionalPrisma: () => db },
     "@/services/adminHandoffEvidence": {
+      ...handoffEvidence,
       handoffEvidenceForActivitySql: (ids: string[], environment: string) => { assert.equal(environment, "staging"); assert.ok(ids.length <= 500 && ids.every(id => handoffRows.some(row => row.id === id))); return { activityHandoffIds: ids }; },
-      candidateGuestHandoffSessionSql: () => ({}),
-      verifiedHandoffSearchJoin: () => ({}),
       guestHandoffOwnershipChangesSql: () => ({ reassignedHandoffs: true }),
     },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
