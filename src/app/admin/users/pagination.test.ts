@@ -43,7 +43,7 @@ function fixture(size = 45, queryFailure = false) {
   let populationReads = 0;
   let caught: unknown;
   let table: { rows: IdentityRow[]; pageHref: string } | undefined;
-  let toolbar: { registeredCount: number; guestCount: number; pageHref: string; date: string } | undefined;
+  let toolbar: { registeredCount: number; guestCount: number; sessionCount: number; pageHref: string; date: string } | undefined;
   const userMatches = (where: { role?: string; status?: string }, row: User) => (!where.role || where.role === row.role) && (!where.status || where.status === row.status);
   const tx = {
     user: {
@@ -145,7 +145,7 @@ function fixture(size = 45, queryFailure = false) {
   };
 }
 
-test("the real Users route reads twenty mixed identities in one snapshot and enriches only the current page", async () => {
+test("the real Users route reads verified identities only and enriches the current page", async () => {
   const h = fixture();
   const html = await h.render({ page: "2", date: "all", q: "fixture", sort: "newest" });
   assert.equal(h.error(), undefined);
@@ -157,30 +157,40 @@ test("the real Users route reads twenty mixed identities in one snapshot and enr
   assert.equal(h.requests[0].allIdentities, undefined);
   assert.equal(h.requests[0].withOperationalSummary, true);
   assert.equal(h.requests[0].environment, "staging");
-  assert.deepEqual(h.table().rows.map(row => row.record.id), Array.from({ length: 20 }, (_, index) => "fixture-" + String(index + 20).padStart(3, "0")), "ORM hydration order cannot replace the authoritative mixed SQL order");
+  assert.deepEqual(h.table().rows.map(row => row.record.id), Array.from({ length: 45 }, (_, index) => index).filter(index => index % 3 !== 2).slice(20).map(index => "fixture-" + String(index).padStart(3, "0")), "ORM hydration cannot replace authoritative identity ordering");
+  assert.equal(h.requests[0].showOperationalGuests, false);
   const selected = new Set(h.table().rows.map(row => row.record.id));
   assert.ok(h.hydrated.flatMap(read => read.ids).every(id => selected.has(id)));
   assert.deepEqual(h.locations, [h.table().rows.filter(row => row.kind === "guest").map(row => row.record.id)]);
   assert.equal(h.toolbar().registeredCount, 15);
-  assert.equal(h.toolbar().guestCount, 30);
+  assert.equal(h.toolbar().guestCount, 15);
+  assert.equal(h.toolbar().sessionCount, 15);
   assert.equal(new URL(h.table().pageHref, "https://fixture.invalid").searchParams.get("page"), "2");
-  assert.match(html, /Showing 21–40 of 45 matching identities/);
-  assert.match(html, /Page 2 of 3/);
-  assert.match(html, /page=3/);
+  assert.match(html, /Showing 21–30 of 30 matching identities/);
+  assert.match(html, /Page 2 of 2/);
+  assert.doesNotMatch(html, /page=3/);
 });
 
-test("all remaining identities are reachable on the last page and tab counts retain their independent scopes", async () => {
-  const h = fixture();
-  const html = await h.render({ page: "3", date: "all" });
-  assert.equal(h.table().rows.length, 5);
-  assert.match(html, /Showing 41–45 of 45 matching identities/);
-  assert.match(html, /aria-disabled="true"[^>]*>Next/);
+test("guest and session tabs have disjoint rows and independent counts", async () => {
   const guests = fixture();
-  await guests.render({ tab: "GUEST", page: "2", date: "all" });
-  assert.equal(guests.table().rows.length, 10);
-  assert.equal(guests.table().rows.every(row => row.kind === "guest"), true);
+  const html = await guests.render({ tab: "GUEST", date: "all" });
+  assert.equal(guests.table().rows.length, 15);
+  assert.equal(guests.table().rows.every(row => row.kind === "guest" && row.guestSource === "visitor"), true);
   assert.equal(guests.toolbar().registeredCount, 15);
-  assert.equal(guests.toolbar().guestCount, 30);
+  assert.equal(guests.toolbar().guestCount, 15);
+  assert.equal(guests.toolbar().sessionCount, 15);
+  assert.match(html, /Showing 1–15 of 15 matching identities/);
+  const sessions = fixture();
+  const sessionHtml = await sessions.render({ tab: "SESSIONS", date: "all" });
+  assert.equal(sessions.table().rows.length, 15);
+  assert.equal(sessions.table().rows.every(row => row.kind === "guest" && row.guestSource === "operational"), true);
+  assert.equal(sessions.requests[0].showUsers, false);
+  assert.equal(sessions.requests[0].showGuests, false);
+  assert.equal(sessions.requests[0].showOperationalGuests, true);
+  assert.equal(sessions.toolbar().guestCount, 15);
+  assert.equal(sessions.toolbar().sessionCount, 15);
+  assert.match(sessionHtml, /Showing 1–15 of 15 matching sessions/);
+  assert.match(sessionHtml, /aria-disabled="true"[^>]*>Next/);
 });
 
 test("out-of-range pages redirect to the last matching page with the exact filters before hydration", async () => {
