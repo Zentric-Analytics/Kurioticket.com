@@ -2,11 +2,12 @@ import { Prisma } from "@/generated/prisma/client";
 import { candidateGuestHandoffSessionSql, verifiedGuestHandoffOriginJoin } from "@/services/adminHandoffEvidence";
 import { guestSessionEvidenceSql, operationalGuestRowSql } from "./adminGuestSessionEvidence";
 import type { PublicEnvironment } from "./stagingSafety";
+import { retainedCanonicalGuestSql } from "./adminCanonicalGuest";
 
 export { guestOperationalIdPattern, guestSessionEvidenceSql, hasRecordedGuestSessionEvidence, operationalGuestRowSql, retiredGuestVisitorSql } from "./adminGuestSessionEvidence";
 
 export type GuestSessionOwner = {
-  id: string; canonicalVisitorId: string | null;
+  id: string; /** Canonical guest profile, or legacy consented Visitor ID. */ canonicalVisitorId: string | null;
   firstSeenAt: Date | null; lastSeenAt: Date | null; expiresAtMs: bigint | null;
   hasOperational: boolean;
 };
@@ -22,15 +23,18 @@ export function guestSessionOwnersSql(
   scope?: { sessionId: string } | { visitorId: string } | { profileIds: readonly string[] },
 ) {
   const profileIds = scope && "profileIds" in scope ? [...scope.profileIds] : null;
-  const profilePredicate = (meta: Prisma.Sql, visitor: Prisma.Sql) => profileIds?.length
-    ? Prisma.sql`(${visitor} IN (${Prisma.join(profileIds)}) OR ${meta}->>'operationalSessionId' IN (${Prisma.join(profileIds)}))`
+  const profilePredicate = (meta: Prisma.Sql, visitor: Prisma.Sql, guest: Prisma.Sql) => profileIds?.length
+    ? Prisma.sql`(${visitor} IN (${Prisma.join(profileIds)}) OR ${meta}->>'operationalSessionId' IN (${Prisma.join(profileIds)})
+      OR ${guest} IN (${Prisma.join(profileIds)}) OR EXISTS (
+        SELECT 1 FROM "Visitor" pv WHERE pv."id" = ${visitor} AND pv."guestIdentityId" IN (${Prisma.join(profileIds)})
+      ))`
     : Prisma.sql`FALSE`;
   const candidateSessions = profileIds ? Prisma.sql`
     SELECT s."query"->>'operationalSessionId' FROM "SearchHistory" s
-    WHERE ${profilePredicate(Prisma.sql`s."query"`, Prisma.sql`s."visitorId"`)} AND s."query"->>'environment' = ${environment}
+    WHERE ${profilePredicate(Prisma.sql`s."query"`, Prisma.sql`s."visitorId"`, Prisma.sql`s."guestIdentityId"`)} AND s."query"->>'environment' = ${environment}
     UNION
     SELECT r."metadata"->>'operationalSessionId' FROM "RedirectLog" r
-    WHERE ${profilePredicate(Prisma.sql`r."metadata"`, Prisma.sql`r."visitorId"`)} AND r."metadata"->>'environment' = ${environment}
+    WHERE ${profilePredicate(Prisma.sql`r."metadata"`, Prisma.sql`r."visitorId"`, Prisma.sql`r."guestIdentityId"`)} AND r."metadata"->>'environment' = ${environment}
   ` : scope && "visitorId" in scope ? Prisma.sql`
     SELECT s."query"->>'operationalSessionId' FROM "SearchHistory" s
     WHERE s."visitorId" = ${scope.visitorId} AND s."query"->>'environment' = ${environment}
@@ -56,6 +60,10 @@ export function guestSessionOwnersSql(
     const sessionId = useOrigin ? Prisma.sql`owner_fact."sessionId"` : observed;
     const observedInSession = useOrigin ? Prisma.sql`owner_fact."observed"` : Prisma.sql`TRUE`;
     const history = useOrigin ? Prisma.sql`owner_fact."history"` : Prisma.sql`TRUE`;
+    const directGuest = retainedCanonicalGuestSql(alias === "s" ? Prisma.sql`s."guestIdentityId"` : Prisma.sql`r."guestIdentityId"`, environment);
+    // The direct link is server-written and independent of optional consent.
+    // Only historical rows (not the extra observed-session proof row) count.
+    const profile = Prisma.sql`CASE WHEN ${history} AND ${user} IS NULL THEN ${directGuest} END`;
     const firstAt = useOrigin ? Prisma.sql`LEAST(${at}, correlation."originSearchAt")` : at;
     const observedExpiry = Prisma.sql`CASE WHEN ${observedInSession} AND jsonb_typeof(${meta}->'operationalSessionExpiresAtMs') = 'number'
       AND ${meta}->>'operationalSessionExpiresAtMs' ~ '^[0-9]{13}$'
@@ -65,7 +73,8 @@ export function guestSessionOwnersSql(
       ${user} AS "userId", CASE WHEN ${observedInSession} THEN ${visitor} END AS "visitorId",
       ${expiry} AS "expiresAtMs",
       CASE WHEN ${observedInSession} THEN (${guestSessionEvidenceSql(meta, at)} AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT') END AS "proved",
-      (${history} AND (${origin} IS NOT NULL OR (${operationalGuestRowSql(meta, at, user, visitor)}))) AS "operational",
+      (${history} AND ${profile} IS NULL AND (${origin} IS NOT NULL OR (${operationalGuestRowSql(meta, at, user, visitor)}))) AS "operational",
+      ${profile} AS "profileId", ${history} AS "history",
       (${history} AND ${origin} IS NOT NULL) AS "hasOriginHandoff"
       FROM ${table} ${useOrigin ? Prisma.sql`${verifiedGuestHandoffOriginJoin()}
         CROSS JOIN LATERAL (
@@ -84,10 +93,13 @@ export function guestSessionOwnersSql(
   return Prisma.sql`
     ${candidateSessions ? Prisma.sql`WITH candidate_sessions(id) AS MATERIALIZED (${candidateSessions})` : Prisma.empty}
     SELECT grouped."id",
-      CASE WHEN grouped."proved" AND NOT grouped."hasOriginHandoff" AND NOT grouped."hasAccount" AND grouped."visitorCount" = 1
+      CASE WHEN NOT grouped."hasAccount" AND grouped."allProfiled" AND grouped."profileCount" = 1
+        THEN grouped."profileId"
+        WHEN grouped."proved" AND NOT grouped."hasOriginHandoff" AND NOT grouped."hasAccount" AND grouped."visitorCount" = 1
+        AND (grouped."profileCount" = 0 OR (grouped."profileCount" = 1 AND grouped."profileId" = ${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, environment)}))
         AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL AND v."currentUserId" IS NULL
         AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id")
-        THEN v."id" ELSE NULL END AS "canonicalVisitorId",
+        THEN COALESCE(${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, environment)}, v."id") ELSE NULL END AS "canonicalVisitorId",
       grouped."firstSeenAt", grouped."lastSeenAt", grouped."expiresAtMs", grouped."hasOperational"
     FROM (
       SELECT a."sessionId" AS "id",
@@ -97,6 +109,8 @@ export function guestSessionOwnersSql(
           FILTER (WHERE a."operational") AS "expiresAtMs",
         BOOL_OR(a."operational") AS "hasOperational", BOOL_AND(a."proved") AS "proved",
         BOOL_OR(a."hasOriginHandoff") AS "hasOriginHandoff",
+        BOOL_AND(a."profileId" IS NOT NULL) FILTER (WHERE a."history") AS "allProfiled",
+        COUNT(DISTINCT a."profileId") AS "profileCount", MIN(a."profileId") AS "profileId",
         BOOL_OR(a."userId" IS NOT NULL) AS "hasAccount", COUNT(DISTINCT a."visitorId") AS "visitorCount",
         MIN(a."visitorId") AS "visitorId"
       FROM (

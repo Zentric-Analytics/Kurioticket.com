@@ -1,5 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { guestSessionOwnersSql } from "./adminGuestSessionOwnership";
+import { retainedCanonicalGuestSql } from "./adminCanonicalGuest";
 import { directAccountAnalyticsSql } from "./adminAnalyticsVisibility";
 import { adminCalendarRange, adminLocalDate, adminStartOfLocalDay } from "./adminLocalTime";
 import { adminRollingRange } from "./adminReportingRanges";
@@ -64,7 +65,7 @@ export type AdminIdentityDirectoryRow = {
   id: string | null;
   firstSeenAt: Date | null;
   lastSeenAt: Date | null;
-  guestSource: "visitor" | "operational" | null;
+  guestSource: "visitor" | "operational" | "profile" | null;
   guestStatus: GuestDirectoryStatus | null;
   operationalGuestCount: bigint;
   /** All recorded, unlinked operational sessions in this deployment. */
@@ -193,11 +194,17 @@ export function adminIdentityPageSql(input: AdminIdentityPageRequest): Prisma.Sq
   // independent of search, role and status filters. Do not rescan the JSON logs.
   const operationalCte = includeOperational ? Prisma.sql`
     WITH all_operational_sessions AS MATERIALIZED (
-      SELECT owner."id", owner."firstSeenAt", owner."lastSeenAt", owner."expiresAtMs"
+      SELECT owner."id", owner."firstSeenAt", owner."lastSeenAt", owner."expiresAtMs", 'operational'::text AS "guestSource"
       FROM (${guestSessionOwnersSql(environment)}) owner
       WHERE owner."hasOperational" AND owner."canonicalVisitorId" IS NULL
+      UNION ALL
+      SELECT g."id", g."createdAt", g."lastSeenAt",
+        CASE WHEN g."credentialHash" IS NULL THEN 0::bigint ELSE (EXTRACT(EPOCH FROM g."credentialExpiresAt") * 1000)::bigint END,
+        'profile'::text
+      FROM "GuestIdentity" g
+      WHERE g."environment" = ${environment} AND g."retainUntil" > ${input.now ?? new Date()}
     ), operational_sessions AS (
-      SELECT o."id", o."firstSeenAt", o."lastSeenAt", (${operationalStatus}) AS "guestStatus"
+      SELECT o."id", o."firstSeenAt", o."lastSeenAt", o."guestSource", (${operationalStatus}) AS "guestStatus"
       FROM all_operational_sessions o
       WHERE TRUE
         ${operationalStatusFilter}
@@ -243,6 +250,7 @@ export function adminIdentityPageSql(input: AdminIdentityPageRequest): Prisma.Sq
         )` : Prisma.empty}
         AND v."trackingDisabledAt" IS NULL
         AND v."currentUserId" IS NULL
+        AND ${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, environment)} IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id"
         )
@@ -254,7 +262,7 @@ export function adminIdentityPageSql(input: AdminIdentityPageRequest): Prisma.Sq
     sources.push(Prisma.sql`
       SELECT 'guest'::text AS "kind", o."id", o."firstSeenAt" AS "joinedAt",
         'Guest visitor'::text AS "displayName",
-        o."firstSeenAt", o."lastSeenAt", 'operational'::text AS "guestSource", o."guestStatus"
+        o."firstSeenAt", o."lastSeenAt", o."guestSource", o."guestStatus"
       FROM operational_sessions o
     `);
   }
