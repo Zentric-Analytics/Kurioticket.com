@@ -22,7 +22,7 @@ export type IdentityRow =
   | {
       kind: "guest";
       guestStatus?: GuestDirectoryStatus;
-      guestSource?: "visitor" | "operational";
+      guestSource?: "visitor" | "operational" | "profile";
       lastRecordedLocation?: RecordedGuestLocation | null;
       lastSeenAt?: Date | null;
       record: { id: string; firstSeenAt: Date; lastSeenAt: Date };
