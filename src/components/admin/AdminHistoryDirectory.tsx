@@ -66,7 +66,7 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
                   location={locations.get(guestRecordedLocationKey(row.id, row.guestSource === "operational" ? "operational" : "consented"))} timeZone={timeZone}/> : null}
               </div>
             </div>
-            <span className="min-w-0 text-[12px] text-[#475569]">{row.kind === "user" ? "Registered" : row.guestSource === "operational" ? "Guest" : "Consented guest"}</span>
+            <span className="min-w-0 text-[12px] text-[#475569]">{row.kind === "user" ? "Registered" : "Guest"}</span>
             <span className="min-w-0 tabular-nums"><span className="text-[#64748B] md:hidden">{countLabel}: </span>{row.count.toLocaleString()}{section === "devices" ? <span className="mt-0.5 block text-[11px] text-[#64748B]">{row.kind === "user" ? "Sessions" : "Observations"}</span> : null}</span>
             <time dateTime={row.lastSeenAt.toISOString()} className="min-w-0 break-words text-[12px] tabular-nums text-[#64748B]">{format(row.lastSeenAt, timeZone)}</time>
             <Link href={href} aria-label={"View history for " + row.name + (row.email ? " (" + row.email + ")" : " (" + row.id + ")")}
