@@ -24,8 +24,8 @@ function relativeLuminance(color: string): number | null {
 
 const navyLuminance = relativeLuminance("#0C1B2B") ?? 0;
 
-/** Keep approved hues exact; draw a neutral casing around low-contrast lines on navy. */
-export function needsNavyTrendOutline(color: string): boolean {
+/** Keep approved hues exact. Only low-contrast dots need a thin slate border on navy; chart lines have no casing. */
+export function needsNavyMarkerBorder(color: string): boolean {
   const foreground = relativeLuminance(color);
   if (foreground === null) return false;
   const contrast = (Math.max(foreground, navyLuminance) + 0.05)
