@@ -23,9 +23,9 @@ import { rememberJourneyResponseContext } from "../features/privacy/journeyRespo
 import { reconcileOrdinarySession } from "../features/auth/authApi";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
-import { readResultHandoffAuthorization, resultHandoffAuthorizationHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "../../../../src/lib/resultHandoffAuthorizationWire";
 import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader,
-  packageContinuityHeader, packageContinuityPattern, type NativePackageStagingHandoff } from "../../../../src/lib/deals/packageContinuityWire";
+  packageContinuityHeader, packageContinuityPattern, readResultHandoffAuthorization, resultHandoffAuthorizationHeader,
+  resultHandoffProtocol, resultHandoffProtocolHeader, type NativePackageStagingHandoff } from "../../../../src/lib/resultHandoffAuthorizationWire";
 
 export class TravelApiError extends Error {
   constructor(message: string, public status = 0, public code: TravelFailureCode = "network", public details?: Record<string, unknown>) { super(message); }

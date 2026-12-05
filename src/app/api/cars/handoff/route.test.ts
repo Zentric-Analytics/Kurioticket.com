@@ -11,9 +11,8 @@ import { recordProviderHandoffActivity } from "@/services/providerHandoffActivit
 import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
-import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { nativePackageProtocol, nativePackageProtocolHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import * as nativePackageStaging from "@/lib/deals/nativePackageStagingHandoff";
-import { nativePackageProtocolHeader, nativePackageProtocol } from "@/lib/deals/packageContinuityWire";
 
 const route = readFileSync(new URL("./route.ts", import.meta.url), "utf8");
 

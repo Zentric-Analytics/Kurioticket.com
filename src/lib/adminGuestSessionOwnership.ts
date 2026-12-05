@@ -1,5 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
-import { verifiedHandoffSearchJoin } from "@/services/adminHandoffEvidence";
+import { verifiedGuestHandoffOriginJoin } from "@/services/adminHandoffEvidence";
 import { guestSessionEvidenceSql, operationalGuestRowSql } from "./adminGuestSessionEvidence";
 import type { PublicEnvironment } from "./stagingSafety";
 
@@ -63,7 +63,7 @@ export function guestSessionOwnersSql(
       CASE WHEN ${observedInSession} THEN (${guestSessionEvidenceSql(meta, at)} AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT') END AS "proved",
       (${history} AND (${origin} IS NOT NULL OR (${operationalGuestRowSql(meta, at, user, visitor)}))) AS "operational",
       (${history} AND ${origin} IS NOT NULL) AS "hasOriginHandoff"
-      FROM ${table} ${useOrigin ? Prisma.sql`${verifiedHandoffSearchJoin(false, true)}
+      FROM ${table} ${useOrigin ? Prisma.sql`${verifiedGuestHandoffOriginJoin()}
         CROSS JOIN LATERAL (
           SELECT COALESCE(${origin}, ${observed}) AS "sessionId", NOT correlation."suppressObservedGuest" AS "history",
             (${origin} IS NULL OR ${origin} = ${observed}) AS "observed"

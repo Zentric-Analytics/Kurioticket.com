@@ -13,10 +13,9 @@ import {
 } from "@/lib/operationalSearchSession";
 import type { NormalizedFlightResult, NormalizedHotelResult } from "@/lib/types";
 import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
-import { nativePackageProtocol, nativePackageProtocolHeader } from "@/lib/deals/packageContinuityWire";
 import * as nativePackageStagingHandoff from "@/lib/deals/nativePackageStagingHandoff";
 import * as sandboxInventory from "@/shared/presentation/sandboxInventory";
-import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { nativePackageProtocol, nativePackageProtocolHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { createProviderHandoffStore, handoffTrackingId, type AttributedHandoff, type HandoffReceipt } from "@/services/providerHandoffStore";

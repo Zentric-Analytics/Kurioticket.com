@@ -20,7 +20,7 @@ import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvide
 import { createHotelOperationalBindingStore } from "../src/services/travel/hotelOperationalBinding";
 import { resolveRecordedHotelSnapshotRequest } from "../src/services/travel/hotelHandoffSnapshotEvidence";
 import { issueNativePackageContinuity, issuePackageContinuity, readNativePackageContinuity, readPackageContinuity } from "../src/lib/deals/packageContinuity";
-import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader, packageContinuityHeader } from "../src/lib/deals/packageContinuityWire";
+import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader, packageContinuityHeader } from "../src/lib/resultHandoffAuthorizationWire";
 import { getGuidedDealsProductOrder } from "../src/lib/deals/dealsGuidedJourneyOrder";
 import { dealsPackageModes } from "../src/lib/deals/dealsSearchParams";
 import { consumePackageHandoffExchange, pruneExpiredPackageHandoffExchanges } from "../src/lib/deals/packageHandoffTransfer";

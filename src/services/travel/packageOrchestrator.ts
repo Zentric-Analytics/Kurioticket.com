@@ -1,6 +1,6 @@
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import type { PackageProviderEvidence } from "@/lib/deals/packageSearchRecord";
-import type { NativePackageStagingHandoff } from "@/lib/deals/packageContinuityWire";
+import type { NativePackageStagingHandoff } from "@/lib/resultHandoffAuthorizationWire";
 import { nativePackageStagingCar, nativePackageStagingFlight, nativePackageStagingHotel } from "@/lib/deals/nativePackageStagingHandoff";
 import { toPublicFlight, toPublicHotel } from "@/lib/searchCache";
 import {

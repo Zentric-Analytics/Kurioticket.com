@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { operationalSearchTransport, type PreparedOperationalSession } from "@/lib/operationalSearchSession";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader,
-  packageContinuityHeader, packageContinuityPattern } from "./packageContinuityWire";
+  packageContinuityHeader, packageContinuityPattern } from "@/lib/resultHandoffAuthorizationWire";
 
 const opaque = /^[A-Za-z0-9_-]{32}$/;
 const submissionId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

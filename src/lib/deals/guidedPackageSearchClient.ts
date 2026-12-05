@@ -3,10 +3,9 @@
 import { createSubmissionResults } from "@/shared/search/submissionResults";
 import type { CanonicalPackageSearchResponse } from "@/services/travel/packageOrchestrator";
 import { resolveSearchRequestId } from "@/lib/search-journey";
-import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { packageContinuityHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { buildDealsSearchFingerprint } from "./dealsTripPlan";
 import type { DealsProduct, DealsSearch } from "./dealsSearchParams";
-import { packageContinuityHeader } from "./packageContinuityWire";
 import { activePackageContinuity, packageContinuityGeneration } from "./packageContinuityClient";
 
 type PackageResponse = CanonicalPackageSearchResponse & { requestId: string };

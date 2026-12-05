@@ -52,7 +52,6 @@ const essentialGuest = Prisma.sql`(correlation."originatingGuestSessionId" IS NO
 const operationalRequestId = Prisma.sql`r."metadata"->>'operationalRequestId'`;
 const observedGuestSession = Prisma.sql`r."metadata"->>'operationalSessionId'`;
 const recordedGuestOrigin = Prisma.sql`r."metadata"->'originatingGuestSessionId'`;
-const originGuestSession = Prisma.sql`origin_search."query"->>'operationalSessionId'`;
 const resolvedGuestOrigin = Prisma.sql`originating_guest."sessionId"`;
 const retainedVisitor = Prisma.sql`(${eligibleVisitor} AND correlation."originatingGuestSessionId" IS NULL
   AND NOT correlation."suppressObservedGuest")`;
@@ -87,14 +86,13 @@ export function handoffCorrelationReason(metadata: Prisma.JsonValue | null, conf
 
 /** The selected offer's search binding was checked when the handoff was made. Match its
  * recorded search binding, even after the original session has expired. */
-function verifiedResultSearchSql(): Prisma.Sql {
+function verifiedResultSearchConditions(): Prisma.Sql {
   const acceptedAt = Prisma.sql`CASE WHEN jsonb_typeof(${verifiedResult}->'acceptedAtMs') = 'number'
       AND ${verifiedResult}->>'acceptedAtMs' ~ '^[0-9]{13}$'
     THEN LEAST(r."createdAt", to_timestamp((${verifiedResult}->>'acceptedAtMs')::double precision / 1000) AT TIME ZONE 'UTC')
     ELSE r."createdAt"
   END`;
-  return Prisma.sql`(SELECT s."id" FROM "SearchHistory" s
-      WHERE (${verifiedResult}->'version' = '1'::jsonb
+  return Prisma.sql`(${verifiedResult}->'version' = '1'::jsonb
         OR ${verifiedReplacementHandoffSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."type"::text`)})
         AND COALESCE(r."metadata"->>'correlationReason' NOT IN ('identity_mismatch', 'conflicting_evidence'), TRUE)
         AND ${operationalRequestId} ~ ${requestUuid}
@@ -117,7 +115,49 @@ function verifiedResultSearchSql(): Prisma.Sql {
           WHEN 'guest' THEN s."userId" IS NULL AND r."userId" IS NULL
           WHEN 'guest-to-registered' THEN s."userId" IS NULL AND r."userId" IS NOT NULL
           ELSE FALSE
-        END)`;
+        END`;
+}
+
+const guestOriginColumns = Prisma.sql`${resolvedGuestOrigin} AS "originatingGuestSessionId",
+  originating_guest."searchAt" AS "originSearchAt", originating_guest."searchExpiry" AS "originSearchExpiry",
+  (${recordedGuestOrigin} IS NOT NULL AND ${resolvedGuestOrigin} IS NULL AND matching_visitor."id" IS NULL) AS "suppressObservedGuest"`;
+
+function guestOriginJoins(search: Prisma.Sql): Prisma.Sql {
+  const session = Prisma.sql`${search}."query"->>'operationalSessionId'`;
+  const visitor = Prisma.sql`${search}."visitorId"`;
+  return Prisma.sql`LEFT JOIN "Visitor" matching_visitor ON matching_visitor."id" = r."visitorId" AND matching_visitor."id" = ${visitor}
+      AND conflicting_event."redirectLogId" IS NULL
+      AND matching_visitor."consentStatus" = 'GRANTED' AND matching_visitor."trackingDisabledAt" IS NULL
+    LEFT JOIN LATERAL (
+      SELECT ${session} AS "sessionId", ${search}."createdAt" AS "searchAt",
+        ${search}."query"->>'operationalSessionExpiresAtMs' AS "searchExpiry"
+      WHERE matching_visitor."id" IS NULL AND conflicting_event."redirectLogId" IS NULL
+        AND (${visitor} IS NULL OR ${retiredGuestVisitorSql(visitor)} OR EXISTS (
+          SELECT 1 FROM "Visitor" prior WHERE prior."id" = ${visitor} AND prior."consentStatus" = 'GRANTED'
+            AND prior."trackingDisabledAt" IS NULL AND prior."currentUserId" IS NULL
+            AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" link WHERE link."visitorId" = prior."id")
+        ))
+        AND COALESCE(r."metadata"->>'applicationSource', 'UNKNOWN') <> 'BOT'
+        AND COALESCE(${search}."query"->>'applicationSource', 'UNKNOWN') <> 'BOT'
+        AND ${session} ~ ${sessionUuid.source}
+        AND jsonb_typeof(${search}."query"->'operationalSessionExpiresAtMs') = 'number'
+        AND ${search}."query"->>'operationalSessionExpiresAtMs' ~ '^[0-9]{13}$'
+        AND NOT EXISTS (SELECT 1 FROM "Visitor" collision WHERE collision."id" = ${session})
+    ) originating_guest ON TRUE`;
+}
+
+/** Historical guest cohorts need only exact accepted receipts. A unique
+ * request-ID lookup adds their origin to the single cohort source scan. */
+export function verifiedGuestHandoffOriginJoin(): Prisma.Sql {
+  return Prisma.sql`LEFT JOIN LATERAL (
+    SELECT ${guestOriginColumns}
+    FROM (VALUES (1)) receipt
+    LEFT JOIN "SearchHistory" s ON ${verifiedResult}->>'owner' = 'guest' AND ${verifiedResultSearchConditions()}
+    LEFT JOIN "JourneyEvent" conflicting_event
+      ON conflicting_event."redirectLogId" = r."id" AND conflicting_event."type" = 'PROVIDER_HANDOFF_STARTED'
+      AND conflicting_event."searchHistoryId" <> s."id"
+    ${guestOriginJoins(Prisma.sql`s`)}
+  ) correlation ON TRUE`;
 }
 
 /**
@@ -141,10 +181,9 @@ export function verifiedHandoffSearchJoin(includeCanonical = true, includeGuestO
             AND recorded_origin."query"->'operationalSessionId' IS DISTINCT FROM ${recordedGuestOrigin}
         )
       )) AS "conflictingEvidence"
-      ${includeGuestOrigin ? Prisma.sql`, ${resolvedGuestOrigin} AS "originatingGuestSessionId",
-        originating_guest."searchAt" AS "originSearchAt", originating_guest."searchExpiry" AS "originSearchExpiry",
-        (${recordedGuestOrigin} IS NOT NULL AND ${resolvedGuestOrigin} IS NULL AND matching_visitor."id" IS NULL) AS "suppressObservedGuest"` : Prisma.empty}
-    FROM (SELECT CASE WHEN ${verifiedResult} IS NOT NULL THEN ${verifiedResultSearchSql()} ELSE COALESCE(
+      ${includeGuestOrigin ? Prisma.sql`, ${guestOriginColumns}` : Prisma.empty}
+    FROM (SELECT CASE WHEN ${verifiedResult} IS NOT NULL THEN
+      (SELECT s."id" FROM "SearchHistory" s WHERE ${verifiedResultSearchConditions()}) ELSE COALESCE(
       ${includeCanonical ? Prisma.sql`(SELECT s."id" FROM "JourneyEvent" e
         JOIN "SearchHistory" s ON s."id" = e."searchHistoryId"
         JOIN "SearchJourney" j ON j."id" = e."journeyId"
@@ -211,24 +250,7 @@ export function verifiedHandoffSearchJoin(includeCanonical = true, includeGuestO
     ${includeGuestOrigin ? Prisma.sql`LEFT JOIN "SearchHistory" origin_search
       ON origin_search."id" = verified_search."searchHistoryId" AND conflicting_event."redirectLogId" IS NULL
       AND ${verifiedResult}->>'owner' = 'guest' AND r."userId" IS NULL AND origin_search."userId" IS NULL
-    LEFT JOIN "Visitor" matching_visitor ON matching_visitor."id" = r."visitorId" AND matching_visitor."id" = origin_search."visitorId"
-      AND matching_visitor."consentStatus" = 'GRANTED' AND matching_visitor."trackingDisabledAt" IS NULL
-    LEFT JOIN LATERAL (
-      SELECT ${originGuestSession} AS "sessionId", origin_search."createdAt" AS "searchAt",
-        origin_search."query"->>'operationalSessionExpiresAtMs' AS "searchExpiry"
-      WHERE matching_visitor."id" IS NULL
-        AND (origin_search."visitorId" IS NULL OR ${retiredGuestVisitorSql(Prisma.sql`origin_search."visitorId"`)} OR EXISTS (
-          SELECT 1 FROM "Visitor" prior WHERE prior."id" = origin_search."visitorId" AND prior."consentStatus" = 'GRANTED'
-            AND prior."trackingDisabledAt" IS NULL AND prior."currentUserId" IS NULL
-            AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" link WHERE link."visitorId" = prior."id")
-        ))
-        AND COALESCE(r."metadata"->>'applicationSource', 'UNKNOWN') <> 'BOT'
-        AND COALESCE(origin_search."query"->>'applicationSource', 'UNKNOWN') <> 'BOT'
-        AND ${originGuestSession} ~ ${sessionUuid.source}
-        AND jsonb_typeof(origin_search."query"->'operationalSessionExpiresAtMs') = 'number'
-        AND origin_search."query"->>'operationalSessionExpiresAtMs' ~ '^[0-9]{13}$'
-        AND NOT EXISTS (SELECT 1 FROM "Visitor" collision WHERE collision."id" = ${originGuestSession})
-    ) originating_guest ON TRUE` : Prisma.empty}
+    ${guestOriginJoins(Prisma.sql`origin_search`)}` : Prisma.empty}
   ) correlation ON TRUE`;
 }
 

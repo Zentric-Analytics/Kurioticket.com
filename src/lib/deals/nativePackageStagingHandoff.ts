@@ -8,7 +8,7 @@ import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
 import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 import { nativePackagePlatform } from "./packageContinuity";
-import type { NativePackageStagingHandoff } from "./packageContinuityWire";
+import type { NativePackageStagingHandoff } from "@/lib/resultHandoffAuthorizationWire";
 
 export function allowsNativePackageStagingHandoff(request: Request) {
   return Boolean(nativePackagePlatform(request) && isStagingEnvironment() && !productionSandboxHost());

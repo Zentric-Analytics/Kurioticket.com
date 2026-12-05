@@ -22,7 +22,7 @@ import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { searchNetworkObservation } from "@/lib/searchNetworkObservation";
 import { packageSearchStatus, type PackageRecordedComponent, type PackageProviderEvidence } from "./packageSearchRecord";
 import { issueNativePackageContinuity, issuePackageContinuity, nativePackagePlatform, readNativePackageContinuity, readPackageContinuity, type PackageHistoryContinuity } from "./packageContinuity";
-import { packageContinuityHeader } from "./packageContinuityWire";
+import { packageContinuityHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { allowsNativePackageStagingHandoff } from "./nativePackageStagingHandoff";
 import { getGuidedDealsFirstProduct } from "./dealsGuidedJourneyOrder";
 import { DEALS_TRIP_PLAN_TTL_MS } from "./dealsTripPlan";

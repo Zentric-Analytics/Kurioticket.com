@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NormalizedCarResult } from "@/lib/cars/types";
 import type { PublicFlightResult, PublicHotelResult } from "@/lib/types";
-import { nativePackageProtocol, nativePackageProtocolHeader } from "./packageContinuityWire";
+import { nativePackageProtocol, nativePackageProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { allowsNativePackageStagingHandoff, nativePackageStagingCar, nativePackageStagingFlight,
   nativePackageStagingHotel } from "./nativePackageStagingHandoff";
 

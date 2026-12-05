@@ -94,7 +94,7 @@ function journeyHandlers() {
     "./providerDiagnostics": { logNativeFlightProviderDiagnostics: () => undefined },
     "./packageSearchRecord": jiti("@/lib/deals/packageSearchRecord"),
     "./packageContinuity": jiti("@/lib/deals/packageContinuity"),
-    "./packageContinuityWire": jiti("@/lib/deals/packageContinuityWire"),
+    "@/lib/resultHandoffAuthorizationWire": jiti("@/lib/resultHandoffAuthorizationWire"),
     "./nativePackageStagingHandoff": jiti("@/lib/deals/nativePackageStagingHandoff"),
     "./dealsGuidedJourneyOrder": jiti("@/lib/deals/dealsGuidedJourneyOrder"),
     "./dealsTripPlan": jiti("@/lib/deals/dealsTripPlan"),

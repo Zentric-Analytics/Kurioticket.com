@@ -2,6 +2,8 @@ import { createSearchDiagnostics } from "@/shared/search/diagnostics";
 import { withSearchDiagnosticContext } from "@/lib/search/diagnosticContext";
 import { diagnosticSearchResponse } from "@/lib/search/diagnosticResponse";
 import { withOperationalGuestDevice } from "@/lib/operationalGuestDeviceObservation";
+import { allowsNativePackageStagingHandoff } from "@/lib/deals/nativePackageStagingHandoff";
+import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -182,6 +184,8 @@ test("actual redirect captures the selected hotel rate and binding before deferr
     "@/lib/search/diagnosticContext": { withSearchDiagnosticContext },
     "@/lib/search/diagnosticResponse": { diagnosticSearchResponse },
     "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
+    "@/lib/deals/nativePackageStagingHandoff": { allowsNativePackageStagingHandoff },
+    "@/shared/presentation/sandboxInventory": { hasDisplayOnlyInventory },
     "@/services/travel/hotelInventorySource": { isProviderHotelResult: () => true },
     "next/server": { after: (task: () => Promise<unknown>) => tasks.push(task), NextResponse: { json: Response.json } },
     "@/lib/searchCache": { getHotelHandoffFromCache: () => null, getFlightHandoffFromCache: async () => null },

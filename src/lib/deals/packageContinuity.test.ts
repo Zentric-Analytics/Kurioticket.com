@@ -4,7 +4,7 @@ import test from "node:test";
 import { getPublicEnvironment } from "../stagingSafety";
 import { prepareOperationalSearchSession, readOperationalSearchSession, operationalSessionHeaderName } from "../operationalSearchSession";
 import { issueNativePackageContinuity, issuePackageContinuity, readNativePackageContinuity, readPackageContinuity } from "./packageContinuity";
-import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader, packageContinuityHeader } from "./packageContinuityWire";
+import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader, packageContinuityHeader } from "@/lib/resultHandoffAuthorizationWire";
 
 const url = "https://staging.kurioticket.com/api/packages/search";
 

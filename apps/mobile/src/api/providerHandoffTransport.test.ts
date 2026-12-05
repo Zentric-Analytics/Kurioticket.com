@@ -11,7 +11,6 @@ import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../src/lib/resultHandoffAuthorizationWire";
-import * as packageContinuityWire from "../../../../src/lib/deals/packageContinuityWire";
 import { createNativeHotelPerformance } from "../../../../src/shared/search/nativeHotelPerformance";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
@@ -72,7 +71,6 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata },
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
-    "../../../../src/lib/deals/packageContinuityWire": packageContinuityWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("./travelApi.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -115,7 +113,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
           return Response.json({ requestId: call.headers["X-Search-Request-Id"], packageOffers: [],
             components: call.body.stage ? { [String(call.body.stage)]: data } : {} }, { headers: {
             "X-Kt-Search-Session": signedSession,
-            ...(reply?.packageContinuity ? { [packageContinuityWire.packageContinuityHeader]: `${"a".repeat(32)}.${serverNow + 45 * 60_000}.${resultProof}` } : {}),
+            ...(reply?.packageContinuity ? { [resultHandoffWire.packageContinuityHeader]: `${"a".repeat(32)}.${serverNow + 45 * 60_000}.${resultProof}` } : {}),
           } });
         }
         return Response.json(data, { headers: {
@@ -234,7 +232,7 @@ test("iOS and Android car handoffs send one operational request independently of
 });
 
 test("native staged Package rolls over with private original possession and discards it at actor boundaries", async () => {
-  const { nativePackageProtocolHeader, nativePackageOriginalSessionHeader, packageContinuityHeader } = packageContinuityWire;
+  const { nativePackageProtocolHeader, nativePackageOriginalSessionHeader, packageContinuityHeader } = resultHandoffWire;
   for (const platform of ["ios", "android"] as const) {
     const h = fixture(platform, { registered: false, analytics: false });
     h.queueSearchReply({ sessionRemainingMs: 60_000, packageContinuity: true, authorizationLifetimeMs: 15 * 60_000 });
@@ -248,7 +246,7 @@ test("native staged Package rolls over with private original possession and disc
     const rollover = h.calls[1];
     assert.equal(rollover.headers["X-Kt-Search-Session"], undefined, "the old session is sent only as a Package possession factor");
     assert.match(rollover.headers[nativePackageOriginalSessionHeader], new RegExp(`^v2\\.${searchId}\\..+\\.staging\\.${platform}\\.`));
-    assert.match(rollover.headers[packageContinuityHeader], packageContinuityWire.packageContinuityPattern);
+    assert.match(rollover.headers[packageContinuityHeader], resultHandoffWire.packageContinuityPattern);
     assert.equal(Object.hasOwn(rollover.body, packageContinuityHeader), false);
     await h.api.searchPackages({ journey: "staged", stage: "car" }, { requestId: otherSearchId });
     assert.equal(h.calls[2].headers[packageContinuityHeader], undefined);

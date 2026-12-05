@@ -2,7 +2,7 @@ import * as handoffBinding from "@/services/handoffSearchBinding";
 import * as sandboxPolicy from "@/lib/productionSandboxPolicy";
 import * as authorization from "@/services/resultHandoffAuthorization";
 import * as continuity from "@/lib/deals/packageContinuity";
-import * as continuityWire from "@/lib/deals/packageContinuityWire";
+import * as continuityWire from "@/lib/resultHandoffAuthorizationWire";
 import * as nativeStagingHandoff from "@/lib/deals/nativePackageStagingHandoff";
 import * as journeyOrder from "@/lib/deals/dealsGuidedJourneyOrder";
 import * as tripPlan from "@/lib/deals/dealsTripPlan";
@@ -75,7 +75,7 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     "@/lib/deals/dealsSearchParams": searchParams,
     "./packageSearchRecord": packageRecord,
     "./packageContinuity": continuity,
-    "./packageContinuityWire": continuityWire,
+    "@/lib/resultHandoffAuthorizationWire": continuityWire,
     "./nativePackageStagingHandoff": nativeStagingHandoff,
     "./dealsGuidedJourneyOrder": journeyOrder,
     "./dealsTripPlan": tripPlan,

@@ -32,7 +32,16 @@ test("the activity reader never includes cross-environment or unowned history in
   assert.match(reader, /const environment = getPublicEnvironment\(\)/);
   assert.match(reader, /const environmentScope = activityEnvironmentScope\(environment\)/);
   assert.match(reader, /searchOwner, environmentScope\.search/);
-  assert.match(reader, /redirectOwner, environmentScope\.handoff/);
+  const handoffScope = reader.slice(reader.indexOf("const handoffScopeFor"), reader.indexOf("const handoffWhereFor"));
+  assert.match(handoffScope, /owner, environmentScope\.handoff, \{ createdAt: window \}/);
+  assert.match(handoffScope, /product === "FLIGHT" \|\| product === "HOTEL" \|\| product === "CAR" \? \[\{ type: product \}\]/);
+  assert.match(reader, /guestHandoffOwnershipChangesSql\(isOperationalGuest \? \[id\] : associatedSessions, environment, window,/);
+  assert.match(reader, /const included = changed\.filter\(row => isOperationalGuest && row\.originId === id\)/);
+  const snapshotOwner = reader.slice(reader.indexOf("const snapshotRedirectOwner"), reader.indexOf("const snapshotJourneyOwner"));
+  assert.match(snapshotOwner, /AND: \[redirectOwner,[^\n]+notIn: excluded/);
+  assert.match(snapshotOwner, /id: \{ in: included \}/);
+  assert.match(reader, /const handoffScope = handoffScopeFor\(snapshotRedirectOwner\)/);
+  assert.match(reader, /const snapshotHandoffWhere = handoffWhereFor\(handoffScope, snapshotJourneyOwner\)/);
   assert.match(reader, /analyticsOwner, environmentScope\.analytics/);
   assert.match(reader, /scopedJourneyOwner/);
   assert.match(filters, /metadata: \{ path: \["environment"\], equals: environment \}/);
@@ -42,7 +51,8 @@ test("the activity reader never includes cross-environment or unowned history in
 test("Activity summary counts filter-wide records instead of paginated timeline rows", () => {
   assert.match(reader, /tx\.journeyEvent\.groupBy\(/);
   assert.match(reader, /tx\.searchHistory\.count\(\{ where: searchWhere \}\)/);
-  assert.match(reader, /tx\.redirectLog\.count\(\{ where: handoffWhere \}\)/);
+  assert.match(reader, /where: \{ AND: \[validateHandoffReplacements \? handoffScope : snapshotHandoffWhere, sourceActivitySeek\(after, "r", order\)\] \}/);
+  assert.match(reader, /countEligibleActivitySource\("r", readHandoffBatch, handoffEligible\)\s*: tx\.redirectLog\.count\(\{ where: snapshotHandoffWhere \}\)/);
   assert.match(reader, /countTrackedSearchJourneys\(tx, \{/);
   assert.match(reader, /\}, stages, filters\.q\)/);
   assert.match(journeyReader, /SELECT count\(DISTINCT "searchHistoryId"\) AS "total" FROM eligible_events/);
