@@ -2,6 +2,7 @@ import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { guestOperationalIdPattern, guestSessionOwnersSql, operationalGuestRowSql, type GuestSessionOwner } from "@/lib/adminGuestSessionOwnership";
 import { countTrackedSearchJourneys } from "./adminJourneyCore";
 import { eligibleGuestVisitorWhere, eligibleJourneyLinkedVisitorWhere, eligibleJourneyEventCandidateWhere, eligibleLinkedVisitorWhere, journeyActivityLabels, mergeAdminActivity, recordedSearchContext, sharedJourneyActionLabels, toAdminJourneyActivity, type ActivityRow, type IdentityKind, type JourneyEventRecord } from "@/lib/adminIdentityJourney";
 import {
@@ -229,42 +230,40 @@ export async function loadAdminIdentityActivity(
       return { status: "not_found" };
     }
     const isOperationalGuest = kind === "guest" && !visitor;
+    const canonicalSessions = async (database: Pick<Prisma.TransactionClient, "$queryRaw">) => visitor
+      ? (await database.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql(environment, { visitorId: id })))
+        .filter(row => row.canonicalVisitorId === id && typeof row.id === "string" && guestOperationalIdPattern.test(row.id))
+        .map(row => row.id).sort()
+      : [];
+    const associatedSessions = await canonicalSessions(db);
+    let retiredSearchIds: string[] = [], retiredHandoffIds: string[] = [];
     // One guest activity reader serves both consented visitor IDs and the
     // short-lived operational session IDs. The history rows themselves persist
     // after the signed credential expires. Never interpret either as a person.
-    const operationalSearchOwner: Prisma.SearchHistoryWhereInput = {
-      AND: [
-        { userId: null, visitorId: null },
-        { query: { path: ["operationalSessionId"], equals: id } },
-        environmentScope.search,
-      ],
-    };
-    const operationalRedirectOwner: Prisma.RedirectLogWhereInput = {
-      AND: [
-        { userId: null, visitorId: null },
-        { metadata: { path: ["operationalSessionId"], equals: id } },
-        environmentScope.handoff,
-      ],
-    };
     let operationalFirstSeen: Date | null = null;
     let operationalLastSeen: Date | null = null;
     if (isOperationalGuest) {
-      // One aggregate reads each source once, rather than scanning the two
-      // operational JSON keys four times for separate first/last timestamps.
-      // Retained rows remain readable after the 30-minute credential expires.
-      const [times] = await db.$queryRaw<Array<{ firstSeenAt: Date | null; lastSeenAt: Date | null }>>(Prisma.sql`
+      if (!guestOperationalIdPattern.test(id)) return { status: "not_found" };
+      // Only the independent operational session is accessible after withdrawal.
+      // The former Visitor ID and all optional activity remain ineligible.
+      const [times] = await db.$queryRaw<Array<{
+        firstSeenAt: Date | null; lastSeenAt: Date | null;
+        retiredSearchIds?: string[]; retiredHandoffIds?: string[];
+      }>>(Prisma.sql`
         SELECT MIN(activity."createdAt") AS "firstSeenAt",
-          MAX(activity."createdAt") AS "lastSeenAt"
+          MAX(activity."createdAt") AS "lastSeenAt",
+          ARRAY_AGG(activity."id") FILTER (WHERE activity."source" = 'search' AND activity."retired") AS "retiredSearchIds",
+          ARRAY_AGG(activity."id") FILTER (WHERE activity."source" = 'handoff' AND activity."retired") AS "retiredHandoffIds"
         FROM (
-          SELECT s."createdAt"
+          SELECT s."createdAt", s."id", 'search' AS "source", s."visitorId" IS NOT NULL AS "retired"
           FROM "SearchHistory" s
-          WHERE s."userId" IS NULL AND s."visitorId" IS NULL
+          WHERE ${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)}
             AND s."query"->>'operationalSessionId' = ${id}
             AND s."query"->>'environment' = ${environment}
           UNION ALL
-          SELECT r."createdAt"
+          SELECT r."createdAt", r."id", 'handoff' AS "source", r."visitorId" IS NOT NULL AS "retired"
           FROM "RedirectLog" r
-          WHERE r."userId" IS NULL AND r."visitorId" IS NULL
+          WHERE ${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)}
             AND r."metadata"->>'operationalSessionId' = ${id}
             AND r."metadata"->>'environment' = ${environment}
         ) activity
@@ -272,16 +271,33 @@ export async function loadAdminIdentityActivity(
       if (!times?.firstSeenAt || !times.lastSeenAt) return { status: "not_found" };
       operationalFirstSeen = times.firstSeenAt;
       operationalLastSeen = times.lastSeenAt;
+      retiredSearchIds = times.retiredSearchIds ?? [];
+      retiredHandoffIds = times.retiredHandoffIds ?? [];
     }
+    const retiredVisitor = { consentStatus: "WITHDRAWN" as const, trackingDisabledAt: { not: null }, currentUserId: null, identityLinks: { none: {} } };
+    const operationalSearchOwner: Prisma.SearchHistoryWhereInput = {
+      AND: [
+        { userId: null, ...(retiredSearchIds.length ? { OR: [{ visitorId: null }, { id: { in: retiredSearchIds }, visitor: { is: retiredVisitor } }] } : { visitorId: null }) },
+        { query: { path: ["operationalSessionId"], equals: id } },
+        environmentScope.search,
+      ],
+    };
+    const operationalRedirectOwner: Prisma.RedirectLogWhereInput = {
+      AND: [
+        { userId: null, ...(retiredHandoffIds.length ? { OR: [{ visitorId: null }, { id: { in: retiredHandoffIds }, visitor: { is: retiredVisitor } }] } : { visitorId: null }) },
+        { metadata: { path: ["operationalSessionId"], equals: id } },
+        environmentScope.handoff,
+      ],
+    };
 
     // Account-owned history is explicit. Formerly anonymous records are visible only if
     // the visitor has ongoing consent and an exclusive link to this verified identity.
     const linked = eligibleLinkedVisitorWhere(id);
     const searchOwner: Prisma.SearchHistoryWhereInput = isOperationalGuest ? operationalSearchOwner : kind === "guest"
-      ? { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
+      ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, query: { path: ["operationalSessionId"], equals: sessionId } }))] }
       : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
     const redirectOwner: Prisma.RedirectLogWhereInput = isOperationalGuest ? operationalRedirectOwner : kind === "guest"
-      ? { userId: null, visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }
+      ? { userId: null, OR: [{ visitorId: id, visitor: { is: eligibleGuestVisitorWhere(id) } }, ...associatedSessions.map(sessionId => ({ visitorId: null, metadata: { path: ["operationalSessionId"], equals: sessionId } }))] }
       : { OR: [{ userId: id }, { userId: null, visitor: { is: linked } }] };
     // Direct account ownership only suffices for visitor-free account
     // activity. Any Visitor-backed row remains subject to current consent
@@ -481,6 +497,11 @@ export async function loadAdminIdentityActivity(
     const [journey, searches, handoffs, analytics, customerPages, audits, adminNavigation, canonicalCounts, legacySearchTotal, legacyHandoffTotal, journeysTracked, pagesVisited,
       operationalHandoffLinks, journeyHandoffLinks, accountActivityTotal, auditTotal, adminNavigationTotal, searchProducts] =
       await db.$transaction(async tx => {
+        // A consent or account change between identity resolution and the
+        // repeatable-read snapshot must not broaden the merged guest history.
+        if (associatedSessions.length && (await canonicalSessions(tx)).join(",") !== associatedSessions.join(",")) {
+          throw new Error("Guest session ownership changed");
+        }
         const counts = new Map<string, number>();
         const searchProducts = { flights: 0, hotels: 0, cars: 0, other: 0, packages: 0 };
         const distinctTrackedSearchCount = isOperationalGuest ? 0 : await countTrackedSearchJourneys(tx, {
@@ -845,7 +866,7 @@ export async function loadAdminIdentityActivity(
       data: {
         id, kind, environment,
         ...(behavioralScope ? { adminNavigationAvailable: true } : {}),
-        title: isOperationalGuest ? "Guest session" : kind === "guest" ? "Guest visitor" : account?.name || account?.email || "Registered user",
+        title: kind === "guest" ? "Guest" : account?.name || account?.email || "Registered user",
         email: account?.email ?? null,
         role: account?.role ?? null,
         status: account?.status ?? "Anonymous",
