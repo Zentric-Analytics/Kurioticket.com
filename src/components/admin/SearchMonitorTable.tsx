@@ -138,7 +138,7 @@ function SearchMonitorTableState({
             {items.map((search) => (
               <tr key={search.id} className="group relative cursor-pointer border-b border-[#E5E7EB] text-[13px] text-[#374151] hover:bg-[#FAFAFA] focus-within:bg-[#F8FAFC]">
                 <td data-label="Created" className="px-2 py-3 align-top">{formatViewerTimestamp(search.createdAt, timeZone, referenceNow)}</td>
-                <td data-label="Product" className="px-2 py-3 align-top font-semibold text-[#111827]">{search.packageSearch?.combination ?? productLabel(search.product)}</td>
+                <td data-label="Product" className="px-2 py-3 align-top font-semibold text-[#111827]">{productColumnLabel(search.product)}</td>
                 <td data-label="Platform" className="break-words px-2 py-3 align-top">
                   <span className="inline-flex items-start gap-1.5">
                     <span aria-hidden="true" className="mt-[5px] size-2 shrink-0 rounded-full border border-slate-300"
@@ -220,6 +220,11 @@ function formatNumber(value: number) {
 
 function productLabel(product: string) {
   return product === "FLIGHT" ? "Flight" : product === "HOTEL" ? "Hotel" : product === "CAR" ? "Car" : product === "PACKAGE" ? "Package" : product;
+}
+
+/** Keep the product column at the top-level product, not the Package combination. */
+function productColumnLabel(product: string) {
+  return product === "FLIGHT" ? "Flights" : product === "HOTEL" ? "Hotels" : product === "CAR" ? "Cars" : product === "PACKAGE" ? "Packages" : product;
 }
 
 function routeLabel(origin: string | null, destination: string | null, packageSearch = false) {
