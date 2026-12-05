@@ -20,6 +20,8 @@ export function MobileFlightCard({
   resultBadge,
   detailsHref,
   providerLabel,
+  actionLabel,
+  actionAriaLabel,
   onAction,
   onSelect,
 }: {
@@ -27,6 +29,8 @@ export function MobileFlightCard({
   resultBadge?: ResultBadge;
   detailsHref: string | null;
   providerLabel?: string;
+  actionLabel?: string;
+  actionAriaLabel?: string;
   onAction?: (flight: PublicFlightResult) => void;
   onSelect?: () => void;
 }) {
@@ -51,7 +55,7 @@ export function MobileFlightCard({
   const journeySummary = legs.map((leg, index) => `${legLabel(leg, index, legs)} ${formatTime(leg.departureTime, locale)} ${leg.originAirport} to ${formatTime(leg.arrivalTime, locale)} ${leg.destinationAirport}, ${leg.duration}, ${stopsLabel(leg.stops, t)}`).join(". ");
   const providerPrice = `${displayPrice.providerFormatted} ${displayPrice.sourceCurrency}`;
   const priceContext = displayPrice.isConvertedEstimate ? `${displayPrice.formatted}, converted estimate from ${providerPrice}` : providerPrice;
-  const accessibleName = `${flight.airlineName}${flight.flightNumber ? `, ${flight.flightNumber}` : ""}${operator ? `, ${operator.accessibilityText}` : ""}. ${journeySummary}. ${priceContext}. Opens Kurioticket flight details`;
+  const accessibleName = `${flight.airlineName}${flight.flightNumber ? `, ${flight.flightNumber}` : ""}${operator ? `, ${operator.accessibilityText}` : ""}. ${journeySummary}. ${priceContext}. ${actionLabel ?? "Opens Kurioticket flight details"}${actionAriaLabel ? `. ${actionAriaLabel}` : ""}`;
   const content = (
     <>
       <div className="flex min-w-0 items-start gap-2.5">
@@ -77,7 +81,7 @@ export function MobileFlightCard({
         </div>
         <div className="flex min-w-[104px] flex-col items-end justify-between text-right">
           <p className={cn("max-w-full whitespace-nowrap font-bold tracking-[-0.025em] text-slate-950", price.size === "normal" ? "text-[19px] leading-6" : price.size === "large" ? "text-[17px] leading-[22px]" : "text-[15px] leading-5")} data-price-size={price.size} dir="ltr" title={displayPrice.isConvertedEstimate ? providerPrice : undefined}>{price.formatted}</p>
-          <span className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold leading-[15px] text-[#004BB8]">View deals <ChevronRight className="h-4 w-4" aria-hidden="true" /></span>
+          <span className="mt-1 inline-flex items-center gap-0.5 text-[13px] font-semibold leading-[15px] text-[#004BB8]">{actionLabel ?? "View deals"} <ChevronRight className="h-4 w-4" aria-hidden="true" /></span>
         </div>
       </div>
     </>

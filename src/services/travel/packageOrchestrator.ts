@@ -83,8 +83,8 @@ export async function searchPackage(
 
   if (included.flight) tasks.flight = overrides.flight?.() ?? isFeatureEnabled("FLIGHT_SEARCH_ENABLED").then((enabled) => enabled ? searchFlights(buildFlightApiPayload(query), {
     ...requestOptions("flight"),
-    // Bound persistence for the guided results before any offers are published.
-    ...(scope === "flight" ? { maxOffersPerProvider: 100 } : {}),
+    // Bound persistence for Package results before any offers are published.
+    maxOffersPerProvider: 100,
   })
     .then((aggregate) => {
       observeProviders?.("flight", aggregate.providerStatuses);

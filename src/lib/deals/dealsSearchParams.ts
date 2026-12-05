@@ -347,13 +347,19 @@ function matchingCarLocation(encoded: string | undefined, value: string) {
     : undefined;
 }
 
+function linkedArrivalMatches(search: DealsSearch, destination: string, arrivalCity: string) {
+  const label = destination.toLowerCase();
+  return label === arrivalCity.toLowerCase() ||
+    label === search.flightDestinationText.trim().toLowerCase();
+}
+
 export function buildCarApiPayload(search: DealsSearch): LocationBoundCarSearchParams {
   const pickup = search.carPickupLocation.trim();
   const pickupTarget = matchingCarLocation(search.carPickupSelection, pickup);
   const arrival = search.carPickupLinked && getIncludedProducts(search.mode).flight
     ? getAirportByCode(search.flightDestinationCode)
     : null;
-  const pickupLocation = !pickupTarget && arrival?.city.toLowerCase() === pickup.toLowerCase()
+  const pickupLocation = !pickupTarget && arrival && linkedArrivalMatches(search, pickup, arrival.city)
     ? arrival.code
     : pickup;
   const dropoffLocation = search.carReturnToDifferentLocation ? search.carReturnLocation.trim() : pickupLocation;
@@ -405,7 +411,7 @@ export function buildHotelApiPayload(search: DealsSearch) {
     : null;
   // Give the provider geographic evidence for a city inherited from the flight.
   // Keep explicitly chosen stays and verified provider selections authoritative.
-  const linkedDestination = arrival?.country && arrival.city.toLowerCase() === destination.toLowerCase()
+  const linkedDestination = arrival?.country && linkedArrivalMatches(search, destination, arrival.city)
     ? `${arrival.city}, ${arrival.country}`
     : undefined;
   return {

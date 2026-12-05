@@ -66,7 +66,7 @@ export type HotelSearchResponse = TravelSearchResponse<PublicHotelResult> & {
 export type MobileHotelDetailsResponse = { hotel: PublicHotelResult; propertyDetails: PublicHotelPropertyDetails | null; locationDetails?: PublicHotelPropertyDetails | null; providerDetails?: PublicHotelProviderDetails | null; propertyOffers?: Array<{ hotel: PublicHotelResult; providerDetails: PublicHotelProviderDetails | null }>; roomOptions: HotelRoomOption[]; relatedHotels: PublicHotelResult[]; relatedHotelsHasMore?: boolean };
 export type MobileHotelDetailsRequest = { id: string; destination: string; checkIn: string; checkOut: string; guests: number; rooms: number };
 export type CarResult = ContractResult<NormalizedCarResult>;
-export type PackageComponent = { status: "success" | "empty" | "unavailable"; results: (FlightResult | HotelResult | CarResult)[]; warnings: string[]; source: string; requestId: string };
+export type PackageComponent = { status: "success" | "partial" | "empty" | "unavailable"; results: (FlightResult | HotelResult | CarResult)[]; warnings: string[]; warningCategory?: "unsupported_search"; source: string; requestId: string };
 export type PackageSearchResponse = { mode: string; status: "success" | "partial" | "empty" | "unavailable"; requestId?: string; components: Partial<Record<"flight" | "hotel" | "car", PackageComponent>>; packageOffers: unknown[] };
 export type MobileTrip = { id: string; providerConfirmationCode: string; providerName: string; tripType: string; status: "upcoming" | "past" | "cancelled"; origin: string | null; destination: string; departureDate: string; returnDate: string | null; travelerCount: number; currency: string; totalAmount: number | null; providerAction: { url: string; label: string; external: true } | null; providerConfirmed: boolean; providerConfirmedAt: string | null };
 export type MobileFlightStatus =
@@ -554,6 +554,24 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       delete data.resultHandoffAuthorizationExpiresAt;
       delete data.resultHandoffAuthorizationResultIds;
     }
+    if (packageSearch) {
+      const components = data.components as Partial<Record<OperationalProduct, Record<string, unknown>>>;
+      const responseDate = response.headers.get("Date");
+      for (const product of ["flight", "hotel", "car"] as const) {
+        const component = components[product];
+        if (!component || typeof component !== "object") continue;
+        const componentRequestId = component.requestId;
+        if (currentIdentity() && typeof componentRequestId === "string" && operationalRequestPattern.test(componentRequestId)) {
+          rememberResultHandoffProof(product, component, responseOperationalCredential, responseDate);
+          rememberResultAuthorization(product, component, returnedResultIds(component.results),
+            responseOperationalCredential, responseDate, componentRequestId.toLowerCase());
+        }
+        delete component.correlationProof;
+        delete component.correlationProofExpiresAt;
+        delete component.resultHandoffAuthorization;
+        delete component.resultHandoffAuthorizationExpiresAt;
+      }
+    }
     if (searchProduct || path === "/api/packages/search") rememberJourneyResponseContext(data, requestVisitorContext);
     trace("terminal", { category: "success", count: Array.isArray(data.results) ? data.results.length : undefined, completed: data.completed !== false && !data.nextCursor });
     return data as T;
@@ -679,7 +697,8 @@ export const travelApi = {
     const init = { method: "POST", body: JSON.stringify(body) };
     if (!options?.requestId) return request<PackageSearchResponse>("/api/packages/search", init, { ...options, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS });
     const { requestId, signal, retry, sandboxDisplay } = options;
-    return awaitSearchPreparation(() => packageResults.get(requestId,
+    const scope = body.journey === "staged" ? String(body.stage ?? "hotel") : "all";
+    return awaitSearchPreparation(() => packageResults.get(`${requestId}:${scope}`,
       () => request<PackageSearchResponse>("/api/packages/search", init, { requestId, sandboxDisplay, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
       () => true, retry), signal, () => new TravelApiError("Request cancelled.", 0, "cancelled"));
   },
