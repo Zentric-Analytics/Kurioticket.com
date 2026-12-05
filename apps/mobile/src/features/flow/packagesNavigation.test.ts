@@ -78,4 +78,7 @@ test("native package review requires a selection for every included component", 
   assert.match(offers, /results\.slice\(0, limit\)/);
   assert.match(offers, /requestId: component\.requestId/);
   assert.match(offers, /operationalRequestId: requestId/);
+  assert.match(results, /rememberSearch\(value\.components\[stage\]\?\.requestId, consentContext\)/);
+  assert.match(offers, /result\.providerHandoffAvailable === true/);
+  assert.match(offers, /result\.legs[\s\S]*?leg\.departureTime[\s\S]*?leg\.arrivalTime[\s\S]*?leg\.stops/);
 });

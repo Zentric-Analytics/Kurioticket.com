@@ -41,7 +41,9 @@ export function PackageResultsScreen() {
       requestId: submissionId, signal, retry, sandboxDisplay: true,
     });
     if (!signal.aborted) {
-      journeyEvents.rememberSearch(value.requestId, journeyResponseContext(value));
+      const consentContext = journeyResponseContext(value);
+      journeyEvents.rememberSearch(value.requestId, consentContext);
+      journeyEvents.rememberSearch(value.components[stage]?.requestId, consentContext);
       if (stage === firstProduct) {
         setPresentation({ search, response: value });
         void recordRecentSearchBestEffort(buildRecentSearch("package", search));

@@ -4,7 +4,11 @@ import * as WebBrowser from "expo-web-browser";
 import { isSandboxInventory } from "../../../../../src/shared/presentation/sandboxInventory";
 import { travelApi, type PackageComponent } from "../../api/travelApi";
 import { formatMarketCurrency } from "../currency/displayCurrency";
+import { useMobileLocalization } from "../../localization/MobileLocalizationProvider";
+import { mobileLocales } from "../../localization/mobileLocalizationCatalog";
 import { primaryValidCarOffer, validHttpsBookingUrl } from "../search/carDetailState";
+import { providerLocalFlightDate } from "../search/flightArrivalDayOffset";
+import { clock } from "../search/SearchUi";
 import { journeyEvents } from "../privacy/journeyEvents";
 import { useFlowTheme } from "./flowStyles";
 
@@ -44,6 +48,8 @@ export function PackageOfferPicker({ products, loadStage }: {
   loadStage: (product: PackageProduct, signal: AbortSignal, retry: boolean) => Promise<PackageComponent | undefined>;
 }) {
   const ft = useFlowTheme();
+  const { locale } = useMobileLocalization();
+  const intlLocale = mobileLocales.find(item => item.code === locale)?.intl ?? "en-US";
   const [product, setProduct] = useState(products[0]);
   const [limit, setLimit] = useState(packageOfferPageSize);
   const [selections, setSelections] = useState<Partial<Record<PackageProduct, Selection>>>({});
@@ -97,9 +103,17 @@ export function PackageOfferPicker({ products, loadStage }: {
     if (!offer || !Number.isFinite(offer.price) || !offer.price || !offer.currency) return null;
     const price = formatMarketCurrency(offer.price, offer.currency);
     const selected = selections[currentProduct]?.result.id === result.id;
+    const itinerary = "airlineName" in result ? (result.legs?.length ? result.legs : [{ ...result, direction: "outbound" }]).map((leg, index) => {
+      const label = leg.direction === "outbound" ? "Outbound" : leg.direction === "return" ? "Return" : `Flight ${index + 1}`;
+      const departure = [providerLocalFlightDate(leg.departureTime, intlLocale), clock(leg.departureTime)].filter(Boolean).join(" ");
+      const arrival = [providerLocalFlightDate(leg.arrivalTime, intlLocale), clock(leg.arrivalTime)].filter(Boolean).join(" ");
+      const stops = leg.stops === 0 ? "Non-stop" : `${leg.stops} ${leg.stops === 1 ? "stop" : "stops"}`;
+      return `${label}: ${leg.originAirport} ${departure} → ${leg.destinationAirport} ${arrival} · ${stops}`;
+    }) : [];
     const content = <>
       <Text style={ft.styles.value}>{offer.title}</Text>
       <Text style={ft.styles.meta}>{offer.detail}</Text>
+      {itinerary.map(line => <Text key={line} style={ft.styles.meta}>{line}</Text>)}
       <Text style={ft.styles.value}>{price}</Text>
     </>;
     if (!selectable) return <View key={result.id} style={[ft.styles.card, styles.card]}>{content}</View>;
@@ -107,7 +121,7 @@ export function PackageOfferPicker({ products, loadStage }: {
       key={result.id}
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
-      accessibilityLabel={`Select ${offer.title}, ${price}`}
+      accessibilityLabel={[`Select ${offer.title}`, offer.detail, ...itinerary, price].join(", ")}
       onPress={() => {
         if (!component) return;
         setSelections(current => ({ ...current, [currentProduct]: { result, requestId: component.requestId } }));
@@ -157,7 +171,7 @@ export function PackageOfferPicker({ products, loadStage }: {
       const selected = selections[item];
       if (!selected) return null;
       const { result } = selected;
-      const hasProviderAction = item === "flight" ? "airlineName" in result
+      const hasProviderAction = item === "flight" ? "airlineName" in result && result.providerHandoffAvailable === true
         : item === "hotel" ? "partnerRedirectUrl" in result && (validHttpsBookingUrl(result.bookingUrl) || validHttpsBookingUrl(result.partnerRedirectUrl))
         : "offers" in result && result.inventorySource === "metasearch" && validHttpsBookingUrl(primaryValidCarOffer(result.offers)?.bookingUrl);
       const canContinue = hasProviderAction && !isSandboxInventory(result);
