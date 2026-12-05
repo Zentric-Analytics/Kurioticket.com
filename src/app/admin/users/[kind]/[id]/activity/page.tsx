@@ -18,7 +18,7 @@ import { ActivityFiltersBar } from "@/components/admin/ActivityFiltersBar";
 import { platformLabel } from "@/components/admin/AdminIdentityDeviceAccess";
 import { loadAdminGuestAccessHistory } from "@/services/adminGuestAccessService";
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
-import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 import { loadAdminDeviceSessions } from "@/services/adminDeviceSessionsService";
 import { pageHistoryHrefFromActivity } from "@/lib/adminPageHistory";
 import { deviceHistoryHrefFromActivity } from "@/lib/adminDeviceHistory";
@@ -131,7 +131,7 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
     kind === "guest" ? loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, environment, now, timeZone) : null,
     loadAdminGuestCookiePreferences(id, data.source, environment),
   ]);
-  const recordedLocation = locations?.get(guestRecordedLocationKey(id, operational ? "operational" : "consented"));
+  const recordedLocation = latestGuestRecordedLocation(locations, id);
   const activityReturn = activityHref(basePath, queryParams, {});
   const range = typeof raw.range === "string" ? raw.range : "today";
   // Keep the reporting window while letting page visits ignore travel-specific filters.
