@@ -118,7 +118,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
   }, [accountKey, accountScoped]);
 
   const applyAccountPreference = useCallback((preference: AccountAnalyticsPreference) => {
-    if (!activeRef.current || preference.accountId !== accountKey) return;
+    if (!activeRef.current || preference.accountId !== accountKey || (accountPreferenceRef.current && preference.revision < accountPreferenceRef.current.revision)) return;
     accountPreferenceRef.current = preference;
     choiceRef.current = preference.choice;
     setBrowserAccountAnalyticsChoice(accountKey, preference.choice);
