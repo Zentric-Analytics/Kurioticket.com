@@ -43,7 +43,7 @@ type ActivityDependencies = {
 };
 
 const dependencies: ActivityDependencies = {
-  identity: resolveObservedActivityIdentity,
+  identity: (request, resolve, beforeVisitor) => resolveObservedActivityIdentity(request, resolve, beforeVisitor, true),
   redirect: recordProviderRedirect,
   event: trackAnalyticsEvent,
   journey: recordJourneyEvent,
