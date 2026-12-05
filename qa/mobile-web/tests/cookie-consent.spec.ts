@@ -153,3 +153,70 @@ test("opening Cookie policy leaves the pending choice unchanged", async ({ page,
   expect(await page.evaluate(() => localStorage.getItem("kurioticket:analytics-consent:v1"))).toBeNull();
   expect(writes).toEqual([]);
 });
+
+
+test("saved registered cookie preference does not reopen on a failed read or reload", async ({ page }) => {
+  const accountId = "qa-returning-account";
+  let unavailable = false;
+  let reads = 0;
+  let writes = 0;
+  await page.route("**/api/auth/session", route => route.fulfill({ json: {
+    expires: new Date(Date.now() + 3600000).toISOString(),
+    user: { id: accountId, status: "ACTIVE", emailVerified: true, twoFactorEnabled: false, accountSessionId: "qa-session" },
+  } }));
+  await page.route("**/api/identity/account-consent", route => {
+    if (route.request().method() === "PUT") writes++;
+    else reads++;
+    return unavailable
+      ? route.fulfill({ status: 503, json: { error: "Consent preference unavailable." } })
+      : route.fulfill({ json: { accountId, choice: "declined", revision: 1, updatedAt: "2026-12-05T00:00:00.000Z", everGranted: false } });
+  });
+  await page.route("**/api/identity/visitor", route => route.fulfill({ json: { analyticsTracking: "disabled" } }));
+  await page.route("**/api/identity/presence", route => route.fulfill({ json: {} }));
+  await page.goto("/");
+  const banner = page.locator("[data-cookie-consent-banner]");
+  const preferences = page.locator("[data-cookie-consent-preferences]");
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await expect(banner).toHaveCount(0);
+
+  unavailable = true;
+  const before = reads;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(banner).toHaveCount(0);
+
+  const beforeReload = reads;
+  await page.reload();
+  await expect.poll(() => reads).toBeGreaterThan(beforeReload);
+  await expect(banner).toHaveCount(0);
+
+  unavailable = false;
+  const beforeRecovery = reads;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBeGreaterThan(beforeRecovery);
+  await expect(banner).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("kurioticket:open-privacy-settings")));
+  await expect(preferences).toBeVisible();
+  await expect(preferences.getByRole("switch", { name: "Analytics cookies" })).toHaveAttribute("aria-checked", "false");
+  expect(writes).toBe(0);
+});
+
+test("a saved guest choice survives reload and a new tab without another prompt", async ({ page, context }) => {
+  await context.route("**/api/auth/session", route => route.fulfill({ json: {} }));
+  await context.route("**/api/identity/visitor", route => route.fulfill({ json: {
+    analyticsTracking: "enabled", confirmation: { accountKey: "guest", proof: "d".repeat(64) },
+  } }));
+  await context.route("**/api/identity/presence", route => route.fulfill({ json: {} }));
+  await context.route("**/api/identity/guest-consent", route => route.fulfill({ json: {} }));
+  await page.addInitScript(() => localStorage.setItem("kurioticket:analytics-consent:v1", "granted"));
+  await page.goto("/");
+  await expect(page.locator("[data-cookie-consent-banner]")).toHaveCount(0);
+  await page.reload();
+  const tab = await context.newPage();
+  await tab.goto("/");
+  await tab.evaluate(() => window.dispatchEvent(new Event("kurioticket:open-privacy-settings")));
+  await expect(tab.locator("[data-cookie-consent-preferences]")).toBeVisible();
+  await expect(tab.locator("[data-cookie-consent-banner]")).toHaveCount(0);
+  await expect(tab.getByRole("switch", { name: "Analytics cookies" })).toHaveAttribute("aria-checked", "true");
+  await tab.close();
+});
