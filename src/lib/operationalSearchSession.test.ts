@@ -237,6 +237,12 @@ test("operational consent observations are not grants and require the correspond
   const request = (headers: Record<string, string>) => new Request("https://kurioticket.com/api/cars/search", { headers });
   const browser = { "sec-fetch-site": "same-origin", cookie: "kt_analytics_denied=1" };
   assert.equal(operationalSessionMetadata(reference, request(browser)).analyticsRefusalObserved, true);
+  const undecided = operationalSessionMetadata(reference, request({ ...browser, cookie: "kt_analytics_denied=undecided" }));
+  assert.equal(undecided.analyticsUndecidedObserved, true);
+  assert.equal(undecided.analyticsRefusalObserved, undefined);
+  const accountBlock = operationalSessionMetadata(reference, request({ ...browser, cookie: "kt_analytics_denied=account" }));
+  assert.equal(accountBlock.analyticsUndecidedObserved, undefined);
+  assert.equal(accountBlock.analyticsRefusalObserved, undefined);
   assert.equal(operationalSessionMetadata(reference, request({ "sec-fetch-site": "same-origin" })).analyticsRefusalObserved, undefined);
   const native = { ...reference, nativePlatform: "android" as const };
   assert.equal(operationalSessionMetadata(native, request({ "x-mobile-platform": "android", "x-kt-analytics-choice": "declined" })).analyticsRefusalObserved, true);
