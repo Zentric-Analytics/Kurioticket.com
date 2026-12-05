@@ -24,12 +24,12 @@ function declaresSearchCrawler(request: Request): boolean {
   return /\b(?:[a-z0-9_-]*(?:bot|crawler|spider)|GoogleOther|Google-InspectionTool|Mediapartners-Google|facebookexternalhit|Slurp|ia_archiver|ChatGPT-User|Perplexity-User|Claude-User)\b/i.test(agent);
 }
 
-/** Optional attribution only. Call after the response; never trust client user IDs. */
+/** Use server account identity. Defer optional Visitor access on response-critical paths. */
 export async function resolveRequestActivityIdentity(
   request: Request,
   resolve: IdentityDependencies = dependencies,
   operationalSession?: PreparedOperationalSession | null,
-  options?: { requireBrowserConfirmation: true },
+  options?: { requireBrowserConfirmation: true; beforeVisitor?: Promise<void> },
 ): Promise<{ userId: string | null; visitorId: string | null } & ApplicationAttribution> {
   let userId: string | null = null;
   let application = resolveApplicationSource(request);
@@ -78,6 +78,7 @@ export async function resolveRequestActivityIdentity(
     application = { applicationSource: "UNKNOWN" };
   }
 
+  if (options?.beforeVisitor) await options.beforeVisitor;
   let visitorId: string | null = null;
   if (visitorTrackingDenied(request)) return { userId, visitorId, ...application };
   if (options?.requireBrowserConfirmation && !matchesBrowserActivityConfirmation(request, userId)) {
@@ -93,8 +94,8 @@ export async function resolveRequestActivityIdentity(
 
 /** Optional browser observations bind to the confirmed account and Visitor
  * before any Visitor lookup or activity timestamp update. */
-export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies) {
-  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true });
+export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies, beforeVisitor?: Promise<void>) {
+  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true, beforeVisitor });
 }
 
 export function resolveObservedAccountActivityIdentity(request: Request, occurredAt: Date) {

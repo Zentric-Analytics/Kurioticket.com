@@ -14,7 +14,7 @@ import { publishHotelCohortAliases } from "./publishHotelCohortAliases";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import type { NormalizedHotelResult, HotelSearchParams } from "@/lib/types";
 type Cached = { normalizedResult: unknown; searchContext: unknown; expiresAt: Date };
-type Cache = { rememberHotelSearchCohort: (rows: NormalizedHotelResult[], search: HotelSearchParams) => Promise<boolean>; getProviderResult: (vertical: string, id: string) => Promise<NormalizedHotelResult | null>; getProviderResultWithContext: (vertical: string, id: string) => Promise<{ result: NormalizedHotelResult; searchContext: unknown } | null>; getHotelSearchCohort: (search: HotelSearchParams, now?: number, id?: string) => Promise<NormalizedHotelResult[]>; getHotelSearchSnapshotCohort: (search: HotelSearchParams, snapshot: string, now?: number) => Promise<NormalizedHotelResult[]> };
+type Cache = { rememberHotelSearchCohort: (rows: NormalizedHotelResult[], search: HotelSearchParams, now?: number) => Promise<boolean>; getHotelHandoffResult: typeof import("./providerResultCache").getHotelHandoffResult; getProviderResult: (vertical: string, id: string) => Promise<NormalizedHotelResult | null>; getProviderResultWithContext: (vertical: string, id: string) => Promise<{ result: NormalizedHotelResult; searchContext: unknown } | null>; getHotelSearchCohort: (search: HotelSearchParams, now?: number, id?: string) => Promise<NormalizedHotelResult[]>; getHotelSearchSnapshotCohort: (search: HotelSearchParams, snapshot: string, now?: number) => Promise<NormalizedHotelResult[]> };
 function load<T>(path: string, dependencies: Record<string, unknown>): T {
   const compiled = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {} as T;
@@ -90,6 +90,54 @@ function fixture() {
 const snapshot = "00000000-0000-4000-8000-000000000001";
 const search: HotelSearchParams = { destination: "New York", destinationId: "place:nyc", checkIn: "2099-12-25", checkOut: "2099-12-29", guests: 2, adults: 1, children: 1, rooms: 1 };
 const hotel = { id: "kayak-sandbox:" + snapshot + ":one", name: "Synthetic hotel", location: "New York", provider: "KAYAK sandbox", bookingUrl: "https://example.test/deal", totalPrice: 100, currency: "USD", propertyGroupId: snapshot + ":property" } as NormalizedHotelResult;
+
+test("Hotel handoff captures the exact certified generation and the current progressive rate deadline", async () => {
+  const f = fixture();
+  const cache = f.restart();
+  const publishedAt = Date.now();
+  const rateLifetime = 30 * 60_000;
+  const laterRate = { ...hotel, id: hotel.id.replace(":one", ":late"), totalPrice: 175 } as NormalizedHotelResult;
+
+  assert.equal(await cache.rememberHotelSearchCohort([hotel], search, publishedAt), true);
+  const original = await cache.getHotelHandoffResult(hotel.id, publishedAt);
+  assert.deepEqual(original?.hotel, hotel);
+  assert.equal(original?.expiresAt, publishedAt + rateLifetime);
+  assert.ok(original?.generation?.id);
+  assert.equal(await cache.getHotelHandoffResult(laterRate.id, publishedAt), null);
+
+  const continuedAt = publishedAt + 30_000;
+  assert.equal(await cache.rememberHotelSearchCohort([hotel, laterRate], search, continuedAt), true);
+  const originalAfterContinuation = await f.restart().getHotelHandoffResult(hotel.id, publishedAt + rateLifetime);
+  const later = await f.restart().getHotelHandoffResult(laterRate.id, publishedAt + rateLifetime);
+  assert.deepEqual(later?.hotel, laterRate);
+  assert.equal(later?.expiresAt, continuedAt + rateLifetime);
+  assert.ok(later?.generation?.id);
+  assert.notEqual(later.generation.id, original.generation.id);
+  assert.equal(originalAfterContinuation?.generation?.id, later.generation.id);
+  assert.equal(originalAfterContinuation?.expiresAt, later.expiresAt);
+  assert.equal(await cache.getHotelHandoffResult(laterRate.id, continuedAt + rateLifetime), null);
+});
+
+test("Hotel handoff is bounded by the earliest required snapshot cache row", async () => {
+  const f = fixture();
+  const cache = f.restart();
+  const publishedAt = Date.now();
+  assert.equal(await cache.rememberHotelSearchCohort([hotel], search, publishedAt), true);
+  const lookup = [...f.rows.entries()].find(([key]) => key.includes("__hotel-snapshot-lookup"))![1];
+  const manifest = [...f.rows.entries()].find(([key]) => key.endsWith(":snapshot:" + snapshot))![1];
+  const chunk = [...f.rows.entries()].find(([key]) => key.includes(":snapshot:") && key.includes(":chunk:"))![1];
+  const requiredRows = [lookup, manifest, chunk];
+  const normalExpiresAt = publishedAt + 30 * 60_000;
+  const earlierExpiresAt = publishedAt + 10_000;
+  for (const row of requiredRows) {
+    row.expiresAt = new Date(earlierExpiresAt);
+    const accepted = await cache.getHotelHandoffResult(hotel.id, earlierExpiresAt - 1);
+    assert.equal(accepted?.expiresAt, earlierExpiresAt);
+    assert.deepEqual(accepted?.hotel, hotel);
+    assert.equal(await cache.getHotelHandoffResult(hotel.id, earlierExpiresAt), null);
+    row.expiresAt = new Date(normalExpiresAt);
+  }
+});
 
 test("a delayed earlier continuation cannot erase newer exact rates without individual rows", async () => {
   const f = fixture();
@@ -182,7 +230,7 @@ test("fresh workers resolve details, location and redirect before any optional i
   const cache = f.restart(); // New module/process-local memory, durable rows only.
   assert.deepEqual(await cache.getProviderResult("hotel", hotel.id), hotel);
   assert.deepEqual((await cache.getProviderResultWithContext("hotel", hotel.id))?.searchContext, search);
-  const base = { "@/services/travel/providerResultCache": cache, "@/services/travel/hotelInventorySource": { isProviderHotelResult: (value: NormalizedHotelResult) => value.provider === "KAYAK sandbox" }, "@/lib/hotels/kayakHotelLocation": { kayakHotelLocationDetails: () => ({ address: "Synthetic address" }) }, "@/lib/searchCache": { getHotelFromCache: () => null, getHotelDetailsCacheContext: () => null, getFlightFromCache: async () => null, toPublicHotel: (value: NormalizedHotelResult) => ({ id: value.id, name: value.name }) } };
+  const base = { "@/services/travel/providerResultCache": cache, "@/services/travel/hotelInventorySource": { isProviderHotelResult: (value: NormalizedHotelResult) => value.provider === "KAYAK sandbox" }, "@/lib/hotels/kayakHotelLocation": { kayakHotelLocationDetails: () => ({ address: "Synthetic address" }) }, "@/lib/searchCache": { getHotelFromCache: () => null, getHotelHandoffFromCache: () => null, getHotelDetailsCacheContext: () => null, getFlightFromCache: async () => null, toPublicHotel: (value: NormalizedHotelResult) => ({ id: value.id, name: value.name }) } };
   const details = load<{ GET: (request: Request) => Promise<Response> }>("src/app/api/hotels/details/route.ts", { ...base, "next/server": { NextResponse: { json: Response.json } }, "@/lib/hotels/hotelOccupancy": { hotelOccupancy } });
   // Match native's existing subset: no destinationId or adults/children split.
   const query = new URLSearchParams({ id: hotel.id, destination: search.destination, checkIn: search.checkIn, checkOut: search.checkOut, guests: "2", rooms: "1" });
@@ -199,8 +247,9 @@ test("fresh workers resolve details, location and redirect before any optional i
     "next/server": { after: () => {}, NextResponse: { json: Response.json } }, "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
     "@/lib/stagingSafety": { isStagingEnvironment: () => true }, "@/lib/hotels/hotelResultAvailability": { getHotelPriceDetails: () => ({ totalPrice: 100, currency: "USD" }) },
     "@/services/travel/flightRedirectHandoff": {}, "@/services/travel/kayakSandboxPublic": { sandboxBookingUrl: (url: string) => url },
-    "@/services/providerHandoffActivity": {}, "@/services/providerHandoffStore": { handoffTrackingId: () => undefined },
-    "@/services/travel/hotelOperationalBinding": { kayakHotelSnapshot: () => snapshot },
+    "@/services/providerHandoffActivity": { prepareProviderHandoffEvidence: (_request: Request, _activity: unknown, evidence: unknown) => evidence },
+    "@/services/providerHandoffStore": { handoffTrackingId: () => undefined },
+    "@/services/travel/hotelOperationalBinding": { kayakHotelSnapshot: () => snapshot, readHotelHandoffSearchEvidence: async () => undefined },
   });
   const redirected = await redirect.POST(new Request("https://example.test/api/redirect", { method: "POST", body: JSON.stringify({ type: "hotel", id: hotel.id }) }));
   assert.equal(redirected.status, 200); assert.deepEqual(await redirected.json(), { url: hotel.bookingUrl });
@@ -225,6 +274,12 @@ test("lookup publication is mandatory and deferral defaults off for old rolling 
   const route = readFileSync("src/app/api/mobile/v1/hotels/progressive/route.ts", "utf8");
   assert.match(route, /defer:process\.env\.HOTEL_DEFER_INDIVIDUAL_WRITES === "true" \? after : undefined/);
   // Legacy individual rows remain valid through the rollout before activation.
-  f.rows.set("hotel:" + hotel.id, { normalizedResult: hotel, searchContext: search, expiresAt: new Date(Date.now() + 60000) });
+  const expiresAt = Date.now() + 60_000;
+  f.rows.set("hotel:" + hotel.id, { normalizedResult: hotel, searchContext: search, expiresAt: new Date(expiresAt) });
   assert.deepEqual(await f.restart().getProviderResult("hotel", hotel.id), hotel);
+  const handoff = await f.restart().getHotelHandoffResult(hotel.id, expiresAt - 1);
+  assert.deepEqual(handoff?.hotel, hotel);
+  assert.equal(handoff?.expiresAt, expiresAt);
+  assert.equal(handoff?.generation, undefined);
+  assert.equal(await f.restart().getHotelHandoffResult(hotel.id, expiresAt), null);
 });

@@ -20,6 +20,10 @@ import type { AdminJourneyResult } from "../src/services/adminJourneyContract";
 import { declaredSearchCrawler, searchCrawlerMetadata } from "../src/lib/searchCrawlerGate";
 import type { ActivityFilters } from "../src/lib/adminIdentityActivity";
 import { activityJourneyStages } from "../src/lib/adminIdentityActivity";
+import { deleteExpiredHandoffSearchClaims } from "../src/lib/cacheMaintenance";
+import { getPublicEnvironment } from "../src/lib/stagingSafety";
+import { handoffSearchMaxLifetimeMs } from "../src/services/handoffSearchBinding";
+import { createProviderHandoffStore, type AttributedHandoff } from "../src/services/providerHandoffStore";
 
 // Require a new, explicitly named localhost database. Never reuse or clear an existing database.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -1282,4 +1286,161 @@ test("unified history shows successful consented account actions without prefere
   assert.doesNotMatch(JSON.stringify(shown.events), /private-preference-value|unknown_private_action/);
   await db.visitor.update({ where: { id: linked.id }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: at } });
   assert.deepEqual((await read()).events, []);
+});
+
+async function guestClaimFixture(type: AttributedHandoff["type"] = "flight", countAsSearch = true) {
+  const requestId = randomUUID();
+  const bindingId = randomUUID();
+  const environment = getPublicEnvironment();
+  const history = await db.searchHistory.create({ data: {
+    requestId, countAsSearch, type: type.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR", resultCount: 2,
+    query: { environment, handoffBindingId: bindingId },
+  } });
+  const requestedAt = Date.now();
+  const attempt = (userId: string | null, resultId = randomUUID()): AttributedHandoff => ({
+    type, userId, visitorId: null, resultId, provider: "Fixture provider", destinationUrl: "https://provider.example/deal",
+    handoffId: randomUUID(), requestedAt, operationalSessionId: randomUUID(), operationalSessionExpiresAtMs: requestedAt + 60_000,
+    verifiedSearch: { requestId, bindingId, owner: userId ? "guest-to-registered" : "guest" },
+  });
+  return { history, attempt, key: { environment, bindingId }, requestId, requestedAt };
+}
+
+test("guest claim races protect sibling and refreshed offers without counting their search again", async () => {
+  const [first, second] = await Promise.all([account(), account()]);
+  const store = createProviderHandoffStore(() => db);
+  for (const type of ["flight", "hotel", "car"] as const) {
+    for (const countAsSearch of [true, false]) {
+      const fixture = await guestClaimFixture(type, countAsSearch);
+      const anonymous = await store.recordRedirect(fixture.attempt(null));
+      assert.equal(anonymous?.searchHistoryId, fixture.history.id);
+      assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 0);
+
+      const attempts = [fixture.attempt(first.id), fixture.attempt(second.id)];
+      const results = await Promise.all(attempts.map(attempt => store.recordRedirect(attempt)));
+      const winner = results.findIndex(result => result?.searchHistoryId === fixture.history.id);
+      assert.notEqual(winner, -1);
+      assert.equal(results[1 - winner]?.correlation, "unavailable");
+      const claim = await db.handoffSearchOwnerClaim.findUniqueOrThrow({
+        where: { environment_bindingId: fixture.key }, include: { redirectLog: true },
+      });
+      assert.equal(claim.redirectLog.id, results[winner]?.id);
+      assert.equal(claim.redirectLog.userId, attempts[winner].userId);
+      const retry = await store.recordRedirect(attempts[winner]);
+      assert.equal(retry?.id, claim.redirectLogId);
+      assert.equal(retry?.created, false);
+      assert.equal((await store.recordRedirect(fixture.attempt(attempts[winner].userId)))?.searchHistoryId, fixture.history.id);
+      assert.equal((await store.recordRedirect(fixture.attempt(attempts[1 - winner].userId)))?.correlation, "unavailable");
+      assert.equal((await store.recordRedirect(fixture.attempt(null)))?.correlation, "unavailable");
+      assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 1);
+      assert.equal(await db.searchHistory.count({ where: { requestId: fixture.requestId, countAsSearch } }), 1);
+    }
+  }
+});
+
+test("legacy ownership survives a missing or expired claim without promoting conflicting history", async () => {
+  const [original, different] = await Promise.all([account(), account()]);
+  const store = createProviderHandoffStore(() => db);
+  const fixture = await guestClaimFixture("hotel");
+  const older = new Date(fixture.requestedAt - 61 * 60_000);
+  const legacy = {
+    userId: original.id, userType: "user", type: "HOTEL" as const,
+    metadata: { environment: fixture.key.environment, operationalRequestId: fixture.requestId,
+      verifiedSearchResult: { version: 1, bindingId: fixture.key.bindingId, owner: "guest-to-registered" } },
+  };
+  await redirect(null, older, legacy);
+  assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 0);
+  assert.equal((await store.recordRedirect(fixture.attempt(different.id)))?.correlation, "unavailable");
+  const renewed = fixture.attempt(original.id);
+  assert.equal((await store.recordRedirect(renewed))?.searchHistoryId, fixture.history.id);
+  await db.$transaction(tx => deleteExpiredHandoffSearchClaims(tx, new Date(renewed.operationalSessionExpiresAtMs!)));
+  assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 0);
+  assert.equal((await store.recordRedirect(fixture.attempt(different.id)))?.correlation, "unavailable");
+
+  const ambiguous = await guestClaimFixture("hotel");
+  await redirect(null, older, { ...legacy, metadata: { ...legacy.metadata, operationalRequestId: ambiguous.requestId,
+    correlationReason: "conflicting_evidence",
+    verifiedSearchResult: { ...legacy.metadata.verifiedSearchResult, bindingId: ambiguous.key.bindingId } } });
+  assert.equal((await store.recordRedirect(ambiguous.attempt(different.id)))?.searchHistoryId, ambiguous.history.id);
+});
+
+test("a legacy writer and the claim writer serialize new transfers of the same original search", async () => {
+  const [legacyAccount, currentAccount] = await Promise.all([account(), account()]);
+  const fixture = await guestClaimFixture();
+  const legacy = db.$transaction(async tx => {
+    const { bindingId, environment } = fixture.key;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('handoff-search-owner'), hashtext(${bindingId}))`;
+    const previous = await tx.redirectLog.findFirst({ where: {
+      createdAt: { gte: new Date(fixture.requestedAt - handoffSearchMaxLifetimeMs) }, AND: [
+        { metadata: { path: ["verifiedSearchResult", "bindingId"], equals: bindingId } },
+        { metadata: { path: ["verifiedSearchResult", "owner"], equals: "guest-to-registered" } },
+      ],
+    }, select: { userId: true } });
+    if (previous && previous.userId !== legacyAccount.id) return false;
+    await tx.redirectLog.create({ data: {
+      userId: legacyAccount.id, userType: "user", type: "FLIGHT", provider: "Fixture provider", sourcePage: "/flights",
+      destinationUrl: "https://provider.example/deal", metadata: { environment, operationalRequestId: fixture.requestId,
+        verifiedSearchResult: { version: 1, bindingId, owner: "guest-to-registered" } },
+    } });
+    return true;
+  });
+  const store = createProviderHandoffStore(() => db);
+  const [legacyWon, recorded] = await Promise.all([legacy, store.recordRedirect(fixture.attempt(currentAccount.id))]);
+  assert.ok(recorded);
+  assert.equal(legacyWon, recorded.correlation === "unavailable");
+  assert.equal(await db.redirectLog.count({ where: { metadata: { path: ["operationalRequestId"], equals: fixture.requestId } } }), 1);
+});
+
+test("a Car receipt cannot be reused for a different exact rate when both attempts carry acceptance evidence", async () => {
+  const original = await account();
+  const fixture = await guestClaimFixture("car");
+  const instance = fixture.attempt(original.id);
+  const accepted = {
+    version: 2, requestId: fixture.requestId, bindingId: fixture.key.bindingId, environment: fixture.key.environment,
+    product: "car", transport: "ios", owner: "guest-to-registered", requestedAtMs: fixture.requestedAt,
+    acceptedAtMs: fixture.requestedAt + 1, selection: { resultId: instance.resultId, rateId: "first-rate", expiresAt: fixture.requestedAt + 30_000 },
+  } as const;
+  const store = createProviderHandoffStore(() => db);
+  const originalReceipt = await store.recordRedirect({ ...instance, acceptedSearchResult: accepted });
+  assert.equal(originalReceipt?.searchHistoryId, fixture.history.id);
+  const row = await db.redirectLog.findUniqueOrThrow({ where: { id: originalReceipt!.id } });
+  assert.deepEqual((row.metadata as Record<string, unknown>).acceptedSearchResult, accepted);
+  const change = await store.recordRedirect({ ...instance, acceptedSearchResult: {
+    ...accepted, selection: { ...accepted.selection, rateId: "other-same-seller-rate" },
+  } });
+  assert.equal(change, null);
+  assert.equal((await store.recordRedirect(instance))?.id, originalReceipt?.id, "an older compatible replay retains its receipt");
+});
+
+test("guest claim and handoff commit together, including when the original search persists later", async () => {
+  const [first, second] = await Promise.all([account(), account()]);
+  const fixture = await guestClaimFixture("car");
+  const attempt = fixture.attempt(first.id);
+  const rollbackStore = createProviderHandoffStore(() => ({
+    $transaction: (async (record: (tx: Prisma.TransactionClient) => Promise<unknown>) => db.$transaction(async tx => {
+      await record(tx);
+      throw new Error("Roll back the claim and receipt together");
+    })) as unknown as typeof db.$transaction,
+  }));
+  assert.equal(await rollbackStore.recordRedirect(attempt), null);
+  assert.equal(await db.handoffSearchOwnerClaim.count({ where: fixture.key }), 0);
+  assert.equal(await db.redirectLog.count({ where: { metadata: { path: ["operationalRequestId"], equals: fixture.requestId } } }), 0);
+
+  await db.searchHistory.delete({ where: { id: fixture.history.id } });
+  let persistedHistoryId: string | undefined;
+  const store = createProviderHandoffStore(() => db, async () => {
+    const claim = await db.handoffSearchOwnerClaim.findUniqueOrThrow({
+      where: { environment_bindingId: fixture.key }, include: { redirectLog: true },
+    });
+    assert.equal(claim.redirectLog.userId, second.id);
+    const conflict = await store.recordRedirect(attempt);
+    assert.equal(conflict?.correlation, "unavailable");
+    const { id } = await db.searchHistory.create({ data: {
+      requestId: fixture.requestId, type: "CAR", resultCount: 2,
+      query: { environment: fixture.key.environment, handoffBindingId: fixture.key.bindingId },
+    } });
+    persistedHistoryId = id;
+  });
+  const recorded = await store.recordRedirect(fixture.attempt(second.id));
+  assert.ok(persistedHistoryId);
+  assert.equal(recorded?.searchHistoryId, persistedHistoryId);
 });

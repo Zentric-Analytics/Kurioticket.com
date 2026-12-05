@@ -83,6 +83,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unsafe provider link." }, { status: 409 });
   }
 
+  const acceptedAt = Date.now();
+  const expiresAt = cached?.expiresAt?.getTime();
+  const generationId = car.inventorySource === "kayak-sandbox"
+    ? handoffTrackingId(/^kayak-sandbox:([^:]+):/.exec(car.id)?.[1])
+    : undefined;
+  const selection = expiresAt === undefined ? undefined : {
+    resultId: car.id, rateId: offer.id, expiresAt,
+    ...(generationId ? { generation: { id: generationId } } : {}),
+  };
   const recorded = await recordProviderHandoffActivity(request, {
     type: "car",
     provider: offer.bookingProviderName || offer.rentalCompanyName || car.rentalCompanyName || "Unknown provider",
@@ -96,7 +105,7 @@ export async function POST(request: Request) {
     ...(operationalRequestId ? { operationalRequestId } : {}),
     ...(handoffTrackingId(body.handoffId) ? { handoffId: handoffTrackingId(body.handoffId) } : {}),
   }, undefined, { binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId],
-    requestedAt, requireVerified: native && Boolean(binding), legacyExact: native && !binding });
+    requestedAt, acceptedAt, selection, requireVerified: native && Boolean(binding), legacyExact: native && !binding });
   if (recorded === false) return NextResponse.json({ error: "Car search provenance unavailable." }, { status: 409 });
   if (native) return NextResponse.json({ accepted: true }, { headers: { "Cache-Control": "no-store" } });
   return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });

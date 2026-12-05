@@ -12,6 +12,7 @@ import { assertHotelSnapshotExtension, HotelSnapshotPublicationError, isHotelSna
 import { Prisma } from "@/generated/prisma/client";
 import type { HotelSearchParams, NormalizedHotelResult } from "@/lib/types";
 import type { LocationBoundCarSearchParams, NormalizedCarResult } from "@/lib/cars/types";
+import type { TravelResultGeneration } from "@/services/travelResultProvenance";
 
 export type ProviderDetailsVertical = "hotel" | "car";
 const TTL_MS = 30 * 60 * 1000;
@@ -136,26 +137,36 @@ async function readSearchCohort(vertical: ProviderDetailsVertical, resultId: str
   return readStoredSearchCohort(vertical, resultId, now, row);
 }
 
-async function readStoredSearchCohort(vertical: ProviderDetailsVertical, resultId: string, now: number, row: { expiresAt: Date; normalizedResult: unknown } | null, certifying = false): Promise<unknown[]> {
-  const db = getPrisma();
-  if (!row || row.expiresAt.getTime() <= now) return [];
+type StoredCohortRow = { expiresAt: Date; normalizedResult: unknown };
+type StoredCohort = { results: unknown[]; expiresAt: number; generation?: { id: string } };
+
+async function readStoredSearchCohort(vertical: ProviderDetailsVertical, resultId: string, now: number, row: StoredCohortRow | null, certifying = false): Promise<unknown[]> {
+  return (await readStoredSearchCohortRecord(vertical, resultId, now, row, certifying))?.results ?? [];
+}
+
+async function readStoredSearchCohortRecord(vertical: ProviderDetailsVertical, resultId: string, now: number, row: StoredCohortRow | null, certifying = false): Promise<StoredCohort | null> {
+  if (!row || row.expiresAt.getTime() <= now) return null;
+  let expiresAt = row.expiresAt.getTime();
   // Existing unexpired cohorts remain readable through the rolling deploy.
-  if (Array.isArray(row.normalizedResult)) return structuredClone(row.normalizedResult);
+  if (Array.isArray(row.normalizedResult)) return { results: structuredClone(row.normalizedResult), expiresAt };
   const manifest = row.normalizedResult;
-  if (!isCohortManifest(manifest)) return [];
+  if (!isCohortManifest(manifest)) return null;
+  const db = getPrisma();
   const chunks: unknown[] = [];
   for (let i = 0; i < manifest.chunks; i++) {
     const chunk = await db.providerResultCache.findUnique({
       where: { cacheKey: cacheKey(vertical, `${resultId}:chunk:${manifest.generation}:${i}`) },
     });
-    if (!chunk || chunk.expiresAt.getTime() <= now) return [];
+    if (!chunk || chunk.expiresAt.getTime() <= now) return null;
+    expiresAt = Math.min(expiresAt, chunk.expiresAt.getTime());
     chunks.push(chunk.normalizedResult);
   }
-  if (certifying) {
-    try { return await decodeCohort(manifest, chunks); }
-    catch { throw new HotelSnapshotPublicationError(); }
+  try {
+    return { results: await decodeCohort(manifest, chunks), expiresAt, generation: { id: manifest.generation } };
+  } catch (error) {
+    if (certifying) throw new HotelSnapshotPublicationError();
+    throw error;
   }
-  return decodeCohort(manifest, chunks);
 }
 
 function rememberCarInMemory(key: string, value: unknown, expiresAt: number) {
@@ -293,29 +304,77 @@ export async function rememberProviderResults<T extends { id: string }>(
   }
 }
 
+type HotelResultCacheRecord<T> = {
+  result: T;
+  validUntil: number;
+  generation?: TravelResultGeneration;
+};
+
+type HotelSnapshotResult<T> = HotelResultCacheRecord<T> & {
+  searchContext: unknown;
+  hotelCohort?: NormalizedHotelResult[];
+};
+
 /** Durable exact-snapshot lookup shared by Details, location and redirect readers. */
-async function readHotelSnapshotResultWithContext<T>(resultId: string, now: number, includeCohort = false): Promise<{ result: T; searchContext: unknown; hotelCohort?: NormalizedHotelResult[] } | null> {
+async function readHotelSnapshotResultWithContext<T>(resultId: string, now: number, includeCohort = false): Promise<HotelSnapshotResult<T> | null> {
   const snapshot = /^kayak-sandbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):.+$/i.exec(resultId)?.[1];
   if (!snapshot) return null;
-  const row = await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", HOTEL_SNAPSHOT_LOOKUP_PREFIX + snapshot) } });
+  const db = getPrisma();
+  const row = await db.providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", HOTEL_SNAPSHOT_LOOKUP_PREFIX + snapshot) } });
   if (!row || row.expiresAt.getTime() <= now) return null;
   const search = row.searchContext as HotelSearchParams | null;
   const lookup = row.normalizedResult as { format?: unknown; cohortId?: unknown } | null;
   if (!search || typeof search.destination !== "string" || typeof search.checkIn !== "string" || typeof search.checkOut !== "string"
     || !Number.isFinite(search.guests) || !Number.isFinite(search.rooms) || lookup?.format !== "hotel-snapshot-lookup-v1"
-    || lookup.cohortId !== hotelSnapshotCohortId(search, resultId)) return null;
-  const cohort = await readSearchCohort("hotel", lookup.cohortId as string, now);
-  const result = cohort.find(candidate => candidate && typeof candidate === "object" && "id" in candidate && candidate.id === resultId);
+    || typeof lookup.cohortId !== "string" || lookup.cohortId !== hotelSnapshotCohortId(search, resultId)) return null;
+  const manifest = await db.providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", lookup.cohortId) } });
+  const cohort = await readStoredSearchCohortRecord("hotel", lookup.cohortId, now, manifest);
+  if (!cohort) return null;
+  const result = cohort.results.find(candidate => candidate && typeof candidate === "object" && "id" in candidate && candidate.id === resultId);
   if (!result || productionSandboxInventory(result)) return null;
-  return { result: structuredClone(result) as T, searchContext: structuredClone(hotelBusinessSearchContext(search)),
-    ...(includeCohort ? { hotelCohort: (cohort as NormalizedHotelResult[]).filter(row => !productionSandboxInventory(row)) } : {}) };
+  return {
+    result: structuredClone(result) as T,
+    searchContext: structuredClone(hotelBusinessSearchContext(search)),
+    validUntil: Math.min(row.expiresAt.getTime(), cohort.expiresAt),
+    ...(cohort.generation ? { generation: cohort.generation } : {}),
+    ...(includeCohort ? { hotelCohort: (cohort.results as NormalizedHotelResult[]).filter(row => !productionSandboxInventory(row)) } : {}),
+  };
+}
+
+async function readHotelResult<T>(resultId: string, now: number): Promise<HotelResultCacheRecord<T> | null> {
+  if (isHotelSnapshotResultId(resultId)) {
+    const snapshot = await readHotelSnapshotResultWithContext<T>(resultId, now);
+    if (snapshot) return snapshot;
+  }
+  const row = await getPrisma().providerResultCache.findUnique({ where: { cacheKey: cacheKey("hotel", resultId) } });
+  if (!row || row.expiresAt.getTime() <= now) return readHotelSnapshotResultWithContext<T>(resultId, now);
+  if (isHotelSnapshotResultId(resultId) && hasHotelSnapshotCertificate(row.searchContext)) return null;
+  if (productionSandboxInventory(row.normalizedResult)) return null;
+  return { result: structuredClone(row.normalizedResult) as T, validUntil: row.expiresAt.getTime() };
+}
+
+/** Capture the selected rate and validity from the same cache read for handoff recording. */
+export async function getHotelHandoffResult(resultId: string, now = Date.now()) {
+  try {
+    const selected = await readHotelResult<NormalizedHotelResult>(resultId, now);
+    return selected ? {
+      hotel: selected.result,
+      expiresAt: selected.validUntil,
+      ...(selected.generation ? { generation: selected.generation } : {}),
+    } : null;
+  } catch {
+    console.error("[provider-result-cache]", { event: "read_error", vertical: "hotel" });
+    return null;
+  }
 }
 
 /** Request-local reuse of one complete durable generation; never a process cache.
  * Selected offer and sibling rates share the same manifest/expiry validation. */
 export async function getHotelDetailsSnapshotContext(resultId: string, now = Date.now()) {
-  try { return await readHotelSnapshotResultWithContext<NormalizedHotelResult>(resultId, now, true); }
-  catch {
+  try {
+    const snapshot = await readHotelSnapshotResultWithContext<NormalizedHotelResult>(resultId, now, true);
+    return snapshot ? { result: snapshot.result, searchContext: snapshot.searchContext, hotelCohort: snapshot.hotelCohort } : null;
+  } catch {
     console.error("[provider-result-cache]", { event: "details_snapshot_read_error", vertical: "hotel" });
     return null;
   }
@@ -331,15 +390,11 @@ export async function getProviderResult<T>(
     if (memory && !productionSandboxInventory(memory)) return memory;
   }
   try {
-    if (vertical === "hotel" && isHotelSnapshotResultId(resultId)) {
-      const snapshot = await readHotelSnapshotResultWithContext<T>(resultId, now);
-      if (snapshot) return snapshot.result;
-    }
+    if (vertical === "hotel") return (await readHotelResult<T>(resultId, now))?.result ?? null;
     const row = await getPrisma().providerResultCache.findUnique({
       where: { cacheKey: cacheKey(vertical, resultId) },
     });
-    if (!row || row.expiresAt.getTime() <= now) return vertical === "hotel" ? (await readHotelSnapshotResultWithContext<T>(resultId, now))?.result ?? null : null;
-    if (vertical === "hotel" && isHotelSnapshotResultId(resultId) && hasHotelSnapshotCertificate(row.searchContext)) return null;
+    if (!row || row.expiresAt.getTime() <= now) return null;
     return productionSandboxInventory(row.normalizedResult) ? null : structuredClone(row.normalizedResult) as T;
   } catch {
     console.error("[provider-result-cache]", { event: "read_error", vertical });
@@ -351,21 +406,25 @@ export async function getProviderResultWithContext<T>(
   vertical: ProviderDetailsVertical,
   resultId: string,
   now = Date.now(),
-): Promise<{ result: T; searchContext: unknown } | null> {
+): Promise<{ result: T; searchContext: unknown; expiresAt?: Date } | null> {
   try {
     if (vertical === "hotel" && isHotelSnapshotResultId(resultId)) {
       const snapshot = await readHotelSnapshotResultWithContext<T>(resultId, now);
-      if (snapshot) return snapshot;
+      if (snapshot) return { result: snapshot.result, searchContext: snapshot.searchContext };
     }
     const row = await getPrisma().providerResultCache.findUnique({
       where: { cacheKey: cacheKey(vertical, resultId) },
     });
-    if (!row || row.expiresAt.getTime() <= now) return vertical === "hotel" ? await readHotelSnapshotResultWithContext<T>(resultId, now) : null;
+    if (!row || row.expiresAt.getTime() <= now) {
+      const snapshot = vertical === "hotel" ? await readHotelSnapshotResultWithContext<T>(resultId, now) : null;
+      return snapshot ? { result: snapshot.result, searchContext: snapshot.searchContext } : null;
+    }
     if (productionSandboxInventory(row.normalizedResult)) return null;
     if (vertical === "hotel" && isHotelSnapshotResultId(resultId) && hasHotelSnapshotCertificate(row.searchContext)) return null;
     return {
       result: structuredClone(row.normalizedResult) as T,
       searchContext: row.searchContext ? structuredClone(vertical === "hotel" ? hotelBusinessSearchContext(row.searchContext) : row.searchContext) : null,
+      expiresAt: row.expiresAt,
     };
   } catch {
     console.error("[provider-result-cache]", { event: "context_read_error", vertical });

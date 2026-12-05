@@ -90,6 +90,13 @@ const physicalItinerary = (offer: NormalizedFlightResult) =>
     ]),
   ])).join("|");
 
+export function matchesExactFlightOffer(cached: NormalizedFlightResult, refreshed: NormalizedFlightResult) {
+  const itinerary = physicalItinerary(cached);
+  return Boolean(itinerary && cached.providerOfferId && refreshed.providerOfferId === cached.providerOfferId
+    && refreshed.provider.trim().toLowerCase() === cached.provider.trim().toLowerCase()
+    && physicalItinerary(refreshed) === itinerary);
+}
+
 export async function refreshExactFlightOffer({
   cachedOffer,
   search,
@@ -118,11 +125,7 @@ export async function refreshExactFlightOffer({
   const refreshed = response.results[0];
   if (!isFlightProviderOfferUsableAt(refreshed, now) || !refreshed.providerExpiresAt)
     return { status: "expired" };
-  if (
-    !physicalItinerary(cachedOffer) ||
-    refreshed.providerOfferId !== cachedOffer.providerOfferId ||
-    physicalItinerary(refreshed) !== physicalItinerary(cachedOffer)
-  ) return { status: "invalid-selection" };
+  if (!matchesExactFlightOffer(cachedOffer, refreshed)) return { status: "invalid-selection" };
   return {
     status: flightOfferMateriallyChanged(cachedOffer, refreshed)
       ? "changed"

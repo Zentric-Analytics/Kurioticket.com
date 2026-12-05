@@ -21,6 +21,18 @@ test("stable Deals Flights reuse the authoritative standalone inventory path", a
   assert.doesNotMatch(stage, /inventoryToken|fareBrand|returnChoices/);
 });
 
+test("guided Flight runs its Package stage even when a standalone snapshot matches the itinerary", async () => {
+  const [stage, results] = await Promise.all([
+    readFile(stageUrl, "utf8"),
+    readFile(new URL("../FlightResultsClient.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(stage, /guidedPackageStage\(search, "flight", retry\)/);
+  assert.match(stage, /fetchSearch=\{fetchSearch\}/);
+  assert.match(results, /const shouldBypassSnapshot = guidedMode \|\| userInitiatedRetryRef\.current;\s+const snapshotState = shouldBypassSnapshot\s+\? null\s+: readFlightResultsSessionSnapshotForRefresh\(searchKey\)/);
+  assert.match(results, /if \(!guidedMode && typeof data\.resultsCacheValidUntil === "number"\)\s*\{\s*writeFlightResultsSessionSnapshot\(/);
+});
+
 test("a real round-trip result is selected without leaving Deals", async () => {
   const [stage, shell] = await Promise.all([
     readFile(stageUrl, "utf8"),

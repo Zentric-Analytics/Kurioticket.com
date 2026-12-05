@@ -1,7 +1,7 @@
 import { productionSandboxHost } from "@/lib/productionSandboxPolicy";
 import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
 import { after, NextResponse } from "next/server";
-import { getFlightHandoffFromCache, getHotelFromCache } from "@/lib/searchCache";
+import { getFlightHandoffFromCache, getHotelHandoffFromCache } from "@/lib/searchCache";
 import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
 import type { NormalizedHotelResult } from "@/lib/types";
 import { isStagingEnvironment } from "@/lib/stagingSafety";
@@ -9,10 +9,10 @@ import type { NormalizedFlightResult } from "@/lib/types";
 import type { FlightHandoff } from "@/services/travel/flightHandoff";
 import { revalidateFlightRedirectHandoff } from "@/services/travel/flightRedirectHandoff";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
-import { getProviderResult } from "@/services/travel/providerResultCache";
-import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
+import { getHotelHandoffResult } from "@/services/travel/providerResultCache";
+import { prepareProviderHandoffEvidence, recordProviderHandoffActivity, type ProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { handoffTrackingId } from "@/services/providerHandoffStore";
-import { kayakHotelSnapshot, readHotelHandoffSearchBinding } from "@/services/travel/hotelOperationalBinding";
+import { kayakHotelSnapshot, readHotelHandoffSearchEvidence } from "@/services/travel/hotelOperationalBinding";
 
 export function previewAllowsKayakSandboxHandoff(
   body: { id?: string; type?: "flight" | "hotel" },
@@ -40,9 +40,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Redirect target is required." }, { status: 400 });
   }
   const cachedFlight = body.type === "flight" ? await getFlightHandoffFromCache(body.id) : null;
+  const cachedHotel: Awaited<ReturnType<typeof getHotelHandoffResult>> = body.type === "hotel"
+    ? getHotelHandoffFromCache(body.id) ?? await getHotelHandoffResult(body.id) : null;
   let target = body.type === "flight"
     ? cachedFlight?.flight
-    : getHotelFromCache(body.id) ?? await getProviderResult<NormalizedHotelResult>("hotel", body.id);
+    : cachedHotel?.hotel;
   if (!target || target.id !== body.id) {
     return NextResponse.json(
       { error: "This partner link expired. Please search again for current prices." },
@@ -132,13 +134,11 @@ export async function POST(request: Request) {
   const price = "price" in target ? target.price : hotelPriceDetails?.totalPrice;
   const currency = "price" in target ? target.currency : hotelPriceDetails?.currency;
 
-  // Return the verified provider URL immediately. Optional identity/analytics
-  // failures must never turn a valid View deal action into an error or delay.
   const operationalHotelSnapshotId = staging && hotelTarget?.id === body.id ? kayakHotelSnapshot(hotelTarget) : undefined;
   // If the cache ever returns a different hotel ID, do not trust caller-side
   // correlation in its place. Keep the existing redirect behavior independent.
   const mayUseClientReference = !operationalHotelSnapshotId && (!hotelTarget || hotelTarget.id === body.id);
-  const activity = {
+  const activity: ProviderHandoffActivity = {
     type: body.type, provider, route, price, currency,
     destinationUrl: url.toString(), resultId: body.id,
     sourcePage: typeof body.sourcePage === "string" ? body.sourcePage : undefined,
@@ -148,13 +148,23 @@ export async function POST(request: Request) {
     ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}),
     handoffId: handoffTrackingId(body.handoffId),
   };
-  after(async () => {
-    const binding = cachedFlight?.binding ?? (hotelTarget && hotelTarget.id === body.id
-      ? await readHotelHandoffSearchBinding(hotelTarget, requestedAt) : undefined);
-    await recordProviderHandoffActivity(request, activity, undefined, {
-      binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId], requestedAt,
-    });
+  // Capture the private binding before marking acceptance for deferred recording.
+  // A lookup failure leaves the verified provider URL available.
+  const hotelEvidence = operationalHotelSnapshotId && hotelTarget
+    ? await readHotelHandoffSearchEvidence(hotelTarget, requestedAt).catch(() => undefined) : undefined;
+  const acceptedAt = Date.now();
+  const binding = cachedFlight?.binding ?? hotelEvidence?.binding;
+  const selected = cachedFlight?.generation ? cachedFlight : cachedHotel;
+  // Flight revalidation can shorten validity. The accepted decision cannot
+  // extend either the selected cache row or the supplier's current deadline.
+  const supplierExpiry = body.type === "flight" ? (target as NormalizedFlightResult).providerExpiresAt : undefined;
+  const evidence = prepareProviderHandoffEvidence(request, activity, {
+    binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId], requestedAt, acceptedAt,
+    ...(hotelEvidence ? { authorizationExpiresAt: hotelEvidence.expiresAt } : {}),
+    ...(selected ? { selection: { resultId: body.id,
+      expiresAt: Math.min(selected.expiresAt, supplierExpiry ?? Number.POSITIVE_INFINITY), generation: selected.generation } } : {}),
   });
+  after(() => recordProviderHandoffActivity(request, activity, undefined, evidence).then(() => undefined));
 
   return NextResponse.json({ url: url.toString() });
 }

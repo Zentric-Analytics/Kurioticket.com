@@ -71,6 +71,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       const guidedOwner = stage !== undefined && stageProduct && operationalSession ? await resolveIdentity() : undefined;
       const binding = guidedOwner && stageProduct ? createHandoffSearchBinding({
         requestId: crypto.randomUUID(), originProduct: stageProduct, identity: guidedOwner, session: operationalSession, request,
+        packageComponent: { parentRequestId: requestId, stage: stageProduct },
       }) : undefined;
       const providerEvidence: Partial<Record<DealsProduct, PackageProviderEvidence[]>> = {};
       const failureReasons: Partial<Record<DealsProduct, string>> = {};
@@ -132,7 +133,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         const identity = crawler
           ? { applicationSource: "BOT" as const, userId: null, visitorId: null }
           : guidedOwner ?? await resolveIdentity();
-        await logSearchHistory(withOperationalGuestDevice(request, {
+        const parent = await logSearchHistory(withOperationalGuestDevice(request, {
           ...identity, requestId, type: "PACKAGE",
           origin: flight?.origin ?? car?.pickupLocation,
           destination: query.sharedDestination || hotel?.destination || flight?.destination || car?.pickupLocation,
@@ -153,6 +154,9 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
           countAsSearch: false,
           type: publishedBinding.originProduct === "flight" ? "FLIGHT" : publishedBinding.originProduct === "hotel" ? "HOTEL" : "CAR",
           requestId: publishedBinding.requestId,
+          ...(parent && publishedBinding.packageComponent ? {
+            packageComponent: { ...publishedBinding.packageComponent, parentSearchHistoryId: parent.id },
+          } : {}),
           origin: stageRecord.origin,
           destination: stageRecord.destination,
           checkIn: date(stageRecord.start ?? undefined),

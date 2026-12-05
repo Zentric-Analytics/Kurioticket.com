@@ -53,12 +53,15 @@ test("native cars require the exact server-cached result, native session and sea
 const firstResultId = "kayak-sandbox:00000000-0000-4000-8000-000000000001:car";
 const secondResultId = "kayak-sandbox:00000000-0000-4000-8000-000000000002:car";
 const offerId = "exact-provider-offer";
+const alternativeOfferId = "alternate-provider-offer";
 const requestId = "00000000-0000-4000-8000-000000000011";
 const secondRequestId = "00000000-0000-4000-8000-000000000012";
 const handoffId = "00000000-0000-4000-8000-000000000021";
 
-function endpointFixture() {
-  const cached = new Map<string, { result: unknown; searchContext: unknown }>();
+function endpointFixture({ now = Date.now, afterCacheRead, beforeWrite }: {
+  now?: () => number; afterCacheRead?: () => void; beforeWrite?: () => void;
+} = {}) {
+  const cached = new Map<string, { result: unknown; searchContext: unknown; expiresAt: Date }>();
   const memoryOnly = new Set<string>();
   const recorded: AttributedHandoff[] = [];
   let analytics = 0;
@@ -70,10 +73,18 @@ function endpointFixture() {
       visitorId: null,
       applicationSource: "UNKNOWN",
     }),
-    redirect: async input => { recorded.push(input); return "saved-handoff"; },
+    redirect: async input => { beforeWrite?.(); recorded.push(input); return "saved-handoff"; },
     event: async () => { analytics++; },
   }, args[3]);
-  const get = async (_product: string, id: string) => memoryOnly.has(id) ? null : cached.get(id) ?? null;
+  const live = (id: string) => {
+    const row = cached.get(id);
+    return row && row.expiresAt.getTime() > now() ? row : null;
+  };
+  const get = async (_product: string, id: string) => {
+    const row = memoryOnly.has(id) ? null : live(id);
+    afterCacheRead?.();
+    return row;
+  };
   const modules: Record<string, unknown> = {
     "next/server": { NextResponse: Response },
     "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
@@ -83,23 +94,26 @@ function endpointFixture() {
     "@/lib/operationalSearchSession": { operationalSearchTransport, readOperationalSearchSession },
     "@/services/travel/providerResultCache": {
       getProviderResultWithContext: get,
-      getProviderResult: async (_product: string, id: string) => cached.get(id)?.result ?? null,
+      getProviderResult: async (_product: string, id: string) => live(id)?.result ?? null,
     },
     "@/services/travel/kayakSandboxPublic": { sandboxBookingUrl },
     "@/services/providerHandoffStore": { handoffTrackingId },
     "@/services/providerHandoffActivity": { recordProviderHandoffActivity: record },
     "@/services/handoffSearchBinding": { readStoredHandoffSearchBinding },
   };
-  runInNewContext(json, { exports, URL, require: (name: string) => {
+  runInNewContext(json, { exports, URL, Date: { now }, require: (name: string) => {
     assert.ok(name in modules, name);
     return modules[name];
   } });
-  function publish(resultId: string, searchContext: unknown, inMemoryOnly = false) {
+  function publish(resultId: string, searchContext: unknown, inMemoryOnly = false, expiresAt = new Date(now() + 60_000)) {
     if (inMemoryOnly) memoryOnly.add(resultId);
-    cached.set(resultId, { searchContext, result: {
+    cached.set(resultId, { searchContext, expiresAt, result: {
       id: resultId, pickupLocation: "Example airport", inventorySource: "kayak-sandbox", offers: [{
         id: offerId, bookingUrl: "https://affiliates.kayak.com/sandbox-clickout",
         totalPrice: 80, currency: "USD", bookingProviderName: "Example supplier",
+      }, {
+        id: alternativeOfferId, bookingUrl: "https://affiliates.kayak.com/sandbox-clickout",
+        totalPrice: 90, currency: "USD", bookingProviderName: "Example supplier",
       }],
     } });
   }
@@ -205,6 +219,56 @@ test("installed native Car clients can still use only their exact live legacy se
   assert.equal(recorded[0].operationalSessionId, session.reference.id);
 });
 
+test("Car handoff captures the selected sibling rate and exact cache deadline before recording", async t => {
+  stagingFixture(t);
+  const enteredAt = Date.now();
+  const expiresAt = enteredAt + 50;
+  let serverTime = enteredAt;
+  const { publish, post, recorded } = endpointFixture({
+    now: () => serverTime,
+    afterCacheRead: () => { serverTime = enteredAt + 10; },
+    beforeWrite: () => { serverTime = expiresAt + 10; },
+  });
+  const { request, session } = nativeSearch("ios", null, enteredAt);
+  const binding = createHandoffSearchBinding({ requestId, originProduct: "car", identity: { userId: null }, session, request, now: enteredAt });
+  assert.ok(binding);
+  const { correlationProof: proof } = handoffSearchProof(binding);
+  assert.ok(proof);
+  publish(firstResultId, { handoffSearchBinding: binding }, false, new Date(expiresAt));
+
+  const response = await post(click("ios", { proof, reference: requestId, selectedOffer: alternativeOfferId }));
+  assert.equal(response.status, 200);
+  assert.equal(recorded[0].price, 90);
+  assert.equal(recorded[0].verifiedSearch?.bindingId, binding.bindingId);
+  assert.equal(serverTime, expiresAt + 10);
+  assert.equal(recorded[0].requestedAt, enteredAt);
+  assert.deepEqual(recorded[0].acceptedSearchResult, {
+    version: 2, requestId, bindingId: binding.bindingId, product: "car", environment: "staging", transport: "ios",
+    owner: "guest", requestedAtMs: enteredAt, acceptedAtMs: enteredAt + 10,
+    selection: { resultId: firstResultId, rateId: alternativeOfferId, expiresAt,
+      generation: { id: "00000000-0000-4000-8000-000000000001" } },
+  });
+});
+
+test("a Car rate that expires before acceptance only retains legacy recording behavior", async t => {
+  stagingFixture(t);
+  const enteredAt = Date.now();
+  const expiresAt = enteredAt + 5;
+  let serverTime = enteredAt;
+  const { publish, post, recorded } = endpointFixture({
+    now: () => serverTime,
+    afterCacheRead: () => { serverTime = expiresAt; },
+  });
+  const { request, session } = nativeSearch("android", "original-account", enteredAt);
+  const binding = createHandoffSearchBinding({ requestId, originProduct: "car", identity: { userId: "original-account" }, session, request, now: enteredAt });
+  assert.ok(binding);
+  publish(firstResultId, { handoffSearchBinding: binding }, false, new Date(expiresAt));
+
+  assert.equal((await post(click("android", { owner: "original-account", reference: requestId }))).status, 200);
+  assert.equal(recorded[0].verifiedSearch?.bindingId, binding.bindingId);
+  assert.equal(recorded[0].acceptedSearchResult, undefined);
+});
+
 test("browser Car clicks retain the existing live offer fallback without inventing a search binding", async t => {
   stagingFixture(t);
   const { publish, post, recorded, analytics } = endpointFixture();
@@ -216,5 +280,6 @@ test("browser Car clicks retain the existing live offer fallback without inventi
   assert.equal(recorded[0].resultId, firstResultId);
   assert.equal(recorded[0].verifiedSearch, undefined);
   assert.equal(recorded[0].operationalRequestId, undefined);
+  assert.equal(recorded[0].acceptedSearchResult, undefined);
   assert.equal(analytics(), 0);
 });

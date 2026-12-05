@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { buildDealsInternalRedirectHref } from "@/lib/deals/dealsProviderHandoff";
+import { createOperationalHandoffProofClient } from "@/lib/operationalHandoffProofClient";
 
 const page = fs.readFileSync("src/app/deals/handoff/page.tsx", "utf8");
 const client =
@@ -89,6 +91,20 @@ test("provider activation remains safe, persistent, specific, and accessible", (
     client + card,
     /window\.open|partnerRedirectUrl|bookingUrl|Open details/,
   );
+});
+
+test("an opener-free Package handoff does not receive the original tab's guest proof", () => {
+  const original = createOperationalHandoffProofClient(() => 1_000, () => null);
+  const destination = createOperationalHandoffProofClient(() => 1_000, () => null);
+  const proof = "A".repeat(43);
+  original.setActor("guest");
+  destination.setActor("guest");
+  original.capture()("flight", [{ id: "package-flight" }], { correlationProof: proof, correlationProofExpiresAt: 2_000 });
+
+  assert.match(card, /target="_blank"\s+rel="noopener noreferrer"/);
+  assert.equal(buildDealsInternalRedirectHref("package-flight", "flight"), "/redirect?id=package-flight&type=flight");
+  assert.equal(original.prepare("flight", "package-flight")(), proof);
+  assert.equal(destination.prepare("flight", "package-flight")(), undefined);
 });
 test("shared experience restores legacy actionable totals and separates guided unavailable actions", () => {
   assert.match(

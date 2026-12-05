@@ -9,6 +9,7 @@ import { kayakHotelSnapshot, resolveHotelOperationalBinding } from "@/services/t
 import { resolveRecordedHotelSnapshotRequest } from "@/services/travel/hotelHandoffSnapshotEvidence";
 import { recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
 import { verifyHandoffSearchBinding, type HandoffSearchBinding, type HandoffCorrelationReason } from "./handoffSearchBinding";
+import { acceptTravelResult, captureTravelResultProvenance, type TravelResultProvenance, type TravelResultSelection } from "./travelResultProvenance";
 
 export type { ProviderHandoffActivity } from "./providerHandoffStore";
 type SearchEvidence = {
@@ -16,8 +17,18 @@ type SearchEvidence = {
   proof?: unknown;
   references: readonly unknown[];
   requestedAt: number;
+  acceptedAt?: number;
+  authorizationExpiresAt?: number;
+  selection?: TravelResultSelection;
   requireVerified?: boolean;
   legacyExact?: boolean;
+};
+type PreparedSearchEvidence = SearchEvidence & {
+  prepared?: {
+    provenance: TravelResultProvenance;
+    identity: ReturnType<typeof resolveObservedActivityIdentity>;
+    startOptionalVisitor: () => void;
+  };
 };
 type ActivityDependencies = {
   identity: typeof resolveObservedActivityIdentity;
@@ -37,14 +48,38 @@ const dependencies: ActivityDependencies = {
   hotelSnapshotSearch: resolveRecordedHotelSnapshotRequest,
 };
 
+function handoffIdentity(request: Request, resolve: ActivityDependencies["identity"], beforeVisitor?: Promise<void>) {
+  return resolve(request, undefined, beforeVisitor)
+    .catch(() => ({ userId: null, visitorId: null, applicationSource: "UNKNOWN" as const }));
+}
+
+/** Capture the selected result and start ownership verification before deferring the write. */
+export function prepareProviderHandoffEvidence(
+  request: Request,
+  input: Pick<ProviderHandoffActivity, "type" | "resultId">,
+  evidence: SearchEvidence,
+  resolve = dependencies.identity,
+): PreparedSearchEvidence {
+  const provenance = evidence.acceptedAt === undefined || (evidence.authorizationExpiresAt !== undefined
+    && (!Number.isSafeInteger(evidence.authorizationExpiresAt) || evidence.authorizationExpiresAt <= evidence.acceptedAt)) ? undefined
+    : captureTravelResultProvenance(evidence.binding, evidence.selection, input.type, input.resultId, evidence.acceptedAt);
+  if (!provenance) return evidence;
+  const visitor = Promise.withResolvers<void>();
+  return { ...evidence, prepared: {
+    provenance, identity: handoffIdentity(request, resolve, visitor.promise), startOptionalVisitor: visitor.resolve,
+  } };
+}
+
 /** Schedule only after a verified provider URL is ready; this does not confirm a booking. */
 export async function recordProviderHandoffActivity(
   request: Request,
   input: ProviderHandoffActivity,
   record: ActivityDependencies = dependencies,
-  evidence?: SearchEvidence,
+  evidence?: PreparedSearchEvidence,
 ) {
-  const identity = await record.identity(request).catch(() => ({ userId: null, visitorId: null, applicationSource: "UNKNOWN" as const }));
+  const prepared = evidence?.prepared ?? (evidence && prepareProviderHandoffEvidence(request, input, evidence, record.identity).prepared);
+  prepared?.startOptionalVisitor();
+  const identity = await (prepared?.identity ?? handoffIdentity(request, record.identity));
   const operationalSession = readOperationalSearchSession(request, evidence?.requestedAt);
   const verification = evidence?.binding ? verifyHandoffSearchBinding({
     request, binding: evidence.binding, proof: evidence.proof, references: evidence.references,
@@ -52,6 +87,13 @@ export async function recordProviderHandoffActivity(
   }) : undefined;
   const verifiedSearch = verification && "verified" in verification ? verification.verified : undefined;
   if (evidence?.requireVerified && !verifiedSearch) return false;
+  const acceptedAt = evidence?.acceptedAt;
+  const acceptance = prepared && evidence?.binding && verifiedSearch && acceptedAt !== undefined ? verifyHandoffSearchBinding({
+    request, binding: evidence.binding, proof: evidence.proof, references: evidence.references, product: input.type,
+    userId: identity.userId, session: readOperationalSearchSession(request, acceptedAt), now: acceptedAt,
+  }) : undefined;
+  const acceptedSearchResult = prepared && evidence && acceptedAt !== undefined && acceptance && "verified" in acceptance
+    ? acceptTravelResult(prepared.provenance, acceptance.verified, evidence.requestedAt, acceptedAt) : undefined;
   let correlationReason: HandoffCorrelationReason | undefined;
   if (verifiedSearch) {
     input = { ...input, operationalRequestId: verifiedSearch.requestId,
@@ -82,6 +124,7 @@ export async function recordProviderHandoffActivity(
   const guestAccess = operationalGuestDeviceObservation(request, identity, operationalSession?.id);
   const redirect = await record.redirect({ ...input, ...identity,
     ...(verifiedSearch ? { verifiedSearch, requestedAt: evidence?.requestedAt } : {}),
+    ...(acceptedSearchResult ? { acceptedSearchResult } : {}),
     ...(evidence?.binding ? { resultBindingId: evidence.binding.bindingId } : {}),
     ...(correlationReason ? { correlationReason } : {}),
     ...(operationalSession ? operationalSessionMetadata(operationalSession, request) : {}),

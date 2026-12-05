@@ -29,6 +29,15 @@ test("saved flight state is invalidated when the active offer or authentication 
 });
 
 import type { FlightSearchParams, NormalizedFlightResult } from "@/lib/types";
+import {
+  FLIGHT_CACHE_TTL_MS,
+  createMemoryFlightCacheBackend,
+  createPrismaFlightCacheBackend,
+  getFlightDetailsCacheContext,
+  getFlightHandoffFromCache,
+  rememberFlights,
+  setFlightResultCacheBackendForTests,
+} from "@/lib/searchCache";
 import { flightDetailsRouteLabel, flightDetailsTotalLabel } from "@/lib/flights/flightDetailsContract";
 import { buildFareDisplayRows, canUseOfferAirlineLogo, compactFareTerms, formatItineraryDepartureDate, resolveSegmentCarrierName } from "@/components/results/flightDetails/flightDetailsPresentation";
 import {
@@ -226,6 +235,102 @@ test("failed selected revalidation launches no secondary provider work", async (
   });
   assert.equal(details.status, "unavailable");
   assert.equal(secondaryCalls, 0);
+});
+
+test("Flight Details refresh preserves exact original ownership and rate ancestry past the legacy proof deadline", async t => {
+  setFlightResultCacheBackendForTests(createMemoryFlightCacheBackend());
+  t.after(() => setFlightResultCacheBackendForTests(createPrismaFlightCacheBackend()));
+  const now = 10_000_000;
+  const firstRefreshAt = now + FLIGHT_CACHE_TTL_MS - 1_000;
+  const secondRefreshAt = firstRefreshAt + FLIGHT_CACHE_TTL_MS - 1_000;
+  const binding = {
+    requestId: crypto.randomUUID(),
+    bindingId: crypto.randomUUID(),
+    sessionId: crypto.randomUUID(),
+    expiresAt: now + FLIGHT_CACHE_TTL_MS * 2,
+    userId: null,
+    transport: "web",
+    environment: "production",
+    originProduct: "flight",
+  } as const;
+  const selected = fixture();
+  const alternative = fixture({ id: "alternative-original", providerOfferId: "off_alt", fareBrandName: "Flex", price: 240 });
+  const renewed = { ...selected, id: "selected-refreshed" };
+  const renewedAlternative = { ...alternative, id: "alternative-refreshed", providerExpiresAt: firstRefreshAt + 1_500 };
+  const upsell = fixture({ id: "new-upsell", providerOfferId: "off_upsell", fareBrandName: "Plus", price: 220 });
+  await rememberFlights([selected, alternative], now, search, binding.requestId, binding);
+
+  const original = await getFlightDetailsCacheContext(selected.id, firstRefreshAt);
+  assert.ok(original);
+  const selectedGeneration = original.generations.get(selected.id);
+  const alternativeGeneration = original.generations.get(alternative.id);
+  assert.ok(selectedGeneration && alternativeGeneration);
+  const firstDetails = await buildStandaloneFlightDetails({
+    cachedSelected: original.flight,
+    cachedAlternatives: original.compatibleFlights,
+    search,
+    handoffSearchBinding: original.binding,
+    cachedGenerations: original.generations,
+    now: firstRefreshAt,
+    refresh: async ({ cachedOffer }) => ({ status: "confirmed", offer: cachedOffer.id === selected.id ? renewed : renewedAlternative }),
+    discoverUpsells: upsells(upsell),
+  });
+  assert.equal(firstDetails.status, "available");
+  assert.doesNotMatch(JSON.stringify(firstDetails), /bindingId|generationId|off_upsell|off_alt|off_server_secret/);
+
+  const selectedChild = await getFlightHandoffFromCache(renewed.id, firstRefreshAt);
+  assert.ok(selectedChild?.generation);
+  assert.deepEqual(selectedChild.binding, binding);
+  assert.deepEqual(selectedChild.generation.refreshedFrom, { resultId: selected.id, generationId: selectedGeneration.id });
+  const alternativeChild = await getFlightHandoffFromCache(renewedAlternative.id, firstRefreshAt);
+  assert.deepEqual(alternativeChild?.generation?.refreshedFrom, { resultId: alternative.id, generationId: alternativeGeneration.id });
+  assert.equal(alternativeChild?.expiresAt, renewedAlternative.providerExpiresAt);
+  const upsellChild = await getFlightHandoffFromCache(upsell.id, firstRefreshAt);
+  assert.deepEqual(upsellChild?.generation?.refreshedFrom, selectedChild.generation.refreshedFrom);
+
+  const next = await getFlightDetailsCacheContext(renewed.id, secondRefreshAt);
+  assert.ok(next);
+  const latest = { ...renewed, id: "selected-refreshed-again" };
+  await buildStandaloneFlightDetails({
+    cachedSelected: next.flight,
+    cachedAlternatives: [],
+    search,
+    handoffSearchBinding: next.binding,
+    cachedGenerations: next.generations,
+    now: secondRefreshAt,
+    refresh: async () => ({ status: "confirmed", offer: latest }),
+    discoverUpsells: noUpsells,
+  });
+  const latestChild = await getFlightHandoffFromCache(latest.id, binding.expiresAt + 1);
+  assert.deepEqual(latestChild?.binding, binding);
+  assert.equal(latestChild?.expiresAt, secondRefreshAt + FLIGHT_CACHE_TTL_MS);
+  assert.deepEqual(latestChild?.generation?.refreshedFrom, { resultId: renewed.id, generationId: selectedChild.generation.id });
+
+  const uncommitted = await buildStandaloneFlightDetails({
+    cachedSelected: next.flight,
+    cachedAlternatives: [],
+    search,
+    handoffSearchBinding: next.binding,
+    cachedGenerations: next.generations,
+    now: secondRefreshAt,
+    refresh: async () => ({ status: "changed", offer: { ...latest, price: latest.price + 1 } }),
+    discoverUpsells: noUpsells,
+  });
+  assert.equal(uncommitted.status, "unavailable");
+  assert.deepEqual(await getFlightHandoffFromCache(latest.id, binding.expiresAt + 1), latestChild);
+});
+
+test("same itinerary cannot pass as a refresh of an unrelated supplier offer", async () => {
+  const differentOffer = fixture({ id: "different-result", providerOfferId: "different-provider-offer" });
+  const details = await buildStandaloneFlightDetails({
+    cachedSelected: fixture(),
+    cachedAlternatives: [],
+    search,
+    now: 1,
+    refresh: async () => ({ status: "confirmed", offer: differentOffer }),
+    discoverUpsells: async () => assert.fail("unrelated refresh reached fare discovery"),
+  });
+  assert.equal(details.status, "unavailable");
 });
 
 test("round trip preserves explicit outbound and return with their own carriers", async () => {

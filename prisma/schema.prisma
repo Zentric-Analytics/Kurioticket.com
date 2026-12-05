@@ -798,6 +798,7 @@ model SupportMessage {
 
 model RedirectLog {
   guestAnalyticsObservations GuestAnalyticsObservation[]
+  handoffSearchOwnerClaim HandoffSearchOwnerClaim?
   id             String       @id @default(cuid())
   handoffKey     String?      @unique
   userId         String?
@@ -821,6 +822,19 @@ model RedirectLog {
   @@index([type])
   @@index([provider])
   @@index([createdAt])
+}
+
+// Temporary uniqueness guard for a guest search claimed by an account. The
+// existing handoff receipt supplies the owner and remains the durable evidence.
+model HandoffSearchOwnerClaim {
+  environment String
+  bindingId String
+  redirectLogId String @unique
+  expiresAt DateTime
+  redirectLog RedirectLog @relation(fields: [redirectLogId], references: [id], onDelete: Cascade)
+
+  @@id([environment, bindingId])
+  @@index([expiresAt])
 }
 
 model ApiProviderLog {

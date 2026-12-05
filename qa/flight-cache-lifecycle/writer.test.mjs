@@ -27,8 +27,32 @@ test('instrumentation executes all 50-row statements and measures preparation in
   for(let i=0;i<input.length;i++){assert.equal(values[i*6],input[i].publicResultId);assert.equal(values[i*6+1],JSON.stringify(input[i].normalizedResult));assert.equal(values[i*6+2],JSON.stringify(input[i].searchContext));}
 });
 test('empty input does not acquire a transaction or emit a builder measurement',async()=>{const h=harness();h.db.$transaction=()=>assert.fail('No acquisition');assert.deepEqual(Array.from(await h.writer.write([])),[]);assert.deepEqual(h.events,[]);});
-test('late statement failure is propagated without inventing successful identity',async()=>{const h=harness();let calls=0;h.db.$queryRaw=async()=>{if(++calls===2)throw new Error('synthetic failure');return [];};await assert.rejects(h.writer.write(records()),/synthetic failure/);assert.equal(calls,2);assert.equal(h.events.length,2);});
+test('late statement failure is propagated without inventing successful identity',async()=>{
+  const h=harness(), queryRaw=h.db.$queryRaw;
+  let calls=0;
+  h.db.$queryRaw=async query=>{
+    if(++calls===2)throw new Error('synthetic failure');
+    return queryRaw(query);
+  };
+  await assert.rejects(h.writer.write(records()),/synthetic failure/);
+  assert.equal(calls,2);
+  assert.equal(h.events.length,2);
+});
+test('a late publication conflict rejects the transaction and returns no written identity',async()=>{
+  const h=harness(), queryRaw=h.db.$queryRaw, transaction=h.db.$transaction;
+  let calls=0, rejectedTransactions=0;
+  h.db.$queryRaw=async query=>++calls===2 ? [] : queryRaw(query);
+  h.db.$transaction=async (task,options)=>{
+    try{return await transaction(task,options);}
+    catch(error){rejectedTransactions++;throw error;}
+  };
+  assert.deepEqual(Array.from(await h.writer.write(records())),[]);
+  assert.equal(calls,2);
+  assert.equal(h.events.length,2);
+  assert.equal(rejectedTransactions,1);
+});
 test('changed source shape fails before database access',()=>{
   assert.throws(()=>measuredFlightCacheWriter(source.replace('export function buildFlightCacheUpsertQuery','export function renamedUpsert'),{Prisma}),/Expected exactly/);
-  assert.throws(()=>measuredFlightCacheWriter(source.replace('buildFlightCacheUpsertQuery(records.slice','anotherBuilder(records.slice'),{Prisma}),/preparation shape changes/);
+  assert.throws(()=>measuredFlightCacheWriter(source.replace('class FlightCachePublicationConflict','class RenamedConflict'),{Prisma}),/publication-conflict declaration/);
+  assert.throws(()=>measuredFlightCacheWriter(source.replace('buildFlightCacheUpsertQuery(batch)','anotherBuilder(batch)'),{Prisma}),/preparation shape changes/);
 });

@@ -9,7 +9,8 @@ import { runInNewContext } from "node:vm";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import ts from "typescript";
 import type { OperationalSessionReference } from "@/lib/operationalSearchSession";
-import { handoffTrackingId } from "@/services/providerHandoffStore";
+import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
+import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, verifyHandoffSearchBinding, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import { countHotelInventory, readHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 import { isProviderHotelResult } from "./hotelInventorySource";
@@ -114,15 +115,15 @@ test("a published hotel rate retains its original binding past session expiry, i
   advance(1_001);
   assert.equal(await store.resolve(snapshot, session, "account-a"), undefined, "expired session still cannot authorize the old flow");
   const alternateRate = result(snapshot, "210:3");
-  const restored = await store.readResult(alternateRate);
-  assert.deepEqual(restored, binding);
-  assert.equal(await store.readResult(result(otherSnapshot, "210:3")), undefined);
+  const restored = await store.readResultEvidence(alternateRate);
+  assert.deepEqual(restored, { binding, expiresAt: binding.expiresAt });
+  assert.equal(await store.readResultEvidence(result(otherSnapshot, "210:3")), undefined);
   const request = new Request("https://staging.kurioticket.com/api/redirect", { headers: { "x-mobile-platform": "ios" } });
   const previousMode = process.env.TRAVEL_PROVIDER_MODE;
   process.env.TRAVEL_PROVIDER_MODE = "staging";
   try {
     const check = (userId: string | null, references: readonly unknown[] = []) => verifyHandoffSearchBinding({
-      request, binding: restored!, proof: undefined, product: "hotel", userId, session: null, references, now: now(),
+      request, binding: restored!.binding, proof: undefined, product: "hotel", userId, session: null, references, now: now(),
     });
     assert.deepEqual(check("account-a"), { verified: { requestId, bindingId: binding.bindingId, owner: "registered" } });
     assert.deepEqual(check("account-b"), { reason: "identity_mismatch" });
@@ -136,7 +137,7 @@ test("a published hotel rate retains its original binding past session expiry, i
   assert.equal(row.normalizedResult.operationalSessionExpiresAtMs, +session.expiresAt);
   assert.equal(+row.expiresAt, binding.expiresAt);
   advance(25 * 60_000);
-  assert.equal(await store.readResult(alternateRate), undefined, "proof cannot outlive the private rate binding");
+  assert.equal(await store.readResultEvidence(alternateRate), undefined, "proof cannot outlive the private rate binding");
 });
 
 test("later progressive rates retain their original binding for the bounded extra publication window", async () => {
@@ -145,19 +146,32 @@ test("later progressive rates retain their original binding for the bounded extr
     userId: null, sessionId: session.id, transport: "android", environment: "staging", expiresAt: now() + 60 * 60_000 };
   assert.equal(await store.remember(snapshot, requestId, session, null, binding, { progressive: true }), true);
   advance(31 * 60_000);
-  assert.deepEqual(await store.readResult(result(snapshot, "late-page-rate")), binding);
+  assert.deepEqual(await store.readResultEvidence(result(snapshot, "late-page-rate")), { binding, expiresAt: now() + 4 * 60_000 });
   assert.equal(await store.resolve(snapshot, session, null), undefined);
   advance(4 * 60_000);
-  assert.equal(await store.readResult(result(snapshot, "late-page-rate")), undefined);
+  assert.equal(await store.readResultEvidence(result(snapshot, "late-page-rate")), undefined);
 });
 
-test("actual redirect route takes the snapshot from the selected cached offer, not the request body", async () => {
+test("actual redirect captures the selected hotel rate and binding before deferred recording", async () => {
   const source = readFileSync("src/app/api/redirect/route.ts", "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exported: { POST?: (request: Request) => Promise<Response> } = {};
   const tasks: Array<() => Promise<unknown>> = [];
-  const records: Array<Record<string, unknown>> = [];
+  const records: AttributedHandoff[] = [];
+  const prepared: Array<ReturnType<typeof prepareProviderHandoffEvidence>> = [];
+  let analyticsEvents = 0;
+  const identity = async () => ({ userId: "account-a", visitorId: null, applicationSource: "WEB" as const });
   const offer = { ...result(), bookingUrl: "https://provider.example/sandbox", location: "Test address", price: 100, currency: "USD" };
+  const { store, session, rows, now } = fixture(Date.now());
+  const binding: HandoffSearchBinding = { requestId, bindingId: randomUUID(), originProduct: "hotel",
+    userId: "account-a", sessionId: session.id, transport: "web", environment: "staging", expiresAt: now() + 60 * 60_000 };
+  const authorizationExpiresAt = now() + 30 * 60_000;
+  const expiresAt = authorizationExpiresAt + 60_000;
+  let routeTimes: number[] = [];
+  class RouteClock extends Date {
+    static override now() { return routeTimes.shift() ?? now(); }
+  }
+  const generation = { id: randomUUID() };
   const readIds: string[] = [];
   const stubs: Record<string, unknown> = {
     "@/shared/search/diagnostics": { createSearchDiagnostics },
@@ -166,34 +180,86 @@ test("actual redirect route takes the snapshot from the selected cached offer, n
     "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
     "@/services/travel/hotelInventorySource": { isProviderHotelResult: () => true },
     "next/server": { after: (task: () => Promise<unknown>) => tasks.push(task), NextResponse: { json: Response.json } },
-    "@/lib/searchCache": { getHotelFromCache: (id: string) => id === offer.id ? offer : null, getFlightHandoffFromCache: async () => null },
+    "@/lib/searchCache": { getHotelHandoffFromCache: () => null, getFlightHandoffFromCache: async () => null },
     "@/lib/hotels/hotelResultAvailability": { getHotelPriceDetails: () => ({ totalPrice: 100, currency: "USD" }) },
     "@/lib/stagingSafety": { isStagingEnvironment: () => true },
     "@/services/travel/flightRedirectHandoff": { revalidateFlightRedirectHandoff: () => { throw new Error("not a flight"); } },
     "@/services/travel/kayakSandboxPublic": { sandboxBookingUrl: (value: string) => value },
-    "@/services/travel/providerResultCache": { getProviderResult: async () => null },
-    "@/services/providerHandoffActivity": { recordProviderHandoffActivity: async (_request: Request, value: Record<string, unknown>) => { records.push(value); } },
+    "@/services/travel/providerResultCache": { getHotelHandoffResult: async (id: string) => id === offer.id ? { hotel: offer, expiresAt, generation } : null },
+    "@/services/providerHandoffActivity": {
+      prepareProviderHandoffEvidence: (...[request, activity, evidence]: Parameters<typeof prepareProviderHandoffEvidence>) => {
+        const captured = prepareProviderHandoffEvidence(request, activity, evidence, identity);
+        prepared.push(captured);
+        return captured;
+      },
+      recordProviderHandoffActivity: (...[request, activity, , evidence]: Parameters<typeof recordProviderHandoffActivity>) =>
+        recordProviderHandoffActivity(request, activity, {
+          identity,
+          redirect: async (input) => { records.push(input); },
+          event: async () => { analyticsEvents++; },
+        }, evidence),
+    },
     "@/services/providerHandoffStore": { handoffTrackingId },
-    "@/services/travel/hotelOperationalBinding": { kayakHotelSnapshot, readHotelHandoffSearchBinding: async (value: { id: string }) => { readIds.push(value.id); } },
+    "@/services/travel/hotelOperationalBinding": {
+      kayakHotelSnapshot,
+      readHotelHandoffSearchEvidence: async (value: { id: string; provider: string }, at: number) => {
+        readIds.push(value.id);
+        return store.readResultEvidence(value, at);
+      },
+    },
   };
-  runInNewContext(compiled, { exports: exported, Request, Response, URL, require: (name: string) => {
+  runInNewContext(compiled, { exports: exported, Request, Response, URL, Date: RouteClock, require: (name: string) => {
     if (!(name in stubs)) throw new Error("Unexpected import: " + name);
     return stubs[name];
   } });
   assert.ok(exported.POST);
-  // Browser context lost (no operationalRequestId), or a forged one.
-  for (const supplied of [undefined, wrongRequestId]) {
-    const response = await exported.POST(new Request("https://fixture.example/api/redirect", { method: "POST",
-      body: JSON.stringify({ type: "hotel", id: offer.id, operationalRequestId: supplied, operationalHotelSnapshotId: otherSnapshot }) }));
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { url: offer.bookingUrl });
-    await tasks.shift()!();
-    assert.equal(records.at(-1)?.operationalHotelSnapshotId, snapshot);
-    assert.equal(records.at(-1)?.operationalRequestId, undefined);
-    assert.equal(records.at(-1)?.resultId, offer.id);
+  const previousMode = process.env.TRAVEL_PROVIDER_MODE;
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
+  try {
+    for (const scenario of ["valid", "conflict", "private-expiry"] as const) {
+      const supplied = scenario === "conflict" ? wrongRequestId : undefined;
+      routeTimes = scenario === "private-expiry"
+        ? [authorizationExpiresAt - 1, authorizationExpiresAt] : [now(), now()];
+      assert.equal(await store.remember(snapshot, requestId, session, "account-a", binding), true);
+      const response = await exported.POST(new Request("https://fixture.example/api/redirect", {
+        method: "POST", headers: { "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ type: "hotel", id: offer.id, operationalRequestId: supplied, operationalHotelSnapshotId: otherSnapshot }),
+      }));
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { url: offer.bookingUrl });
+      assert.equal(readIds.length, records.length + 1, "the binding must be read before sending the URL");
+      const evidence = prepared.at(-1)!;
+      assert.equal(evidence.authorizationExpiresAt, authorizationExpiresAt);
+      assert.equal(evidence.prepared?.provenance.selection.generation?.id, scenario === "private-expiry" ? undefined : generation.id);
+
+      rows.clear();
+      assert.equal(await store.readResultEvidence(offer), undefined);
+      await tasks.shift()!();
+      const recorded = records.at(-1)!;
+      assert.equal(recorded.resultId, offer.id);
+      assert.equal(recorded.operationalHotelSnapshotId, supplied ? undefined : snapshot);
+      assert.equal(recorded.operationalRequestId, supplied ? undefined : requestId);
+      assert.equal(recorded.correlationReason, supplied ? "conflicting_evidence" : undefined);
+      const accepted = recorded.acceptedSearchResult;
+      if (scenario !== "valid") {
+        assert.equal(accepted, undefined);
+      } else {
+        assert.ok(accepted);
+        assert.equal(accepted.requestId, requestId);
+        assert.equal(accepted.bindingId, binding.bindingId);
+        assert.equal(accepted.selection.resultId, offer.id);
+        assert.equal(accepted.selection.expiresAt, expiresAt);
+        assert.equal(accepted.selection.generation?.id, generation.id);
+        assert.ok(accepted.acceptedAtMs >= accepted.requestedAtMs);
+      }
+    }
+    assert.equal(records.length, 3);
+    assert.deepEqual(readIds, [offer.id, offer.id, offer.id]);
+    assert.equal(analyticsEvents, 0);
+  } finally {
+    if (previousMode === undefined) delete process.env.TRAVEL_PROVIDER_MODE;
+    else process.env.TRAVEL_PROVIDER_MODE = previousMode;
   }
-  assert.equal(records.length, 2);
-  assert.deepEqual(readIds, [offer.id, offer.id]);
 });
 
 test("actual Android progressive route refuses an ownership-changing replay before calling the provider", async () => {

@@ -15,6 +15,8 @@ export type HandoffSearchBinding = {
   transport: "web" | "ios" | "android";
   environment: PublicEnvironment;
   expiresAt: number;
+  /** Private candidate. The history writer establishes the authoritative parent relationship. */
+  packageComponent?: { parentRequestId: string; stage: HandoffSearchBinding["originProduct"] };
 };
 
 export type VerifiedHandoffSearch = {
@@ -37,22 +39,30 @@ export function readStoredHandoffSearchBinding(value: unknown): HandoffSearchBin
     || !["web", "ios", "android"].includes(binding.transport)
     || !["staging", "production"].includes(binding.environment)
     || !Number.isSafeInteger(binding.expiresAt)) return;
+  if (binding.packageComponent !== undefined) {
+    const component = binding.packageComponent;
+    if (!component || typeof component !== "object" || Array.isArray(component)
+      || typeof component.parentRequestId !== "string" || !uuid.test(component.parentRequestId)
+      || component.parentRequestId === binding.requestId || component.stage !== binding.originProduct) return;
+  }
   return binding;
 }
 
-export function createHandoffSearchBinding({ requestId, originProduct, identity, session, request, now = Date.now() }: {
+export function createHandoffSearchBinding({ requestId, originProduct, identity, session, request, now = Date.now(), packageComponent }: {
   requestId: string;
   originProduct: HandoffSearchBinding["originProduct"];
   identity: { userId: string | null };
   session: PreparedOperationalSession | null;
   request: Request;
   now?: number;
+  packageComponent?: HandoffSearchBinding["packageComponent"];
 }): HandoffSearchBinding | undefined {
   const transport = operationalSearchTransport(request);
   if (!session || !transport || (!identity.userId && request.headers.has("authorization"))) return;
   return readStoredHandoffSearchBinding({ requestId, bindingId: randomUUID(), originProduct,
     userId: identity.userId, sessionId: session.reference.id, transport,
-    environment: session.reference.environment, expiresAt: now + handoffSearchMaxLifetimeMs });
+    environment: session.reference.environment, expiresAt: now + handoffSearchMaxLifetimeMs,
+    ...(packageComponent ? { packageComponent } : {}) });
 }
 
 function sign(binding: HandoffSearchBinding): string | undefined {
