@@ -10,7 +10,7 @@ import {
   type DealsSearch,
 } from "@/lib/deals/dealsSearchParams";
 import { classifyCars, classifyFlights, classifyHotels } from "@/lib/travel/searchContract";
-import { isUnsupportedProviderSearch } from "./providerSearchOutcome";
+import { isUnsupportedProviderSearch } from "@/services/travel/providerSearchOutcome";
 import type { KayakRequestContext } from "./kayakMetasearchProvider";
 import { searchCars } from "@/services/travel/carAggregator";
 import { searchFlights } from "@/services/travel/flightAggregator";
