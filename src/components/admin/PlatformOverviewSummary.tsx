@@ -67,8 +67,9 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
       </Link>
     ),
   })) : [];
-  // Unverified platform searches are part of All Platforms, not Bots.
-  const chartSegments = unverifiedSearches > 0
+  // Always show all five platform categories (even zero) alongside the three outcomes.
+  // Unverified belongs in All Platforms, not Bots; this only changes the presentation.
+  const chartSegments = searches
     ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: adminSearchPalette.UNKNOWN }]
     : segments;
   const performanceSegments = performance ? [

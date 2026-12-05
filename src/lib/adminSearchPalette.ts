@@ -30,5 +30,7 @@ export function needsNavyMarkerBorder(color: string): boolean {
   if (foreground === null) return false;
   const contrast = (Math.max(foreground, navyLuminance) + 0.05)
     / (Math.min(foreground, navyLuminance) + 0.05);
-  return contrast < 3;
+  // Use the stronger 4.5:1 threshold for tiny markers on the navy chart.
+  // Palette hues stay exact; only the small contrasting edge is affected.
+  return contrast < 4.5;
 }

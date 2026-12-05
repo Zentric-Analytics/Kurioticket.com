@@ -678,6 +678,21 @@ test("Overview details use bottom-right blue chevrons and preserve full-card des
   assert.match(dashboard.slice(dashboard.indexOf("function AttentionLink("), dashboard.indexOf("function PlatformSummary(")), /<ChevronRight/);
 });
 
+test("Search Activity keeps all five platform legends and three performance legends, including zero values", () => {
+  assert.match(platformSummary, /const chartSegments = searches\s*\? \[\.\.\.segments, \{ category: "UNKNOWN"/);
+  // The investigation notice is allowed to appear only when there are unverified searches.
+  // The *chart categories*, however, must always contain Unverified even at zero.
+  const chartConstruction = platformSummary.slice(
+    platformSummary.indexOf("const chartSegments ="),
+    platformSummary.indexOf("const performanceSegments ="),
+  );
+  assert.doesNotMatch(chartConstruction, /unverifiedSearches > 0\s*\?/);
+  for (const category of ["SUCCESS", "FAILED", "PARTIAL"]) {
+    assert.match(platformSummary, new RegExp('category: "' + category + '" as const'));
+  }
+  assert.match(platformSummary, /comparison=\{\{ total: performance\.total, segments: performanceSegments/);
+});
+
 test("trend time-label density uses actual chart container width rather than viewport breakpoints", async () => {
   const trend = readFileSync("src/components/admin/OverviewCumulativeTrend.tsx", "utf8");
   assert.match(trend, /relative col-start-2 h-4 @container/);

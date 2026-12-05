@@ -16,7 +16,7 @@ function fixture() {
 }
 function live(pid) {
   try { const text = readFileSync(`/proc/${pid}/stat`, 'utf8'); return !['Z', 'X'].includes(text.slice(text.lastIndexOf(') ') + 2).split(' ')[0]); }
-  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  catch (error) { if (error.code === 'ENOENT' || error.code === 'ESRCH') return false; throw error; }
 }
 function group(pid) {
   const text = readFileSync(`/proc/${pid}/stat`, 'utf8'), fields = text.slice(text.lastIndexOf(') ') + 2).split(' ');

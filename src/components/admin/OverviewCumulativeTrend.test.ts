@@ -113,6 +113,12 @@ test("one shared graph reconciles both search partitions without doubling the to
   assert.match(html, /viewBox="0 0 1000 208"/);
   assert.match(html, /aria-label="Accumulated search activity: By Platform: Website 13, iOS 3, Android 3, Bots 0; By Performance: Successful 19, Failed 0, Partial 0; total searches 19"/);
   assert.match(html, /data-trend-category="SUCCESS" data-trend-final="19"[^>]*stroke="#087A38"/);
+  // Zero groups remain at zero, show their approved colors, and have visible endpoints.
+  for (const [category, color] of [["BOT", "#111111"], ["FAILED", "#FF289B"], ["PARTIAL", "#F5E500"]]) {
+    assert.match(html, new RegExp('data-trend-zero-category="' + category + '"[^>]*stroke="' + color + '" stroke-width="2"'));
+  }
+  assert.match(html, /data-trend-marker="BOT FAILED PARTIAL" data-trend-shared-endpoint="true"/);
+  assert.match(html, /data-trend-zero-point="BOT"/);
   assert.doesNotMatch(html, /stroke-dasharray="5 4"|data-trend-category="(?:BOT|FAILED|PARTIAL)"/);
   assert.match(html, /data-testid="overview-trend-hover-area"/);
   assert.doesNotMatch(html, /title="/);
@@ -126,6 +132,46 @@ test("one shared graph reconciles both search partitions without doubling the to
     assert.match(missing, /Trend unavailable/);
     assert.doesNotMatch(missing, /<svg|data-trend-category=/);
   }
+});
+
+test("eight approved Search Activity metrics remain simultaneous on navy without changing curves or stroke width", () => {
+  const records = buildOverviewSearchTrends("staging", window, [
+    { bucket: 0, kind: "searches", source: "WEB", status: "SUCCESS", count: 3 },
+    { bucket: 0, kind: "searches", source: "IOS", status: "PARTIAL", count: 1 },
+    { bucket: 0, kind: "searches", source: "ANDROID", status: "PARTIAL", count: 1 },
+    { bucket: 1, kind: "searches", source: "WEB", status: "FAILED", count: 2 },
+    { bucket: 1, kind: "searches", source: "UNKNOWN", status: "PARTIAL", count: 6 },
+  ]);
+  const platforms: TrendSegment[] = [
+    { category: "WEB", label: "Website", value: 5, color: "#0047FF" },
+    { category: "IOS", label: "iOS", value: 1, color: "#6221A6" },
+    { category: "ANDROID", label: "Android", value: 1, color: "#A65A2A" },
+    { category: "BOT", label: "Bots", value: 0, color: "#111111" },
+    { category: "UNKNOWN", label: "Unverified", value: 6, color: "#8F98A7" },
+  ];
+  const outcomes: TrendSegment[] = [
+    { category: "SUCCESS", label: "Successful", value: 3, color: "#087A38" },
+    { category: "FAILED", label: "Failed", value: 2, color: "#FF289B" },
+    { category: "PARTIAL", label: "Partial", value: 8, color: "#F5E500" },
+  ];
+  const html = renderToStaticMarkup(createElement(OverviewCumulativeTrend, {
+    total: 13, segments: platforms, trends: records, series: records.platforms,
+    comparison: { total: 13, segments: outcomes, series: records.performance },
+    label: "Accumulated search activity", fullWidth: true,
+  }));
+  assert.equal((html.match(/data-trend-category=/g) ?? []).length, 7);
+  for (const item of [...platforms, ...outcomes].filter(item => item.value > 0)) {
+    assert.match(html, new RegExp('data-trend-category="' + item.category + '"[^>]*stroke="' + item.color + '" stroke-width="2"'));
+  }
+  assert.match(html, /data-trend-zero-category="BOT" data-trend-final="0"[^>]*d="M 0 144 H 1000"[^>]*stroke="#111111" stroke-width="2"/);
+  assert.match(html, /data-trend-zero-point="BOT"[^>]*size-\[7px\]/);
+  assert.match(html, /data-trend-zero-point="BOT"[^>]*top:144px;background-color:#111111;border-color:#94A3B8/);
+  assert.match(html, /data-trend-marker="BOT"[^>]*size-\[10px\]/);
+  assert.match(html, /data-trend-contrast-point="IOS"/);
+  assert.match(html, /data-trend-contrast-point="ANDROID"/);
+  assert.match(html, /<line[^>]*stroke="#273749" stroke-width="1"/);
+  assert.doesNotMatch(html, /data-trend-outline=|stroke="#E2E8F0" stroke-width="5"|box-shadow:/);
+  assert.match(html, /<td>5<\/td><td>1<\/td><td>1<\/td><td>0<\/td><td>6<\/td><td>3<\/td><td>2<\/td><td>8<\/td>/);
 });
 
 test("time labels adapt to plot width, preserving exact first and partial final boundaries", () => {
@@ -171,8 +217,9 @@ test("the shared graph trims only the initial idle buckets and preserves the ful
   assert.match(html, /No recorded activity before/);
   const fullTable = html.match(/data-testid="overview-trend-accessible-data">([\s\S]*?)<\/div>/)?.[1] ?? "";
   assert.equal((fullTable.match(/<tr>/g) ?? []).length, partialTrends.times.length + 1);
-  assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 1);
+  assert.equal((html.match(/data-trend-marker=/g) ?? []).length, 2);
   assert.match(html, /data-trend-marker="WEB SUCCESS" data-trend-shared-endpoint="true"/);
+  assert.match(html, /data-trend-marker="IOS ANDROID BOT FAILED PARTIAL" data-trend-shared-endpoint="true"/);
   assert.match(html, /data-trend-overlap="WEB SUCCESS" data-trend-overlap-category="WEB"/);
   assert.equal((html.match(/data-testid="overview-trend-hover-area"/g) ?? []).length, 1);
   assert.doesNotMatch(html, /title="/);
@@ -215,7 +262,7 @@ test("full-width handoff and search graphs preserve initial zero boundary, inter
     assert.match(axes[0], new RegExp(`d="M 0 0 V ${height} H 1000"`));
     assert.match(axes[0], /fill="none" stroke="#94A3B8" stroke-width="1" vector-effect="non-scaling-stroke"/);
     assert.doesNotMatch(axes[0], /stroke-dasharray/);
-    assert.match(html, /<line[^>]*stroke="#334155" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/);
+    assert.match(html, new RegExp('<line[^>]*stroke="' + (height === 144 ? '#273749' : '#334155') + '" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"'));
     const grid = html.indexOf('stroke-dasharray="4 4"');
     assert.ok(grid >= 0 && grid < axes.index && axes.index < html.indexOf("data-trend-category="));
   }
