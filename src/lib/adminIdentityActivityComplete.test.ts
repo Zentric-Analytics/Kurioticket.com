@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Exercise the real reader and filter helpers. Only the database boundary is replaced.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import test from "node:test";
@@ -22,11 +22,14 @@ function loadProduction(relative: string, overrides: Record<string, unknown> = {
   const loadedModule = { exports: {} };
   const requireSource = (id: string): unknown => {
     if (Object.hasOwn(overrides, id)) return overrides[id];
-    if (id.startsWith("@/")) return loadProduction("src/" + id.slice(2) + ".ts", overrides);
-    if (id.startsWith(".")) return id.endsWith(".json")
-      ? JSON.parse(readFileSync(resolve(dirname(filename), id), "utf8"))
-      : loadProduction(resolve(dirname(filename), id + ".ts"), overrides);
-    throw new Error("Unmocked runtime dependency: " + id);
+    const source = id.startsWith("@/") ? resolve("src", id.slice(2))
+      : id.startsWith(".") ? resolve(dirname(filename), id)
+      : null;
+    if (!source) throw new Error("Unmocked runtime dependency: " + id);
+    if (source.endsWith(".json")) return JSON.parse(readFileSync(source, "utf8"));
+    const dependency = [`${source}.ts`, resolve(source, "index.ts")].find(existsSync);
+    assert.ok(dependency, `Cannot resolve ${id} from ${filename}`);
+    return loadProduction(dependency, overrides);
   };
   new Function("require", "module", "exports", "console", output)(requireSource, loadedModule, loadedModule.exports, { error() {} });
   return loadedModule.exports;
