@@ -118,7 +118,7 @@ test("one shared graph reconciles both search partitions without doubling the to
     assert.match(html, new RegExp('data-trend-zero-category="' + category + '"[^>]*stroke="' + color + '" stroke-width="2"'));
   }
   assert.match(html, /data-trend-marker="BOT FAILED PARTIAL" data-trend-shared-endpoint="true"/);
-  assert.match(html, /data-trend-zero-point="BOT"/);
+  assert.doesNotMatch(html, /data-trend-(?:contrast-point|zero-point)=/);
   assert.doesNotMatch(html, /stroke-dasharray="5 4"|data-trend-category="(?:BOT|FAILED|PARTIAL)"/);
   assert.match(html, /data-testid="overview-trend-hover-area"/);
   assert.doesNotMatch(html, /title="/);
@@ -164,11 +164,9 @@ test("eight approved Search Activity metrics remain simultaneous on navy without
     assert.match(html, new RegExp('data-trend-category="' + item.category + '"[^>]*stroke="' + item.color + '" stroke-width="2"'));
   }
   assert.match(html, /data-trend-zero-category="BOT" data-trend-final="0"[^>]*d="M 0 144 H 1000"[^>]*stroke="#111111" stroke-width="2"/);
-  assert.match(html, /data-trend-zero-point="BOT"[^>]*size-\[7px\]/);
-  assert.match(html, /data-trend-zero-point="BOT"[^>]*top:144px;background-color:#111111;border-color:#94A3B8/);
+  // Decorative helper dots are absent; the actual zero line and final endpoint remain.
+  assert.doesNotMatch(html, /data-trend-(?:contrast-point|zero-point)=/);
   assert.match(html, /data-trend-marker="BOT"[^>]*size-\[10px\]/);
-  assert.match(html, /data-trend-contrast-point="IOS"/);
-  assert.match(html, /data-trend-contrast-point="ANDROID"/);
   assert.match(html, /<line[^>]*stroke="#273749" stroke-width="1"/);
   assert.doesNotMatch(html, /data-trend-outline=|stroke="#E2E8F0" stroke-width="5"|box-shadow:/);
   assert.match(html, /<td>5<\/td><td>1<\/td><td>1<\/td><td>0<\/td><td>6<\/td><td>3<\/td><td>2<\/td><td>8<\/td>/);
