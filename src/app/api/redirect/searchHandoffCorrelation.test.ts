@@ -11,13 +11,19 @@ import {
   prepareOperationalSearchSession,
   readOperationalSearchSession,
 } from "@/lib/operationalSearchSession";
-import type { NormalizedFlightResult } from "@/lib/types";
-import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import type { NormalizedFlightResult, NormalizedHotelResult } from "@/lib/types";
+import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
+import * as nativePackageStagingHandoff from "@/lib/deals/nativePackageStagingHandoff";
+import * as sandboxInventory from "@/shared/presentation/sandboxInventory";
+import { nativePackageProtocol, nativePackageProtocolHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { createProviderHandoffStore, handoffTrackingId, type AttributedHandoff, type HandoffReceipt } from "@/services/providerHandoffStore";
 import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import { revalidateFlightRedirectHandoff } from "@/services/travel/flightRedirectHandoff";
+import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
+import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
+import { kayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
 
 const searchAt = Date.parse("2026-12-01T12:45:19.739Z");
 const sessionExpiresAt = searchAt + 12_295;
@@ -39,7 +45,7 @@ function loadRoute(
   offer: NormalizedFlightResult,
   binding: NonNullable<ReturnType<typeof createHandoffSearchBinding>>,
   record: typeof recordProviderHandoffActivity,
-  fixture: { requestedAt?: number; acceptedAt?: number; expiresAt?: number; authorizationScope?: string; guest?: boolean } = {},
+  fixture: { requestedAt?: number; acceptedAt?: number; expiresAt?: number; authorizationScope?: string; guest?: boolean; hotel?: NormalizedHotelResult } = {},
 ) {
   const source = readFileSync(new URL("./route.ts", import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
@@ -51,19 +57,23 @@ function loadRoute(
   const dependencies: Record<string, unknown> = {
     "next/server": { after: (callback: () => Promise<unknown>) => deferred.push(callback), NextResponse: { json: Response.json } },
     "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
+    "@/lib/deals/nativePackageStagingHandoff": nativePackageStagingHandoff, "@/shared/presentation/sandboxInventory": sandboxInventory,
     "@/lib/searchCache": {
       getFlightHandoffFromCache: async (id: string) => id === offer.id ? {
         flight: offer, binding, expiresAt: fixture.expiresAt ?? cacheExpiresAt,
         generation: { id: "flight-generation" }, authorizationScope: fixture.authorizationScope,
       } : null,
-      getHotelHandoffFromCache: () => null,
+      getHotelHandoffFromCache: (id: string) => fixture.hotel?.id === id ? {
+        hotel: fixture.hotel, expiresAt: fixture.expiresAt ?? cacheExpiresAt, generation: { id: "hotel-generation" },
+        authorization: { binding, legacyExpiresAt: cacheExpiresAt },
+      } : null,
     },
-    "@/lib/hotels/hotelResultAvailability": {},
+    "@/lib/hotels/hotelResultAvailability": { getHotelPriceDetails },
     "@/lib/stagingSafety": { isStagingEnvironment: () => true },
-    "@/services/travel/hotelInventorySource": {},
-    "@/services/travel/kayakSandboxPublic": {},
-    "@/services/travel/providerResultCache": {},
-    "@/services/travel/hotelOperationalBinding": {},
+    "@/services/travel/hotelInventorySource": { isProviderHotelResult },
+    "@/services/travel/kayakSandboxPublic": { sandboxBookingUrl },
+    "@/services/travel/providerResultCache": { getHotelHandoffResult: async () => null },
+    "@/services/travel/hotelOperationalBinding": { kayakHotelSnapshot },
     "@/services/travel/flightRedirectHandoff": {
       revalidateFlightRedirectHandoff: ({ cachedOffer }: { cachedOffer: NormalizedFlightResult }) => {
         clock = fixture.acceptedAt ?? acceptedAt;
@@ -89,6 +99,69 @@ function loadRoute(
   });
   return { post: exported.POST, deferred };
 }
+
+test("opted-in native Package Flight and Hotel redirect only exact sandbox results with durable acceptance", async t => {
+  const settings = { AUTH_SECRET: "native-package-redirect-isolated-test-secret", TRAVEL_PROVIDER_MODE: "staging",
+    NEXT_PUBLIC_APP_URL: "https://staging.kurioticket.com", FLIGHT_HANDOFF_PARTNERS_JSON: '{"real-partner.invalid":"Real partner"}' };
+  const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  Object.assign(process.env, settings);
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  for (const platform of ["ios", "android"] as const) for (const product of ["flight", "hotel"] as const) {
+    const requestHeaders = { ...headers, "x-mobile-platform": platform, [nativePackageProtocolHeader]: nativePackageProtocol };
+    const searchRequest = new Request("https://staging.kurioticket.com/api/packages/search", { headers: requestHeaders });
+    const session = prepareOperationalSearchSession(searchRequest, searchAt);
+    const requestId = randomUUID();
+    const binding = createHandoffSearchBinding({ requestId, originProduct: product, identity: { userId: account }, session,
+      request: searchRequest, now: searchAt, packageComponent: { parentRequestId: randomUUID(), stage: product } });
+    assert.ok(binding);
+    const fixtureDate = { requestedAt: searchAt + 1_000, acceptedAt: searchAt + 1_001 };
+    const flight = { id: selectedResult, provider: "KAYAK sandbox", providerExpiresAt: cacheExpiresAt,
+      partnerRedirectUrl: destinationUrl, bookingUrl: "", originAirport: "LOS", destinationAirport: "LHR", price: 308, currency: "USD" } as NormalizedFlightResult;
+    const hotel = { id: `kayak-sandbox:${randomUUID()}:rate`, provider: "KAYAK sandbox", partnerRedirectUrl: destinationUrl,
+      bookingUrl: "", totalPrice: 400, pricePerNight: 80, currency: "USD" } as NormalizedHotelResult;
+    const id = product === "flight" ? flight.id : hotel.id;
+    const fixture = { ...fixtureDate, ...(product === "hotel" ? { hotel } : {}) };
+    let recorderCalls = 0;
+    let reject = true;
+    const recorder: typeof recordProviderHandoffActivity = async (_request, activity, _dependencies, evidence) => {
+      recorderCalls++;
+      assert.equal(activity.type, product);
+      assert.equal(activity.resultId, id);
+      assert.equal(evidence?.requireVerified, true);
+      assert.equal(evidence?.requireDurable, true);
+      return reject ? false : undefined;
+    };
+    const route = loadRoute(flight, binding, recorder, fixture);
+    const click = (extraBody: Record<string, unknown> = {}, extraHeaders: Record<string, string> = {}) =>
+      new Request("https://staging.kurioticket.com/api/redirect", { method: "POST", headers: { ...requestHeaders, ...extraHeaders },
+        body: JSON.stringify({ id, type: product, nativePackageStaging: true, handoffId: randomUUID(),
+          correlationProof: handoffSearchProof(binding).correlationProof, ...extraBody }) });
+    assert.equal((await route.post(click({}, { [nativePackageProtocolHeader]: "legacy" }))).status, 403);
+    assert.equal((await route.post(click({ correlationProof: undefined }))).status, 409);
+    assert.equal((await route.post(click({ id: "kayak-sandbox:another-result" }))).status, 404);
+    const displayOnly = { sandboxDisplayOnly: true };
+    const planning = loadRoute({ ...flight, ...displayOnly }, binding, recorder,
+      product === "hotel" ? { ...fixture, hotel: { ...hotel, ...displayOnly } } : fixture);
+    assert.equal((await planning.post(click())).status, 409);
+    if (product === "flight") {
+      const unsafe = loadRoute({ ...flight, partnerRedirectUrl: "https://real-partner.invalid/checkout" }, binding, recorder, fixture);
+      assert.equal((await unsafe.post(click())).status, 409);
+    }
+    assert.equal(recorderCalls, 0);
+    assert.equal((await route.post(click())).status, 409);
+    reject = false;
+    const accepted = await route.post(click());
+    assert.equal(accepted.status, 200);
+    assert.deepEqual(await accepted.json(), { url: destinationUrl });
+    assert.equal(recorderCalls, 2);
+    assert.equal(route.deferred.length, 0);
+  }
+});
 
 for (const installedBuild of [true, false]) {
   test(`registered iOS ${installedBuild ? "installed" : "updated"} client links a valid flight 4.696 seconds after the operational session expired with Analytics disabled`, async t => {

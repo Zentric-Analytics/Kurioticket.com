@@ -1,44 +1,9 @@
 import { Prisma } from "@/generated/prisma/client";
+import { candidateGuestHandoffSessionSql, verifiedGuestHandoffOriginJoin } from "@/services/adminHandoffEvidence";
+import { guestSessionEvidenceSql, operationalGuestRowSql } from "./adminGuestSessionEvidence";
 import type { PublicEnvironment } from "./stagingSafety";
 
-/** Only server-recorded search session references can connect operational rows.
- * Never use location, timestamps alone, presence IDs, or a retired Visitor ID
- * as the operational identity. The join is derived at read time: no new
- * persistent identifier, no retroactive optional Analytics events. */
-export const guestOperationalIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-export function hasRecordedGuestSessionEvidence(meta: unknown, at: Date): boolean {
-  if (!meta || typeof meta !== "object" || Array.isArray(meta) || !Number.isFinite(+at)) return false;
-  const value = meta as Record<string, unknown>;
-  const expiry = value.operationalSessionExpiresAtMs;
-  return typeof value.operationalSessionId === "string" && guestOperationalIdPattern.test(value.operationalSessionId)
-    && typeof expiry === "number" && Number.isSafeInteger(expiry) && expiry >= +at && expiry <= +at + 1800000
-    && value.applicationSource !== "BOT";
-}
-
-export function guestSessionEvidenceSql(meta: Prisma.Sql, at: Prisma.Sql) {
-  return Prisma.sql`CASE WHEN jsonb_typeof(${meta}->'operationalSessionExpiresAtMs') = 'number'
-    AND ${meta}->>'operationalSessionExpiresAtMs' ~ '^[0-9]{13}$'
-    THEN (${meta}->>'operationalSessionExpiresAtMs')::bigint >= EXTRACT(EPOCH FROM ${at}) * 1000
-      AND (${meta}->>'operationalSessionExpiresAtMs')::bigint <= EXTRACT(EPOCH FROM ${at}) * 1000 + 1800000
-    ELSE FALSE END`;
-}
-
-/** Retired Analytics identities never become operational identifiers. Only the
- * separate, already-recorded signed session can retain necessary guest history. */
-export function retiredGuestVisitorSql(visitorId: Prisma.Sql) {
-  return Prisma.sql`EXISTS (SELECT 1 FROM "Visitor" retired
-    WHERE retired."id" = ${visitorId}
-      AND retired."consentStatus" = 'WITHDRAWN' AND retired."trackingDisabledAt" IS NOT NULL
-      AND retired."currentUserId" IS NULL
-      AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = retired."id"))`;
-}
-
-export function operationalGuestRowSql(meta: Prisma.Sql, at: Prisma.Sql, userId: Prisma.Sql, visitorId: Prisma.Sql) {
-  return Prisma.sql`${userId} IS NULL
-    AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT'
-    AND (${visitorId} IS NULL OR (${guestSessionEvidenceSql(meta, at)} AND ${retiredGuestVisitorSql(visitorId)}))`;
-}
+export { guestOperationalIdPattern, guestSessionEvidenceSql, hasRecordedGuestSessionEvidence, operationalGuestRowSql, retiredGuestVisitorSql } from "./adminGuestSessionEvidence";
 
 export type GuestSessionOwner = {
   id: string; canonicalVisitorId: string | null;
@@ -50,7 +15,8 @@ export type GuestSessionOwner = {
  * a guest session into a currently consented visitor, every operation in the
  * session must carry valid signed-expiry evidence, no account ownership, and
  * exactly one Visitor ID with a current exclusive guest grant. Conflicts
- * remain separate. Expiry is evaluated at recording time, not today. */
+ * remain separate. Expiry is evaluated at recording time, not today. An exact
+ * handoff with its own recorded origin keeps that operational history separate. */
 export function guestSessionOwnersSql(
   environment: PublicEnvironment,
   scope?: { sessionId: string } | { visitorId: string } | { profileIds: readonly string[] },
@@ -72,38 +38,65 @@ export function guestSessionOwnersSql(
     SELECT r."metadata"->>'operationalSessionId' FROM "RedirectLog" r
     WHERE r."visitorId" = ${scope.visitorId} AND r."metadata"->>'environment' = ${environment}
   ` : null;
-  const sessionFilter = (meta: Prisma.Sql) => scope && "sessionId" in scope
-    ? Prisma.sql`AND ${meta}->>'operationalSessionId' = ${scope.sessionId}`
-    : candidateSessions ? Prisma.sql`AND ${meta}->>'operationalSessionId' IN (SELECT id FROM candidate_sessions)` : Prisma.empty;
+  const sessionFilter = (sessionId: Prisma.Sql) => scope && "sessionId" in scope
+    ? Prisma.sql`AND ${sessionId} = ${scope.sessionId}`
+    : candidateSessions ? Prisma.sql`AND ${sessionId} IN (SELECT id FROM candidate_sessions)` : Prisma.empty;
+  // Retain observed-session proof and also look up exact handoffs whose
+  // originating search belongs to the scoped session, even without its cookie.
+  const handoffCandidates = scope && "sessionId" in scope
+    ? candidateGuestHandoffSessionSql([scope.sessionId], environment)
+    : candidateSessions ? candidateGuestHandoffSessionSql(Prisma.sql`SELECT id FROM candidate_sessions`, environment) : null;
   const source = (alias: "s" | "r", table: Prisma.Sql, meta: Prisma.Sql) => {
     const at = alias === "s" ? Prisma.sql`s."createdAt"` : Prisma.sql`r."createdAt"`;
     const user = alias === "s" ? Prisma.sql`s."userId"` : Prisma.sql`r."userId"`;
     const visitor = alias === "s" ? Prisma.sql`s."visitorId"` : Prisma.sql`r."visitorId"`;
-    return Prisma.sql`SELECT ${meta}->>'operationalSessionId' AS "sessionId", ${at} AS "createdAt",
-      ${user} AS "userId", ${visitor} AS "visitorId",
-      CASE WHEN jsonb_typeof(${meta}->'operationalSessionExpiresAtMs') = 'number' THEN ${meta}->>'operationalSessionExpiresAtMs' END AS "expiresAtMs",
-      (${guestSessionEvidenceSql(meta, at)} AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT') AS "proved",
-      (${operationalGuestRowSql(meta, at, user, visitor)}) AS "operational"
-      FROM ${table}
+    const observed = Prisma.sql`${meta}->>'operationalSessionId'`;
+    const useOrigin = alias === "r";
+    const origin = useOrigin ? Prisma.sql`correlation."originatingGuestSessionId"` : Prisma.sql`NULL::text`;
+    const sessionId = useOrigin ? Prisma.sql`owner_fact."sessionId"` : observed;
+    const observedInSession = useOrigin ? Prisma.sql`owner_fact."observed"` : Prisma.sql`TRUE`;
+    const history = useOrigin ? Prisma.sql`owner_fact."history"` : Prisma.sql`TRUE`;
+    const firstAt = useOrigin ? Prisma.sql`LEAST(${at}, correlation."originSearchAt")` : at;
+    const observedExpiry = Prisma.sql`CASE WHEN ${observedInSession} AND jsonb_typeof(${meta}->'operationalSessionExpiresAtMs') = 'number'
+      AND ${meta}->>'operationalSessionExpiresAtMs' ~ '^[0-9]{13}$'
+      THEN ${meta}->>'operationalSessionExpiresAtMs' END`;
+    const expiry = useOrigin ? Prisma.sql`GREATEST(${observedExpiry}, correlation."originSearchExpiry")` : observedExpiry;
+    return Prisma.sql`SELECT ${sessionId} AS "sessionId", ${at} AS "createdAt", ${firstAt} AS "firstAt",
+      ${user} AS "userId", CASE WHEN ${observedInSession} THEN ${visitor} END AS "visitorId",
+      ${expiry} AS "expiresAtMs",
+      CASE WHEN ${observedInSession} THEN (${guestSessionEvidenceSql(meta, at)} AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT') END AS "proved",
+      (${history} AND (${origin} IS NOT NULL OR (${operationalGuestRowSql(meta, at, user, visitor)}))) AS "operational",
+      (${history} AND ${origin} IS NOT NULL) AS "hasOriginHandoff"
+      FROM ${table} ${useOrigin ? Prisma.sql`${verifiedGuestHandoffOriginJoin()}
+        CROSS JOIN LATERAL (
+          SELECT COALESCE(${origin}, ${observed}) AS "sessionId", NOT correlation."suppressObservedGuest" AS "history",
+            (${origin} IS NULL OR ${origin} = ${observed}) AS "observed"
+          UNION ALL
+          -- Keep proof/consent cohort evidence under the actually observed ID.
+          -- An origin-only relationship never carries the replacement expiry.
+          SELECT ${observed}, FALSE, TRUE WHERE ${origin} IS NOT NULL AND ${origin} IS DISTINCT FROM ${observed}
+        ) owner_fact` : Prisma.empty}
       WHERE ${meta}->>'environment' = ${environment}
-        AND ${meta}->>'operationalSessionId' IS NOT NULL
-        ${sessionFilter(meta)}`;
+        AND ${sessionId} IS NOT NULL
+        ${useOrigin && handoffCandidates ? Prisma.sql`AND ${handoffCandidates}` : Prisma.empty}
+        ${sessionFilter(sessionId)}`;
   };
   return Prisma.sql`
     ${candidateSessions ? Prisma.sql`WITH candidate_sessions(id) AS MATERIALIZED (${candidateSessions})` : Prisma.empty}
     SELECT grouped."id",
-      CASE WHEN grouped."proved" AND NOT grouped."hasAccount" AND grouped."visitorCount" = 1
+      CASE WHEN grouped."proved" AND NOT grouped."hasOriginHandoff" AND NOT grouped."hasAccount" AND grouped."visitorCount" = 1
         AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL AND v."currentUserId" IS NULL
         AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id")
         THEN v."id" ELSE NULL END AS "canonicalVisitorId",
       grouped."firstSeenAt", grouped."lastSeenAt", grouped."expiresAtMs", grouped."hasOperational"
     FROM (
       SELECT a."sessionId" AS "id",
-        MIN(a."createdAt") FILTER (WHERE a."operational") AS "firstSeenAt",
+        MIN(a."firstAt") FILTER (WHERE a."operational") AS "firstSeenAt",
         MAX(a."createdAt") FILTER (WHERE a."operational") AS "lastSeenAt",
         MAX(CASE WHEN a."expiresAtMs" ~ '^[0-9]{13}$' THEN a."expiresAtMs"::bigint ELSE NULL END)
           FILTER (WHERE a."operational") AS "expiresAtMs",
         BOOL_OR(a."operational") AS "hasOperational", BOOL_AND(a."proved") AS "proved",
+        BOOL_OR(a."hasOriginHandoff") AS "hasOriginHandoff",
         BOOL_OR(a."userId" IS NOT NULL) AS "hasAccount", COUNT(DISTINCT a."visitorId") AS "visitorCount",
         MIN(a."visitorId") AS "visitorId"
       FROM (

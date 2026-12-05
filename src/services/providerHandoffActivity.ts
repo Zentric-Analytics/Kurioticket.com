@@ -1,7 +1,7 @@
 import { trackAnalyticsEvent } from "@/services/analyticsService";
 import { readOperationalSearchSession, operationalSessionMetadata } from "@/lib/operationalSearchSession";
-import { applicationMetadata } from "@/lib/application-source";
-import { operationalGuestDeviceObservation } from "@/lib/operationalGuestDeviceObservation";
+import { applicationMetadata, type ApplicationSource } from "@/lib/application-source";
+import { operationalGuestDeviceObservation, webHandoffDeviceObservation } from "@/lib/operationalGuestDeviceObservation";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 import { journeyEventKey, recordJourneyEvent } from "@/services/searchJourneyService";
@@ -24,6 +24,7 @@ type SearchEvidence = {
   authorizationExpiresAt?: number;
   selection?: TravelResultSelection;
   requireVerified?: boolean;
+  requireDurable?: boolean;
   legacyExact?: boolean;
 };
 type PreparedSearchEvidence = SearchEvidence & {
@@ -90,7 +91,9 @@ export async function recordProviderHandoffActivity(
   const useResultAuthorization = evidence?.resultHandoffAuthorization !== undefined || Boolean(prepared?.provenance.selection.generation
     && evidence?.authorizationScope && evidence.binding?.userId && evidence.binding.userId === identity.userId
     && evidence.proof === undefined && canIssueResultHandoffAuthorization(request));
-  const operationalSession = readOperationalSearchSession(request, useResultAuthorization ? acceptedAt : evidence?.requestedAt);
+  const currentOperationalSession = readOperationalSearchSession(request, acceptedAt ?? evidence?.requestedAt);
+  const verificationSession = useResultAuthorization || acceptedAt === undefined || acceptedAt === evidence?.requestedAt
+    ? currentOperationalSession : readOperationalSearchSession(request, evidence?.requestedAt);
   const trustedTransport = identity.applicationSource === "IOS" ? "ios" : identity.applicationSource === "ANDROID" ? "android"
     : identity.applicationSource === "WEB" ? "web" : undefined;
   const resultVerification = useResultAuthorization && evidence?.binding && evidence.authorizationScope
@@ -98,19 +101,19 @@ export async function recordProviderHandoffActivity(
     ? verifyResultHandoffAuthorization({
       request, binding: evidence.binding, scope: evidence.authorizationScope, proof: evidence.resultHandoffAuthorization,
       product: input.type, resultExpiresAt: prepared.provenance.selection.expiresAt, userId: identity.userId,
-      session: operationalSession, references: evidence.references, trustedTransport, now: acceptedAt,
+      session: currentOperationalSession, references: evidence.references, trustedTransport, now: acceptedAt,
     }) : undefined;
   const legacyPrivateExpired = evidence?.authorizationExpiresAt !== undefined
     && (!Number.isSafeInteger(evidence.authorizationExpiresAt) || evidence.authorizationExpiresAt <= evidence.requestedAt);
   const legacyVerification = !useResultAuthorization && evidence?.binding ? legacyPrivateExpired
     ? { reason: "expired_result_reference" as const } : verifyHandoffSearchBinding({
     request, binding: evidence.binding, proof: evidence.proof, references: evidence.references,
-    product: input.type, userId: identity.userId, session: operationalSession, now: evidence.requestedAt,
+    product: input.type, userId: identity.userId, session: verificationSession, now: evidence.requestedAt,
   }) : undefined;
   const legacyAcceptance = prepared && evidence?.binding && legacyVerification && "verified" in legacyVerification
     && acceptedAt !== undefined ? verifyHandoffSearchBinding({
     request, binding: evidence.binding, proof: evidence.proof, references: evidence.references, product: input.type,
-    userId: identity.userId, session: readOperationalSearchSession(request, acceptedAt), now: acceptedAt,
+    userId: identity.userId, session: currentOperationalSession, now: acceptedAt,
   }) : undefined;
   const acceptedResultAuthorization = prepared && evidence?.authorizationScope && acceptedAt !== undefined
     && resultVerification && "verified" in resultVerification
@@ -122,7 +125,7 @@ export async function recordProviderHandoffActivity(
   const verification = resultVerification ?? legacyVerification;
   const verifiedSearch = verification && "verified" in verification && (!useResultAuthorization || acceptedResultAuthorization)
     ? verification.verified : undefined;
-  if (evidence?.requireVerified && !verifiedSearch) return false;
+  if ((evidence?.requireVerified || evidence?.requireDurable) && !verifiedSearch) return false;
   let correlationReason: HandoffCorrelationReason | undefined;
   if (verifiedSearch) {
     input = { ...input, operationalRequestId: verifiedSearch.requestId,
@@ -136,9 +139,9 @@ export async function recordProviderHandoffActivity(
     // server-cached selected offer. Do not manufacture Analytics attribution.
     const snapshot = input.type === "hotel" ? kayakHotelSnapshot({ id: input.resultId, provider: input.provider }) : undefined;
     let verified: string | undefined;
-    if (snapshot === input.operationalHotelSnapshotId && operationalSession) {
-      verified = await record.hotelBinding?.(snapshot, operationalSession, identity.userId).catch(() => undefined)
-        ?? await record.hotelSnapshotSearch?.(snapshot, operationalSession, identity.userId, identity.visitorId).catch(() => undefined);
+    if (snapshot === input.operationalHotelSnapshotId && verificationSession) {
+      verified = await record.hotelBinding?.(snapshot, verificationSession, identity.userId).catch(() => undefined)
+        ?? await record.hotelSnapshotSearch?.(snapshot, verificationSession, identity.userId, identity.visitorId).catch(() => undefined);
     }
     input = { ...input, operationalRequestId: verified,
       requestId: identity.visitorId && verified && input.requestId === verified ? input.requestId : undefined };
@@ -150,29 +153,46 @@ export async function recordProviderHandoffActivity(
   if (evidence && !verifiedSearch && !input.requestId && !input.operationalRequestId && !correlationReason) {
     correlationReason = "missing_search_reference";
   }
-  const guestAccess = operationalGuestDeviceObservation(request, identity, operationalSession?.id);
-  const redirect = await record.redirect({ ...input, ...identity,
+  // The exact accepted result proves its transport even when the original
+  // session has expired. Legacy proofs do not establish a native platform.
+  const verifiedTransport = verifiedSearch && evidence?.binding?.transport;
+  const verifiedApplicationSource: ApplicationSource | undefined = verifiedTransport === "web" ? "WEB"
+    : acceptedResultAuthorization?.transport === "ios" ? "IOS"
+    : acceptedResultAuthorization?.transport === "android" ? "ANDROID" : undefined;
+  const attribution = verifiedApplicationSource && (!identity.applicationSource || identity.applicationSource === "UNKNOWN")
+    ? { ...identity, applicationSource: verifiedApplicationSource } : identity;
+  const originatingGuestSessionId = verifiedSearch?.owner === "guest" ? evidence?.binding?.sessionId : undefined;
+  const guestAccess = operationalGuestDeviceObservation(request, attribution, currentOperationalSession?.id);
+  const handoffDevice = verifiedTransport === "web" && attribution.applicationSource === "WEB"
+    ? webHandoffDeviceObservation(request) : undefined;
+  const guestTransferSessionExpiresAtMs = verifiedSearch?.owner === "guest-to-registered" ? verificationSession?.expiresAt.getTime() : undefined;
+  const redirect = await record.redirect({ ...input, ...attribution,
     ...(verifiedSearch ? { verifiedSearch, requestedAt: evidence?.requestedAt } : {}),
     ...(acceptedSearchResult ? { acceptedSearchResult } : {}),
     ...(evidence?.binding ? { resultBindingId: evidence.binding.bindingId } : {}),
     ...(correlationReason ? { correlationReason } : {}),
-    ...(operationalSession ? operationalSessionMetadata(operationalSession, request) : {}),
-    ...(guestAccess ? { guestAccess } : {}) }).catch(() => null);
+    ...(currentOperationalSession ? operationalSessionMetadata(currentOperationalSession, request) : {}),
+    ...(originatingGuestSessionId ? { originatingGuestSessionId } : {}),
+    ...(guestTransferSessionExpiresAtMs ? { guestTransferSessionExpiresAtMs } : {}),
+    ...(guestAccess ? { guestAccess } : {}),
+    ...(handoffDevice ? { handoffDevice } : {}) }).catch(() => null);
   // A rejected/reused key or unavailable durable write must not create a
   // second, independent redirect count in the legacy analytics table.
-  if (redirect === null) return;
   const receipt = redirect && typeof redirect === "object" && "id" in redirect
     ? redirect as HandoffReceipt : null;
-  const attribution = receipt ? { userId: receipt.userId, visitorId: receipt.visitorId } : identity;
+  if (evidence?.requireDurable && receipt?.correlation !== "linked" && receipt?.correlation !== "pending") return false;
+  if (redirect === null) return;
+  const optionalAttribution = receipt ? { userId: receipt.userId, visitorId: receipt.visitorId }
+    : { userId: identity.userId, visitorId: identity.visitorId };
   // The operational redirect is complete; only a consented visitor may produce optional events.
-  if (!attribution.visitorId) return;
+  if (!optionalAttribution.visitorId) return;
   if (receipt?.created !== false) {
     await Promise.allSettled([record.event({
-      ...attribution,
-      ...applicationMetadata(identity),
+      ...optionalAttribution,
+      ...applicationMetadata(attribution),
       type: "REDIRECT",
       name: `${input.type}_partner_redirect`,
-      metadata: { applicationSource: identity.applicationSource ?? "UNKNOWN", provider: input.provider, route: input.route },
+      metadata: { applicationSource: attribution.applicationSource ?? "UNKNOWN", provider: input.provider, route: input.route },
     })]);
   }
 
@@ -180,14 +200,14 @@ export async function recordProviderHandoffActivity(
   if (redirectLogId) {
     const sourcePage = providerHandoffSourcePage(input.type, input.sourcePage);
     await record.journey?.({
-      ...attribution,
+      ...optionalAttribution,
       type: "PROVIDER_HANDOFF_STARTED",
       eventKey: journeyEventKey("redirect", redirectLogId),
       product: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
       provider: input.provider,
       redirectLogId,
       ...(receipt?.searchHistoryId && receipt.optionalSearchAssociation !== false ? { searchHistoryId: receipt.searchHistoryId } : {}),
-      metadata: { applicationSource: identity.applicationSource ?? "UNKNOWN", ...(sourcePage ? { sourcePage } : {}), resultId: input.resultId },
+      metadata: { applicationSource: attribution.applicationSource ?? "UNKNOWN", ...(sourcePage ? { sourcePage } : {}), resultId: input.resultId },
     });
   }
 }

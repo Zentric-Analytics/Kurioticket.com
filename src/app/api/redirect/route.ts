@@ -1,4 +1,6 @@
 import { productionSandboxHost } from "@/lib/productionSandboxPolicy";
+import { allowsNativePackageStagingHandoff } from "@/lib/deals/nativePackageStagingHandoff";
+import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
 import { after, NextResponse } from "next/server";
 import { getFlightHandoffFromCache, getHotelHandoffFromCache } from "@/lib/searchCache";
@@ -28,8 +30,12 @@ export async function POST(request: Request) {
   const staging = isStagingEnvironment();
   const body = await request.json().catch(() => ({})) as {
     id?: string; type?: "flight" | "hotel"; sourcePage?: unknown; requestId?: unknown; operationalRequestId?: unknown; handoffId?: unknown;
-    correlationProof?: unknown; resultHandoffAuthorization?: unknown;
+    correlationProof?: unknown; resultHandoffAuthorization?: unknown; nativePackageStaging?: unknown;
   };
+  const nativePackageStaging = body?.nativePackageStaging === true;
+  if (nativePackageStaging && !allowsNativePackageStagingHandoff(request)) {
+    return NextResponse.json({ error: "Package sandbox handoff is unavailable." }, { status: 403 });
+  }
   if (productionSandboxHost() && typeof body?.id === "string" && body.id.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
   if (staging && (typeof body?.id !== "string" || !previewAllowsKayakSandboxHandoff(body))) {
     return NextResponse.json(
@@ -58,6 +64,14 @@ export async function POST(request: Request) {
       { error: "Provider checkout is disabled in Preview." },
       { status: 403 },
     );
+  }
+  if (nativePackageStaging) {
+    const packageBinding = cachedFlight?.binding ?? cachedHotel?.authorization?.binding;
+    if (!previewAllowsKayakSandboxHandoff(body, target) || hasDisplayOnlyInventory(target) ||
+        packageBinding?.packageComponent?.stage !== body.type ||
+        (body.correlationProof === undefined && body.resultHandoffAuthorization === undefined)) {
+      return NextResponse.json({ error: "Package sandbox offer is unavailable." }, { status: 409 });
+    }
   }
 
   let verifiedFlightHandoff: FlightHandoff | null = null;
@@ -120,6 +134,9 @@ export async function POST(request: Request) {
   const url = body.type === "flight"
     ? verifiedFlightHandoff!.url
     : new URL(providerUrl!);
+  if (nativePackageStaging && !sandboxBookingUrl(url.href)) {
+    return NextResponse.json({ error: "Package sandbox offer is unavailable." }, { status: 409 });
+  }
   if (!["http:", "https:"].includes(url.protocol)) {
     return NextResponse.json({ error: "Unsafe redirect target." }, { status: 400 });
   }
@@ -164,12 +181,16 @@ export async function POST(request: Request) {
   const evidence = prepareProviderHandoffEvidence(request, activity, {
     binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId], requestedAt, acceptedAt,
     resultHandoffAuthorization: body.resultHandoffAuthorization,
+    ...(nativePackageStaging ? { requireVerified: true, requireDurable: true } : {}),
     authorizationScope: cachedFlight?.authorizationScope ?? (certifiedHotel ? "search" : undefined),
     ...(hotelEvidence ? { authorizationExpiresAt: hotelEvidence.expiresAt } : {}),
     ...(selected ? { selection: { resultId: body.id,
       expiresAt: Math.min(selected.expiresAt, supplierExpiry ?? Number.POSITIVE_INFINITY), generation: selected.generation } } : {}),
   });
-  after(() => recordProviderHandoffActivity(request, activity, undefined, evidence).then(() => undefined));
+  if (nativePackageStaging) {
+    const recorded = await recordProviderHandoffActivity(request, activity, undefined, evidence);
+    if (recorded === false) return NextResponse.json({ error: "Package search provenance unavailable." }, { status: 409 });
+  } else after(() => recordProviderHandoffActivity(request, activity, undefined, evidence).then(() => undefined));
 
   return NextResponse.json({ url: url.toString() });
 }

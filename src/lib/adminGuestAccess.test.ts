@@ -59,8 +59,9 @@ test("operational access projects only its own saved country, never another obse
   assert.equal(recordedGuestAccessLocation({guestSource:"consented",evidence:"page",recordedCountryCode:"NG"}),null);
   const sql = guestAccessHistorySql("12345678-1234-4123-8123-123456789abc",{range:"all",page:1,platform:"all"},"staging",new Date("2026-11-26T18:00:00Z"));
   const statement=sql.strings.join("?");
-  assert.match(statement,/jsonb_typeof\(x\."query" #> '\{searchNetwork,countryCode\}'\) = 'string'/);
-  assert.match(statement,/THEN x\."query" #>> '\{searchNetwork,countryCode\}' END AS "recordedCountryCode"/);
+  assert.match(statement, /CASE WHEN jsonb_typeof\((\w+)\."query" #> '\{searchNetwork,countryCode\}'\) = 'string' THEN \1\."query" #>> '\{searchNetwork,countryCode\}' END AS "recordedCountryCode",\s+\1\."createdAt" AS "at"\s+FROM "SearchHistory" \1\b/);
+  assert.match(statement, /NULL::text AS "recordedCountryCode",\s+(\w+)\."createdAt" AS "at"\s+FROM "RedirectLog" \1\b/);
+  assert.equal(statement.match(/\{searchNetwork,countryCode\}/g)?.length, 2);
   assert.doesNotMatch(statement,/ipAddress|cf-connecting-ip|OnlinePresenceSession/);
   assert.ok(sql.values.includes("staging"));
 });

@@ -172,7 +172,8 @@ try {
   if (!running) throw new Error("QA Next app did not start");
   // Warm compiled fixture routes before Playwright inspects the real components.
   for (const route of ["/before", "/admin/users/guest/qa-guest-activity-0001/activity",
-    "/admin/users/guest/qa-guest-activity-0001/activity/all?range=all", "/admin/users/online"]) {
+    "/admin/users/guest/qa-guest-activity-0001/activity/all?range=all",
+    "/admin/users/user/qa-page-history-0001/pages?range=all", "/admin/users/online"]) {
     let ready = false;
     for (let attempt = 0; attempt < 12; attempt++) {
       try {

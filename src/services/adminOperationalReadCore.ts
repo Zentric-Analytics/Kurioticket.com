@@ -142,6 +142,7 @@ function recordedIdentity(
   row: Pick<SearchRow, "userId" | "visitorId" | "visitor" | "createdAt">,
   metadata: Prisma.JsonValue | null,
   activityInCurrentEnvironment: boolean,
+  suppressObservedGuest = false,
 ): AdminOperationalIdentity {
   const { userId, visitor } = row;
   const links = visitor?.identityLinks ?? [];
@@ -152,7 +153,7 @@ function recordedIdentity(
   // operational session can provide a necessary-history destination.
   const retiredOperational = visitor?.consentStatus === "WITHDRAWN" && visitor.trackingDisabledAt !== null
     && visitor.currentUserId === null && links.length === 0 && hasRecordedGuestSessionEvidence(metadata, row.createdAt);
-  const operationalGuestId = !userId && (!row.visitorId || retiredOperational) ? handoffOperationalSessionId(metadata) : null;
+  const operationalGuestId = !suppressObservedGuest && !userId && (!row.visitorId || retiredOperational) ? handoffOperationalSessionId(metadata) : null;
   const recorded = identity(userId, visitorId, operationalGuestId);
   if (operationalGuestId) recorded.guestId = operationalGuestId;
   if (!activityInCurrentEnvironment) return recorded;
@@ -668,8 +669,17 @@ function searchActivityDetailDto(search: AdminSearchActivityRead & SearchDetailF
 function handoffDto(row: HandoffRow, environment: PublicEnvironment, evidence: HandoffCorrelationEvidence | undefined, activityInCurrentEnvironment = false): AdminHandoffRead {
   const webPlatform = recordedOperationalWebPlatform(row.metadata);
   const searchHistoryId = evidence?.searchHistoryId;
-  const recorded = recordedIdentity(row, row.metadata, activityInCurrentEnvironment);
-  if (evidence?.verifiedGuest && recorded.kind === "unattributed" && !row.visitorId) recorded.kind = "guest";
+  const originatingGuest = evidence?.searchHistoryId && evidence.verifiedGuest ? evidence.originatingGuestSessionId : null;
+  const overrideObserved = !row.userId && Boolean(originatingGuest || evidence?.suppressObservedGuest);
+  const identityRow = overrideObserved ? { ...row, visitorId: null, visitor: null } : row;
+  const recorded = recordedIdentity(identityRow, row.metadata, activityInCurrentEnvironment, overrideObserved);
+  if (originatingGuest && !recorded.userId && !recorded.visitorId) {
+    recorded.kind = "guest";
+    recorded.guestId = originatingGuest;
+    if (activityInCurrentEnvironment) recorded.activity = { kind: "guest", id: originatingGuest };
+  } else if (evidence?.verifiedGuest && recorded.kind === "unattributed" && !row.visitorId) {
+    recorded.kind = "guest";
+  }
   return {
     id: row.id,
     identity: recorded,

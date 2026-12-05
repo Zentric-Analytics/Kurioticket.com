@@ -1,4 +1,5 @@
 import { productionSandboxHost } from "@/lib/productionSandboxPolicy";
+import { allowsNativePackageStagingHandoff, nativePackageStagingCar } from "@/lib/deals/nativePackageStagingHandoff";
 import { NextResponse } from "next/server";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
   }
   const body = await readBoundedJsonBody(request, 2048).catch(() => null) as {
     resultId?: unknown; offerId?: unknown; sourcePage?: unknown; handoffId?: unknown; requestId?: unknown; operationalRequestId?: unknown; correlationProof?: unknown;
-    resultHandoffAuthorization?: unknown;
+    resultHandoffAuthorization?: unknown; nativePackageStaging?: unknown;
   } | null;
   if (!body || !handoffTrackingId(body.handoffId)
     || typeof body.resultId !== "string" || typeof body.offerId !== "string"
@@ -48,6 +49,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid car offer." }, { status: 400 });
   }
   const operationalRequestId = native ? handoffTrackingId(body.operationalRequestId) : undefined;
+  const nativePackageStaging = body.nativePackageStaging === true;
+  if (nativePackageStaging && !allowsNativePackageStagingHandoff(request)) {
+    return NextResponse.json({ error: "Package sandbox handoff is unavailable." }, { status: 403 });
+  }
   if (productionSandboxHost() && body.resultId.startsWith("kayak-sandbox:")) return NextResponse.json({error:"Sandbox inventory is display-only."},{status:403});
   const cached = await getProviderResultWithContext<NormalizedCarResult>("car", body.resultId);
   const context = cached?.searchContext as { nativeHandoffSearch?: Partial<NativeCarHandoffSearch>; handoffSearchBinding?: unknown } | null | undefined;
@@ -65,6 +70,11 @@ export async function POST(request: Request) {
   const car = cached?.result ?? (browser ? await getProviderResult<NormalizedCarResult>("car", body.resultId) : null);
   if (!car || car.id !== body.resultId || !Array.isArray(car.offers)) {
     return NextResponse.json({ error: "Car offer no longer available." }, { status: 410 });
+  }
+  if (nativePackageStaging && (binding?.packageComponent?.stage !== "car" ||
+      (body.correlationProof === undefined && body.resultHandoffAuthorization === undefined) ||
+      !nativePackageStagingCar(car).some(selected => selected.resultId === body.resultId && selected.rateId === body.offerId))) {
+    return NextResponse.json({ error: "Package sandbox offer is unavailable." }, { status: 409 });
   }
   const offer = car.offers.find(item => item.id === body.offerId);
   if (!offer?.bookingUrl) {
@@ -93,6 +103,9 @@ export async function POST(request: Request) {
     resultId: car.id, rateId: offer.id, expiresAt,
     ...(generationId ? { generation: { id: generationId } } : {}),
   };
+  if (nativePackageStaging && (!generationId || expiresAt === undefined || expiresAt <= acceptedAt)) {
+    return NextResponse.json({ error: "Package sandbox offer is unavailable." }, { status: 410 });
+  }
   const recorded = await recordProviderHandoffActivity(request, {
     type: "car",
     provider: offer.bookingProviderName || offer.rentalCompanyName || car.rentalCompanyName || "Unknown provider",
@@ -108,8 +121,9 @@ export async function POST(request: Request) {
   }, undefined, { binding, proof: body.correlationProof, references: [body.requestId, body.operationalRequestId],
     resultHandoffAuthorization: body.resultHandoffAuthorization,
     authorizationScope: selection && generationId ? "search" : undefined,
-    requestedAt, acceptedAt, selection, requireVerified: native && Boolean(binding), legacyExact: native && !binding });
+    requestedAt, acceptedAt, selection, requireVerified: native && Boolean(binding), legacyExact: native && !binding,
+    ...(nativePackageStaging ? { requireDurable: true } : {}) });
   if (recorded === false) return NextResponse.json({ error: "Car search provenance unavailable." }, { status: 409 });
-  if (native) return NextResponse.json({ accepted: true }, { headers: { "Cache-Control": "no-store" } });
+  if (native) return NextResponse.json({ accepted: true, ...(nativePackageStaging ? { url: destination.href } : {}) }, { headers: { "Cache-Control": "no-store" } });
   return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 }

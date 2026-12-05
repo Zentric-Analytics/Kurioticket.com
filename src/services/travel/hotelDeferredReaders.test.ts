@@ -289,6 +289,7 @@ test("fresh workers resolve details, location and redirect before any optional i
   const location = load<{ resolveHotelLocation: (id: string) => Promise<{ hotelName: string } | null> }>("src/services/travel/hotelLocationResolver.ts", { ...base, "./hotelInventorySource": base["@/services/travel/hotelInventorySource"] });
   assert.equal((await location.resolveHotelLocation(hotel.id))?.hotelName, hotel.name);
   const redirect = load<{ POST: (request: Request) => Promise<Response> }>("src/app/api/redirect/route.ts", { ...base,
+    "@/lib/deals/nativePackageStagingHandoff": {}, "@/shared/presentation/sandboxInventory": {},
     "next/server": { after: () => {}, NextResponse: { json: Response.json } }, "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
     "@/lib/stagingSafety": { isStagingEnvironment: () => true }, "@/lib/hotels/hotelResultAvailability": { getHotelPriceDetails: () => ({ totalPrice: 100, currency: "USD" }) },
     "@/services/travel/flightRedirectHandoff": {}, "@/services/travel/kayakSandboxPublic": { sandboxBookingUrl: (url: string) => url },

@@ -18,7 +18,7 @@ export function isCurrentDealsCarDetailsResponse(requestedCarId: unknown, car: u
 export function buildDealsCarInternalDetailsPath(carId: string, search: DealsSearch): string | null {
   const id = normalizeDealsJourneyCarId(carId);
   if (!id) return null;
-  return validateDealsCarDetailsPath(buildCarDetailsHref(id, buildCarApiPayload(search)));
+  return validateDealsCarDetailsPath(buildCarDetailsHref(id, buildCarApiPayload(search)), id);
 }
 
 const clean = (value: unknown) => typeof value === "string" ? value.trim() : "";

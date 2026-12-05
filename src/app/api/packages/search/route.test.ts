@@ -2,7 +2,8 @@ import * as handoffBinding from "@/services/handoffSearchBinding";
 import * as sandboxPolicy from "@/lib/productionSandboxPolicy";
 import * as authorization from "@/services/resultHandoffAuthorization";
 import * as continuity from "@/lib/deals/packageContinuity";
-import * as continuityWire from "@/lib/deals/packageContinuityWire";
+import * as continuityWire from "@/lib/resultHandoffAuthorizationWire";
+import * as nativeStagingHandoff from "@/lib/deals/nativePackageStagingHandoff";
 import * as journeyOrder from "@/lib/deals/dealsGuidedJourneyOrder";
 import * as tripPlan from "@/lib/deals/dealsTripPlan";
 import { returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
@@ -52,7 +53,7 @@ const query = {
   stayDestinationLinked: false, stayDatesLinked: false, carPickupLinked: false, carDatesLinked: false,
 };
 
-function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked"; rejectParent?: boolean; availableStage?: "hotel" | "car"; authorizationExpiresAt?: number; rejectInvitation?: boolean } = {}) {
+function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked"; rejectParent?: boolean; availableStage?: "hotel" | "car"; authorizationExpiresAt?: number; rejectInvitation?: boolean; nativeStaging?: boolean } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const recorded: Array<import("@/services/searchJourneyService").SearchHistoryInput> = [];
   const logs: Array<Record<string, unknown>> = [];
@@ -74,7 +75,8 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     "@/lib/deals/dealsSearchParams": searchParams,
     "./packageSearchRecord": packageRecord,
     "./packageContinuity": continuity,
-    "./packageContinuityWire": continuityWire,
+    "@/lib/resultHandoffAuthorizationWire": continuityWire,
+    "./nativePackageStagingHandoff": nativeStagingHandoff,
     "./dealsGuidedJourneyOrder": journeyOrder,
     "./dealsTripPlan": tripPlan,
     "@/lib/operationalSearchSession": {
@@ -86,7 +88,7 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     "@/services/travel/packageOrchestrator": {
       searchPackage: async (search: searchParams.DealsSearch, id: string, _: unknown, scope: string,
         observe: (product: searchParams.DealsProduct, providers: packageRecord.PackageProviderEvidence[]) => void, _failure: unknown, _kayak: unknown, binding?: handoffBinding.HandoffSearchBinding,
-        handoff?: { published: (product: searchParams.DealsProduct, expiresAt: number, snapshot?: string) => void }) => {
+        handoff?: { published: (product: searchParams.DealsProduct, expiresAt: number, snapshot?: string) => void; nativeStaging?: boolean }) => {
         const components = Object.fromEntries(searchParams.dealsProductOrder.filter(product =>
           searchParams.getIncludedProducts(search.mode)[product] && (scope === "all" || scope === product)).map(product => {
           observe(product, [{ provider: product === "flight" ? "Duffel" : "KAYAK", status: product === "car" ? "failed" : "success",
@@ -97,7 +99,10 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
           const results = product === "flight" ? flightResults : stagedResults;
           if (results.length && options.authorizationExpiresAt && product === binding?.originProduct)
             handoff?.published(product, options.authorizationExpiresAt, product === "hotel" ? snapshot : undefined);
+          const nativeStagingHandoffs = options.nativeStaging && handoff?.nativeStaging
+            ? results.flatMap(row => "id" in row ? [{ resultId: row.id }] : []) : [];
           return [product, { status: results.length ? "success" : product === "hotel" ? "empty" : "unavailable", results,
+            ...(nativeStagingHandoffs.length ? { nativeStagingHandoffs } : {}),
             requestId: binding?.originProduct === product ? binding.requestId : id + ":" + product }];
         }));
         return { status: components.car ? "partial" : "success", mode: search.mode, query: search, components, packageOffers: [] };
@@ -148,8 +153,10 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     }));
     const payload = await response.json();
     assert.equal(response.status, 200, JSON.stringify(payload));
-    assert.equal(recorded.length, options.authorizationExpiresAt && (response.headers.has(continuityWire.packageContinuityHeader) || options.rejectInvitation) ? 1 : 0,
-      "only an initial continuation invitation can commit its counted parent before the response");
+    const issuedContinuity = options.authorizationExpiresAt && (response.headers.has(continuityWire.packageContinuityHeader) || options.rejectInvitation);
+    const nativeAdmission = options.nativeStaging && headers[continuityWire.nativePackageProtocolHeader] && stage;
+    assert.equal(recorded.length, issuedContinuity || nativeAdmission ? 1 : 0,
+      "a continuation invitation or native staging admission commits its counted parent before publication");
     await Promise.all(deferred.map(run => run()));
     return { response, payload, id };
   } };
@@ -353,5 +360,60 @@ test("activated guided Package stages issue independent grants and only an accep
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+test("native staged admission publishes only after parent acceptance, with rollover independently gated", async t => {
+  const env = {
+    AUTH_SECRET: "test-package-search-native-signing-secret-isolated",
+    NEXT_PUBLIC_APP_URL: "https://staging.kurioticket.com",
+    TRAVEL_PROVIDER_MODE: "staging",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "off",
+    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "test-package-search-native-result-secret-isolated",
+  };
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  for (const platform of ["ios", "android"] as const) {
+    const headers = { "x-mobile-platform": platform, "x-kt-search-protocol": "v2", "x-kt-result-handoff-protocol": "v2",
+      [continuityWire.nativePackageProtocolHeader]: continuityWire.nativePackageProtocol };
+    const expiration = Date.now() + 60_000;
+    const initialOptions = { nativeStaging: true, authorizationExpiresAt: expiration };
+    process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "off";
+    const fixture = packageRouteFixture(initialOptions);
+    const first = await fixture.run("hotel-flight", headers, "flight");
+    assert.equal(first.response.headers.get(continuityWire.packageContinuityHeader), null);
+    assert.equal(first.payload.components.flight.resultHandoffAuthorization, undefined);
+    assert.ok(first.payload.components.flight.correlationProof);
+    assert.deepEqual(first.payload.components.flight.nativeStagingHandoffs, [{ resultId: "flight-1" }, { resultId: "flight-2" }]);
+    assert.equal(fixture.recorded[0].applicationSource, platform === "ios" ? "IOS" : "ANDROID");
+    assert.equal(fixture.recorded[1].packageComponent?.parentRequestId, first.id);
+
+    const rejected = await packageRouteFixture({ ...initialOptions, rejectParent: true }).run("hotel-flight", headers, "flight");
+    assert.equal(rejected.payload.components.flight.results.length, 2);
+    assert.equal(rejected.payload.components.flight.nativeStagingHandoffs, undefined);
+    assert.equal(rejected.payload.components.flight.correlationProof, undefined);
+    assert.equal(rejected.payload.components.flight.resultHandoffAuthorization, undefined);
+
+    process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
+    const accepted = await packageRouteFixture(initialOptions).run("hotel-flight", headers, "flight");
+    const credential = accepted.response.headers.get(continuityWire.packageContinuityHeader);
+    const original = accepted.response.headers.get(operational.operationalSessionHeaderName);
+    assert.ok(credential && original);
+    assert.equal(accepted.response.headers.get("set-cookie"), null);
+    assert.match(accepted.payload.components.flight.resultHandoffAuthorization, /^v2\./);
+    assert.equal(JSON.stringify(accepted.payload).includes(credential), false);
+    const following = packageRouteFixture({ ...initialOptions, availableStage: "hotel" });
+    const later = await following.run("hotel-flight", { ...headers, "x-search-request-id": accepted.id,
+      [continuityWire.packageContinuityHeader]: credential, [continuityWire.nativePackageOriginalSessionHeader]: original }, "hotel");
+    assert.ok(later.payload.components.hotel.nativeStagingHandoffs.length);
+    assert.equal(following.recorded[0].packageContinuity?.verified, true);
+    assert.notEqual(following.recorded[0].query.operationalSessionId, original.split(".")[1]);
+    assert.equal(following.recorded[1].packageComponent?.parentRequestId, accepted.id);
   }
 });

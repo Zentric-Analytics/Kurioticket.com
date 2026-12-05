@@ -82,3 +82,11 @@ test("native package review requires a selection for every included component", 
   assert.match(offers, /result\.providerHandoffAvailable === true/);
   assert.match(offers, /result\.legs[\s\S]*?leg\.departureTime[\s\S]*?leg\.arrivalTime[\s\S]*?leg\.stops/);
 });
+
+test("native Package selection keeps exact component attribution and staging admission", () => {
+  const offers = source("src/features/flow/PackageOfferPicker.tsx");
+  assert.match(offers, /journeyEvents\.offerSelected\(component\.requestId, carOffer\?\.id \?\? result\.id,\s*carOffer\?\.bookingProviderName \?\? \("provider" in result \? result\.provider : undefined\), "\/package-results"\)/);
+  assert.match(offers, /stagingHandoff: hasStagingHandoff\(currentProduct, result, component\)/);
+  assert.match(offers, /admission\?\.resultId === result\.id && admission\.rateId === rateId/);
+  assert.match(offers, /await travelApi\.recordCarHandoff\(result\.id, offer\.id, options\);\s*if \(accepted\?\.accepted\) url = accepted\.url;/);
+});

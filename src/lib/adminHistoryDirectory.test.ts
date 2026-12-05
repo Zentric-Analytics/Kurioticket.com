@@ -152,10 +152,11 @@ test("guest access directory and detail use the identical consent and operationa
   assert.match(text, /a\."userId" IS NULL AND v\."currentUserId" IS NULL/);
   assert.match(text, /v\."consentStatus" = 'GRANTED' AND v\."trackingDisabledAt" IS NULL/);
   assert.match(text, /NOT EXISTS \(SELECT 1 FROM "VisitorIdentityLink"/);
-  assert.match(text, /FROM "SearchHistory" x/);
-  assert.match(text, /FROM "RedirectLog" x/);
-  assert.match(text, /x\."userId" IS NULL/);
-  assert.match(text, /x\."visitorId" IS NULL OR/);
+  assert.match(text, /FROM "SearchHistory" r/);
+  assert.match(text, /FROM "RedirectLog" r/);
+  assert.match(text, /r\."userId" IS NULL/);
+  assert.match(text, /r\."visitorId" IS NULL OR/);
+  assert.match(text, /COALESCE\(correlation\."originatingGuestSessionId", r\."metadata"->>'operationalSessionId'\)/);
   assert.match(text, /owner\."canonicalVisitorId"/);
   assert.match(text, /NOT EXISTS \(SELECT 1 FROM "Visitor" existing/);
   assert.match(text, /'operational'::text AS "guestSource"/);
@@ -163,8 +164,8 @@ test("guest access directory and detail use the identical consent and operationa
   assert.ok(sql.values.includes("ios"));
   assert.ok(sql.values.includes("iOS app (reported)"));
   const browser = historyDirectorySql("devices", query("devices", { tab: "guests", platform: "desktop" }), "staging", now);
-  assert.match(browser.strings.join("?"), /FROM "SearchHistory" x/);
-  assert.match(browser.strings.join("?"), /FROM "RedirectLog" x/);
+  assert.match(browser.strings.join("?"), /FROM "SearchHistory" r/);
+  assert.match(browser.strings.join("?"), /FROM "RedirectLog" r/);
   assert.match(browser.strings.join("?"), /'guestAccess'->>'version' = '1'/);
   assert.match(browser.strings.join("?"), /'guestAccess'->>'platform' IN \('desktop', 'mobile'\)/);
   assert.ok(browser.values.includes("desktop"));

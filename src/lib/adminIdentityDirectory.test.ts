@@ -141,8 +141,12 @@ test("all-time and new operational metrics share one unfiltered first-seen cohor
     "One operational session cohort reads SearchHistory once");
   assert.equal((sourceCte.match(/FROM "RedirectLog" r/g) ?? []).length, 1,
     "One operational session cohort reads RedirectLog once");
+  assert.equal((sourceCte.match(/JOIN "SearchHistory" s ON/g) ?? []).length, 1,
+    "Exact guest origin adds a single request-ID lookup to the cohort");
+  assert.match(sourceCte, /s\."requestId" = r\."metadata"->>'operationalRequestId'/);
   assert.match(result.text, /all_operational_sessions AS MATERIALIZED/);
-  assert.match(result.text, /MIN\(a\."createdAt"\) FILTER \(WHERE a\."operational"\) AS "firstSeenAt"/);
+  assert.match(sourceCte, /LEAST\(r\."createdAt", correlation\."originSearchAt"\) AS "firstAt"/);
+  assert.match(result.text, /MIN\(a\."firstAt"\) FILTER \(WHERE a\."operational"\) AS "firstSeenAt"/);
   assert.match(result.text, /MAX\(a\."createdAt"\) FILTER \(WHERE a\."operational"\) AS "lastSeenAt"/);
   assert.match(result.text, /COUNT\(\*\)::bigint AS "operationalAllTimeCount"/);
   assert.match(result.text, /COUNT\(\*\) FILTER \(WHERE "firstSeenAt" >=/);

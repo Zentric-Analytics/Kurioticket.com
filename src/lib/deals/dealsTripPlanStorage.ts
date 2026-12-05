@@ -230,7 +230,7 @@ function canonicalCar(
   const values = Object.fromEntries(
     keys.map((key) => [key, requiredText(value[key])]),
   );
-  const detailsPath = validateDealsCarDetailsPath(value.detailsPath);
+  const detailsPath = values.id && validateDealsCarDetailsPath(value.detailsPath, values.id);
   if (Object.values(values).some((item) => !item) || !detailsPath) return null;
   return {
     ...(values as Record<(typeof keys)[number], string>),

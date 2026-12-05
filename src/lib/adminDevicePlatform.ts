@@ -11,10 +11,12 @@ export const recordedDevicePlatformLabels: Record<RecordedDevicePlatform, string
 export function recordedOperationalWebPlatform(value: unknown): "desktop" | "mobile" | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const metadata = value as Record<string, unknown>;
-  const access = metadata.guestAccess;
-  if (metadata.applicationSource !== "WEB" || !access || typeof access !== "object" || Array.isArray(access)) return;
-  const observation = access as Record<string, unknown>;
-  if (observation.version === 1 && (observation.platform === "desktop" || observation.platform === "mobile")) return observation.platform;
+  if (metadata.applicationSource !== "WEB") return;
+  for (const access of [metadata.handoffDevice, metadata.guestAccess]) {
+    if (!access || typeof access !== "object" || Array.isArray(access)) continue;
+    const observation = access as Record<string, unknown>;
+    if (observation.version === 1 && (observation.platform === "desktop" || observation.platform === "mobile")) return observation.platform;
+  }
 }
 const mobileParts = ["iPhone", "iPad", "Android"];
 const desktopParts = ["computer"];

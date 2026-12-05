@@ -580,7 +580,7 @@ function canonicalCar(
   const values = Object.fromEntries(
     required.map((key) => [key, text(value[key])]),
   ) as Record<(typeof required)[number], string | null>;
-  const detailsPath = validateDealsCarDetailsPath(value.detailsPath);
+  const detailsPath = values.id && validateDealsCarDetailsPath(value.detailsPath, values.id);
   if (Object.values(values).some((item) => !item) || !detailsPath) return null;
   return {
     id: values.id!,

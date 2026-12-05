@@ -853,6 +853,40 @@ test("unverified and withdrawn handoff visitors never gain fabricated identities
   assert.deepEqual(redacted.searchCorrelation, registered.searchCorrelation);
 });
 
+test("handoff read uses verified guest origin and the actual web device observation", () => {
+  const { handoffDto } = __adminOperationalReadCoreTest;
+  const replacementId = "21a45356-3118-4851-9bba-6f740cbda000";
+  const row = {
+    id: "redirect-origin", userId: null, visitorId: null, visitor: null,
+    type: "HOTEL", provider: "Example provider", route: null, price: null, currency: "USD", sourcePage: "/hotel_details",
+    destinationUrl: "https://partner.example?token=private-url", createdAt: new Date("2026-12-05T19:40:00.000Z"),
+    metadata: { environment: "staging", applicationSource: "WEB", operationalSessionId: replacementId,
+      handoffDevice: { version: 1, platform: "mobile" } },
+  };
+  const evidence = { searchHistoryId: "verified-search", conflictingEvidence: false, verifiedGuest: true,
+    originatingGuestSessionId: operationalSession };
+  const handoff = handoffDto(row as never, "staging", evidence, true);
+  assert.equal(handoff.identity.guestId, operationalSession);
+  assert.deepEqual(handoff.identity.activity, { kind: "guest", id: operationalSession });
+  assert.equal(handoff.webPlatform, "mobile");
+  assert.doesNotMatch(JSON.stringify(handoff), /6f740cbda000|private-url/);
+  const withVisitor = { ...row, visitorId: "observed-visitor", visitor: { consentStatus: "GRANTED", trackingDisabledAt: null, currentUserId: null, identityLinks: [] } };
+  assert.deepEqual(handoffDto(withVisitor as never, "staging", evidence, true).identity, handoff.identity);
+  const pending = handoffDto(withVisitor as never, "staging", { searchHistoryId: null, conflictingEvidence: false, verifiedGuest: false,
+    suppressObservedGuest: true }, true);
+  assert.deepEqual(pending.identity, { kind: "unattributed", userId: null, visitorId: null });
+  const retained = handoffDto(withVisitor as never, "staging", { ...evidence, originatingGuestSessionId: null }, true);
+  assert.deepEqual(retained.identity.activity, { kind: "guest", id: "observed-visitor" });
+  assert.equal(handoffDto(row as never, "staging", evidence).identity.activity, undefined);
+  const conflicting = handoffDto(row as never, "staging", { ...evidence, searchHistoryId: null, conflictingEvidence: true,
+    verifiedGuest: false, suppressObservedGuest: true }, true);
+  assert.deepEqual(conflicting.identity, { kind: "unattributed", userId: null, visitorId: null });
+  assert.deepEqual(conflicting.searchCorrelation, { kind: "unavailable", searchHistoryId: null, reason: "conflicting_evidence" });
+  const generic = handoffDto({ ...row, metadata: { ...row.metadata, handoffDevice: { version: "1", platform: "mobile" } } } as never,
+    "staging", evidence, true);
+  assert.equal(generic.webPlatform, undefined);
+});
+
 test("handoff diagnostics expose only evidence-backed reasons and suppress them when verified", () => {
   const { handoffDto } = __adminOperationalReadCoreTest;
   const row = {

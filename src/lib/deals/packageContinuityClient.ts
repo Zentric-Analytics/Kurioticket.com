@@ -1,6 +1,6 @@
 "use client";
 
-import { packageContinuityPattern } from "./packageContinuityWire";
+import { packageContinuityPattern } from "@/lib/resultHandoffAuthorizationWire";
 import { browserTravelOwnerMarker } from "../operationalHandoffProofClient";
 
 const storageKey = "kt:package-continuity:v1";
