@@ -1,4 +1,4 @@
-import { withProductionSandboxRequest, captureFinalSearchHistory } from "@/lib/productionSandboxPolicy";
+import { withProductionSandboxRequest, captureFinalSearchHistory, productionSandboxHost } from "@/lib/productionSandboxPolicy";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -12,7 +12,7 @@ function loadModule<T>(path: string) {
   runInNewContext(compiled, {
     exports: exported, Response, URL, performance, crypto: { randomUUID: () => "request-id" },
     require: (name: string) => {
-      if(name==="@/lib/productionSandboxPolicy")return {withProductionSandboxRequest,captureFinalSearchHistory};
+      if(name==="@/lib/productionSandboxPolicy")return {withProductionSandboxRequest,captureFinalSearchHistory,productionSandboxHost};
       if (name === "next/server") return { NextResponse: { json: Response.json } };
       if (name === "@/lib/feature-controls/service") return { isFeatureEnabled: async () => false };
       if (name === "@/lib/botSecurity") return { withBotSearch: (_: Request, run: () => unknown) => run() };
