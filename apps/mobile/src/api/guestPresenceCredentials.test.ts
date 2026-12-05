@@ -65,3 +65,36 @@ test("a stale native search response cannot restore presence ownership after an 
   assert.equal(h.existingOperationalCredential(), null);
   assert.deepEqual(changes, []);
 });
+
+
+test("guest consent reporting accepts the configured production or staging environment, without widening presence", async () => {
+  for (const platform of ["ios", "android"]) for (const environment of ["staging", "production"]) {
+    const base = environment === "staging" ? staging : "https://kurioticket.com";
+    const token = credential(platform, environment);
+    const h = nativeTravelApiHarness(platform, "0.3.0", base, undefined, { registered: false, signedSearchCredential: token });
+    assert.equal(h.existingConsentCredential(), null);
+    await h.api.searchFlights({});
+    assert.equal(h.existingConsentCredential(), token);
+    assert.equal(h.existingOperationalCredential(), environment === "staging" ? token : null);
+    assert.equal(h.calls.length, 1);
+    h.setSession({ user: { id: "account-a" }, token: "account-a" });
+    assert.equal(h.existingConsentCredential(), null);
+    h.setSession(null);
+    assert.equal(h.existingConsentCredential(), null);
+    const invalid = [
+      credential(platform, environment === "staging" ? "production" : "staging"),
+      credential(platform === "ios" ? "android" : "ios", environment),
+      credential(platform, environment, Date.now() - 1),
+      credential(platform, environment, Date.now() + 31 * 60_000),
+      token.replace(/^v2\./, "v1.").replace("." + platform + ".", "."),
+    ];
+    for (const candidate of invalid) {
+      const bad = nativeTravelApiHarness(platform, "0.3.0", base, undefined, { registered: false, signedSearchCredential: candidate });
+      await bad.api.searchFlights({});
+      assert.equal(bad.existingConsentCredential(), null, candidate);
+    }
+  }
+  const other = nativeTravelApiHarness("ios", "0.3.0", "https://example.invalid", undefined, { registered: false, signedSearchCredential: credential("ios", "production") });
+  await other.api.searchFlights({});
+  assert.equal(other.existingConsentCredential(), null);
+});
