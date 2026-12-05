@@ -645,6 +645,7 @@ model SearchHistory {
   id          String       @id @default(cuid())
   userId      String?
   visitorId   String?
+  guestServiceProfileId String?
   requestId   String?      @unique
   countAsSearch Boolean    @default(true)
   type        SearchType
@@ -662,6 +663,9 @@ model SearchHistory {
   journeyEvents JourneyEvent[]
 
   @@index([userId])
+  guestServiceProfile GuestServiceProfile? @relation(fields: [guestServiceProfileId], references: [id], onDelete: SetNull)
+
+  @@index([guestServiceProfileId, createdAt])
   @@index([visitorId])
   @@index([type])
   @@index([origin, destination])
@@ -803,6 +807,7 @@ model RedirectLog {
   handoffKey     String?      @unique
   userId         String?
   visitorId      String?
+  guestServiceProfileId String?
   type           RedirectType
   provider       String
   route          String?
@@ -818,6 +823,9 @@ model RedirectLog {
   journeyEvents  JourneyEvent[]
 
   @@index([userId])
+  guestServiceProfile GuestServiceProfile? @relation(fields: [guestServiceProfileId], references: [id], onDelete: SetNull)
+
+  @@index([guestServiceProfileId, createdAt])
   @@index([visitorId])
   @@index([type])
   @@index([provider])
@@ -1206,6 +1214,8 @@ model HomepageFareSnapshot {
 model Visitor {
   id                 String                @id @default(cuid())
   tokenHash          String                @unique
+  guestServiceProfileId String? @unique
+  guestServiceProfile GuestServiceProfile? @relation(fields: [guestServiceProfileId], references: [id], onDelete: SetNull)
   currentUserId      String?
   consentStatus      VisitorConsentStatus  @default(GRANTED)
   firstSeenAt        DateTime              @default(now())
@@ -1443,4 +1453,23 @@ model GuestAnalyticsObservation {
   @@id([environment, sessionId])
   @@index([searchHistoryId])
   @@index([redirectLogId])
+}
+
+
+// A user-requested guest search-history workspace. Neither an Analytics
+// Visitor nor the short-lived operational search credential.
+model GuestServiceProfile {
+  id          String @id
+  tokenHash   String @unique
+  environment String
+  transport   String
+  createdAt   DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  expiresAt   DateTime
+  visitor     Visitor?
+  searches    SearchHistory[]
+  handoffs    RedirectLog[]
+
+  @@index([environment, expiresAt])
+  @@index([expiresAt])
 }
