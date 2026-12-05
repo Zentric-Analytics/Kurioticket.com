@@ -9,6 +9,7 @@ export const mobileSharedRuntime = new Set([
   "src/data/homeDiscovery.ts",
   "src/data/hotelDestinations.ts",
   "src/data/marketHomeContent.ts",
+  "src/lib/accountAnalyticsPreference.ts",
   "src/lib/cars/carFilterPresentation.ts",
   "src/lib/cars/carMap.ts",
   "src/lib/cars/carRateDisclosure.ts",

@@ -31,7 +31,7 @@ export function visitorTrackingDenied(request: Request, transport: "web" | "nati
     const separator = item.indexOf("=");
     return separator >= 0
       && item.slice(0, separator).trim() === visitorDenialCookieName
-      && item.slice(separator + 1).trim() === "1";
+      && ["1", "undecided", "account"].includes(item.slice(separator + 1).trim());
   });
 }
 

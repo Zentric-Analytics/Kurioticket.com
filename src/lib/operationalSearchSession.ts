@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { isSameOriginRequest, visitorTrackingDenied } from "@/lib/visitor-identity";
 import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafety";
-import { nativeAnalyticsChoiceHeader } from "@/lib/visitor-consent-constants";
+import { nativeAnalyticsChoiceHeader, visitorDenialCookieName } from "@/lib/visitor-consent-constants";
 
 export const operationalSessionCookieName = "kt_search_session";
 export const operationalSessionHeaderName = "x-kt-search-session";
@@ -19,11 +19,14 @@ export type OperationalSessionReference = {
 export function operationalSessionMetadata(reference: OperationalSessionReference, request?: Request) {
   const nativeChoice = request && reference.nativePlatform && operationalSearchTransport(request) === reference.nativePlatform
     ? request.headers.get(nativeAnalyticsChoiceHeader) : null;
-  const refused = request && (!reference.nativePlatform && operationalSearchTransport(request) === "web"
-    ? visitorTrackingDenied(request, "web") : nativeChoice === "declined");
+  const web = request && !reference.nativePlatform && operationalSearchTransport(request) === "web";
+  const markers = web ? (request.headers.get("cookie") ?? "").split(";").map(item => item.trim()) : [];
+  const webUndecided = markers.includes(visitorDenialCookieName + "=undecided");
+  const accountBlocked = markers.includes(visitorDenialCookieName + "=account");
+  const refused = web ? !webUndecided && !accountBlocked && visitorTrackingDenied(request, "web") : nativeChoice === "declined";
   return { operationalSessionId: reference.id, operationalSessionExpiresAtMs: reference.expiresAt.getTime(),
     ...(refused ? { analyticsRefusalObserved: true as const } : {}),
-    ...(nativeChoice === "undecided" ? { analyticsUndecidedObserved: true as const } : {}) };
+    ...(!refused && (nativeChoice === "undecided" || (webUndecided && !accountBlocked)) ? { analyticsUndecidedObserved: true as const } : {}) };
 }
 
 export type PreparedOperationalSession = {

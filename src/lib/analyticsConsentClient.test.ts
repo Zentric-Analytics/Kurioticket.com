@@ -13,6 +13,7 @@ import {
   parseAnalyticsConsent,
   resolveAnalyticsConsentChoice,
   setBrowserAnalyticsAccount,
+  setBrowserAccountAnalyticsChoice,
   setBrowserAnalyticsConfirmation,
   type AnalyticsConsentChoice,
 } from "./analyticsConsentClient";
@@ -46,6 +47,9 @@ test("optional web delivery holds the exact confirmed account and rejects stale 
     setBrowserAnalyticsConfirmation("account-1", true);
     assert.equal(getConfirmedBrowserAnalyticsSignal(), null, "unbound confirmation cannot send");
     setBrowserAnalyticsConfirmation("account-1", true, proof);
+    assert.equal(getConfirmedBrowserAnalyticsSignal(), null, "a local guest choice cannot grant account analytics");
+    setBrowserAccountAnalyticsChoice("account-1", "granted");
+    setBrowserAnalyticsConfirmation("account-1", true, proof);
     const matching = getConfirmedBrowserAnalyticsSignal();
     assert.ok(matching);
     assert.equal(getConfirmedBrowserAnalyticsProof(matching), proof);
@@ -63,8 +67,14 @@ test("optional web delivery holds the exact confirmed account and rejects stale 
     assert.equal(beforeSwitch.aborted, true);
     assert.equal(getConfirmedBrowserAnalyticsSignal(), null);
     choice = "declined";
+    setBrowserAccountAnalyticsChoice("account-2", "declined");
     setBrowserAnalyticsConfirmation("account-2", true, proof);
     assert.equal(getConfirmedBrowserAnalyticsSignal(), null);
+    setBrowserAccountAnalyticsChoice("account-2", "granted");
+    setBrowserAnalyticsConfirmation("account-2", true, proof);
+    assert.ok(getConfirmedBrowserAnalyticsSignal(), "verified account choice is independent of saved guest choice");
+    setBrowserAccountAnalyticsChoice("account-2", "declined");
+    assert.equal(getConfirmedBrowserAnalyticsSignal(), null, "remote account refusal invalidates confirmation");
     assert.equal(isAnalyticsConsentStorageEvent({ key: analyticsConsentStorageKey, storageArea: localStorage } as unknown as StorageEvent), true);
     assert.equal(isAnalyticsConsentStorageEvent({ key: null, storageArea: {} } as unknown as StorageEvent), false);
   } finally {

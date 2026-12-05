@@ -531,3 +531,54 @@ test("presence cannot use an identity awaiting review or a confirmed choice awai
   await reviewed.choose(true);
   assert.equal(reviewed.existingGuestToken(), visitorToken(1));
 });
+
+
+test("shared native account preference overrides local choices and rejects stale re-enabling", async () => {
+  type Preference = import("../../../../../src/lib/accountAnalyticsPreference").AccountAnalyticsPreference;
+  const account = user("shared-account");
+  let preference: Preference = { accountId: account.user.id, choice: null, revision: 0, updatedAt: null, everGranted: false };
+  let nextToken = 1, writes = 0;
+  function device() {
+    let saved: unknown = { choice: "declined", visitorToken: null, userId: null, pendingWithdrawals: [], reviewVersion: "qa" };
+    return new VisitorIdentityCoordinator({
+      reviewVersion: "qa",
+      read: async () => saved,
+      write: async value => { saved = structuredClone(value); },
+      grant: async () => visitorToken(nextToken++),
+      merge: async token => ({ merged: true, visitorToken: token }),
+      withdraw: async () => undefined,
+      readAccountPreference: async () => structuredClone(preference),
+      writeAccountPreference: async (session, revision, choice) => {
+        assert.equal(session.user.id, account.user.id);
+        writes += 1;
+        if (revision !== preference.revision) return { preference: structuredClone(preference), conflict: true };
+        preference = { accountId: session.user.id, choice, revision: revision + 1, updatedAt: new Date().toISOString(),
+          everGranted: preference.everGranted || choice === "granted" };
+        return { preference: structuredClone(preference), conflict: false };
+      },
+    });
+  }
+  const android = device(), ios = device();
+  await Promise.all([android.transition(account), ios.transition(account)]);
+  assert.equal(android.snapshot().choice, "unknown");
+  assert.equal(ios.snapshot().choice, "unknown");
+  assert.equal(writes, 0, "local decisions must not upload to the account on sign-in");
+  await android.choose(true);
+  await ios.refresh();
+  assert.equal(ios.snapshot().choice, "granted");
+  assert.equal(ios.snapshot().tracking, true);
+  await android.choose(false);
+  assert.equal(android.snapshot().tracking, false);
+  await assert.rejects(ios.choose(true), /Account preferences changed/);
+  assert.equal(ios.snapshot().choice, "declined");
+  assert.equal(ios.snapshot().tracking, false);
+  assert.deepEqual(await ios.headers("/api/flights/search", account), {});
+  assert.equal(preference.choice, "declined");
+  await ios.choose(true);
+  await android.refresh();
+  assert.equal(android.snapshot().choice, "granted");
+  assert.equal(android.snapshot().tracking, true);
+  await ios.transition(null);
+  assert.equal(ios.snapshot().choice, "declined", "sign-out restores the original guest preference");
+  assert.equal(ios.snapshot().tracking, false);
+});

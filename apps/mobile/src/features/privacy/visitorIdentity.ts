@@ -2,6 +2,7 @@ import { AppState, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { getApiBaseUrl } from "../../config/apiUrl";
 import { readSession, subscribeSession } from "../../storage/sessionStorage";
+import { parseAccountAnalyticsPreference } from "../../../../../src/lib/accountAnalyticsPreference";
 import { VisitorIdentityCoordinator, type IdentitySession, type StoredVisitorIdentity } from "./visitorIdentityCoordinator";
 
 const STORAGE_KEY = "kurioticket.analytics-visitor.v1";
@@ -48,7 +49,27 @@ async function identityRequest(path: "visitor" | "merge", method: "POST" | "DELE
   } finally { clearTimeout(timeout); }
 }
 
+async function accountPreferenceRequest(session: NonNullable<IdentitySession>, mutation?: { revision: number; choice: "granted" | "declined" }) {
+  const base = getApiBaseUrl(Platform.OS, __DEV__);
+  if (!base.ok) throw new Error("Account preferences unavailable.");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`${base.baseUrl}/api/mobile/v1/identity/account-consent`, {
+      method: mutation ? "PUT" : "GET", credentials: "omit", signal: controller.signal,
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Mobile-Platform": Platform.OS, Authorization: `Bearer ${session.token}` },
+      ...(mutation ? { body: JSON.stringify({ accountId: session.user.id, ...mutation }) } : {}),
+    });
+    if (!response.ok && response.status !== 409) throw new Error("Account preferences unavailable.");
+    const preference = parseAccountAnalyticsPreference(await response.json());
+    if (!preference || preference.accountId !== session.user.id) throw new Error("Account preferences unavailable.");
+    return { preference, conflict: response.status === 409 };
+  } finally { clearTimeout(timeout); }
+}
+
 export const visitorIdentity = new VisitorIdentityCoordinator({
+  readAccountPreference: async session => (await accountPreferenceRequest(session)).preference,
+  writeAccountPreference: (session, revision, choice) => accountPreferenceRequest(session, { revision, choice }),
   reviewVersion: POLICY_VERSION,
   read: readIdentity,
   write: writeIdentity,
@@ -67,19 +88,42 @@ export const visitorIdentity = new VisitorIdentityCoordinator({
   },
 });
 
+/** Report a completed, explicit guest choice on an already existing search
+ * session; no new operational or analytics credential is requested here. */
+export async function reportGuestAnalyticsPreference(credential: string, enabled: boolean) {
+  const state = visitorIdentity.snapshot();
+  if (!state.loaded || state.error || state.pending || state.choice !== (enabled ? "granted" : "declined")) return;
+  const token = enabled ? visitorIdentity.existingGuestToken() : null;
+  if (enabled && !token) return;
+  const base = getApiBaseUrl(Platform.OS, __DEV__);
+  if (!base.ok) return;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    await fetch(`${base.baseUrl}/api/mobile/v1/identity/guest-consent`, {
+      method: "POST", credentials: "omit", signal: controller.signal,
+      headers: { "Content-Type": "application/json", "X-Mobile-Platform": Platform.OS,
+        "X-Kt-Search-Session": credential, ...(token ? { "x-kt-visitor": token } : {}) },
+      body: JSON.stringify({ choice: enabled ? "granted" : "declined" }),
+    });
+  } catch { /* The next necessary operation still carries its choice evidence. */ }
+  finally { clearTimeout(timeout); }
+}
+
 export function startVisitorIdentity() {
   let sessionEvents = 0;
   let active = true;
   const unsubscribe = subscribeSession(session => { sessionEvents += 1; void visitorIdentity.transition(session); });
-  const refresh = async () => {
+  const refresh = async (accountOnly = false) => {
     const revision = sessionEvents;
     let session: Awaited<ReturnType<typeof readSession>>;
     try { session = await readSession(); } catch { return; }
-    if (!active || revision !== sessionEvents) return;
+    if (!active || revision !== sessionEvents || (accountOnly && !session)) return;
     await visitorIdentity.transition(session);
     await visitorIdentity.refresh();
   };
   void refresh();
   const subscription = AppState.addEventListener("change", state => { if (state === "active") void refresh(); });
-  return () => { active = false; unsubscribe(); subscription.remove(); };
+  const interval = setInterval(() => { if (AppState.currentState === "active") void refresh(true); }, 30_000);
+  return () => { active = false; clearInterval(interval); unsubscribe(); subscription.remove(); };
 }

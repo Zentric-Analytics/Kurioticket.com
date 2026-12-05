@@ -229,22 +229,33 @@ function rememberOperationalSearchResponse(product: OperationalProduct, value: u
 
 let accountEpoch = 0;
 let observedSessionToken: string | null | undefined;
-/** Presence may reuse this exact search-owned memory state, never another
- * credential cache or a credential created by opening the app. */
-export function readExistingGuestOperationalSearchCredential(): string | null {
+/** Consent may reuse a valid anonymous search credential in the configured
+ * environment. Never mint a credential, extend its expiry or carry it across
+ * account boundaries. The server verifies the actual signature. */
+export function readExistingGuestConsentCredential(): string | null {
   const platform = Platform.OS;
   if ((platform !== "ios" && platform !== "android") || observedSessionToken !== null
       || operationalSearchActor !== null || !operationalSearchCredential) return null;
   const base = getApiBaseUrl(platform, __DEV__);
-  if (!base.ok || base.baseUrl !== "https://staging.kurioticket.com") return null;
+  if (!base.ok) return null;
+  const environment = base.baseUrl === "https://staging.kurioticket.com" ? "staging"
+    : base.baseUrl === "https://kurioticket.com" ? "production" : null;
+  if (!environment) return null;
   const credential = operationalSearchCredential;
   if (!operationalCredentialPattern.test(credential)) return null;
   const parts = credential.split(".");
   const expiresAt = Number(parts[2]);
   const now = Date.now();
-  return parts[0] === "v2" && parts[3] === "staging" && parts[4] === platform
+  return parts[0] === "v2" && parts[3] === environment && parts[4] === platform
     && Number.isSafeInteger(expiresAt) && expiresAt > now && expiresAt <= now + 30 * 60_000
     ? credential : null;
+}
+
+/** Presence remains deliberately staging-only. */
+export function readExistingGuestOperationalSearchCredential(): string | null {
+  const base = getApiBaseUrl(Platform.OS, __DEV__);
+  return base.ok && base.baseUrl === "https://staging.kurioticket.com"
+    ? readExistingGuestConsentCredential() : null;
 }
 const accountPath = /^\/api\/mobile\/v1\/(?:profile|email-change|saved|recent-searches|price-alerts|trips|travel-preferences|customization-preferences|email-preferences|notifications|security)(?:[/?]|$)/;
 function observeTravelSession(session: StoredSession | null) {

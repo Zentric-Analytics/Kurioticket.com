@@ -8,7 +8,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronRight, Minus, Plus, X } from "lucide-react-native";
 import { useAppTheme } from "../../theme/AppTheme";
 import { appFonts } from "../../theme/typography";
-import { visitorIdentity } from "./visitorIdentity";
+import { visitorIdentity, reportGuestAnalyticsPreference } from "./visitorIdentity";
+import { readExistingGuestConsentCredential } from "../../api/travelApi";
 import { useNativeSectionTracking } from "./useNativePageViews";
 
 function useConsentSnapshot() {
@@ -94,6 +95,8 @@ function PrivacySheet({ visible, initial, editing, onOpen, onClose, onDone, curr
     setError(false);
     try {
       await visitorIdentity.choose(value);
+      const guestCredential = readExistingGuestConsentCredential();
+      if (guestCredential) void reportGuestAnalyticsPreference(guestCredential, value);
       onDone();
     } catch {
       // Existing coordinator fails closed on storage errors. Never treat

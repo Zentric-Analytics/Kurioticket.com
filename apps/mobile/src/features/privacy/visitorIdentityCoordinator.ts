@@ -1,3 +1,5 @@
+import type { AccountAnalyticsPreference } from "../../../../../src/lib/accountAnalyticsPreference";
+
 export type AnalyticsChoice = "unknown" | "granted" | "declined";
 export type IdentitySession = { token: string; user: { id: string } } | null;
 export type StoredVisitorIdentity = {
@@ -9,6 +11,10 @@ export type StoredVisitorIdentity = {
   pendingWithdrawals: string[];
   reviewVersion?: string;
   confirmedReviewVersion?: string;
+  accountChoiceOwner?: string;
+  accountChoiceRevision?: number;
+  guestChoice?: AnalyticsChoice;
+  guestReviewVersion?: string;
 };
 export type AnalyticsSnapshot = {
   loaded: boolean;
@@ -27,6 +33,8 @@ type Dependencies = {
   now?: () => number;
   /** Required presentation version, independent of the storage key. */
   reviewVersion?: string;
+  readAccountPreference?: (session: NonNullable<IdentitySession>) => Promise<AccountAnalyticsPreference>;
+  writeAccountPreference?: (session: NonNullable<IdentitySession>, revision: number, choice: "granted" | "declined") => Promise<{ preference: AccountAnalyticsPreference; conflict: boolean }>;
 };
 
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -52,6 +60,10 @@ export function parseStoredVisitorIdentity(value: unknown): StoredVisitorIdentit
     pendingWithdrawals: [...new Set(pendingWithdrawals)],
     ...(typeof stored.reviewVersion === "string" ? { reviewVersion: stored.reviewVersion } : {}),
     ...(typeof stored.confirmedReviewVersion === "string" ? { confirmedReviewVersion: stored.confirmedReviewVersion } : {}),
+    ...(typeof stored.accountChoiceOwner === "string" ? { accountChoiceOwner: stored.accountChoiceOwner } : {}),
+    ...(Number.isSafeInteger(stored.accountChoiceRevision) && stored.accountChoiceRevision! >= 0 ? { accountChoiceRevision: stored.accountChoiceRevision } : {}),
+    ...(stored.guestChoice === "granted" || stored.guestChoice === "declined" || stored.guestChoice === "unknown" ? { guestChoice: stored.guestChoice } : {}),
+    ...(typeof stored.guestReviewVersion === "string" ? { guestReviewVersion: stored.guestReviewVersion } : {}),
   };
 }
 
@@ -87,18 +99,23 @@ export class VisitorIdentityCoordinator {
   private inFlightToken: string | null = null;
   private failed = false;
   private listeners = new Set<() => void>();
+  private accountPreference: AccountAnalyticsPreference | null = null;
+  private accountMutation: { session: NonNullable<IdentitySession>; revision: number; choice: "granted" | "declined" } | null = null;
+  private accountMutationTask?: Promise<void>;
+  private get accountSyncEnabled() { return Boolean(this.dependencies.readAccountPreference && this.dependencies.writeAccountPreference); }
 
   constructor(private readonly dependencies: Dependencies) {}
 
   private reviewRequired() {
+    if (this.accountSyncEnabled && this.session && !this.accountPreference && !this.accountMutation) return false;
     return this.state.choice === "unknown" || Boolean(this.dependencies.reviewVersion && this.state.reviewVersion !== this.dependencies.reviewVersion);
   }
 
   snapshot = (): AnalyticsSnapshot => ({
     loaded: this.loaded,
-    choice: this.state.choice,
-    tracking: this.loaded && !this.reviewRequired() && (!this.dependencies.reviewVersion || (!this.storageDirty && this.state.confirmedReviewVersion === this.dependencies.reviewVersion)) && this.state.choice === "granted" && Boolean(this.state.visitorToken) && this.sessionKnown && this.state.userId === (this.session?.user.id ?? null),
-    pending: Boolean(this.task) || this.state.pendingWithdrawals.length > 0,
+    choice: this.accountSyncEnabled && this.session && !this.accountPreference && !this.accountMutation ? "unknown" : this.state.choice,
+    tracking: this.loaded && (!this.accountSyncEnabled || !this.session || (this.accountPreference?.accountId === this.session.user.id && this.accountPreference.choice === "granted" && !this.accountMutation)) && !this.reviewRequired() && (!this.dependencies.reviewVersion || (!this.storageDirty && this.state.confirmedReviewVersion === this.dependencies.reviewVersion)) && this.state.choice === "granted" && Boolean(this.state.visitorToken) && this.sessionKnown && this.state.userId === (this.session?.user.id ?? null),
+    pending: Boolean(this.task || this.accountMutation) || this.state.pendingWithdrawals.length > 0,
     error: this.failed,
     reviewRequired: this.reviewRequired(),
   });
@@ -157,6 +174,30 @@ export class VisitorIdentityCoordinator {
     this.sessionKnown = true;
     if (changed) {
       this.revision += 1;
+      if (this.accountSyncEnabled) {
+        const target = session?.user.id;
+        const priorOwner = this.state.accountChoiceOwner ?? this.state.userId ?? this.state.pendingUserId ?? undefined;
+        this.accountPreference = null;
+        this.accountMutation = null;
+        if (priorOwner !== target) {
+          // Keep the anonymous choice distinct from any account decision. A
+          // signed-out phone must not inherit another account\u0027s Analytics grant.
+          if (!priorOwner) {
+            this.state.guestChoice = this.state.choice;
+            this.state.guestReviewVersion = this.state.reviewVersion;
+          }
+          this.state.accountChoiceOwner = target;
+          this.state.accountChoiceRevision = undefined;
+          this.state.choice = target ? "unknown" : this.state.guestChoice ?? "unknown";
+          this.state.reviewVersion = target ? undefined : this.state.guestReviewVersion;
+          this.state.confirmedReviewVersion = undefined;
+          this.state.visitorToken = null;
+          this.state.userId = null;
+          this.state.pendingToken = null;
+          this.state.pendingUserId = null;
+          void this.persist().catch(() => { this.failed = true; this.publish(); });
+        }
+      }
       // Anonymous -> signed in can be linked. An account-bound token cannot be
       // carried into a signed-out session or a different account on this device.
       if ((this.state.userId && this.state.userId !== session?.user.id) || (previousUserId && previousUserId !== session?.user.id)) {
@@ -183,9 +224,75 @@ export class VisitorIdentityCoordinator {
     if (this.adoptSession(session)) await this.refresh();
   }
 
+  private async applyAccountPreference(session: NonNullable<IdentitySession>, preference: AccountAnalyticsPreference) {
+    if (preference.accountId !== session.user.id || this.session?.token !== session.token) return false;
+    if (this.accountPreference && preference.revision < this.accountPreference.revision) return false;
+    const next = preference.choice ?? "unknown";
+    const changed = this.state.accountChoiceRevision !== preference.revision || this.state.accountChoiceOwner !== session.user.id || this.state.choice !== next || (Boolean(preference.choice) && this.state.reviewVersion !== this.dependencies.reviewVersion);
+    this.accountPreference = preference;
+    if (changed) {
+      this.revision += 1;
+      this.state.accountChoiceOwner = session.user.id;
+      this.state.accountChoiceRevision = preference.revision;
+      this.state.choice = next;
+      this.state.reviewVersion = preference.choice ? this.dependencies.reviewVersion : undefined;
+      this.state.confirmedReviewVersion = undefined;
+      // A newer revision may have revoked the old token while this phone was
+      // offline. Never reuse it or backfill previously untracked activity.
+      this.state.visitorToken = null;
+      this.state.userId = null;
+      this.state.pendingToken = null;
+      this.state.pendingUserId = null;
+      await this.persist();
+    }
+    this.publish();
+    return true;
+  }
+
+  private async commitAccountChoice() {
+    const pending = this.accountMutation;
+    if (!pending) return;
+    if (this.accountMutationTask) return this.accountMutationTask;
+    this.accountMutationTask = (async () => {
+      try {
+        const result = await this.dependencies.writeAccountPreference!(pending.session, pending.revision, pending.choice);
+        if (this.accountMutation !== pending || this.session?.token !== pending.session.token) return;
+        this.accountMutation = null;
+        if (!(await this.applyAccountPreference(pending.session, result.preference))) throw new Error("Account changed.");
+        // A conflicting decision is not automatically replayed on a newer revision.
+        if (result.conflict && result.preference.choice !== pending.choice) throw new Error("Account preferences changed. Review the current choice.");
+        this.failed = false;
+      } catch (error) {
+        if (this.session?.token === pending.session.token) { this.failed = true; this.publish(); }
+        throw error;
+      }
+    })().finally(() => { this.accountMutationTask = undefined; this.publish(); });
+    return this.accountMutationTask;
+  }
+
   async choose(enabled: boolean) {
     await this.load();
     if (!this.loaded) throw new Error("Unable to read existing analytics preferences.");
+    if (this.accountSyncEnabled && !this.sessionKnown) throw new Error("Account preferences are still loading.");
+    if (this.accountSyncEnabled && this.session) {
+      const session = this.session;
+      if (this.accountMutation) {
+        if (this.accountMutation.choice !== (enabled ? "granted" : "declined")) throw new Error("Resolve the pending account preference first.");
+        await this.commitAccountChoice();
+        await this.refresh();
+        return;
+      }
+      if (!this.accountPreference) await this.refresh();
+      if (!this.accountPreference || this.session?.token !== session.token) throw new Error("Account preferences unavailable.");
+      this.revision += 1;
+      this.accountMutation = { session, revision: this.accountPreference.revision, choice: enabled ? "granted" : "declined" };
+      this.state.choice = enabled ? "granted" : "declined";
+      this.state.confirmedReviewVersion = undefined;
+      this.publish();
+      await this.commitAccountChoice();
+      await this.refresh();
+      return;
+    }
     this.revision += 1;
     const previousChoice = this.state.choice;
     const version = this.dependencies.reviewVersion;
@@ -276,6 +383,20 @@ export class VisitorIdentityCoordinator {
   private async synchronize() {
     await this.load();
     if (!this.loaded) throw new Error("Unable to read existing analytics preferences.");
+    if (this.accountSyncEnabled && this.session) {
+      const session = this.session;
+      if (this.accountMutation) await this.commitAccountChoice();
+      if (this.session?.token !== session.token || this.accountMutation) return;
+      const generation = this.revision;
+      let preference: AccountAnalyticsPreference;
+      try { preference = await this.dependencies.readAccountPreference!(session); }
+      catch (error) {
+        if (generation === this.revision && this.session?.token === session.token) { this.accountPreference = null; this.publish(); }
+        throw error;
+      }
+      if (generation !== this.revision || this.session?.token !== session.token || this.accountMutation) return;
+      if (!(await this.applyAccountPreference(session, preference))) return;
+    }
     // Save a local refusal as soon as storage recovers, even while the server is
     // offline. A storage failure must not prevent attempted remote withdrawal.
     if (this.storageDirty) await this.persist().catch(() => undefined);
@@ -285,7 +406,7 @@ export class VisitorIdentityCoordinator {
       await this.persist();
     }
     if (this.storageDirty) throw new Error("The analytics choice is not saved yet.");
-    if (this.state.choice !== "granted" || this.reviewRequired() || !this.sessionKnown) { this.failed = false; return; }
+    if (this.state.choice !== "granted" || this.reviewRequired() || !this.sessionKnown || (this.accountSyncEnabled && this.session && this.accountPreference?.choice !== "granted")) { this.failed = false; return; }
     if (this.snapshot().tracking) { this.failed = false; return; }
 
     const revision = this.revision;

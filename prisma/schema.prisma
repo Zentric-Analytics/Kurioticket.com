@@ -256,6 +256,11 @@ model User {
   createdAt                DateTime                      @default(now())
   updatedAt                DateTime                      @updatedAt
   sessionVersion           Int                           @default(0)
+  // One explicit account-wide Analytics decision; null is not a grant.
+  analyticsConsentChoice    String?
+  analyticsConsentRevision  Int                           @default(0)
+  analyticsConsentUpdatedAt DateTime?
+  analyticsConsentEverGranted Boolean                    @default(false)
   accounts                 Account[]
   sessions                 Session[]
   savedFlights             SavedFlight[]
@@ -636,6 +641,7 @@ model RecentSearch {
 }
 
 model SearchHistory {
+  guestAnalyticsObservations GuestAnalyticsObservation[]
   id          String       @id @default(cuid())
   userId      String?
   visitorId   String?
@@ -791,6 +797,7 @@ model SupportMessage {
 }
 
 model RedirectLog {
+  guestAnalyticsObservations GuestAnalyticsObservation[]
   id             String       @id @default(cuid())
   handoffKey     String?      @unique
   userId         String?
@@ -1405,4 +1412,21 @@ model BotActivity {
   @@index([timestamp])
   @@index([environment, edgeRay])
   @@index([environment, renderRequestId])
+}
+
+// A current choice observed on an existing, signed anonymous operational session.
+// Cascading ownership prevents standalone records after the source activity is removed.
+model GuestAnalyticsObservation {
+  environment String
+  sessionId String
+  choice String
+  observedAt DateTime
+  searchHistoryId String?
+  redirectLogId String?
+  searchHistory SearchHistory? @relation(fields: [searchHistoryId], references: [id], onDelete: Cascade)
+  redirectLog RedirectLog? @relation(fields: [redirectLogId], references: [id], onDelete: Cascade)
+
+  @@id([environment, sessionId])
+  @@index([searchHistoryId])
+  @@index([redirectLogId])
 }
