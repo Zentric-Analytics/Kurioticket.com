@@ -14,16 +14,16 @@ export function AdminUserPopulationCards({ metrics, period, operationalAllTimeCo
 }) {
   const combinedTotal = recordedAccountsAndGuestSessionsTotal(metrics, operationalAllTimeCount);
   const cards = [
-    { label: "Total recorded accounts & guests", value: combinedTotal, icon: UsersRound,
+    { label: "Total recorded accounts & guest sessions", value: combinedTotal, icon: UsersRound,
       scope: "All time" },
     { label: "Registered accounts", value: metrics?.registered, icon: UserRoundCheck, scope: "All time" },
-    { label: "Unlinked Analytics visitor identities", value: metrics?.guests, icon: UserRound, scope: "All time" },
-    { label: "Guest profiles & unlinked sessions", value: operationalAllTimeCount, icon: ShieldOff,
-      scope: "Recorded identities · All time" },
+    { label: "Analytics visitor identities", value: metrics?.guests, icon: UserRound, scope: "All time" },
+    { label: "Operational guest sessions", value: operationalAllTimeCount, icon: ShieldOff,
+      scope: "Recorded sessions · All time" },
     { label: "New registrations", value: metrics?.newRegistrations, icon: UserPlus, scope: period },
-    { label: "New unlinked Analytics visitor identities", value: metrics?.newGuests, icon: UserRoundPlus, scope: period },
-    { label: "New guest profiles & unlinked sessions", value: operationalNewCount, icon: ShieldOff,
-      scope: `New recorded identities · ${period}` },
+    { label: "New analytics visitor identities", value: metrics?.newGuests, icon: UserRoundPlus, scope: period },
+    { label: "New operational guest sessions", value: operationalNewCount, icon: ShieldOff,
+      scope: `New recorded sessions · ${period}` },
   ];
   const rows = [
     { key: "recorded", entries: cards.slice(0, 4),
