@@ -1,6 +1,6 @@
 import { reconcileOverviewTrend, type OverviewSearchTrends, type TrendCounts, type TrendSegment } from "@/lib/overviewSearchTrends";
 import { OverviewTrendHover } from "./OverviewTrendHover";
-import { needsNavyTrendOutline } from "@/lib/adminSearchPalette";
+import { needsNavyMarkerBorder } from "@/lib/adminSearchPalette";
 
 const numberFormat = new Intl.NumberFormat("en-US");
 const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -211,11 +211,6 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             <path data-trend-axes="true" d={`M 0 0 V ${height} H ${plotWidth}`} fill="none"
               stroke="#94A3B8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
             {firstActiveIndex < 0 && <path data-trend-zero-baseline="true" d={`M 0 ${height} H ${plotWidth}`} fill="none" stroke="#94A3B8" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
-            {paintOrder.map(item => needsNavyTrendOutline(item.color) ? (
-              <path key={item.category + "-outline"} data-trend-outline={item.category}
-                d={item.path} fill="none" stroke="#E2E8F0" strokeWidth={5}
-                strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-            ) : null)}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
@@ -230,20 +225,13 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               const repetitions = Math.max(1, Math.round((xs[to] - xs[from]) / 80));
               const slot = 100 / (repetitions * members.length);
               return members.slice(0, -1).map((item, index) => (
-                <g key={categories + ":" + from + ":" + item.category}>
-                  {needsNavyTrendOutline(item.color) ? (
-                    <path d={smoothPath(xs.slice(from, to + 1), item.ys.slice(from, to + 1))}
-                      pathLength={100} fill="none" stroke="#E2E8F0" strokeWidth={5}
-                      strokeDasharray={slot + " " + slot * (members.length - 1)} strokeDashoffset={-slot * index}
-                      strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
-                  ) : null}
-                  <path data-trend-overlap={categories} data-trend-overlap-category={item.category}
-                    data-trend-overlap-from={startIndex + from} data-trend-overlap-to={startIndex + to}
-                    d={smoothPath(xs.slice(from, to + 1), item.ys.slice(from, to + 1))}
-                    pathLength={100} fill="none" stroke={item.color} strokeWidth={2}
-                    strokeDasharray={slot + " " + slot * (members.length - 1)} strokeDashoffset={-slot * index}
-                    strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
-                </g>
+                <path key={categories + ":" + from + ":" + item.category}
+                  data-trend-overlap={categories} data-trend-overlap-category={item.category}
+                  data-trend-overlap-from={startIndex + from} data-trend-overlap-to={startIndex + to}
+                  d={smoothPath(xs.slice(from, to + 1), item.ys.slice(from, to + 1))}
+                  pathLength={100} fill="none" stroke={item.color} strokeWidth={2}
+                  strokeDasharray={slot + " " + slot * (members.length - 1)} strokeDashoffset={-slot * index}
+                  strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
               ));
             })}
           </svg>
@@ -254,8 +242,8 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             const categories = group.map(member => member.category).join(" ");
             const top = item.ys[item.ys.length - 1];
             if (group.length === 1) return (
-              <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full border bg-[#0C1B2B]"
-                style={{ left: "100%", top, borderColor: item.color, boxShadow: needsNavyTrendOutline(item.color) ? "0 0 0 1px #E2E8F0" : undefined }} />
+              <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+                style={{ left: "100%", top, backgroundColor: item.color, borderColor: needsNavyMarkerBorder(item.color) ? "#64748B" : item.color }} />
             );
             const stops = group.map((member, index) => member.color + " " + 360 * index / group.length + "deg " + 360 * (index + 1) / group.length + "deg");
             return (
