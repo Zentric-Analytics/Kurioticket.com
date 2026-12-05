@@ -1,3 +1,4 @@
+import { readPackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { eligibleGuestVisitorWhere, eligibleJourneyLinkedVisitorWhere, journeyActivityLabels, sharedJourneyActionLabels } from "@/lib/adminIdentityJourney";
 import { safeObservedResult } from "@/lib/adminObservedResult";
@@ -62,7 +63,7 @@ const eventSelect = {
 
 type SearchRecord = Prisma.SearchHistoryGetPayload<{ select: typeof searchSelect }>;
 type EventRecord = Prisma.JourneyEventGetPayload<{ select: typeof eventSelect }>;
-type HandoffRecord = { id: string; createdAt: Date; provider: string; route: string | null; price: Prisma.Decimal | null; currency: string };
+type HandoffRecord = { id: string; createdAt: Date; provider: string; route: string | null; price: Prisma.Decimal | null; currency: string; packageStage?: string };
 
 function invalid(field: string, message: string): SearchScopedActivityResult {
   return { status: "invalid", issues: [{ field, message }] };
@@ -122,7 +123,8 @@ function exactHandoff(event: HandoffRecord): SearchScopedEvent {
   return {
     id: "h-" + event.id, stage: "PROVIDER_HANDOFF_STARTED", label: journeyActivityLabels.PROVIDER_HANDOFF_STARTED,
     evidence: "operational", occurredAt: event.createdAt.toISOString(), provider: text(event.provider, 100),
-    offerReference: null, detail: null, observedResult: null,
+    offerReference: null, detail: event.packageStage === "flight" ? "Flight"
+      : event.packageStage === "hotel" ? "Hotel" : event.packageStage === "car" ? "Car" : null, observedResult: null,
     handoff: {
       route: text(event.route, 160), price: event.price == null ? null : String(event.price),
       currency: /^[A-Z]{3}$/.test(event.currency) ? event.currency : null,
@@ -169,7 +171,7 @@ function optionalInteraction(event: EventRecord, search: SearchRecord): SearchSc
 
 type TimelineRow = { id: string; createdAt: Date; source: ActivitySource; event: SearchScopedEvent | null };
 
-async function readOptionalInteractions(db: Database, search: SearchRecord, environment: PublicEnvironment, cursor: PageCursor | null) {
+async function readOptionalInteractions(db: Database, search: SearchRecord, environment: PublicEnvironment, cursor: PageCursor | null, selectionsOnly = false) {
   if (!search.visitorId || search.visitor?.consentStatus !== "GRANTED" || search.visitor.trackingDisabledAt !== null) {
     return { rows: [], eligible: false };
   }
@@ -188,10 +190,10 @@ async function readOptionalInteractions(db: Database, search: SearchRecord, envi
   const orderBy = [{ createdAt: "asc" as const }, { id: "asc" as const }];
   const [interactions, journeyLinks] = await Promise.all([
     db.journeyEvent.findMany({
-      where: { AND: [exactSearch, { type: { in: [...interactionStages] } }, after(sourceCursor(cursor, "journey"))] },
+      where: { AND: [exactSearch, { type: { in: selectionsOnly ? ["OFFER_SELECTED"] : [...interactionStages] } }, after(sourceCursor(cursor, "journey"))] },
       select: eventSelect, orderBy, take: MAX_EVENTS + 1,
     }),
-    db.journeyEvent.findMany({
+    selectionsOnly ? [] : db.journeyEvent.findMany({
       where: { ...exactSearch, type: "SEARCH_COMPLETED" },
       select: { journeyId: true }, distinct: ["journeyId"], take: 2,
     }),
@@ -274,23 +276,45 @@ export function createAdminSearchScopedActivityReader(deps: Dependencies) {
 
       const cursor = pagination.cursor;
       const snapshot = object(search.query)?.operationalHotelSnapshotId;
-      const [optional, handoffs] = await Promise.all([
+      const components = search.type === "PACKAGE" ? readPackageSearchRecord(object(search.query) ?? {}).components : [];
+      const componentActivity = Promise.all(components.map(async part => {
+        if (!part.requestId || !search.requestId) return { rows: [], eligible: false };
+        const child = await db.searchHistory.findFirst({
+          where: { requestId: part.requestId, countAsSearch: false, type: part.product === "flight" ? "FLIGHT" : part.product === "hotel" ? "HOTEL" : "CAR",
+            AND: [
+              { query: { path: ["environment"], equals: environment } },
+              { query: { path: ["packageComponent", "parentSearchHistoryId"], equals: search.id } },
+              { query: { path: ["packageComponent", "parentRequestId"], equals: search.requestId } },
+              { query: { path: ["packageComponent", "stage"], equals: part.product } },
+            ],
+          },
+          select: searchSelect,
+        });
+        if (!child) return { rows: [], eligible: false };
+        const result = await readOptionalInteractions(db, child, environment, cursor, true);
+        const component = part.product === "flight" ? "Flight" : part.product === "hotel" ? "Hotel" : "Car";
+        return { ...result, rows: result.rows.map(row => ({
+          ...row, event: row.event ? { ...row.event, label: component + " offer selected" } : null,
+        })) };
+      }));
+      const [optional, handoffs, selections] = await Promise.all([
         readOptionalInteractions(db, search, environment, cursor),
-        search.type === "PACKAGE" ? [] : db.$queryRaw<HandoffRecord[]>(handoffEvidenceForSearchSql({
-          id: search.id, requestId: search.requestId, operationalHotelSnapshotId: typeof snapshot === "string" ? snapshot : null,
+        db.$queryRaw<HandoffRecord[]>(handoffEvidenceForSearchSql({
+          id: search.id, requestId: search.requestId, packageParent: search.type === "PACKAGE", operationalHotelSnapshotId: typeof snapshot === "string" ? snapshot : null,
         }, environment, sourceCursor(cursor, "handoff"), MAX_EVENTS)),
+        componentActivity,
       ]);
       // Canonical handoff events remain in Journey History. Each verified log
       // appears once here, including handoffs without optional Analytics.
-      const rows = [...optional.rows, ...handoffs.map((row): TimelineRow => ({
+      const rows = [...optional.rows, ...selections.flatMap(selection => selection.rows), ...handoffs.map((row): TimelineRow => ({
         id: row.id, createdAt: row.createdAt, source: "handoff", event: exactHandoff(row),
-      }))].sort((left, right) => +left.createdAt - +right.createdAt || sourceOrder.indexOf(left.source) - sourceOrder.indexOf(right.source));
+      }))].sort((left, right) => +left.createdAt - +right.createdAt || sourceOrder.indexOf(left.source) - sourceOrder.indexOf(right.source) || (search.type === "PACKAGE" ? (left.id < right.id ? -1 : left.id > right.id ? 1 : 0) : 0));
 
       const page = rows.slice(0, MAX_EVENTS);
       const last = page.at(-1);
       return { status: "ok", data: {
         events: page.flatMap(row => row.event ? [row.event] : []),
-        searchOnly: !optional.eligible,
+        searchOnly: !optional.eligible && !selections.some(selection => selection.eligible),
         nextCursor: rows.length > MAX_EVENTS && last
           ? encodeCursor(search.id, environment, { at: last.createdAt.toISOString(), source: last.source, id: last.id })
           : null,

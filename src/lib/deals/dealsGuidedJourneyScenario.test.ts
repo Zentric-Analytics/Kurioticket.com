@@ -31,7 +31,12 @@ function isolatedStorage() {
 }
 
 for (const mode of ["hotel-flight", "hotel-car", "flight-car", "hotel-flight-car"] as const) test(`${mode} completes confirmations, Review, handoff, reload, and real storage isolation`, () => {
-  const search = createDefaultDealsSearch(); search.mode = mode; const fingerprint = buildDealsSearchFingerprint(search);
+  const search = {
+    ...createDefaultDealsSearch(), mode, carPickupLinked: false, carDatesLinked: false,
+    carPickupLocation: car.pickupLocation, carPickupDate: car.pickupDate, carPickupTime: car.pickupTime,
+    carReturnDate: car.dropoffDate, carReturnTime: car.dropoffTime, carDriverAge: "30",
+  };
+  const fingerprint = buildDealsSearchFingerprint(search);
   const { storage, counts } = isolatedStorage();
   const read = (fp: string, now: number): DealsTripPlanReadResult => readDealsStagedJourneyPlan(fp, now, storage);
   const write = (plan: DealsTripPlan) => writeDealsStagedJourneyPlan(plan, storage);
@@ -52,6 +57,7 @@ for (const mode of ["hotel-flight", "hotel-car", "flight-car", "hotel-flight-car
   for (const product of products) {
     const result = attemptGuidedHandoffActivation({ renderedPlan: rendered, product, search, fingerprint, now: 400 + counts.stagedWrite, locale: "en", read, write });
     assert.equal(result.ok, true); if (result.ok) { rendered = result.plan; assert.ok(rendered.opened[product]); }
+    if (product === "car" && result.ok) assert.equal(result.href, car.detailsPath);
   }
   const restored = read(fingerprint, 500); assert.equal(restored.status, "valid");
   if (restored.status === "valid") for (const product of products) assert.ok(restored.plan.opened[product]);

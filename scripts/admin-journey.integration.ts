@@ -1773,6 +1773,12 @@ for (const { replacement, webPlatform, agent } of [
       receipts.push({ id: receipt.id, historyId });
     }
 
+    const parentHandoffs = await db.$queryRaw<{ id: string; packageStage: string }[]>(handoffEvidenceForSearchSql({
+      id: parentHistoryId, requestId: parentRequestId, packageParent: true,
+    }, "staging", null, 10));
+    assert.deepEqual(new Set(parentHandoffs.map(row => row.id)), new Set(receipts.map(row => row.id)));
+    assert.deepEqual(parentHandoffs.map(row => row.packageStage).sort(), ["car", "flight", "hotel"]);
+
     const activity = ok(await loadAdminIdentityActivity("guest", originalGuest, filters, undefined, "all"));
     assert.equal(activity.summary.searchProducts?.packages, 1);
     assert.equal(activity.summary.searches, 2, "one first search and one counted Package");
