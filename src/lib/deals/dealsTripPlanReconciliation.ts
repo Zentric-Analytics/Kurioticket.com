@@ -20,7 +20,7 @@ export function reconcileDealsCarSelection(plan: DealsTripPlan, results: Contrac
   if (!plan.car) return plan;
   const result = results.find(item => item.id === plan.car?.id);
   const offer = result ? getPrimaryCarOffer(result) : undefined;
-  if (result && offer && isDealsCarEligible(result) && validateDealsCarDetailsPath(plan.car.detailsPath)) return plan;
+  if (result && offer && isDealsCarEligible(result) && validateDealsCarDetailsPath(plan.car.detailsPath, plan.car.id)) return plan;
   const next = { ...plan, opened: { ...plan.opened } };
   delete next.car; delete next.opened.car;
   return next;

@@ -23,7 +23,9 @@ import { rememberJourneyResponseContext } from "../features/privacy/journeyRespo
 import { reconcileOrdinarySession } from "../features/auth/authApi";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
-import { readResultHandoffAuthorization, resultHandoffAuthorizationHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "../../../../src/lib/resultHandoffAuthorizationWire";
+import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader,
+  packageContinuityHeader, packageContinuityPattern, readResultHandoffAuthorization, resultHandoffAuthorizationHeader,
+  resultHandoffProtocol, resultHandoffProtocolHeader, type NativePackageStagingHandoff } from "../../../../src/lib/resultHandoffAuthorizationWire";
 
 export class TravelApiError extends Error {
   constructor(message: string, public status = 0, public code: TravelFailureCode = "network", public details?: Record<string, unknown>) { super(message); }
@@ -66,7 +68,7 @@ export type HotelSearchResponse = TravelSearchResponse<PublicHotelResult> & {
 export type MobileHotelDetailsResponse = { hotel: PublicHotelResult; propertyDetails: PublicHotelPropertyDetails | null; locationDetails?: PublicHotelPropertyDetails | null; providerDetails?: PublicHotelProviderDetails | null; propertyOffers?: Array<{ hotel: PublicHotelResult; providerDetails: PublicHotelProviderDetails | null }>; roomOptions: HotelRoomOption[]; relatedHotels: PublicHotelResult[]; relatedHotelsHasMore?: boolean };
 export type MobileHotelDetailsRequest = { id: string; destination: string; checkIn: string; checkOut: string; guests: number; rooms: number };
 export type CarResult = ContractResult<NormalizedCarResult>;
-export type PackageComponent = { status: "success" | "partial" | "empty" | "unavailable"; results: ((FlightResult & { providerHandoffAvailable?: boolean }) | HotelResult | CarResult)[]; warnings: string[]; warningCategory?: "unsupported_search"; source: string; requestId: string };
+export type PackageComponent = { status: "success" | "partial" | "empty" | "unavailable"; results: ((FlightResult & { providerHandoffAvailable?: boolean }) | HotelResult | CarResult)[]; warnings: string[]; warningCategory?: "unsupported_search"; source: string; requestId: string; nativeStagingHandoffs?: NativePackageStagingHandoff[] };
 export type PackageSearchResponse = { mode: string; status: "success" | "partial" | "empty" | "unavailable"; requestId?: string; components: Partial<Record<"flight" | "hotel" | "car", PackageComponent>>; packageOffers: unknown[] };
 export type MobileTrip = { id: string; providerConfirmationCode: string; providerName: string; tripType: string; status: "upcoming" | "past" | "cancelled"; origin: string | null; destination: string; departureDate: string; returnDate: string | null; travelerCount: number; currency: string; totalAmount: number | null; providerAction: { url: string; label: string; external: true } | null; providerConfirmed: boolean; providerConfirmedAt: string | null };
 export type MobileFlightStatus =
@@ -132,6 +134,8 @@ function apiErrorMessage(data: Record<string, unknown>) {
 
 // Ephemeral operational search continuity; never persisted as analytics tracking.
 const packageResults = createSubmissionResults<PackageSearchResponse>(5 * 60_000);
+const packageContinuity = new Map<string, { credential: string; originalSession: string; expiresAt: number }>();
+let packageContinuityOwner: string | null = null;
 let operationalSearchCredential: string | null = null;
 let operationalSearchActor: string | null = null;
 const operationalCredentialListeners = new Set<() => void>();
@@ -318,6 +322,9 @@ function observeTravelSession(session: StoredSession | null) {
     packageResults.clear();
   }
   observedSessionToken = token;
+  const nextOwner = session?.user?.id ?? null;
+  if (nextOwner !== packageContinuityOwner) packageContinuity.clear();
+  packageContinuityOwner = nextOwner;
   observeResultHandoffOwner(session?.user?.id ?? null);
   setOperationalSearchCredential(null);
   operationalSearchReferences.clear();
@@ -339,11 +346,13 @@ export function captureNativeAccountActivity(): NativeAccountActivityIntent | un
 type HandoffTransport = { body: unknown; searchCredential?: string | null; serverClockOffsetMs?: number };
 type HandoffIdentity = { current: boolean; registered: boolean };
 
-async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; handoff?: (identity: HandoffIdentity) => HandoffTransport; continuationRequestId?: string | null; expectedUserId?: string; session?: StoredSession; flightDetailsResultId?: string } = {}) {
+async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; handoff?: (identity: HandoffIdentity) => HandoffTransport; continuationRequestId?: string | null; expectedUserId?: string; session?: StoredSession; flightDetailsResultId?: string; nativePackageStage?: boolean; nativePackageStaging?: boolean } = {}) {
   const requestStartedAt = Date.now();
   const product = path === "/api/flights/search" ? "flight" : path === "/api/cars/search" ? "car" : "hotel";
   const searchProduct = operationalSearchProducts.get(path);
   const packageSearch = path === "/api/packages/search";
+  const packageSubmission = packageSearch && options.nativePackageStage && options.requestId && operationalRequestPattern.test(options.requestId)
+    ? options.requestId : undefined;
   const diagnosticId = searchProduct ? options.requestId : undefined;
   const diagnosticStartedAt = performance.now();
   let trace = createSearchDiagnostics(product, diagnosticId, "native", { platform: Platform.OS, span: "transport", startedAt: diagnosticStartedAt });
@@ -419,8 +428,11 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       ? continuation ? continuationCredential : operationalSearchCredential
       : null;
     const activeSearchCredential = usableOperationalSearchCredential(
-      cachedOperationalCredential, Platform.OS, Boolean(searchProduct) && !continuation,
+      cachedOperationalCredential, Platform.OS, Boolean(searchProduct || packageSubmission) && !continuation,
     );
+    const previousPackageContinuity = packageSubmission && currentIdentity() ? packageContinuity.get(packageSubmission) : undefined;
+    const packageContinuation = previousPackageContinuity && previousPackageContinuity.expiresAt > Date.now()
+      ? previousPackageContinuity : undefined;
     // Only a new search uses the pre-expiry refresh margin; provider handoffs
     // retain the credential and its search references until actual expiry.
     if (cachedOperationalCredential && !activeSearchCredential && cachedOperationalCredential === operationalSearchCredential) {
@@ -457,6 +469,9 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...(operationalPaths.has(path) && (Platform.OS === "android" || Platform.OS === "ios") ? { "X-Kt-Search-Protocol": "v2" } : {}),
         ...((operationalPaths.has(path) || options.flightDetailsResultId) && (Platform.OS === "android" || Platform.OS === "ios")
           ? { [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}),
+        ...(packageSubmission || options.nativePackageStaging ? { [nativePackageProtocolHeader]: nativePackageProtocol } : {}),
+        ...(packageContinuation ? { [packageContinuityHeader]: packageContinuation.credential,
+          [nativePackageOriginalSessionHeader]: packageContinuation.originalSession } : {}),
         ...(detailsAuthorization ? { [resultHandoffAuthorizationHeader]: detailsAuthorization.proof } : {}),
         ...(Constants.expoConfig?.version ? { "X-Mobile-App-Version": Constants.expoConfig.version } : {}),
         ...previewSoftwareHeaders(path, base.baseUrl),
@@ -555,8 +570,20 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       delete data.resultHandoffAuthorizationResultIds;
     }
     if (packageSearch) {
-      const components = data.components as Partial<Record<OperationalProduct, Record<string, unknown>>>;
       const responseDate = response.headers.get("Date");
+      const now = Date.now();
+      const serverNow = Date.parse(responseDate ?? "");
+      const packageCredential = packageSubmission ? response.headers.get(packageContinuityHeader) : null;
+      const packageExpiry = packageCredential
+        ? now + Number(packageContinuityPattern.exec(packageCredential)?.[1]) - (Number.isFinite(serverNow) ? serverNow : now)
+        : NaN;
+      if (packageSubmission && currentIdentity() && data.requestId === packageSubmission && packageCredential &&
+          responseOperationalCredential?.startsWith("v2.") && packageExpiry > Date.now()) {
+        for (const [id, entry] of packageContinuity) if (entry.expiresAt <= Date.now()) packageContinuity.delete(id);
+        if (packageContinuity.size >= 16) packageContinuity.delete(packageContinuity.keys().next().value!);
+        packageContinuity.set(packageSubmission, { credential: packageCredential, originalSession: responseOperationalCredential, expiresAt: packageExpiry });
+      }
+      const components = data.components as Partial<Record<OperationalProduct, Record<string, unknown>>>;
       for (const product of ["flight", "hotel", "car"] as const) {
         const component = components[product];
         if (!component || typeof component !== "object") continue;
@@ -583,7 +610,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   } finally { detailsObservation?.dispose(); clearTimeout(timeout); options.signal?.removeEventListener("abort", onAbort); trace("timer-stop", { durationMs: performance.now() - timerStartedAt }); }
 }
 
-type RedirectOptions = { signal?: AbortSignal; sourcePage?: string; handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string };
+type RedirectOptions = { signal?: AbortSignal; sourcePage?: string; handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string; nativePackageStaging?: boolean };
 
 function captureOperationalHandoffReference(product: OperationalProduct, requestId: string | undefined, resultId: string) {
   const idFromSearch = typeof requestId === "string" && operationalRequestPattern.test(requestId)
@@ -622,26 +649,30 @@ function providerRedirect(id: string, type: "flight" | "hotel", options: Redirec
   const readOperationalReference = captureOperationalHandoffReference(type, options.operationalRequestId, id);
   return request<FlightRedirectResponse>("/api/redirect", { method: "POST" }, {
     signal: options.signal,
+    nativePackageStaging: options.nativePackageStaging,
     handoff: identity => {
       const { searchCredential, serverClockOffsetMs, ...reference } = readOperationalReference(identity);
       const { handoffId, requestId } = handoff();
       return { searchCredential, serverClockOffsetMs, body: { id, type, sourcePage: options.sourcePage ?? `native_${type}_details`, handoffId,
-        ...(identity.current ? { requestId } : {}), ...reference } };
+        ...(identity.current ? { requestId } : {}), ...reference,
+        ...(options.nativePackageStaging ? { nativePackageStaging: true } : {}) } };
     },
   });
 }
 
 /** The provider URL remains on the result. A verified click is recorded separately on Kurioticket. */
-function recordCarHandoff(resultId: string, offerId: string, options: Pick<RedirectOptions, "handoff" | "operationalRequestId">) {
+function recordCarHandoff(resultId: string, offerId: string, options: Pick<RedirectOptions, "handoff" | "operationalRequestId" | "nativePackageStaging">) {
   if ((!options.operationalRequestId || !operationalRequestPattern.test(options.operationalRequestId)) && !readResultAuthorization("car", resultId)) return Promise.resolve();
   const readOperationalReference = captureOperationalHandoffReference("car", options.operationalRequestId, resultId);
   const handoff = options.handoff ?? createProviderHandoffMetadata(() => null, randomUUID);
-  return request<{ accepted: boolean }>("/api/cars/handoff", { method: "POST" }, {
+  return request<{ accepted: boolean; url?: string }>("/api/cars/handoff", { method: "POST" }, {
     timeoutMs: 4_000,
+    nativePackageStaging: options.nativePackageStaging,
     handoff: identity => {
       const { searchCredential, serverClockOffsetMs, ...reference } = readOperationalReference(identity);
       if (!reference.operationalRequestId && !reference.resultHandoffAuthorization) throw new TravelApiError("The car search context is unavailable.", 0, "cancelled");
-      return { searchCredential, serverClockOffsetMs, body: { resultId, offerId, ...handoff(), ...reference } };
+      return { searchCredential, serverClockOffsetMs, body: { resultId, offerId, ...handoff(), ...reference,
+        ...(options.nativePackageStaging ? { nativePackageStaging: true } : {}) } };
     },
   });
 }
@@ -699,7 +730,9 @@ export const travelApi = {
     const { requestId, signal, retry, sandboxDisplay } = options;
     const scope = body.journey === "staged" ? String(body.stage ?? "hotel") : "all";
     return awaitSearchPreparation(() => packageResults.get(`${requestId}:${scope}`,
-      () => request<PackageSearchResponse>("/api/packages/search", init, { requestId, sandboxDisplay, timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
+      () => request<PackageSearchResponse>("/api/packages/search", init, { requestId, sandboxDisplay,
+        nativePackageStage: body.journey === "staged" && (body.stage === "flight" || body.stage === "hotel" || body.stage === "car"),
+        timeoutMs: METASEARCH_REQUEST_TIMEOUT_MS }),
       () => true, retry), signal, () => new TravelApiError("Request cancelled.", 0, "cancelled"));
   },
   trips: (status?: "upcoming" | "past" | "cancelled") => request<{ trips: MobileTrip[]; summary: Record<string, number> }>(`/api/mobile/v1/trips${status ? `?status=${status}` : ""}`),

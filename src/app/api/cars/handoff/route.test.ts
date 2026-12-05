@@ -11,7 +11,8 @@ import { recordProviderHandoffActivity } from "@/services/providerHandoffActivit
 import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
-import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { nativePackageProtocol, nativePackageProtocolHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import * as nativePackageStaging from "@/lib/deals/nativePackageStagingHandoff";
 
 const route = readFileSync(new URL("./route.ts", import.meta.url), "utf8");
 
@@ -60,8 +61,8 @@ const requestId = "00000000-0000-4000-8000-000000000011";
 const secondRequestId = "00000000-0000-4000-8000-000000000012";
 const handoffId = "00000000-0000-4000-8000-000000000021";
 
-function endpointFixture({ now = Date.now, afterCacheRead, beforeWrite }: {
-  now?: () => number; afterCacheRead?: () => void; beforeWrite?: () => void;
+function endpointFixture({ now = Date.now, afterCacheRead, beforeWrite, durable }: {
+  now?: () => number; afterCacheRead?: () => void; beforeWrite?: () => void; durable?: "linked" | "pending" | "rejected" | "failed";
 } = {}) {
   const cached = new Map<string, { result: unknown; searchContext: unknown; expiresAt: Date }>();
   const memoryOnly = new Set<string>();
@@ -75,7 +76,11 @@ function endpointFixture({ now = Date.now, afterCacheRead, beforeWrite }: {
       visitorId: null,
       applicationSource: "UNKNOWN",
     }),
-    redirect: async input => { beforeWrite?.(); recorded.push(input); return "saved-handoff"; },
+    redirect: async input => {
+      beforeWrite?.(); recorded.push(input);
+      if (durable === "failed") return null;
+      return durable ? { id: "saved-handoff", correlation: durable, created: true, visitorId: null, userId: input.userId } : "saved-handoff";
+    },
     event: async () => { analytics++; },
   }, args[3]);
   const live = (id: string) => {
@@ -90,6 +95,7 @@ function endpointFixture({ now = Date.now, afterCacheRead, beforeWrite }: {
   const modules: Record<string, unknown> = {
     "next/server": { NextResponse: Response },
     "@/lib/productionSandboxPolicy": { productionSandboxHost: () => false },
+    "@/lib/deals/nativePackageStagingHandoff": nativePackageStaging,
     "@/lib/bounded-json-body": { readBoundedJsonBody },
     "@/lib/rate-limit": { getClientIp: () => "192.0.2.20", checkRateLimit: () => ({ allowed: true }) },
     "@/lib/visitor-identity": { isSameOriginRequest },
@@ -134,19 +140,49 @@ function nativeSearch(platform: "ios" | "android", owner: string | null = null, 
 
 function click(platform: "ios" | "android", options: {
   owner?: string; credential?: string; resultId?: string; reference?: string; proof?: string; selectedOffer?: string;
-  authorization?: string;
+  authorization?: string; packageStaging?: boolean; optedIn?: boolean;
 } = {}) {
   return new Request("https://staging.kurioticket.com/api/cars/handoff", { method: "POST", headers: {
     "content-type": "application/json", "x-mobile-platform": platform,
     ...(options.owner ? { authorization: `Bearer ${options.owner}` } : {}),
     ...(options.credential ? { [operationalSessionHeaderName]: options.credential } : {}),
     ...(options.authorization !== undefined ? { [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}),
+    ...(options.optedIn ? { [nativePackageProtocolHeader]: nativePackageProtocol } : {}),
   }, body: JSON.stringify({
     resultId: options.resultId ?? firstResultId, offerId: options.selectedOffer ?? offerId, handoffId,
     operationalRequestId: options.reference, correlationProof: options.proof,
     resultHandoffAuthorization: options.authorization,
+    ...(options.packageStaging ? { nativePackageStaging: true } : {}),
   }) });
 }
+
+test("native Package Car returns the sandbox URL only for the opted-in exact rate with durable ownership", async t => {
+  stagingFixture(t);
+  for (const platform of ["ios", "android"] as const) {
+    const { request, session } = nativeSearch(platform);
+    const binding = createHandoffSearchBinding({ requestId, originProduct: "car", identity: { userId: null }, session, request,
+      packageComponent: { parentRequestId: secondRequestId, stage: "car" } });
+    assert.ok(binding);
+    const context = { handoffSearchBinding: binding };
+    const clickOptions = { credential: session.credential, reference: requestId, proof: handoffSearchProof(binding).correlationProof,
+      packageStaging: true, optedIn: true };
+    for (const durable of ["linked", "pending", "rejected", "failed"] as const) {
+      const { publish, post, recorded } = endpointFixture({ durable });
+      publish(firstResultId, context);
+      publish(secondResultId, context, true);
+      assert.equal((await post(click(platform, { ...clickOptions, optedIn: false }))).status, 403);
+      assert.equal((await post(click(platform, { ...clickOptions, resultId: secondResultId }))).status, 403);
+      assert.equal((await post(click(platform, { ...clickOptions, selectedOffer: alternativeOfferId }))).status, 409);
+      assert.equal((await post(click(platform, { ...clickOptions, reference: secondRequestId }))).status, 409);
+      assert.equal(recorded.length, 0);
+      const response = await post(click(platform, clickOptions));
+      const accepted = durable === "linked" || durable === "pending";
+      assert.equal(response.status, accepted ? 200 : 409);
+      assert.equal((await response.json()).url, accepted ? "https://affiliates.kayak.com/sandbox-clickout" : undefined);
+      assert.equal(recorded[0]?.verifiedSearch?.requestId, requestId);
+    }
+  }
+});
 
 const settings = {
   TRAVEL_PROVIDER_MODE: "staging",

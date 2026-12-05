@@ -16,13 +16,14 @@ import { after } from "next/server";
 import { logProviderCall, logSearchHistory } from "@/services/operationalActivityService";
 import { resolveSearchRequestId } from "@/lib/search-journey";
 import { resolveRequestActivityIdentity } from "@/services/requestActivityIdentity";
-import { attachOperationalSearchSession, operationalSessionMetadata, prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
+import { attachOperationalSearchSession, operationalSessionMetadata, prepareOperationalSearchSession, type PreparedOperationalSession } from "@/lib/operationalSearchSession";
 import { withOperationalGuestDevice } from "@/lib/operationalGuestDeviceObservation";
 import { getKayakClientIp } from "@/lib/kayak-client-ip";
 import { searchNetworkObservation } from "@/lib/searchNetworkObservation";
 import { packageSearchStatus, type PackageRecordedComponent, type PackageProviderEvidence } from "./packageSearchRecord";
-import { issuePackageContinuity, readPackageContinuity, type PackageHistoryContinuity } from "./packageContinuity";
-import { packageContinuityHeader } from "./packageContinuityWire";
+import { issueNativePackageContinuity, issuePackageContinuity, nativePackagePlatform, readNativePackageContinuity, readPackageContinuity, type PackageHistoryContinuity } from "./packageContinuity";
+import { packageContinuityHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { allowsNativePackageStagingHandoff } from "./nativePackageStagingHandoff";
 import { getGuidedDealsFirstProduct } from "./dealsGuidedJourneyOrder";
 import { DEALS_TRIP_PLAN_TTL_MS } from "./dealsTripPlan";
 
@@ -42,10 +43,11 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
   return async function POST(request: Request) {
     let published: PublishedPackage | undefined;
     let continuity: PackageHistoryContinuity | undefined;
-    let invitation: { id: string; userId: string | null; stage: DealsProduct; expiresAt: number;
+    let invitation: { id: string; userId: string | null; stage: DealsProduct; expiresAt: number; nativeSession?: PreparedOperationalSession;
       accept: (result: PublishedPackage, authority: PackageHistoryContinuity) => ReturnType<typeof logSearchHistory>;
     } | undefined;
-    let initialParent: Awaited<ReturnType<typeof logSearchHistory>>;
+    let nativeStageAdmission: { stage: DealsProduct; accept: (result: PublishedPackage, authority?: PackageHistoryContinuity) => ReturnType<typeof logSearchHistory> } | undefined;
+    let initialParent: Awaited<ReturnType<typeof logSearchHistory>> | undefined = undefined;
     let response = await withBotSearch(request, async bot => withProductionSandboxRequest(request, async () => {
       const crawler = bot?.crawler ?? null;
       const requestId = bot?.requestId ?? resolveSearchRequestId(request.headers.get("x-search-request-id"));
@@ -79,7 +81,11 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       const operationalSession = crawler ? null : prepareOperationalSearchSession(request);
       const resolveIdentity = () => resolveRequestActivityIdentity(request, undefined, operationalSession);
       const guidedOwner = stage !== undefined && stageProduct && operationalSession ? await resolveIdentity() : undefined;
+      const nativePlatform = nativePackagePlatform(request);
+      const nativeSession = nativePlatform && operationalSession?.reference.nativePlatform === nativePlatform &&
+        guidedOwner?.applicationSource === (nativePlatform === "ios" ? "IOS" : "ANDROID") ? operationalSession : undefined;
       if (guidedOwner?.applicationSource === "WEB") continuity = readPackageContinuity(request, requestId, guidedOwner.userId);
+      if (guidedOwner && nativeSession) continuity = readNativePackageContinuity(request, nativeSession, requestId, guidedOwner.userId);
       const binding = guidedOwner && stageProduct ? createHandoffSearchBinding({
         requestId: crypto.randomUUID(), originProduct: stageProduct, identity: guidedOwner, session: operationalSession, request,
         packageComponent: { parentRequestId: requestId, stage: stageProduct },
@@ -99,6 +105,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         clientIp: getKayakClientIp(request),
         userAgent: request.headers.get("user-agent") || undefined,
       }, binding, binding ? {
+        nativeStaging: Boolean(nativeSession && allowsNativePackageStagingHandoff(request)),
         ...(binding.originProduct === "hotel" && operationalSession ? {
           bindHotelSnapshot: (snapshot, progressive) => rememberHotelSnapshotHandoffOrigin(snapshot, binding, operationalSession.reference, progressive),
         } : {}),
@@ -124,7 +131,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         if (component?.results.length) {
           Object.assign(component, handoffSearchProof(publishedBinding), authorizationExpiresAt === undefined ? {} :
             issueResultHandoffAuthorization(publishedBinding, "search", authorizationExpiresAt, request));
-          if (!continuity && authorizationExpiresAt !== undefined && guidedOwner?.applicationSource === "WEB" &&
+          if (!continuity && authorizationExpiresAt !== undefined && (guidedOwner?.applicationSource === "WEB" || nativeSession) &&
               stageProduct === getGuidedDealsFirstProduct(query.mode) && canIssueResultHandoffAuthorization(request)) {
             // The first selection can start the existing plan any time before
             // the original component's final authorized result expires.
@@ -183,9 +190,13 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         }), defer);
       }
       if (invitationExpiry !== undefined && guidedOwner && stageProduct) invitation = {
-        id: requestId, userId: guidedOwner.userId, stage: stageProduct, expiresAt: invitationExpiry,
+        id: requestId, userId: guidedOwner.userId, stage: stageProduct, expiresAt: invitationExpiry, nativeSession,
         accept: (result, authority) => writeParent(describeComponents(result), guidedOwner, authority, after),
       };
+      if (nativeSession && guidedOwner && stageProduct && result.components[stageProduct]?.nativeStagingHandoffs?.length) {
+        nativeStageAdmission = { stage: stageProduct,
+          accept: (result, authority) => writeParent(describeComponents(result), guidedOwner, authority, after) };
+      }
       after(async () => {
         const components = describeComponents(published ?? result);
         const identity = await activityIdentity();
@@ -249,15 +260,32 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       const result = published ?? await response.clone().json() as PublishedPackage;
       const component = result.components[invitation.stage];
       if (component?.results.some(row => row && typeof row === "object" && !(row as { sandboxDisplayOnly?: boolean }).sandboxDisplayOnly)) {
-        const issued = issuePackageContinuity(request, invitation.id, invitation.userId, invitation.expiresAt);
+        const issued = invitation.nativeSession
+          ? issueNativePackageContinuity(request, invitation.nativeSession, invitation.id, invitation.userId, invitation.expiresAt)
+          : issuePackageContinuity(request, invitation.id, invitation.userId, invitation.expiresAt);
         if (issued) {
           initialParent = await invitation.accept(result, issued.history);
           if (initialParent?.continuityIssued) {
             continuity = issued.history;
             response.headers.set(packageContinuityHeader, issued.credential);
-            response.headers.append("Set-Cookie", issued.cookie);
+            if ("cookie" in issued && typeof issued.cookie === "string") response.headers.append("Set-Cookie", issued.cookie);
           }
         }
+      }
+    }
+    if (nativeStageAdmission && response.ok && !initialParent) {
+      published ??= await response.clone().json() as PublishedPackage;
+      if (initialParent === undefined) initialParent = await nativeStageAdmission.accept(published, continuity);
+      const component = published.components[nativeStageAdmission.stage];
+      if (!initialParent && component) {
+        // Incompatible parents still allow the stage to be used for planning.
+        // Keep provider admission and search proofs private for the rejected stage.
+        delete component.nativeStagingHandoffs;
+        delete component.correlationProof;
+        delete component.correlationProofExpiresAt;
+        delete component.resultHandoffAuthorization;
+        delete component.resultHandoffAuthorizationExpiresAt;
+        response = Response.json(published, { headers: response.headers });
       }
     }
     return response;

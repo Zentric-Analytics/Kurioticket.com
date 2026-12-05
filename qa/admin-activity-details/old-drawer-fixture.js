@@ -72,25 +72,31 @@ function syntheticQueryRows(statement) {
     return match ? [...match[1].matchAll(/\$(\d+)/g)].map(item => values[Number(item[1]) - 1]) : [];
   };
   if (/SELECT\s+DISTINCT\s+ON\s*\("guestId",\s*"guestSource"\)/.test(text) && text.includes(") location_records")) {
-    const start = text.indexOf('FROM "SearchHistory" x');
+    // Match the observation's own typed country projection before locating
+    // its source. The ownership CTE may also read SearchHistory.
+    const projection = text.match(/CASE WHEN jsonb_typeof\((\w+)\."query" #> '\{searchNetwork,countryCode\}'\) = 'string' THEN \1\."query" #>> '\{searchNetwork,countryCode\}' END AS "recordedCountryCode",\s+\1\."createdAt" AS "at"\s+FROM "SearchHistory" \1\b/);
+    const alias = projection?.[1];
+    const start = projection ? text.indexOf(`FROM "SearchHistory" ${alias}`, projection.index) : -1;
     const end = text.indexOf("UNION ALL", start);
     const search = start >= 0 ? text.slice(start, end >= 0 ? end : undefined) : "";
+    const session = `${alias}."query"->>'operationalSessionId'`;
+    const ownerJoin = 'JOIN session_owners owner ON owner."id" = ';
     // The current production query scopes the canonical owner, not just the
     // raw session ID. These fixtures have no overlapping visitor/session
-    // ownership, so their canonical IDs equal their operational session IDs.
+    // ownership. Only the handoff branch can supply a verified earlier origin.
     if (!text.includes('session_owners AS MATERIALIZED')
-      || !search.includes('JOIN session_owners owner ON owner."id" = x."query"->>\'operationalSessionId\'')
-      || !search.includes('x."userId" IS NULL')
-      || !search.includes('x."visitorId" IS NULL OR')
+      || !(search.includes(ownerJoin + session) || search.includes(ownerJoin + `COALESCE(NULL::text, ${session})`))
+      || !search.includes(`${alias}."userId" IS NULL`)
+      || !search.includes(`${alias}."visitorId" IS NULL OR`)
       || !search.includes('NOT EXISTS (SELECT 1 FROM "Visitor" existing')
       || !search.includes('COALESCE(owner."canonicalVisitorId", owner."id") IN (')) {
       throw new Error("Unscoped synthetic guest location query");
     }
-    const environment = binding(search, /x\."query"->>'environment'\s*=\s*\$(\d+)/);
+    const environment = binding(search, new RegExp(String.raw`${alias}\."query"->>'environment'\s*=\s*\$(\d+)`));
     const requested = new Set(bindings(search, /COALESCE\(owner\."canonicalVisitorId",\s*owner\."id"\)\s+IN\s*\(([^)]+)\)/));
     if (typeof environment !== "string" || !requested.size) throw new Error("Missing synthetic guest ownership scope");
     const platform = binding(search, /END\s*=\s*\$(\d+)/);
-    const bounds = [...search.matchAll(/x\."createdAt"\s*(>=|<=|<)\s*\$(\d+)/g)]
+    const bounds = [...search.matchAll(new RegExp(String.raw`${alias}\."createdAt"\s*(>=|<=|<)\s*\$(\d+)`, "g"))]
       .map(match => ({ operator: match[1], at: values[Number(match[2]) - 1] }));
     if (!bounds.length || bounds.some(bound => !(bound.at instanceof Date))) throw new Error("Missing synthetic guest date scope");
     const selected = syntheticGuestLocations.filter(row => row.environment === environment && requested.has(row.guestId)

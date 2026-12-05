@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { operationalGuestDeviceObservation, withOperationalGuestDevice } from "./operationalGuestDeviceObservation";
+import { operationalGuestDeviceObservation, webHandoffDeviceObservation, withOperationalGuestDevice } from "./operationalGuestDeviceObservation";
 
 const session = "12345678-1234-4123-8123-123456789abc";
 const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
@@ -63,4 +63,21 @@ test("search enrichment preserves the exact operational record and does not muta
   } finally {
     if (previous === undefined) delete process.env.TRAVEL_PROVIDER_MODE; else process.env.TRAVEL_PROVIDER_MODE = previous;
   }
+});
+
+test("independent handoff device evidence keeps only the actual coarse staging Web platform", () => {
+  const sameOrigin = new Headers({ "sec-fetch-site": "same-origin" });
+  for (const [agent, platform] of [[windows, "desktop"], [safari, "mobile"], [android, "mobile"]] as const) {
+    sameOrigin.set("user-agent", agent);
+    sameOrigin.set("cookie", "private-credential");
+    const browser = new Request(request(), { headers: sameOrigin });
+    assert.deepEqual(webHandoffDeviceObservation(browser, "staging"), { version: 1, platform });
+    assert.equal(webHandoffDeviceObservation(browser, "production"), undefined);
+  }
+  sameOrigin.delete("user-agent");
+  assert.equal(webHandoffDeviceObservation(new Request(request(), { headers: sameOrigin }), "staging"), undefined);
+  assert.equal(webHandoffDeviceObservation(request(), "staging"), undefined);
+  sameOrigin.set("x-mobile-platform", "ios");
+  sameOrigin.set("sec-ch-ua-mobile", "?1");
+  assert.equal(webHandoffDeviceObservation(new Request(request(), { headers: sameOrigin }), "staging"), undefined);
 });

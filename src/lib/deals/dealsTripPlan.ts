@@ -1,4 +1,8 @@
-import type { DealsPackageMode, DealsSearch } from "./dealsSearchParams";
+import { buildCarDetailsHref, carSearchUrlScalarKeys } from "@/lib/cars/carResults";
+import { parseCarLocationTarget } from "@/lib/cars/carSearchLocationTarget";
+import { driverAgeOptions } from "@/lib/cars/carsSearchUtils";
+import type { CarSearchParams, LocationBoundCarSearchParams } from "@/lib/cars/types";
+import { isValidIsoDate, type DealsPackageMode, type DealsSearch } from "./dealsSearchParams";
 import { buildDealsInternalRedirectHref } from "./dealsProviderHandoff";
 import {
   getGuidedDealsDownstreamProducts,
@@ -361,7 +365,11 @@ export function validateDealsInternalPath(
   }
 }
 
-export function validateDealsCarDetailsPath(value: unknown): string | null {
+const rentalTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const carLocationTargetKeys = ["pickupLocationTarget", "dropoffLocationTarget"] as const;
+const carDetailsQueryKeys = new Set<string>([...carSearchUrlScalarKeys, ...carLocationTargetKeys]);
+
+export function validateDealsCarDetailsPath(value: unknown, id: string): string | null {
   if (
     typeof value !== "string" ||
     !value.startsWith("/cars/details/") ||
@@ -374,28 +382,28 @@ export function validateDealsCarDetailsPath(value: unknown): string | null {
     decodeURIComponent(value);
     const url = new URL(value, "https://kurioticket.invalid");
     if (url.origin !== "https://kurioticket.invalid") return null;
-    const match = /^\/cars\/details\/([^/]+)$/.exec(url.pathname);
-    if (
-      !match ||
-      !decodeURIComponent(match[1]).trim() ||
-      [".", ".."].includes(decodeURIComponent(match[1]))
-    )
-      return null;
-    const expected = [
-      "pickupLocation",
-      "dropoffLocation",
-      "pickupDate",
-      "pickupTime",
-      "dropoffDate",
-      "dropoffTime",
-      "driverAge",
-    ];
-    if (
-      [...url.searchParams.keys()].some((key) => !expected.includes(key)) ||
-      expected.some((key) => !url.searchParams.get(key)?.trim())
-    )
-      return null;
-    return `${url.pathname}${url.search}`;
+    const match = /^\/cars\/details\/([^/]+)$/.exec(value.split("?", 1)[0]);
+    const routeId = match ? decodeURIComponent(match[1]) : "";
+    if (!routeId || routeId !== id || routeId === "." || routeId === ".." || /[\\/?#\s\p{Cc}]|%[\da-f]{2}/iu.test(routeId)) return null;
+    if ([...url.searchParams.keys()].some(key => !carDetailsQueryKeys.has(key) || url.searchParams.getAll(key).length !== 1)) return null;
+
+    const search = Object.fromEntries(carSearchUrlScalarKeys.map(key => [key, url.searchParams.get(key)?.trim() ?? ""])) as CarSearchParams;
+    if (Object.values(search).some(field => !field || /\p{Cc}/u.test(field)) ||
+      !isValidIsoDate(search.pickupDate) || !isValidIsoDate(search.dropoffDate) ||
+      !rentalTime.test(search.pickupTime) || !rentalTime.test(search.dropoffTime) ||
+      !driverAgeOptions.includes(search.driverAge) || search.dropoffDate < search.pickupDate ||
+      (search.dropoffDate === search.pickupDate && search.dropoffTime <= search.pickupTime)) return null;
+
+    const targets: Pick<LocationBoundCarSearchParams, (typeof carLocationTargetKeys)[number]> = {};
+    for (const key of carLocationTargetKeys) {
+      const serialized = url.searchParams.get(key);
+      if (serialized === null) continue;
+      const target = serialized.length <= 4096 ? parseCarLocationTarget(serialized) : undefined;
+      const location = key === "pickupLocationTarget" ? search.pickupLocation : search.dropoffLocation;
+      if (!target?.selectionToken || target.submittedValue !== location || target.providerBindings.length) return null;
+      targets[key] = target;
+    }
+    return buildCarDetailsHref(id, { ...search, ...targets });
   } catch {
     return null;
   }

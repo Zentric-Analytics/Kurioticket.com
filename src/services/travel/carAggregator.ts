@@ -7,7 +7,7 @@ import { getCarSearchCohort, getProviderResult, rememberCarSearchCohort, remembe
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 
-export type CarSearchResult={results:NormalizedCarResult[];status:CarInventoryStatus;warnings:string[];providerStatuses:ProviderResult<NormalizedCarResult>[];unsupported?:boolean;handoffAuthorizationExpiresAt?:number};
+export type CarSearchResult={results:NormalizedCarResult[];status:CarInventoryStatus;warnings:string[];providerStatuses:ProviderResult<NormalizedCarResult>[];unsupported?:boolean;handoffAuthorizationExpiresAt?:number;handoffPublishedResultIds?:Set<string>};
 export type NativeCarHandoffSearch = { requestId: string; sessionId: string; environment: PublicEnvironment };
 type CarSearchDependencies = {
   searchKayak: typeof searchKayakCars;
@@ -52,9 +52,13 @@ export async function searchCars(search: LocationBoundCarSearchParams, options: 
   // Only committed exact rows can authorize a handoff. A criteria cohort can
   // still supply display inventory when the individual cache write fails.
   let handoffAuthorizationExpiresAt: number | undefined;
+  const handoffPublishedResultIds = new Set<string>();
   const persisted = await Promise.allSettled([
     dependencies.rememberResults("car", inventory, resultContext, undefined, options.handoffSearchBinding ? {
-      onCarRowsCommitted: (expiresAt) => { handoffAuthorizationExpiresAt = expiresAt; },
+      onCarRowsCommitted: (expiresAt, resultIds) => {
+        handoffAuthorizationExpiresAt = expiresAt;
+        resultIds.forEach(id => handoffPublishedResultIds.add(id));
+      },
     } : undefined),
     dependencies.rememberCohort(inventory, search),
   ]);
@@ -64,7 +68,7 @@ export async function searchCars(search: LocationBoundCarSearchParams, options: 
     : providerSearchWarnings(providerStatuses, inventory.length);
   // Static fixture prices must never become apparent rental availability.
   return{results:inventory,status:!inventory.length && warnings.length ? "unavailable" : "available",warnings,providerStatuses,
-    ...(handoffAuthorizationExpiresAt !== undefined ? { handoffAuthorizationExpiresAt } : {}),
+    ...(handoffAuthorizationExpiresAt !== undefined ? { handoffAuthorizationExpiresAt, handoffPublishedResultIds } : {}),
     unsupported: !inventory.length && kayak.status === "skipped" && (kayak.errorReason === "unsupported_search" || kayak.errorReason === "unsupported_location")};
 }
 const KAYAK_CAR_ID_PREFIX = "kayak-sandbox:";

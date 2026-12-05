@@ -4,6 +4,15 @@ export const resultHandoffAuthorizationHeader = "x-kt-result-handoff-authorizati
 export const resultHandoffAuthorizationPattern = /^v2\.([0-9]{13})\.([A-Za-z0-9_-]{43})$/;
 export const resultHandoffTransferStorageKey = "kt:handoff-transfer:v2";
 
+// Guide the Package search separately from the grants for individual results.
+export const packageContinuityHeader = "x-kt-package-continuity";
+export const packageContinuityPattern = /^[A-Za-z0-9_-]{32}\.(\d{13})\.[A-Za-z0-9_-]{43}$/;
+export const nativePackageProtocolHeader = "x-kt-native-package-protocol";
+export const nativePackageProtocol = "v1";
+export const nativePackageOriginalSessionHeader = "x-kt-package-original-session";
+
+export type NativePackageStagingHandoff = { resultId: string; rateId?: string };
+
 export type ResultHandoffAuthorizationResponse = {
   resultHandoffAuthorization?: string;
   resultHandoffAuthorizationExpiresAt?: number;

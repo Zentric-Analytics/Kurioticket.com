@@ -19,7 +19,7 @@ import { getPublicEnvironment, type PublicEnvironment } from "@/lib/stagingSafet
 import { pageViewCatalog, pageViewInfo, type PageViewKey } from "@/lib/pageViewCatalog";
 import { toAdminPageView } from "@/lib/adminPageView";
 import { recordedOperationalWebPlatform } from "@/lib/adminDevicePlatform";
-import { handoffEvidenceForActivitySql } from "@/services/adminHandoffEvidence";
+import { candidateGuestHandoffSessionSql, guestHandoffOwnershipChangesSql, handoffEvidenceForActivitySql, verifiedHandoffSearchJoin } from "@/services/adminHandoffEvidence";
 import { isPageHistoryPlatform, pageHistoryPlatformValues, pageHistoryTransport, validPageHistoryPage, type PageHistoryPlatform } from "@/lib/adminPageHistory";
 import { adminSecurityAuditActivityWhere, toAdminSecurityAuditActivity } from "@/lib/adminSecurityAuditActivity";
 import { safeObservedResult } from "@/lib/adminObservedResult";
@@ -32,7 +32,7 @@ const journeySelect = {
   searchHistoryId: true, redirectLogId: true,
   journey: { select: { id: true, visitorId: true, startedAt: true } },
   searchHistory: { select: { visitorId: true, userId: true, type: true, origin: true, destination: true, status: true, resultCount: true, query: true } },
-  redirectLog: { select: { visitorId: true, userId: true, type: true, provider: true, route: true } },
+  redirectLog: { select: { visitorId: true, userId: true, type: true, provider: true, route: true, metadata: true } },
 } as const;
 
 const safeAnalyticsLabels = {
@@ -250,22 +250,25 @@ export async function loadAdminIdentityActivity(
         firstSeenAt: Date | null; lastSeenAt: Date | null;
         retiredSearchIds?: string[]; retiredHandoffIds?: string[];
       }>>(Prisma.sql`
-        SELECT MIN(activity."createdAt") AS "firstSeenAt",
+        SELECT MIN(activity."firstAt") AS "firstSeenAt",
           MAX(activity."createdAt") AS "lastSeenAt",
           ARRAY_AGG(activity."id") FILTER (WHERE activity."source" = 'search' AND activity."retired") AS "retiredSearchIds",
           ARRAY_AGG(activity."id") FILTER (WHERE activity."source" = 'handoff' AND activity."retired") AS "retiredHandoffIds"
         FROM (
-          SELECT s."createdAt", s."id", 'search' AS "source", s."visitorId" IS NOT NULL AS "retired"
+          SELECT s."createdAt", s."createdAt" AS "firstAt", s."id", 'search' AS "source", s."visitorId" IS NOT NULL AS "retired"
           FROM "SearchHistory" s
           WHERE ${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)}
             AND s."query"->>'operationalSessionId' = ${id}
             AND s."query"->>'environment' = ${environment}
           UNION ALL
-          SELECT r."createdAt", r."id", 'handoff' AS "source", r."visitorId" IS NOT NULL AS "retired"
-          FROM "RedirectLog" r
-          WHERE ${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)}
-            AND r."metadata"->>'operationalSessionId' = ${id}
-            AND r."metadata"->>'environment' = ${environment}
+          SELECT r."createdAt", LEAST(r."createdAt", correlation."originSearchAt"), r."id", 'handoff' AS "source", r."visitorId" IS NOT NULL AS "retired"
+          FROM "RedirectLog" r ${verifiedHandoffSearchJoin(false, true)}
+          WHERE r."metadata"->>'environment' = ${environment} AND ${candidateGuestHandoffSessionSql([id], environment)}
+            AND (correlation."originatingGuestSessionId" = ${id} OR (
+              correlation."originatingGuestSessionId" IS NULL AND NOT correlation."suppressObservedGuest"
+              AND r."metadata"->>'operationalSessionId' = ${id}
+              AND ${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)}
+            ))
         ) activity
       `);
       if (!times?.firstSeenAt || !times.lastSeenAt) return { status: "not_found" };
@@ -358,9 +361,9 @@ export async function loadAdminIdentityActivity(
 
     // Complete timelines and summary aggregates share these unpaginated predicates.
     // Legacy paged callers add a seek only when reading their requested page.
-    const journeyWhere: Prisma.JourneyEventWhereInput = {
-      AND: [scopedJourneyOwner, { type: { in: stages } }, { createdAt: window }, productEventFilter, eventQ],
-    };
+    const journeyWhereFor = (owner: Prisma.JourneyEventWhereInput): Prisma.JourneyEventWhereInput => ({
+      AND: [owner, { type: { in: stages } }, { createdAt: window }, productEventFilter, eventQ],
+    });
     const canonicalForVisitor = (visitorId: string): Prisma.JourneyEventWhereInput => {
       const searchReference: Prisma.SearchHistoryWhereInput = kind === "guest"
         ? { visitorId, userId: null }
@@ -390,17 +393,18 @@ export async function loadAdminIdentityActivity(
     const searchWhere: Prisma.SearchHistoryWhereInput = { AND: [searchScope,
       ...(isOperationalGuest ? [] : [excludeCanonicalLegacyRows("SEARCH_COMPLETED", scopedJourneyOwner, window, productEventFilter, eventQ, guestReplacementReferences)]),
     ] };
-    const handoffScope: Prisma.RedirectLogWhereInput = {
+    const handoffScopeFor = (owner: Prisma.RedirectLogWhereInput): Prisma.RedirectLogWhereInput => ({
       AND: [
-        redirectOwner, environmentScope.handoff, { createdAt: window },
+        owner, environmentScope.handoff, { createdAt: window },
         ...(product === "FLIGHT" || product === "HOTEL" || product === "CAR" ? [{ type: product }] : []),
         ...(q && !legacyStageLabelMatchesQuery("PROVIDER_HANDOFF_STARTED", q)
           ? [{ OR: [{ provider: ci(q) }, { route: ci(q) }] }] : []),
       ],
-    };
-    const handoffWhere: Prisma.RedirectLogWhereInput = { AND: [handoffScope,
-      ...(isOperationalGuest ? [] : [excludeCanonicalLegacyRows("PROVIDER_HANDOFF_STARTED", scopedJourneyOwner, window, productEventFilter, eventQ, guestReplacementReferences)]),
-    ] };
+    });
+    const handoffWhereFor = (scope: Prisma.RedirectLogWhereInput, journeyScope = scopedJourneyOwner): Prisma.RedirectLogWhereInput => ({ AND: [scope,
+      ...(isOperationalGuest ? [] : [excludeCanonicalLegacyRows("PROVIDER_HANDOFF_STARTED", journeyScope, window, productEventFilter, eventQ, guestReplacementReferences)]),
+    ] });
+    const handoffWhere = handoffWhereFor(handoffScopeFor(redirectOwner));
     const pageKeys = (Object.keys(pageViewCatalog) as PageViewKey[]).filter(key => {
       const info = pageViewInfo(key)!;
       const text = [info.label, info.webPath, info.nativePath].join(" ").toLowerCase();
@@ -475,7 +479,7 @@ export async function loadAdminIdentityActivity(
     phase = "complete_preflight";
     const preflightAt = Date.now();
     const readVolume = complete || overview ? await Promise.all([
-      complete && stages.length && !isOperationalGuest ? db.journeyEvent.count({ where: journeyWhere }) : Promise.resolve(0),
+      complete && stages.length && !isOperationalGuest ? db.journeyEvent.count({ where: journeyWhereFor(scopedJourneyOwner) }) : Promise.resolve(0),
       complete && allowed.has("SEARCH_COMPLETED") ? db.searchHistory.count({ where: searchWhere }) : Promise.resolve(0),
       complete && canReadHandoffs ? db.redirectLog.count({ where: handoffWhere }) : Promise.resolve(0),
       readAccountActivity ? db.analyticsEvent.count({ where: accountAnalyticsWhere }) : Promise.resolve(0),
@@ -504,6 +508,27 @@ export async function loadAdminIdentityActivity(
         if (associatedSessions.length && (await canonicalSessions(tx)).join(",") !== associatedSessions.join(",")) {
           throw new Error("Guest session ownership changed");
         }
+        // Resolve or withhold a signed origin inside the same snapshot as
+        // paging and totals, before selecting rows.
+        const changed = canReadHandoffs
+          ? await tx.$queryRaw<Array<{ id: string; originId: string | null }>>(
+            guestHandoffOwnershipChangesSql(isOperationalGuest ? [id] : associatedSessions, environment, window,
+              isOperationalGuest ? undefined : { kind, id }),
+          ) : [];
+        const included = changed.filter(row => isOperationalGuest && row.originId === id).map(row => row.id);
+        const excluded = changed.filter(row => !isOperationalGuest || row.originId !== id).map(row => row.id);
+        const snapshotRedirectOwner: Prisma.RedirectLogWhereInput = included.length || excluded.length ? {
+          OR: [{ AND: [redirectOwner, ...(excluded.length ? [{ id: { notIn: excluded } }] : [])] },
+            ...(included.length ? [{ id: { in: included } }] : [])],
+        } : redirectOwner;
+        // A consented event can still be retained for the request's Analytics
+        // context. Its provider-handoff record belongs to the verified origin.
+        const snapshotJourneyOwner: Prisma.JourneyEventWhereInput = !isOperationalGuest && excluded.length
+          ? { AND: [scopedJourneyOwner, { OR: [{ redirectLogId: null }, { redirectLogId: { notIn: excluded } }] }] }
+          : scopedJourneyOwner;
+        const journeyWhere = journeyWhereFor(snapshotJourneyOwner);
+        const handoffScope = handoffScopeFor(snapshotRedirectOwner);
+        const snapshotHandoffWhere = handoffWhereFor(handoffScope, snapshotJourneyOwner);
         const counts = new Map<string, number>();
         const searchProducts = { flights: 0, hotels: 0, cars: 0, other: 0, packages: 0 };
         const distinctTrackedSearchCount = isOperationalGuest ? 0 : await countTrackedSearchJourneys(tx, {
@@ -592,7 +617,7 @@ export async function loadAdminIdentityActivity(
         const validateSearchReplacements = needsReplacementValidation("SEARCH_COMPLETED");
         const validateHandoffReplacements = needsReplacementValidation("PROVIDER_HANDOFF_STARTED");
         const replacementWhere = (stage: "SEARCH_COMPLETED" | "PROVIDER_HANDOFF_STARTED") =>
-          excludeCanonicalLegacyRows(stage, scopedJourneyOwner, window, productEventFilter, eventQ).journeyEvents.none;
+          excludeCanonicalLegacyRows(stage, snapshotJourneyOwner, window, productEventFilter, eventQ).journeyEvents.none;
         const hasNoValidReplacement = (row: { journeyEvents?: JourneyEventRecord[] }) => {
           if (!row.journeyEvents) throw new Error("Missing canonical replacement evidence");
           return !row.journeyEvents.some(event => toAdminJourneyActivity(event, kind, id) !== null);
@@ -617,7 +642,7 @@ export async function loadAdminIdentityActivity(
         };
         const readHandoffBatch = (after: ActivityCursor | undefined, take: number): Promise<HandoffSourceRow[]> => {
           const args = {
-            where: { AND: [validateHandoffReplacements ? handoffScope : handoffWhere, sourceActivitySeek(after, "r", order)] },
+            where: { AND: [validateHandoffReplacements ? handoffScope : snapshotHandoffWhere, sourceActivitySeek(after, "r", order)] },
             orderBy: [{ createdAt: createdAtDirection }, { id: "asc" as const }], take,
           } satisfies Prisma.RedirectLogFindManyArgs;
           return validateHandoffReplacements
@@ -728,7 +753,7 @@ export async function loadAdminIdentityActivity(
           readSearchTotals(),
           canReadHandoffs ? validateHandoffReplacements
             ? countEligibleActivitySource("r", readHandoffBatch, handoffEligible)
-            : tx.redirectLog.count({ where: handoffWhere }) : Promise.resolve(0),
+            : tx.redirectLog.count({ where: snapshotHandoffWhere }) : Promise.resolve(0),
           auditWhere ? tx.adminAuditLog.count({ where: auditWhere }) : Promise.resolve(0),
           behavioralWhere ? tx.analyticsEvent.count({ where: behavioralWhere }) : Promise.resolve(0),
         ]);
@@ -790,14 +815,19 @@ export async function loadAdminIdentityActivity(
       const rejectedHandoffLink = isHandoff && event.searchHistoryId && verifiedHandoffLink !== event.searchHistoryId;
       const search = rejectedHandoffLink ? null : event.searchHistory;
       if (rejectedHandoffLink) row = toAdminJourneyActivity({ ...event, searchHistoryId: null, searchHistory: null }, kind, id);
-      const actionPlatform = safeSearchPlatform(event.metadata);
-      const reportedActionPlatform = safeReportedActionPlatform(event.metadata);
+      const handoffMetadata = isHandoff ? event.redirectLog?.metadata : undefined;
+      const handoffPlatform = safeSearchPlatform(handoffMetadata);
+      const handoffWebPlatform = recordedOperationalWebPlatform(handoffMetadata);
+      const actionPlatform = handoffPlatform ?? safeSearchPlatform(event.metadata);
+      const searchPlatform = isHandoff ? null : safeSearchPlatform(search?.query);
+      const reportedActionPlatform = handoffWebPlatform || handoffPlatform === "IOS" || handoffPlatform === "ANDROID"
+        ? undefined : safeReportedActionPlatform(event.metadata);
       return row ? [{
         ...row,
         ...(isHandoff && !event.searchHistoryId ? { searchHistoryId: verifiedHandoffLink } : {}),
-        platform: actionPlatform ?? safeSearchPlatform(search?.query),
-        webPlatform: recordedOperationalWebPlatform(actionPlatform ? event.metadata : search?.query),
-        ...(actionPlatform || search ? { platformSource: actionPlatform ? "action" as const : "search" as const } : {}),
+        platform: actionPlatform ?? searchPlatform,
+        webPlatform: handoffWebPlatform ?? recordedOperationalWebPlatform(actionPlatform ? event.metadata : isHandoff ? null : search?.query),
+        ...(actionPlatform || (!isHandoff && search) ? { platformSource: actionPlatform ? "action" as const : "search" as const } : {}),
         ...(reportedActionPlatform ? { reportedActionPlatform } : {}),
         resultCount: search?.resultCount ?? null,
         hotelPropertyCount: recordedHotelPropertyCount(search?.type, search?.query, search?.resultCount),
