@@ -1,5 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
-import { guestSessionOwnersSql } from "./adminGuestSessionOwnership";
+import { guestSessionOwnersSql, unlinkedGuestServiceSql } from "./adminGuestSessionOwnership";
 import { directAccountAnalyticsSql } from "./adminAnalyticsVisibility";
 import { adminCalendarRange, adminLocalDate, adminStartOfLocalDay } from "./adminLocalTime";
 import { adminRollingRange } from "./adminReportingRanges";
@@ -64,7 +64,7 @@ export type AdminIdentityDirectoryRow = {
   id: string | null;
   firstSeenAt: Date | null;
   lastSeenAt: Date | null;
-  guestSource: "visitor" | "operational" | null;
+  guestSource: "visitor" | "operational" | "profile" | null;
   guestStatus: GuestDirectoryStatus | null;
   operationalGuestCount: bigint;
   /** All recorded, unlinked operational sessions in this deployment. */
@@ -243,6 +243,7 @@ export function adminIdentityPageSql(input: AdminIdentityPageRequest): Prisma.Sq
         )` : Prisma.empty}
         AND v."trackingDisabledAt" IS NULL
         AND v."currentUserId" IS NULL
+        AND ${unlinkedGuestServiceSql(Prisma.sql`v."guestServiceProfileId"`, environment)}
         AND NOT EXISTS (
           SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id"
         )
@@ -250,6 +251,20 @@ export function adminIdentityPageSql(input: AdminIdentityPageRequest): Prisma.Sq
     `);
   }
 
+  if (showGuests && process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true") {
+    sources.push(Prisma.sql`
+      SELECT 'guest'::text AS "kind", p."id", p."createdAt" AS "joinedAt",
+        'Guest'::text AS "displayName", p."createdAt" AS "firstSeenAt", p."lastSeenAt",
+        'profile'::text AS "guestSource", 'ACTIVE'::text AS "guestStatus"
+      FROM "GuestServiceProfile" p
+      WHERE p."environment" = ${environment} AND p."expiresAt" > ${input.now ?? new Date()}
+      ${bounds ? Prisma.sql`AND (
+        (p."createdAt" >= ${bounds.from} ${bounds.to ? Prisma.sql`AND p."createdAt" < ${bounds.to}` : Prisma.empty})
+        OR (p."lastSeenAt" >= ${bounds.from} ${bounds.to ? Prisma.sql`AND p."lastSeenAt" < ${bounds.to}` : Prisma.empty})
+      )` : Prisma.empty}
+      ${query ? Prisma.sql`AND strpos(lower(p."id"), lower(${query})) > 0` : Prisma.empty}
+    `);
+  }
   if (showOperationalGuests) {
     sources.push(Prisma.sql`
       SELECT 'guest'::text AS "kind", o."id", o."firstSeenAt" AS "joinedAt",
