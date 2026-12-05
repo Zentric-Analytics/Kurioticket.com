@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { adminCalendarRange, formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import type { AdminIdentityDate, AdminIdentitySort } from "@/lib/adminIdentityDirectory";
 
-export type UserTab = "ALL" | "REGISTERED" | "GUEST";
+export type UserTab = "ALL" | "REGISTERED" | "GUEST" | "SESSIONS";
 
 type Props = {
   query: string;
@@ -22,6 +22,7 @@ type Props = {
   to: string;
   registeredCount: number;
   guestCount: number;
+  sessionCount: number;
   pageHref: string;
   children: ReactNode;
   timeZone: string;
@@ -58,6 +59,7 @@ const tabs: { value: UserTab; label: string }[] = [
   { value: "ALL", label: "All" },
   { value: "REGISTERED", label: "Registered" },
   { value: "GUEST", label: "Guests" },
+  { value: "SESSIONS", label: "Sessions" },
 ];
 
 function urlWith(base: URLSearchParams, values: Record<string, string>) {
@@ -82,7 +84,7 @@ function urlWith(base: URLSearchParams, values: Record<string, string>) {
  * The server remains authoritative for scoped identity records and counts.
  */
 export function AdminUsersToolbar({
-  query, role, status, tab, sort, date, from, to, registeredCount, guestCount, pageHref, children, timeZone, now,
+  query, role, status, tab, sort, date, from, to, registeredCount, guestCount, sessionCount, pageHref, children, timeZone, now,
 }: Props) {
   const router = useRouter();
   const [searchText, setSearchText] = useState(query);
@@ -169,6 +171,7 @@ export function AdminUsersToolbar({
     ALL: registeredCount + guestCount,
     REGISTERED: registeredCount,
     GUEST: guestCount,
+    SESSIONS: sessionCount,
   };
 
   function navigateLink(event: MouseEvent<HTMLAnchorElement>, values: Record<string, string>) {
@@ -195,7 +198,7 @@ export function AdminUsersToolbar({
         <label className="sr-only" htmlFor="admin-user-search">Search users</label>
         <input id="admin-user-search" type="search" name="q" maxLength={120}
           value={searchText} onChange={event => setSearchText(event.target.value)}
-          placeholder="Search by name, email, user ID, or guest ID"
+          placeholder={tab === "SESSIONS" ? "Search by session ID" : "Search by name, email, user ID, or guest ID"}
           className="h-10 w-full min-w-0 rounded-lg border border-[#D8E1EC] bg-white pl-10 pr-3 text-[13px] text-foreground placeholder:text-muted outline-none transition-colors hover:border-[#94A3B8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#64748B]" />
       </div>
       <div className="min-w-0">
@@ -208,7 +211,7 @@ export function AdminUsersToolbar({
           compact onValueChange={setDraftRole} />
       </div>
       <div className="min-w-0">
-        <AdminDirectorySelect name="status" label={tab === "GUEST" ? "Guest status" : tab === "REGISTERED" ? "Account status" : "Status"} value={draftStatus} options={statuses}
+        <AdminDirectorySelect name="status" label={tab === "SESSIONS" ? "Session status" : tab === "GUEST" ? "Guest status" : tab === "REGISTERED" ? "Account status" : "Status"} value={draftStatus} options={tab === "SESSIONS" ? statuses.map(item => item.value === "INACTIVE" ? { ...item, label: "Expired" } : item) : statuses}
           compact onValueChange={setDraftStatus} />
       </div>
       <button type="button" onClick={applyFilters} disabled={isPending}
@@ -240,7 +243,7 @@ export function AdminUsersToolbar({
       {dateError ? <p role="alert" className="text-[12px] font-medium text-rose-700">{dateError}</p> : null}
     </div> : null}
 
-    <nav aria-label="User types" className="flex min-w-0 items-center gap-5 border-b border-[#D8E1EC]">
+    <nav aria-label="User types" className="flex min-w-0 flex-wrap items-center gap-x-5 border-b border-[#D8E1EC]">
       {tabs.map(item => <Link
         key={item.value}
         href={href({ tab: item.value })}
