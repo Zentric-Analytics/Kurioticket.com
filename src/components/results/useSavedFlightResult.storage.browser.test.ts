@@ -39,6 +39,7 @@ const mount = (saved: boolean, signedIn = false) => `
   const consent=require('file:src/lib/analyticsConsentClient.ts');
   window.fixtureConfirm=(account,proof)=>{
     consent.setBrowserAnalyticsAccount(account);
+    if(account!=="guest") consent.setBrowserAccountAnalyticsChoice(account,"granted");
     consent.setBrowserAnalyticsConfirmation(account,true,proof);
   };
   function Card(){const save=useSavedFlightResult({id:'fixture-flight',price:100,currency:'USD',airlineName:'Fixture Airline',provider:'Fixture Provider',originAirport:'BOS',destinationAirport:'LAX',departureTime:'2027-04-01T15:00:00Z',arrivalTime:'2027-04-01T21:00:00Z'},'/flights/details/fixture-flight');
