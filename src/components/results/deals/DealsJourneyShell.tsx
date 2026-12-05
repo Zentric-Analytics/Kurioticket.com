@@ -361,7 +361,7 @@ export function DealsJourneyShell({
     router.push(buildDealsJourneyUrl(nextStage, search));
   };
   const confirmGuidedHotelSelection = (selection: DealsTripPlanHotel, requestId?: string | null) =>
-    confirm("hotel", selection, requestId, selection.roomOptionId);
+    confirm("hotel", selection, requestId, selection.roomOptionId ?? selection.id);
   const confirmGuidedFlightSelection = (selection: DealsTripPlanFlight, requestId?: string | null) =>
     confirm("flight", selection, requestId);
   const confirmGuidedCarSelection = (selection: DealsTripPlanCar, requestId?: string | null, offerId?: string) =>

@@ -1,3 +1,5 @@
+import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
+import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
 import type { PublicHotelResult } from "@/lib/types";
 import type { HotelRoomOption } from "@/lib/hotels/hotelRoomOptions";
 import { normalizeDealsJourneyHotelId } from "./dealsJourneyRoutes";
@@ -84,12 +86,14 @@ const isIsoDate = (value: string) =>
 export function buildDealsHotelDetailsSelection({
   hotel,
   roomOption,
+  allowStayOffer = false,
   requestedHotelId,
   search,
   resultReceivedAt,
 }: {
   hotel: PublicHotelResult;
   roomOption: HotelRoomOption | null | undefined;
+  allowStayOffer?: boolean;
   requestedHotelId: unknown;
   search: DealsSearch;
   resultReceivedAt: number;
@@ -106,18 +110,17 @@ export function buildDealsHotelDetailsSelection({
   const location = (hotel.neighbourhood || hotel.location || "").trim();
   const roomOptionId = roomOption?.id.trim() || "";
   const roomType = roomOption?.name.trim() || "";
+  if (roomOption && (roomOption.hotelId !== requested || !roomOptionId || !roomType)) return null;
+  const price = roomOption ?? (allowStayOffer && isProviderHotelResult(hotel) ? getHotelPriceDetails(hotel) : null);
   const detailsPath = buildDealsHotelInternalDetailsPath(search, requested);
   if (
-    !roomOption ||
-    roomOption.hotelId !== requested ||
-    !roomOptionId ||
+    !price ||
     !provider ||
     !name ||
     !location ||
-    !roomType ||
-    !Number.isFinite(roomOption.totalPrice) ||
-    roomOption.totalPrice <= 0 ||
-    !roomOption.currency.trim() ||
+    !Number.isFinite(price.totalPrice) ||
+    price.totalPrice <= 0 ||
+    !price.currency.trim() ||
     !isIsoDate(search.hotelCheckIn) ||
     !isIsoDate(search.hotelCheckOut) ||
     Date.parse(search.hotelCheckOut) <= Date.parse(search.hotelCheckIn) ||
@@ -133,16 +136,15 @@ export function buildDealsHotelDetailsSelection({
     location,
     checkIn: search.hotelCheckIn,
     checkOut: search.hotelCheckOut,
-    roomOptionId,
-    roomType,
-    ...(roomOption.bedConfiguration.trim()
+    ...(roomOptionId ? { roomOptionId, roomType } : {}),
+    ...(roomOption?.bedConfiguration.trim()
       ? { bedConfiguration: roomOption.bedConfiguration.trim() }
       : {}),
-    ...(roomOption.mealPlan.trim()
+    ...(roomOption?.mealPlan.trim()
       ? { mealPlan: roomOption.mealPlan.trim() }
       : {}),
-    sourcePrice: roomOption.totalPrice,
-    sourceCurrency: roomOption.currency,
+    sourcePrice: price.totalPrice,
+    sourceCurrency: price.currency,
     resultReceivedAt,
     detailsPath,
   };

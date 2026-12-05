@@ -86,7 +86,7 @@ test("places the guided room selector after the full upper property layout", () 
   );
   assert.match(
     clientSource,
-    /const guidedRoomSelector =\s*mode === "guided" \? \(\s*<fieldset/,
+    /const guidedRoomSelector =\s*mode === "guided" && !usingStayOffer \? \(\s*<fieldset/,
   );
   assert.equal(clientSource.match(/<fieldset\b/g)?.length, 1);
   assert.equal(clientSource.match(/<GuidedHotelRoomCard\b/g)?.length, 1);
