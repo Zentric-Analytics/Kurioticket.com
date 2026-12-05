@@ -1,6 +1,6 @@
 # Canonical guest identity — foundation and rollout contract
 
-Status: **incomplete draft; do not merge or enable**. This replaces the identity architecture proposal, not the deployed consent behavior. It does not restore PR #7125's optional history workspace or choose its 90-day duration.
+Status: **incomplete integration draft; do not merge or enable**. This replaces the identity architecture proposal, not the deployed consent behavior. It does not restore PR #7125's optional history workspace or choose its 90-day duration.
 
 ## Existing defect
 
@@ -18,17 +18,19 @@ The foundation accepts an explicit trusted policy parameter, with no default dur
 
 ## Implemented in this draft
 
-- Nullable canonical guest-owner relations on SearchHistory, RedirectLog and Visitor; no backfill or existing writer changes.
-- Scoped cryptographically generated credential, hashed storage, resolution, issuance/reuse and explicit retirement primitives. Missing approved policy, authenticated/unverified context, invalid/expired credentials, cross-environment/platform credentials and storage failure are distinguished.
-- Isolated lifecycle tests. No existing runtime caller, HTTP endpoint, UI, cookie setting, native persistence, Analytics grant, or session lifecycle changes.
+- Nullable canonical guest-owner relations on SearchHistory, RedirectLog and Visitor, with no backfill.
+- Scoped hashed credential lifecycle and explicit expiry/retirement primitives.
+- Separate, staged web and native issuance/reset routes, a web HttpOnly credential adapter and native device-only secure-storage transport. No new public UI or Analytics dependency. Clients are opt-in build flagged, and server issuance has a hard release gate.
+- Request activity identity resolves an independently held canonical credential only after anonymous access is established and only for operational searches or handoffs; no optional observer uses it. The operational writers recheck the canonical owner in their transactions before assigning new records.
+- Existing credential lifetimes, cookie preference implementation, Analytics gates and operational-session signature/expiry are unchanged.
 
 ## Remaining implementation and release gates
 
-1. Approve classification, exact issuance trigger and bounded retention. Implement scope-verified web HttpOnly and native device-only storage adapters with single-flight first issuance, explicit reset and no fallback fingerprint. Recheck anonymous context after asynchronous authentication; avoid duplicate profiles on ambiguous responses or concurrent tabs. Disable issuance unless approved configuration is present. Keep search functioning on attribution failure.
-2. Bind verified canonical ownership in search and handoff writers, including deferred/exact handoff evidence; validate environment, account ownership, expiry, and provenance transactionally. Do not attach account records to an anonymous profile.
+1. Approve classification, issuance trigger and bounded retention. Verify the new web/native adapters and finish first-search ordering, reset client integration, unsupported Web Locks/storage behavior, orphan issuance cleanup, and native startup. Confirm no duplicate profiles on ambiguous responses or concurrent tabs. Keep the hard release gate closed until acceptance.
+2. Verify the new writer links across all search products, progressive/duplicate requests, package continuations and exact/deferred handoff provenance. Reconcile original versus current guest owner without broadening any existing handoff authorization. Do not attach account records to an anonymous profile.
 3. Link only eligible consented Visitor credentials to the existing canonical guest. Keep optional activity subject to the existing grant, withdrawal, revocation and account-switch checks; preserve the canonical operational owner on changes, never reactivate retired Analytics credentials, and do not retroactively collect unconsented history. Detach or suppress ineligible optional links.
 4. Make the canonical guest the single Admin profile, not a new category. Update directory, detail, searches, activity, handoffs, counts, cookie preference display and navigation together. Do not count linked session/Visitor aliases as separate guests. Legacy unlinked records remain honestly identified as such; do not claim distinct-person counts.
 5. Implement and schedule bounded environment-scoped credential retirement and association deletion at the approved retention boundaries; apply FK SET NULL without deleting necessary operational logs. Handle policy reductions and revocations. Review migration and retention performance on PostgreSQL.
 6. Run regression and staging QA across guest entry, refusal, grant, withdrawal, regrant, session rotations, browser reload/clear, account transitions, concurrent first visit, old app builds, storage/network failure, provider handoff and all Admin readers. Verify updated native builds. Keep the cookie-prompt fix and existing cookie lifespans untouched.
 
-Until these gates are complete, no runtime component is allowed to call the new issuance service and the existing Admin behavior is unchanged.
+Until these gates are complete, the server hard release gate must remain false. No runtime issuance or canonical attribution can occur; existing Admin behavior is unchanged. Full repository checkout remains blocked by DNS. The six isolated original core tests were rerun successfully (Node TypeScript import extension adjusted for the standalone runner), but do not verify the new integration.
