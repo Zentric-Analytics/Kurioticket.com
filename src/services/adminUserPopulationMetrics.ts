@@ -2,6 +2,8 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { withOptionalDb } from "@/lib/prisma";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
+import { unlinkedGuestServiceSql } from "@/lib/adminGuestSessionOwnership";
 import { adminIdentityDateBounds, type AdminIdentityDate } from "@/lib/adminIdentityDirectory";
 
 export type UserPopulationMetrics = {
@@ -30,6 +32,8 @@ export async function readUserPopulationMetrics(
   date: AdminIdentityDate, now = new Date(), from?: string, to?: string, timeZone = "UTC",
 ): Promise<UserPopulationMetrics | null> {
   const bounds = adminIdentityDateBounds(date, now, from, to, timeZone);
+  const environment = getPublicEnvironment();
+  const serviceProfiles = process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true";
   const newlyRegistered = bounds ? Prisma.sql`
     COUNT(*) FILTER (WHERE "createdAt" >= ${bounds.from}
       ${bounds.to ? Prisma.sql`AND "createdAt" < ${bounds.to}` : Prisma.empty})::bigint
@@ -56,14 +60,16 @@ export async function readUserPopulationMetrics(
       CROSS JOIN (
         SELECT COUNT(*)::bigint AS "guests",
           ${newlyObservedGuests} AS "newGuests"
-        FROM "Visitor" v
-        WHERE v."consentStatus" = 'GRANTED'
-          AND v."trackingDisabledAt" IS NULL
-          AND v."currentUserId" IS NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM "VisitorIdentityLink" link
-            WHERE link."visitorId" = v."id"
-          )
+        FROM (
+          SELECT v."firstSeenAt" FROM "Visitor" v
+          WHERE v."consentStatus" = 'GRANTED'
+            AND v."trackingDisabledAt" IS NULL
+            AND v."currentUserId" IS NULL
+            AND ${unlinkedGuestServiceSql(Prisma.sql`v."guestServiceProfileId"`, environment)}
+            AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" link WHERE link."visitorId" = v."id")
+          ${serviceProfiles ? Prisma.sql`UNION ALL SELECT p."createdAt" AS "firstSeenAt" FROM "GuestServiceProfile" p
+            WHERE p."environment" = ${environment} AND p."expiresAt" > ${now}` : Prisma.empty}
+        ) v
       ) guest_identities
     `);
     if (rows.length !== 1) return null;
