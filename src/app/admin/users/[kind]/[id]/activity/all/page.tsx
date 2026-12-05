@@ -19,7 +19,7 @@ import { AdminUnifiedActivityList } from "@/components/admin/AdminUnifiedActivit
 import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivity";
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
-import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 
 export const metadata = { title: "Admin All User Activity" };
 // Live session reads must not be served from a static route cache.
@@ -62,7 +62,7 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   const operational = data.source === "operational";
   // This is the identity's dated all-time location summary, not a filter result.
   const locations = kind === "guest" ? await loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, data.environment, now, timeZone) : null;
-  const recordedLocation = locations?.get(guestRecordedLocationKey(id, operational ? "operational" : "consented"));
+  const recordedLocation = latestGuestRecordedLocation(locations, id);
   const returnHref = activityHref(path,cursor ? queryParams : newestParams,{cursor:cursor ?? null});
   const range = typeof raw.range === "string" ? raw.range : "today";
   const pagesHref = pageHistoryHrefFromActivity(kind,id,{...filters,tab:"pages",stage:"all",product:"all",q:""},range,returnHref);
