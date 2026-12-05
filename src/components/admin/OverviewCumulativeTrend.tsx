@@ -246,26 +246,26 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
                   strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
               ));
             })}
-            {/* Discrete slate-edged points identify darker approved colors
-                without modifying their paths, original HEX values or 2px strokes. */}
-            {plotLines.filter(item => needsNavyMarkerBorder(item.color)).flatMap(item => {
-              const first = item.values.slice(startIndex).findIndex(value => value > 0);
-              const middle = Math.floor((first + times.length - 1) / 2);
-              return [...new Set([first, middle])].filter(index => index > 0 && index < times.length - 1)
-                .map(index => <circle key={item.category + ":" + index} data-trend-contrast-point={item.category}
-                  cx={xs[index]} cy={item.ys[index]} r={3} fill={item.color}
-                  stroke="#94A3B8" strokeWidth={1} vectorEffect="non-scaling-stroke" />);
-            })}
-            {/* All zero-valued categories remain on the actual baseline. The
-                alternating dots distinguish coincident zero paths from the axis. */}
-            {Array.from({ length: zeroLines.length ? Math.max(6, zeroLines.length * 2) : 0 }, (_, index) => {
-              const item = zeroLines[index % zeroLines.length];
-              const count = Math.max(6, zeroLines.length * 2);
-              return <circle key={"zero-point-" + index} data-trend-zero-point={item.category}
-                cx={(index + 1) * plotWidth / (count + 1)} cy={height} r={3}
-                fill={item.color} stroke="#94A3B8" strokeWidth={1} vectorEffect="non-scaling-stroke" />;
-            })}
           </svg>
+          {/* Pixel-sized points remain legible at small chart widths. No change
+              to the curve coordinates, approved colors or 2px line strokes. */}
+          {plotLines.filter(item => needsNavyMarkerBorder(item.color)).flatMap(item => {
+            const first = item.values.slice(startIndex).findIndex(value => value > 0);
+            const middle = Math.floor((first + times.length - 1) / 2);
+            return [...new Set([first, middle])].filter(index => index > 0 && index < times.length - 1)
+              .map(index => <span key={item.category + ":" + index} data-trend-contrast-point={item.category}
+                className="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+                style={{ left: xs[index] / plotWidth * 100 + "%", top: item.ys[index], backgroundColor: item.color, borderColor: "#94A3B8" }} />);
+          })}
+          {/* The zero dots sit at the actual baseline, with fixed pixel sizing
+              and alternate category colors when several zero trends coincide. */}
+          {Array.from({ length: zeroLines.length ? Math.max(6, zeroLines.length * 2) : 0 }, (_, index) => {
+            const item = zeroLines[index % zeroLines.length];
+            const count = Math.max(6, zeroLines.length * 2);
+            return <span key={"zero-point-" + index} data-trend-zero-point={item.category}
+              className="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+              style={{ left: (index + 1) / (count + 1) * 100 + "%", top: height, backgroundColor: item.color, borderColor: "#94A3B8" }} />;
+          })}
           {/* One marker at each exact final value. Coincident endpoints share
               a segmented ring instead of painting one marker over another. */}
           {Array.from(endpointGroups.values()).map(group => {
