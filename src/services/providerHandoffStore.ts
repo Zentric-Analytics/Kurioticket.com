@@ -31,6 +31,7 @@ export type ProviderHandoffActivity = {
 export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & {
   userId: string | null;
   visitorId: string | null;
+  guestIdentityId?: string;
   operationalSessionId?: string | null;
   operationalSessionExpiresAtMs?: number;
   analyticsRefusalObserved?: true;
@@ -251,8 +252,11 @@ export function createProviderHandoffStore(
           && (correlation.correlation === "linked" || correlation.correlation === "pending") && input.handoffDevice?.version === 1
           && (input.handoffDevice.platform === "desktop" || input.handoffDevice.platform === "mobile")
           ? { version: 1, platform: input.handoffDevice.platform } : undefined;
+        const guestIdentityId = !input.userId && input.guestIdentityId && (input.operationalSessionId || input.verifiedSearch?.owner === "guest") && input.applicationSource !== "BOT"
+          ? await (await import("./guestIdentityService")).lockCanonicalGuestOwner(tx, input.guestIdentityId, input.userId, new Date()) : undefined;
         const redirect = await tx.redirectLog.create({ data: {
           handoffKey, userId: input.userId, visitorId,
+          ...(guestIdentityId ? { guestIdentityId } : {}),
           type: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
           provider: input.provider, route: input.route, price: input.price, currency: input.currency,
           destinationUrl: input.destinationUrl, userType: input.userId ? "user" : "guest",
