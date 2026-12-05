@@ -582,3 +582,32 @@ test("shared native account preference overrides local choices and rejects stale
   assert.equal(ios.snapshot().choice, "declined", "sign-out restores the original guest preference");
   assert.equal(ios.snapshot().tracking, false);
 });
+
+
+test("native startup waits for account resolution before offering a first-visit review", async () => {
+  const account = user("returning-account");
+  const pending = deferred<import("../../../../../src/lib/accountAnalyticsPreference").AccountAnalyticsPreference>();
+  const coordinator = new VisitorIdentityCoordinator({
+    reviewVersion: "qa",
+    read: async () => null,
+    write: async () => undefined,
+    grant: async () => visitorToken(1),
+    merge: async token => ({ merged: true, visitorToken: token }),
+    withdraw: async () => undefined,
+    readAccountPreference: async () => pending.promise,
+    writeAccountPreference: async () => { throw new Error("unexpected write"); },
+  });
+  await coordinator.load();
+  assert.equal(coordinator.snapshot().loaded, true);
+  assert.equal(coordinator.snapshot().reviewRequired, false, "local storage alone cannot identify the current actor");
+  const transition = coordinator.transition(account);
+  await turn();
+  assert.equal(coordinator.snapshot().reviewRequired, false, "wait for account preference");
+  pending.resolve({ accountId: account.user.id, choice: "declined", revision: 1, updatedAt: new Date().toISOString(), everGranted: false });
+  await transition;
+  assert.equal(coordinator.snapshot().choice, "declined");
+  assert.equal(coordinator.snapshot().reviewRequired, false);
+  assert.equal(coordinator.snapshot().tracking, false);
+  await coordinator.transition(null);
+  assert.equal(coordinator.snapshot().reviewRequired, true, "a genuinely undecided guest still needs a choice");
+});

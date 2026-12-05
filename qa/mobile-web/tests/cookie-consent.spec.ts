@@ -153,3 +153,118 @@ test("opening Cookie policy leaves the pending choice unchanged", async ({ page,
   expect(await page.evaluate(() => localStorage.getItem("kurioticket:analytics-consent:v1"))).toBeNull();
   expect(writes).toEqual([]);
 });
+
+
+test("saved registered cookie preference does not reopen on a failed read or reload", async ({ page }) => {
+  const accountId = "qa-returning-account";
+  let unavailable = false;
+  let reads = 0;
+  let writes = 0;
+  await page.route("**/api/auth/session", route => route.fulfill({ json: {
+    expires: new Date(Date.now() + 3600000).toISOString(),
+    user: { id: accountId, status: "ACTIVE", emailVerified: true, twoFactorEnabled: false, accountSessionId: "qa-session" },
+  } }));
+  await page.route("**/api/identity/account-consent", route => {
+    if (route.request().method() === "PUT") writes++;
+    else reads++;
+    return unavailable
+      ? route.fulfill({ status: 503, json: { error: "Consent preference unavailable." } })
+      : route.fulfill({ json: { accountId, choice: "declined", revision: 1, updatedAt: "2026-12-05T00:00:00.000Z", everGranted: false } });
+  });
+  await page.route("**/api/identity/visitor", route => route.fulfill({ json: { analyticsTracking: "disabled" } }));
+  await page.route("**/api/identity/presence", route => route.fulfill({ json: {} }));
+  await page.goto("/");
+  const banner = page.locator("[data-cookie-consent-banner]");
+  const preferences = page.locator("[data-cookie-consent-preferences]");
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  const openSettings = async () => {
+    await page.getByRole("button", { name: "Cookie preferences", exact: true }).click();
+    await expect(preferences).toBeVisible();
+  };
+  const closeSettings = async () => {
+    await preferences.getByRole("button", { name: "Close cookie preferences" }).click();
+    await expect(preferences).toBeHidden();
+  };
+  const analytics = preferences.getByRole("switch", { name: "Analytics cookies" });
+  const retry = preferences.getByRole("button", { name: "Retry", exact: true });
+  const expectUnavailable = async (lastChoiceKnown: boolean) => {
+    await expect(preferences).toBeVisible();
+    await expect(preferences.getByText("We could not load your saved preferences. Please retry.")).toBeVisible();
+    await expect(preferences.getByText(lastChoiceKnown ? "Last verified choice: Analytics off." : "No verified choice is available.")).toBeVisible();
+    await expect(analytics).toHaveAttribute("aria-checked", "false");
+    await expect(analytics).toBeDisabled();
+    await expect(preferences.getByRole("button", { name: "Accept all", exact: true })).toBeDisabled();
+    await expect(preferences.getByRole("button", { name: "Save preferences", exact: true })).toBeDisabled();
+    await expect(preferences.getByRole("button", { name: "Close cookie preferences" })).toBeEnabled();
+    await expect(preferences.getByRole("link", { name: "Cookie policy", exact: true })).toBeVisible();
+    await expect(retry).toBeEnabled();
+    await expect(banner).toHaveCount(0);
+  };
+
+  // Confirm a successful read, then lose connectivity with settings already open.
+  await expect(banner).toHaveCount(0);
+  await openSettings();
+  await expect(analytics).toBeEnabled();
+  await expect(analytics).toHaveAttribute("aria-checked", "false");
+  unavailable = true;
+  const before = reads;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expectUnavailable(true);
+
+  // Closing and reopening the panel during the outage must also work.
+  await closeSettings();
+  await expect(banner).toHaveCount(0);
+  await openSettings();
+  await expectUnavailable(true);
+  const beforeRetry = reads;
+  await retry.click();
+  await expect.poll(() => reads).toBeGreaterThan(beforeRetry);
+  await expectUnavailable(true);
+  expect(writes).toBe(0);
+
+  // Recover through the manual Retry action without making a new decision.
+  unavailable = false;
+  await retry.click();
+  await expect(analytics).toBeEnabled();
+  await expect(analytics).toHaveAttribute("aria-checked", "false");
+  await expect(retry).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
+  await closeSettings();
+
+  // A full reload during an outage has no last verified in-memory preference.
+  // Do not imply that an unknown state is a refusal or show an automatic banner.
+  unavailable = true;
+  const beforeReload = reads;
+  await page.reload();
+  await expect.poll(() => reads).toBeGreaterThan(beforeReload);
+  await expect(banner).toHaveCount(0);
+  await openSettings();
+  await expectUnavailable(false);
+  unavailable = false;
+  await retry.click();
+  await expect(analytics).toBeEnabled();
+  await expect(analytics).toHaveAttribute("aria-checked", "false");
+  await expect(banner).toHaveCount(0);
+  expect(writes).toBe(0);
+});
+
+test("a saved guest choice survives reload and a new tab without another prompt", async ({ page, context }) => {
+  await context.route("**/api/auth/session", route => route.fulfill({ json: {} }));
+  await context.route("**/api/identity/visitor", route => route.fulfill({ json: {
+    analyticsTracking: "enabled", confirmation: { accountKey: "guest", proof: "d".repeat(64) },
+  } }));
+  await context.route("**/api/identity/presence", route => route.fulfill({ json: {} }));
+  await context.route("**/api/identity/guest-consent", route => route.fulfill({ json: {} }));
+  await page.addInitScript(() => localStorage.setItem("kurioticket:analytics-consent:v1", "granted"));
+  await page.goto("/");
+  await expect(page.locator("[data-cookie-consent-banner]")).toHaveCount(0);
+  await page.reload();
+  const tab = await context.newPage();
+  await tab.goto("/");
+  await tab.evaluate(() => window.dispatchEvent(new Event("kurioticket:open-privacy-settings")));
+  await expect(tab.locator("[data-cookie-consent-preferences]")).toBeVisible();
+  await expect(tab.locator("[data-cookie-consent-banner]")).toHaveCount(0);
+  await expect(tab.getByRole("switch", { name: "Analytics cookies" })).toHaveAttribute("aria-checked", "true");
+  await tab.close();
+});
