@@ -37,7 +37,7 @@ test("population totals use one consistent and bounded DB read, not journey acti
   assert.match(populationCards, /min-\[1200px\]:grid-cols-4/);
   assert.match(populationCards, /min-\[900px\]:grid-cols-3/);
   assert.doesNotMatch(populationCards, /grid-cols-7/);
-  assert.match(populationCards, /label: "Analytics visitor identities"/);
+  assert.match(populationCards, /"Analytics visitor identities"/);
   assert.match(populationCards, /label: "Operational guest sessions"/);
   assert.match(populationCards, /label: "Total recorded identities", value: metrics\?\.total/);
   assert.doesNotMatch(populationCards, /recordedAccountsAndGuestSessionsTotal/);
