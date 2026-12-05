@@ -30,7 +30,7 @@ const metrics: {key: ActivityMetricKey; label: string}[] = [
 ];
 type Props = {
   backHref: string; backLabel?: string; title: string; badge: string; avatar: string;
-  accountStatus?: string; identityDetails?: ReactNode; management?: ReactNode;
+  accountStatus?: string; identityDetails?: ReactNode; management?: ReactNode; cookiePreferences?: ReactNode;
   firstLabel: string; firstSeenAt: Date | null; firstSeenUnavailableReason?: string; lastSeenAt: Date | null; lastSeenAvailable?: boolean;
   eventCount: number | null;
   /** null means historical ownership is unavailable, not a measured zero. */
@@ -43,7 +43,7 @@ type Props = {
 
 /** The same identity, summary and activity hierarchy for accounts and guests. */
 export function AdminCustomerActivityWorkspace({
-  backHref, backLabel = "Users", title, badge, avatar, accountStatus, identityDetails, management,
+  backHref, backLabel = "Users", title, badge, avatar, accountStatus, identityDetails, management, cookiePreferences,
   firstLabel, firstSeenAt, firstSeenUnavailableReason, lastSeenAt, lastSeenAvailable, eventCount, summary, metricLinks = {},
   unavailableMetrics = {}, periodControl, periodLabel = "Today", accessContext, coverage,
   timeZone, children,
@@ -82,6 +82,7 @@ export function AdminCustomerActivityWorkspace({
           {summary !== null ? <Fact label="Recorded actions in period" testId="activity-events-fact">{eventCount === null ? <UnavailableValue/> : eventCount.toLocaleString("en-US")}</Fact> : null}
         </dl>
         {accessContext}
+        {cookiePreferences}
       </section>
       <section aria-label="Activity summary" className="min-w-0 space-y-3 border-t border-[#E2E8F0] pt-4">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
