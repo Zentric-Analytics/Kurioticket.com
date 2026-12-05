@@ -8,10 +8,10 @@ export function CopyIdentityId({
   kind,
 }: {
   id: string;
-  kind: "user" | "guest" | "visitor";
+  kind: "user" | "guest" | "visitor" | "session";
 }) {
   const [message, setMessage] = useState("");
-  const label = kind === "user" ? "User ID" : kind === "guest" ? "Guest ID" : "Visitor ID";
+  const label = kind === "user" ? "User ID" : kind === "guest" ? "Guest ID" : kind === "session" ? "Session ID" : "Visitor ID";
   return (
     <span className="inline-flex shrink-0 items-center">
       <button
