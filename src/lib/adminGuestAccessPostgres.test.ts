@@ -511,3 +511,66 @@ test("profile session history groups exact operations without manufacturing gues
     else process.env.DATABASE_URL = previous;
   }
 });
+
+
+test("explicit guest workspace survives operational-session rotation and analytics withdrawal; reset preserves necessary records", { skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL }, async () => {
+  const saved = { DATABASE_URL: process.env.DATABASE_URL, AUTH_SECRET: process.env.AUTH_SECRET, NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL, KT_GUEST_SERVICE_PROFILE_ENABLED: process.env.KT_GUEST_SERVICE_PROFILE_ENABLED };
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  process.env.AUTH_SECRET = "q".repeat(48);
+  process.env.NEXT_PUBLIC_APP_URL = "https://staging.kurioticket.com";
+  process.env.KT_GUEST_SERVICE_PROFILE_ENABLED = "true";
+  const db = getPrisma();
+  const service = await import("../services/guestServiceProfile");
+  const identity = createVisitorIdentityService(() => db);
+  const ids = [randomUUID(), randomUUID(), randomUUID()];
+  const visitors: string[] = [];
+  let profileId: string | undefined;
+  const origin = "https://staging.kurioticket.com";
+  const request = (cookie: string) => new Request(origin + "/api/identity/guest-service-profile", { method: "POST", headers: { origin, "sec-fetch-site": "same-origin", cookie } });
+  try {
+    assert.equal(await service.resolveGuestServiceProfileId(request("kt_analytics_denied=1")), undefined);
+    const issued = await service.createGuestServiceProfile(request(""), "web");
+    profileId = issued.profile.id;
+    const cookie = "kt_guest_service=" + issued.token;
+    assert.equal(await service.resolveGuestServiceProfileId(request(cookie + "; kt_analytics_denied=1")), profileId);
+    assert.equal((await service.createGuestServiceProfile(request(cookie), "web")).profile.id, profileId);
+    const firstAt = Date.now();
+    const first = prepareOperationalSearchSession(request(cookie), firstAt, "staging")!;
+    const later = firstAt + 31 * 60_000;
+    const second = prepareOperationalSearchSession(request(cookie + "; kt_search_session=" + first.credential), later, "staging")!;
+    assert.notEqual(first.reference.id, second.reference.id);
+    const visitor = await identity.registerAnalyticsVisitor({});
+    visitors.push(visitor.id);
+    const record = async (index: number, visitorId: string | null, at: number, session: typeof first) => db.$transaction(async tx => {
+      const owner = await service.recordGuestServiceProfile(tx, profileId, null, visitorId, new Date(at));
+      assert.equal(owner, profileId);
+      return tx.searchHistory.create({ data: { id: ids[index], visitorId, guestServiceProfileId: owner, type: "FLIGHT", createdAt: new Date(at),
+        query: { environment: "staging", applicationSource: "WEB", ...operationalSessionMetadata(session.reference) } } });
+    });
+    await record(0, null, firstAt, first);
+    await record(1, visitor.id, firstAt + 1000, first);
+    await identity.withdrawAnalyticsConsent(visitor.token);
+    assert.equal((await db.visitor.findUniqueOrThrow({ where: { id: visitor.id } })).guestServiceProfileId, null);
+    assert.equal(await identity.resolveConsentedVisitorId(visitor.token), null);
+    await record(2, null, later, second);
+    const history = await service.readGuestServiceProfile(request(cookie));
+    assert.equal(history?.id, profileId);
+    assert.equal(history?.searches.length, 3);
+    const sessions = profileOperationalSessionsFromRows(await db.$queryRaw<ProfileOperationalSessionRow[]>(
+      adminProfileOperationalSessionsSql("guest", profileId, "staging", {}, true)));
+    assert.equal(sessions?.total, 2);
+    assert.deepEqual(sessions?.sessions.map(s => s.searches), [1, 2]);
+    const standalone = await db.$queryRaw<GuestSessionOwner[]>(guestSessionOwnersSql("staging", { sessionId: first.reference.id }));
+    assert.equal(standalone[0]?.hasOperational, false);
+    assert.equal(await service.resolveGuestServiceProfileId(new Request(origin, { headers: { "x-mobile-platform": "android", "x-kt-guest-service": issued.token } })), undefined);
+    await service.deleteGuestServiceProfile(request(cookie));
+    assert.equal(await service.resolveGuestServiceProfileId(request(cookie)), undefined);
+    assert.equal(await db.searchHistory.count({ where: { id: { in: ids }, guestServiceProfileId: null } }), 3);
+  } finally {
+    await db.searchHistory.deleteMany({ where: { id: { in: ids } } });
+    await db.visitor.deleteMany({ where: { id: { in: visitors } } });
+    if (profileId) await db.guestServiceProfile.deleteMany({ where: { id: profileId } });
+    await db.$disconnect();
+    for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+});
