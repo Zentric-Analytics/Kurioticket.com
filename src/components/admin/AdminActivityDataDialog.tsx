@@ -28,7 +28,7 @@ export function AdminActivityDataDialog({ coverage = "registered" }: { coverage?
           <p>{coverage === "live"
             ? "This temporary guest view can show current access only while it is verified. Recorded history needs a verified identity link. A dash means unavailable, never zero."
             : coverage === "operational"
-              ? "This guest session has essential search and provider handoff records. Consented page visits, journey details and other interactions are unavailable. A dash means unavailable, never zero."
+              ? "This view shows necessary search and provider handoff records. Consented page visits, journey details and other interactions are separate. A dash means unavailable, never zero."
               : "Activity contains retained records that can be attributed to this identity. Collection depends on consent and the actions supported by the website or app. An empty period does not prove that a person did nothing."}</p>
           <p>The reporting period applies to activity counts and records. Identity dates and the latest device, access and location observation provide separate context across all time.</p>
           <p>Recent activity shows up to five newest recorded actions. Device access observations are shown separately to avoid repeating the same search or page visit as another action. View all activity opens the complete available history in pages of 20.</p>
