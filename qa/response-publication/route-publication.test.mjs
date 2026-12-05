@@ -46,9 +46,12 @@ async function exercise(product,{baseline=false,platform='web',optIn=true,revoke
   });
   const diagnostics=module('src/shared/search/diagnostics.ts');
   const responseHelper=module('src/lib/search/diagnosticResponse.ts',{'@/shared/search/diagnostics':diagnostics});
+  const consentConstants=module('src/lib/visitor-consent-constants.ts');
   const sessions=module('src/lib/operationalSearchSession.ts',{
+    '@/lib/visitor-consent-constants':consentConstants,
     'node:crypto':require('node:crypto'),'@/lib/visitor-identity':{
       isSameOriginRequest(request){return request.headers.get('origin')===new URL(request.url).origin;},
+      visitorTrackingDenied(request,transport){assert.equal(transport,'web');return (request.headers.get('cookie')??'').split(';').some(value=>value.trim()===consentConstants.visitorDenialCookieName+'=1');},
     },
     '@/lib/stagingSafety':{getPublicEnvironment(){throw Error('Session admission is outside fixture');}},
   });
