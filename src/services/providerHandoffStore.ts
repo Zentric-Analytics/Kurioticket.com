@@ -25,7 +25,7 @@ export type ProviderHandoffActivity = {
   operationalHotelSnapshotId?: string;
   handoffId?: string;
 };
-export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & { userId: string | null; visitorId: string | null; operationalSessionId?: string | null; operationalSessionExpiresAtMs?: number; guestAccess?: OperationalGuestDeviceObservation;
+export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & { userId: string | null; visitorId: string | null; operationalSessionId?: string | null; operationalSessionExpiresAtMs?: number; analyticsRefusalObserved?: true; guestAccess?: OperationalGuestDeviceObservation;
   verifiedSearch?: VerifiedHandoffSearch; correlationReason?: HandoffCorrelationReason; requestedAt?: number; resultBindingId?: string };
 export type HandoffReceipt = {
   id: string;
@@ -177,6 +177,7 @@ export function createProviderHandoffStore(
           metadata: withEnvironmentMetadata({ ...applicationMetadata(input), resultId: input.resultId, ...(requestId && (visitorId || (!input.verifiedSearch && !operationalHotelSnapshotId && input.operationalSessionId)) ? { requestId } : {}), ...(operationalRequestId ? { operationalRequestId } : {}), ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId } : {}), ...(input.operationalSessionId ? { operationalSessionId: input.operationalSessionId, ...(Number.isSafeInteger(input.operationalSessionExpiresAtMs) ? { operationalSessionExpiresAtMs: input.operationalSessionExpiresAtMs } : {}) } : {}),
             ...(input.verifiedSearch ? { verifiedSearchResult: { version: 1, bindingId: input.verifiedSearch.bindingId,
               owner: input.verifiedSearch.owner, ...(input.requestedAt !== undefined ? { acceptedAtMs: input.requestedAt } : {}) } } : {}),
+            ...(!input.userId && !visitorId && input.operationalSessionId && input.analyticsRefusalObserved === true ? { analyticsRefusalObserved: true } : {}),
             ...(reason ? { correlationReason: reason } : {}),
             ...(!input.userId && !visitorId && input.operationalSessionId && getPublicEnvironment() === "staging" && input.guestAccess ? { guestAccess: input.guestAccess } : {}) }),
         }, select: { id: true } });
