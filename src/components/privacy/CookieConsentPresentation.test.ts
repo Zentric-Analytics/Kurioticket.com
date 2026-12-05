@@ -87,3 +87,31 @@ test("only the policy opened from preferences suppresses a redundant first-visit
   assert.equal(isCookiePolicyFromPreferences("/support", "?view=consent"), false);
   assert.equal(isCookiePolicyFromPreferences("/legal/privacy-policy", "?view=consent"), false);
 });
+
+
+test("explicit preferences remain accessible and read-only while saved consent is unavailable", () => {
+  for (const lastVerifiedChoice of ["granted", "declined", null] as const) {
+    const checked = lastVerifiedChoice === "granted";
+    const markup = render(true, checked, {
+      showBanner: false, accountPreferenceUnavailable: true, lastVerifiedChoice, syncState: "error",
+    });
+    assert.match(markup, /data-cookie-consent-preferences/);
+    assert.doesNotMatch(markup, /data-cookie-consent-banner|We value your privacy/);
+    assert.match(markup, /We could not load your saved preferences\. Please retry\./);
+    assert.match(markup, />Retry</);
+    assert.match(markup, /Optional analytics is paused until your preferences can be verified/);
+    assert.ok(markup.includes(lastVerifiedChoice === "granted"
+      ? "Last verified choice: Analytics on."
+      : lastVerifiedChoice === "declined" ? "Last verified choice: Analytics off." : "No verified choice is available."));
+    assert.match(markup, new RegExp('role="switch" aria-label="Analytics cookies" aria-checked="' + checked + '" disabled=""'));
+    assert.match(markup, /<button\b[^>]*disabled=""[^>]*>Accept all<\/button>/);
+    assert.match(markup, /<button\b[^>]*disabled=""[^>]*>Save preferences<\/button>/);
+    assert.match(markup, /aria-label="Close cookie preferences"/);
+    assert.match(markup, />Cookie policy<\/a>/);
+  }
+  const checking = render(true, false, {
+    showBanner: false, accountPreferenceUnavailable: true, lastVerifiedChoice: null,
+  });
+  assert.match(checking, /Checking your saved preferences/);
+  assert.doesNotMatch(checking, /We value your privacy|Please retry/);
+});
