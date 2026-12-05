@@ -214,7 +214,7 @@ test("provider health sections prioritize attention and use a flat compact layou
 test("Provider Health range sits to the right of product tabs, not beside attention warnings", () => {
   const attention = providersPage.indexOf('aria-labelledby="provider-attention"');
   const directory = providersPage.indexOf('aria-labelledby="provider-directory"');
-  const tabs = providersPage.indexOf('aria-label="Filter providers by product"');
+  const tabs = providersPage.indexOf('aria-label="Filter providers by product"', directory);
   const range = providersPage.indexOf('<ProviderHealthWindowFilter product={filter}');
   const table = providersPage.indexOf('<ProviderDirectoryTable rows={directoryRows}');
   assert.ok(attention >= 0 && attention < directory && directory < tabs && tabs < range && range < table);
@@ -673,4 +673,12 @@ test("provider workflow drilldowns preserve attribution scope and leave Search A
   assert.match(directoryTable, /Integration readiness/);
   assert.match(directoryTable, /Search health/);
   assert.doesNotMatch(directoryTable, /row\.investigateHref/);
+});
+
+
+test("Provider Health offers a Packages view using the selected date window and recorded evidence", () => {
+  assert.match(providersPage, /raw\.product === "packages"/);
+  assert.match(providersPage, /product: "PACKAGE", from: from\.toISOString\(\)/);
+  assert.match(providersPage, /<ProviderHealthWindowFilter product="packages"/);
+  assert.match(providersPage, /<AdminPackageProviderEvidence result=\{result\}/);
 });

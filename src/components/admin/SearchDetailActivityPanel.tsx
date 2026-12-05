@@ -9,6 +9,7 @@ type Props = {
   searchId: string;
   environment: "staging" | "production";
   timeZone: string;
+  packageSearch?: boolean;
 };
 
 const PAGE_SIZE = 25;
@@ -31,7 +32,7 @@ function InteractionDetails({ event }: { event: SearchScopedEvent }) {
   if (event.evidence === "operational") {
     const handoff = handoffLabel(event);
     return <>
-      {event.provider ? <p>{event.provider}</p> : null}
+      {event.provider ? <p>{event.detail ? event.detail + " · " : ""}{event.provider}</p> : null}
       {handoff ? <p className="mt-0.5 text-[#64748B]">{handoff}</p> : null}
       <p className="mt-0.5 text-[11px] text-[#64748B]">Operational record</p>
     </>;
@@ -49,7 +50,7 @@ function InteractionDetails({ event }: { event: SearchScopedEvent }) {
   </>;
 }
 
-export function SearchDetailActivityPanel({ searchId, environment, timeZone }: Props) {
+export function SearchDetailActivityPanel({ searchId, environment, timeZone, packageSearch }: Props) {
   const [cursors, setCursors] = useState<Array<string | null>>([null]);
   const [pageIndex, setPageIndex] = useState(0);
   const [request, setRequest] = useState(0);
@@ -124,7 +125,9 @@ export function SearchDetailActivityPanel({ searchId, environment, timeZone }: P
         <p role="alert" className="py-4 text-[12px] text-[#9A3412]">{errorMessage}</p>
       ) : interactions.length === 0 ? (
         <p role="status" className="py-3 text-[12px] text-[#6B7280]">
-          No eligible, verified interactions are available on this page.
+          {packageSearch && pageIndex === 0 && !list.nextCursor
+            ? "Offer selection and provider handoff · Not recorded"
+            : "No eligible, verified interactions are available on this page."}
         </p>
       ) : (
         <ol className="mt-1" aria-label="Verified search interactions">

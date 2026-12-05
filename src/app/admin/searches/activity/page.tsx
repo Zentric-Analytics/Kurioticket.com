@@ -1,3 +1,4 @@
+import { AdminPackageInsights } from "@/components/admin/AdminPackageInsights";
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -93,9 +94,10 @@ async function AdminSearchActivityPage({ searchParams }: { searchParams: SearchP
   params.set("environment", currentEnvironment);
   const listParams = new URLSearchParams(params);
   listParams.set("limit", "100");
-  const [result, summary] = await Promise.all([
+  const [result, summary, packageInsights] = await Promise.all([
     adminOperationalReads.searchActivity.list(listParams),
     adminOperationalReads.searchActivity.summary(params),
+    one(raw.product) === "PACKAGE" ? adminOperationalReads.packageInsights(params) : null,
   ]);
 
   return (
@@ -111,6 +113,8 @@ async function AdminSearchActivityPage({ searchParams }: { searchParams: SearchP
               <Metric label="Partial" value={summary.data.partial} tone="partial" />
               <Metric label="Failed" value={summary.data.failed} tone="failed" />
             </div>
+
+            {packageInsights ? <AdminPackageInsights result={packageInsights} /> : null}
 
             {one(raw.botId) && (
               <div className="flex flex-wrap items-center gap-x-3 border-b border-[#E5E7EB] py-3 text-[13px] text-slate-700">
@@ -168,6 +172,14 @@ async function AdminSearchActivityPage({ searchParams }: { searchParams: SearchP
                       value={one(raw.applicationSource)} options={platformOptions} align="end" truncateLabel />
                   )}
                 </div>
+                {one(raw.product) === "PACKAGE" ? <>
+                  <SearchMonitorSelect label="Combination" name="packageMode" value={one(raw.packageMode)}
+                    options={[{ label: "All combinations", value: "" }, { label: "Flight + Hotel", value: "hotel-flight" }, { label: "Flight + Car", value: "flight-car" }, { label: "Hotel + Car", value: "hotel-car" }, { label: "Flight + Hotel + Car", value: "hotel-flight-car" }]} />
+                  <SearchMonitorSelect label="Component" name="packageComponent" value={one(raw.packageComponent)}
+                    options={[{ label: "All components", value: "" }, { label: "Flight", value: "flight" }, { label: "Hotel", value: "hotel" }, { label: "Car", value: "car" }]} />
+                  <SearchMonitorSelect label="Component outcome" name="packageOutcome" value={one(raw.packageOutcome)}
+                    options={[{ label: "All outcomes", value: "" }, { label: "Complete", value: "success" }, { label: "Zero results", value: "empty" }, { label: "Partial", value: "partial" }, { label: "Unavailable", value: "unavailable" }, { label: "Pending", value: "not_run" }]} />
+                </> : null}
                 <button type="submit"
                   className="inline-flex h-10 w-full min-w-0 items-center justify-center whitespace-nowrap rounded-lg bg-[#004BB8] px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#003D97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#004BB8]">
                   Apply filters
@@ -280,6 +292,7 @@ function productHref(raw: Record<string, string | string[] | undefined>, product
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(raw)) {
     if (key === "cursor" || key === "limit" || key === "product") continue;
+    if (product !== "PACKAGE" && ["packageMode", "packageComponent", "packageOutcome"].includes(key)) continue;
     if (range !== "custom" && (key === "from" || key === "to")) continue;
     if (Array.isArray(value)) value.forEach((item) => params.append(key, item));
     else if (value) params.set(key, value);

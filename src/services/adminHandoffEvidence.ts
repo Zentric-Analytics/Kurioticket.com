@@ -258,7 +258,7 @@ export function handoffEvidenceDetailSql(id: string, environment: PublicEnvironm
 
 /** Search Details receives redirect facts only, including Essential activity. */
 export function handoffEvidenceForSearchSql(
-  search: { id: string; requestId: string | null; operationalHotelSnapshotId?: string | null },
+  search: { id: string; requestId: string | null; operationalHotelSnapshotId?: string | null; packageParent?: boolean },
   environment: PublicEnvironment,
   cursor: { at: string; id: string | null; includeAt?: boolean } | null,
   limit: number,
@@ -268,6 +268,21 @@ export function handoffEvidenceForSearchSql(
     const at = new Date(cursor.at);
     forward = cursor.id !== null ? Prisma.sql`AND (r."createdAt", r."id") > (${at}, ${cursor.id})`
       : cursor.includeAt ? Prisma.sql`AND r."createdAt" >= ${at}` : Prisma.sql`AND r."createdAt" > ${at}`;
+  }
+  if (search.packageParent) {
+    return Prisma.sql`SELECT r."id", r."createdAt", r."provider", r."route", r."price", r."currency",
+        child."query"->'packageComponent'->>'stage' AS "packageStage"
+      FROM "RedirectLog" r ${verifiedHandoffSearchJoin()}
+      JOIN "SearchHistory" child ON child."id" = correlation."searchHistoryId"
+      WHERE r."metadata"->>'environment' = ${environment}
+        AND child."query"->>'environment' = ${environment}
+        AND child."countAsSearch" = FALSE
+        AND child."query"->'packageComponent'->>'parentSearchHistoryId' = ${search.id}
+        AND child."query"->'packageComponent'->>'parentRequestId' = ${search.requestId}
+        AND child."type"::text = upper(child."query"->'packageComponent'->>'stage')
+        ${forward}
+      ORDER BY r."createdAt", r."id"
+      LIMIT ${limit + 1}`;
   }
   return Prisma.sql`SELECT r."id", r."createdAt", r."provider", r."route", r."price", r."currency"
     FROM "RedirectLog" r ${verifiedHandoffSearchJoin()}

@@ -513,6 +513,16 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
       WHERE lower(evidence->>'provider') = lower(${scope.provider})
     )))`] : []),
   ];
+  if (scope.surface === "activity") {
+    if (scope.packageMode) clauses.push(Prisma.sql`s."query"->>'mode' = ${scope.packageMode}`);
+    if (scope.packageComponent || scope.packageOutcome) clauses.push(Prisma.sql`EXISTS (
+      SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(s."query"->'packageComponents') = 'object'
+        THEN s."query"->'packageComponents' ELSE '{}'::jsonb END) part
+      WHERE part.key IN ('flight', 'hotel', 'car')
+        ${scope.packageComponent ? Prisma.sql`AND part.key = ${scope.packageComponent}` : Prisma.empty}
+        ${scope.packageOutcome ? Prisma.sql`AND part.value->>'outcome' = ${scope.packageOutcome}` : Prisma.empty}
+    )`);
+  }
   if (scope.applicationSource) clauses.push(Prisma.sql`(CASE WHEN s."query"->>'applicationSource' IN ('WEB','IOS','ANDROID','BOT','UNKNOWN') THEN s."query"->>'applicationSource' ELSE 'UNKNOWN' END) = ${scope.applicationSource}`);
   if (scope.product) clauses.push(Prisma.sql`s."type"::text = ${scope.product}`);
   if (scope.status) clauses.push(Prisma.sql`s."status"::text = ${scope.status}`);
@@ -593,7 +603,7 @@ function exactProviderFilteredSearchSql(scope: SearchScope, cursor: { at: string
 
 function usesExactSearchFilter(scope: SearchScope) {
   return Boolean(scope.provider || scope.applicationSource
-    || (scope.surface === "activity" && scope.identity !== "all")
+    || (scope.surface === "activity" && (scope.identity !== "all" || scope.packageMode || scope.packageComponent || scope.packageOutcome))
     || scope.identity === "guest" || scope.identity === "unattributed");
 }
 
@@ -874,6 +884,17 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           // The Users activity reader is scoped to this deployment's environment.
           const activityInCurrentEnvironment = env.data === dependencies.environment();
           const search = toRead(searchDto(row, env.data, providers, activityInCurrentEnvironment), row);
+          const packageRequests = search.packageSearch?.components.flatMap(part => part.requestId ? [part.requestId] : []) ?? [];
+          const packageRecords = packageRequests.length && row.requestId
+            ? await db.$queryRaw<Array<{ id: string; requestId: string }>>(Prisma.sql`
+              SELECT child."id", child."requestId" FROM "SearchHistory" child
+              WHERE child."requestId" IN (${Prisma.join(packageRequests)})
+                AND child."countAsSearch" = FALSE
+                AND child."query"->>'environment' = ${env.data}
+                AND child."query"->'packageComponent'->>'parentSearchHistoryId' = ${row.id}
+                AND child."query"->'packageComponent'->>'parentRequestId' = ${row.requestId}
+                AND child."type"::text = upper(child."query"->'packageComponent'->>'stage')
+            `) : [];
           const { userId } = search.identity;
           const account = userId
             ? await db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } })
@@ -887,6 +908,7 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             status: "ok",
             data: toDetail({
               ...search,
+              ...(packageRecords.length ? { packageComponentRecordIds: Object.fromEntries(packageRecords.map(record => [record.requestId, record.id])) } : {}),
               diagnostic: exactSearchDiagnostic(row, providers),
               network: recordedSearchNetwork(row.query),
               crawler: recordedSearchCrawler(row.query),
@@ -901,6 +923,60 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
   return {
     searches: searchReads(parseAdminSearchQuery, search => search, detail => detail),
     searchActivity: searchReads(parseAdminSearchActivityQuery, searchActivityDto, searchActivityDetailDto),
+    packageInsights(params: URLSearchParams) {
+      return authorized(async db => {
+        const parsed = parseAdminSearchActivityQuery(params, dependencies.environment());
+        if (parsed.status !== "ok") return parsed;
+        const { scope } = parsed.data;
+        const where = exactProviderFilteredSearchSql({ ...scope, product: "PACKAGE" });
+        const [combinations, providers, outcomes] = await Promise.all([
+          db.$queryRaw<Array<{ mode: string | null; stage: string | null; outcome: string | null; count: bigint }>>(Prisma.sql`
+            SELECT s."query"->>'mode' AS mode, part.key AS stage, part.value->>'outcome' AS outcome, COUNT(*) AS count
+            FROM "SearchHistory" s
+            LEFT JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s."query"->'packageComponents') = 'object'
+              THEN s."query"->'packageComponents' ELSE '{}'::jsonb END) part ON part.key IN ('flight', 'hotel', 'car')
+            ${where}
+            GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+          `),
+          db.$queryRaw<Array<{ stage: string; provider: string; status: string; count: bigint }>>(Prisma.sql`
+            SELECT part.key AS stage, evidence->>'provider' AS provider, evidence->>'status' AS status, COUNT(*) AS count
+            FROM "SearchHistory" s
+            CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s."query"->'packageComponents') = 'object'
+              THEN s."query"->'packageComponents' ELSE '{}'::jsonb END) part
+            CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(part.value->'providers') = 'array'
+              THEN part.value->'providers' ELSE '[]'::jsonb END) evidence
+            ${where} AND part.key IN ('flight', 'hotel', 'car')
+              AND evidence->>'status' IN ('success', 'failed', 'skipped')
+              AND NULLIF(evidence->>'provider', '') IS NOT NULL
+              ${scope.provider ? Prisma.sql`AND lower(evidence->>'provider') = lower(${scope.provider})` : Prisma.empty}
+            GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+          `),
+          db.$queryRaw<Array<{ mode: string | null; outcome: string; count: bigint }>>(Prisma.sql`
+            SELECT mode, outcome, COUNT(*) AS count FROM (
+            SELECT s."query"->>'mode' AS mode, CASE
+              WHEN count(part.key) = 0 THEN 'unknown'
+              WHEN bool_or(part.value->>'outcome' = 'unavailable') THEN 'unavailable'
+              WHEN bool_or(part.value->>'outcome' = 'partial') THEN 'partial'
+              WHEN bool_or(part.value->>'outcome' = 'not_run') THEN 'not_run'
+              WHEN bool_or(part.value->>'outcome' = 'empty') THEN 'empty'
+              WHEN bool_and(part.value->>'outcome' = 'success') THEN 'success'
+              ELSE 'unknown'
+            END AS outcome
+            FROM "SearchHistory" s
+            LEFT JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(s."query"->'packageComponents') = 'object'
+              THEN s."query"->'packageComponents' ELSE '{}'::jsonb END) part ON part.key IN ('flight', 'hotel', 'car')
+            ${where}
+            GROUP BY s."id"
+            ) package_counts GROUP BY 1, 2 ORDER BY 1, 2
+          `),
+        ]);
+        return { status: "ok" as const, data: {
+          packages: outcomes.map(row => ({ ...row, count: Number(row.count) })),
+          combinations: combinations.map(row => ({ ...row, count: Number(row.count) })),
+          providers: providers.map(row => ({ ...row, count: Number(row.count) })),
+        } };
+      });
+    },
     handoffs: {
       list(params: URLSearchParams): Promise<AdminOperationalResult<AdminOperationalList<AdminHandoffRead, AdminHandoffScope>>> {
         return authorized(async db => {

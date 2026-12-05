@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createAdminOperationalReadService, __adminOperationalReadCoreTest } from "./adminOperationalReadCore";
 import { handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId } from "./adminHandoffEvidence";
-import type { AdminHandoffScope } from "./adminOperationalReadContract";
+import { parseAdminSearchActivityQuery, type AdminHandoffScope } from "./adminOperationalReadContract";
 
 test("authorization happens before query validation or storage", async () => {
   let databaseTouched = false;
@@ -886,4 +886,47 @@ test("unfiltered Search Activity lists and totals exclude reconciled nearby-date
     from: null, to: null,
   } as never);
   assert.equal(where.countAsSearch, true);
+});
+
+test("package component filters are accepted only in the Packages scope", () => {
+  const params = new URLSearchParams("product=PACKAGE&packageMode=hotel-car&packageComponent=hotel&packageOutcome=empty");
+  const result = parseAdminSearchActivityQuery(params, "staging");
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.equal(result.data.scope.packageMode, "hotel-car");
+  assert.equal(result.data.scope.packageComponent, "hotel");
+  assert.equal(result.data.scope.packageOutcome, "empty");
+  params.set("product", "HOTEL");
+  assert.equal(parseAdminSearchActivityQuery(params, "staging").status, "invalid");
+  params.set("product", "PACKAGE");
+  params.set("packageOutcome", "invented");
+  assert.equal(parseAdminSearchActivityQuery(params, "staging").status, "invalid");
+});
+
+test("package insights count parent searches and limit provider evidence to the requested provider", async () => {
+  const queries: Array<{ sql: string; values: unknown[] }> = [];
+  const service = createAdminOperationalReadService({
+    authorize: async () => true,
+    environment: () => "staging",
+    database: () => ({
+      $queryRaw: async (query: (typeof queries)[number]) => {
+        queries.push(query);
+        if (query.sql.includes("package_counts")) return [{ mode: "hotel-car", outcome: "empty", count: BigInt(1) }];
+        return [];
+      },
+    }) as never,
+  });
+  const result = await service.packageInsights(new URLSearchParams("product=PACKAGE&packageOutcome=empty&provider=KAYAK"));
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.deepEqual(result.data.packages, [{ mode: "hotel-car", outcome: "empty", count: 1 }]);
+  assert.equal(queries.length, 3);
+  for (const query of queries) {
+    assert.match(query.sql, /"countAsSearch" = TRUE/);
+    assert.ok(query.values.includes("PACKAGE"));
+    assert.ok(query.values.includes("empty"));
+    assert.ok(query.values.includes("staging"));
+  }
+  assert.match(queries[1].sql, /lower\(evidence->>'provider'\)/);
+  assert.match(queries[2].sql, /GROUP BY s\."id"/);
 });

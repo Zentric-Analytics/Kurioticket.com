@@ -44,6 +44,9 @@ export type AdminSearchActivityScope = Omit<AdminSearchScope, "surface" | "appli
   applicationSource: Exclude<ApplicationSource, "BOT"> | null;
   identity: AdminSearchActivityIdentityFilter;
   botId?: string;
+  packageMode?: string;
+  packageComponent?: string;
+  packageOutcome?: string;
 };
 export type AdminHandoffScope = ScopeBase & {
   environment: PublicEnvironment;
@@ -153,6 +156,7 @@ export type AdminSearchDiagnostic = {
 };
 
 export type AdminSearchDetail = AdminSearchRead & {
+  packageComponentRecordIds?: Record<string, string>;
   /** Trusted ingress observation recorded with this exact search, when available. */
   network?: { ipAddress: string | null; countryCode: string | null };
   /** Bot identity belongs to the recorded search, never to a fabricated guest/user. */
@@ -367,7 +371,7 @@ export function parseAdminSearchActivityQuery(params: URLSearchParams, fallbackE
 function parseSearchQuery(params: URLSearchParams, fallbackEnvironment: PublicEnvironment): ParseResult<AdminSearchQuery>;
 function parseSearchQuery(params: URLSearchParams, fallbackEnvironment: PublicEnvironment, surface: "activity"): ParseResult<AdminSearchActivityQuery>;
 function parseSearchQuery(params: URLSearchParams, fallbackEnvironment: PublicEnvironment, surface?: "activity"): ParseResult<AdminSearchQuery | AdminSearchActivityQuery> {
-  const raw = values(params, surface === "activity" ? [...SEARCH_KEYS, "botId"] : SEARCH_KEYS);
+  const raw = values(params, surface === "activity" ? [...SEARCH_KEYS, "botId", "packageMode", "packageComponent", "packageOutcome"] : SEARCH_KEYS);
   if (raw.status !== "ok") return raw;
   const base = baseScope(raw.data);
   if (base.status !== "ok") return base;
@@ -404,7 +408,19 @@ function parseSearchQuery(params: URLSearchParams, fallbackEnvironment: PublicEn
       if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(botId)) return invalid("botId", "Use a valid bot registry ID.");
       if (filters.identity.data !== "bot") return invalid("botId", "A bot registry ID requires the Bot identity filter.");
     }
+    const packageMode = enumValue(raw.data.packageMode, "packageMode", ["hotel-flight", "flight-car", "hotel-car", "hotel-flight-car"] as const);
+    const packageComponent = enumValue(raw.data.packageComponent, "packageComponent", ["flight", "hotel", "car"] as const);
+    const packageOutcome = enumValue(raw.data.packageOutcome, "packageOutcome", ["success", "empty", "unavailable", "partial", "not_run"] as const);
+    if (packageMode.status !== "ok") return packageMode;
+    if (packageComponent.status !== "ok") return packageComponent;
+    if (packageOutcome.status !== "ok") return packageOutcome;
+    if ((packageMode.data || packageComponent.data || packageOutcome.data) && product.data !== "PACKAGE") {
+      return invalid("product", "Package filters require the Packages product.");
+    }
     const scope: AdminSearchActivityScope = {
+      ...(packageMode.data ? { packageMode: packageMode.data } : {}),
+      ...(packageComponent.data ? { packageComponent: packageComponent.data } : {}),
+      ...(packageOutcome.data ? { packageOutcome: packageOutcome.data } : {}),
       ...(botId ? { botId } : {}),
       ...base.data, surface: filters.surface, applicationSource: filters.applicationSource.data, environment: env.data,
       product: product.data, status: status.data, identity: filters.identity.data ?? "all",
