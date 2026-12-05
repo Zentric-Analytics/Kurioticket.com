@@ -39,9 +39,9 @@ test("population totals use one consistent and bounded DB read, not journey acti
   assert.doesNotMatch(populationCards, /grid-cols-7/);
   assert.match(populationCards, /label: "Analytics visitor identities"/);
   assert.match(populationCards, /label: "Operational guest sessions"/);
-  assert.match(populationCards, /label: "Total recorded accounts & guest sessions"/);
-  assert.match(populationCards, /recordedAccountsAndGuestSessionsTotal\(metrics, operationalAllTimeCount\)/);
-  assert.doesNotMatch(populationCards, /label: "Total recorded identities"/);
+  assert.match(populationCards, /label: "Total recorded identities", value: metrics\?\.total/);
+  assert.doesNotMatch(populationCards, /recordedAccountsAndGuestSessionsTotal/);
+  assert.doesNotMatch(populationCards, /label: "Total recorded accounts & guest sessions"/);
   assert.match(populationCards, /label: "New operational guest sessions"/);
   assert.doesNotMatch(populationCards, /label: "(?:New )?Non consented guest"/);
   assert.match(populationCards, /scope: "Recorded sessions · All time"/);
@@ -49,7 +49,7 @@ test("population totals use one consistent and bounded DB read, not journey acti
   assert.doesNotMatch(populationCards, /role="note"|title=\{detail\}|combinedTotalSource|nonConsentedGuestSource|<Info\b/);
   assert.doesNotMatch(populationCards, /\bdetail\b/);
   assert.match(populationCards, /value !== null && value !== undefined && Number\.isSafeInteger\(value\) && value >= 0/);
-  assert.match(populationCards, /recordedAccountsAndGuestSessionsTotal\(metrics, operationalAllTimeCount\)/);
+  assert.doesNotMatch(populationCards, /recordedAccountsAndGuestSessionsTotal/);
   assert.match(populationCards, /operationalAllTimeCount, icon: ShieldOff/);
   assert.match(populationCards, /operationalNewCount, icon: ShieldOff/);
   assert.match(populationCards, /value !== null && value !== undefined/);
