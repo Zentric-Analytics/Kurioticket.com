@@ -16,10 +16,10 @@ const dateQuery = readFileSync(new URL("./adminActivityDateQuery.ts", import.met
 const shell = readFileSync(new URL("../components/admin/AdminHorizontalShell.tsx", import.meta.url), "utf8");
 
 test("Activity Explorer distinguishes consented visitors and operational guests without inventing identity", () => {
-  assert.match(page, /operational \? "Guest session" : "Visitor"/);
+  assert.match(page, /title=\{kind === "guest" \? "Guest"/);
   assert.match(page, /data\.source === "operational"/);
-  assert.match(page, /Essential guest session/);
-  assert.match(page, /Consented guest/);
+  assert.match(page, /<AdminCookiePreferences/);
+  assert.doesNotMatch(page, /"Essential guest session"|"Consented guest"/);
   // Privacy and environment scoping are enforced in the reader, not by a tooltip.
   assert.doesNotMatch(page, /ActivityDataInfo|Only recorded, necessary|Only recorded, consented/);
   assert.doesNotMatch(page, /Guest · Not an account|Unregistered visitor with active analytics consent/);
