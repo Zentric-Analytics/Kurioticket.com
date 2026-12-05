@@ -29,8 +29,8 @@ export async function resolveRequestActivityIdentity(
   request: Request,
   resolve: IdentityDependencies = dependencies,
   operationalSession?: PreparedOperationalSession | null,
-  options?: { requireBrowserConfirmation: true; beforeVisitor?: Promise<void> },
-): Promise<{ userId: string | null; visitorId: string | null } & ApplicationAttribution> {
+  options?: { requireBrowserConfirmation: true; beforeVisitor?: Promise<void>; includeGuestServiceProfile?: boolean },
+): Promise<{ userId: string | null; visitorId: string | null; guestServiceProfileId?: string } & ApplicationAttribution> {
   let userId: string | null = null;
   let application = resolveApplicationSource(request);
   try {
@@ -78,24 +78,37 @@ export async function resolveRequestActivityIdentity(
     application = { applicationSource: "UNKNOWN" };
   }
 
+  // This separate, explicitly requested service credential is only considered
+  // for actual operational searches or handoffs, never presence or optional events.
+  let guestServiceProfileId: string | undefined;
+  if (!userId && !declaresSearchCrawler(request) && !request.headers.has("authorization")
+      && (operationalSession || (options?.includeGuestServiceProfile && readOperationalSearchSession(request)))
+      && process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true"
+      && (request.headers.has("x-kt-guest-service") || request.headers.get("cookie")?.includes("kt_guest_service="))) {
+    try {
+      const { resolveGuestServiceProfileId } = await import("@/services/guestServiceProfile");
+      guestServiceProfileId = await resolveGuestServiceProfileId(request);
+    } catch { /* do not make a workspace lookup a prerequisite for a search */ }
+  }
+  const operationalProfile = guestServiceProfileId ? { guestServiceProfileId } : {};
   if (options?.beforeVisitor) await options.beforeVisitor;
   let visitorId: string | null = null;
-  if (visitorTrackingDenied(request)) return { userId, visitorId, ...application };
+  if (visitorTrackingDenied(request)) return { userId, visitorId, ...application, ...operationalProfile };
   if (options?.requireBrowserConfirmation && !matchesBrowserActivityConfirmation(request, userId)) {
-    return { userId, visitorId, ...application };
+    return { userId, visitorId, ...application, ...operationalProfile };
   }
   try {
     visitorId = await resolve.visitor(readVisitorToken(request), userId);
   } catch {
     // Visitor attribution is optional; retain an independently verified user.
   }
-  return { userId, visitorId, ...application };
+  return { userId, visitorId, ...application, ...operationalProfile };
 }
 
 /** Optional browser observations bind to the confirmed account and Visitor
  * before any Visitor lookup or activity timestamp update. */
-export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies, beforeVisitor?: Promise<void>) {
-  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true, beforeVisitor });
+export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies, beforeVisitor?: Promise<void>, includeGuestServiceProfile = false) {
+  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true, beforeVisitor, includeGuestServiceProfile });
 }
 
 export function resolveObservedAccountActivityIdentity(request: Request, occurredAt: Date) {
