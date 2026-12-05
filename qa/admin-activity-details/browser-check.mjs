@@ -337,7 +337,7 @@ try {
   await page.getByRole("button",{name:"History platform: iOS app"}).click();
   await page.getByRole("listbox",{name:"History platform"}).getByRole("option",{name:"Android app",exact:true}).click();
   await page.getByRole("button",{name:"Apply filters",exact:true}).click();
-  await expect(page.getByTestId("history-directory-row")).toContainText("Guest session");
+  await expect(page.getByTestId("history-directory-row")).toContainText("Guest");
   await page.getByTestId("history-directory-row").getByRole("link",{name:/View history for/}).click();
   await expect(page.getByTestId("guest-access-row")).toHaveCount(1);
   await expect(page.getByTestId("guest-access-row")).toContainText("Operational");
@@ -453,7 +453,7 @@ try {
   await page.getByRole("link",{name:"Back to Activity",exact:true}).click();
   await expect(countryAccess).toContainText("Nigeria");
   await page.goto(operationalPath + "?range=all");
-  await expect(page.getByText("Essential guest session",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/Manage guest/})).toHaveCount(0);
   await expect(page.getByRole("link",{name:"View recorded session activity"})).toHaveCount(0);
 
