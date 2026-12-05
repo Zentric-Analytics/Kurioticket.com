@@ -40,6 +40,14 @@ export function operationalGuestRowSql(meta: Prisma.Sql, at: Prisma.Sql, userId:
     AND (${visitorId} IS NULL OR (${guestSessionEvidenceSql(meta, at)} AND ${retiredGuestVisitorSql(visitorId)}))`;
 }
 
+/** A retained active guest-service profile owns its explicitly associated operations. */
+export function unlinkedGuestServiceSql(profileId: Prisma.Sql, environment: PublicEnvironment) {
+  return process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true" ? Prisma.sql`NOT EXISTS (
+    SELECT 1 FROM "GuestServiceProfile" p WHERE p."id" = ${profileId}
+      AND p."environment" = ${environment} AND p."expiresAt" > CURRENT_TIMESTAMP
+  )` : Prisma.sql`TRUE`;
+}
+
 export type GuestSessionOwner = {
   id: string; canonicalVisitorId: string | null;
   firstSeenAt: Date | null; lastSeenAt: Date | null; expiresAtMs: bigint | null;
@@ -79,11 +87,12 @@ export function guestSessionOwnersSql(
     const at = alias === "s" ? Prisma.sql`s."createdAt"` : Prisma.sql`r."createdAt"`;
     const user = alias === "s" ? Prisma.sql`s."userId"` : Prisma.sql`r."userId"`;
     const visitor = alias === "s" ? Prisma.sql`s."visitorId"` : Prisma.sql`r."visitorId"`;
+    const profile = alias === "s" ? Prisma.sql`s."guestServiceProfileId"` : Prisma.sql`r."guestServiceProfileId"`;
     return Prisma.sql`SELECT ${meta}->>'operationalSessionId' AS "sessionId", ${at} AS "createdAt",
       ${user} AS "userId", ${visitor} AS "visitorId",
       CASE WHEN jsonb_typeof(${meta}->'operationalSessionExpiresAtMs') = 'number' THEN ${meta}->>'operationalSessionExpiresAtMs' END AS "expiresAtMs",
       (${guestSessionEvidenceSql(meta, at)} AND COALESCE(${meta}->>'applicationSource', 'UNKNOWN') <> 'BOT') AS "proved",
-      (${operationalGuestRowSql(meta, at, user, visitor)}) AS "operational"
+      (${operationalGuestRowSql(meta, at, user, visitor)} AND ${unlinkedGuestServiceSql(profile, environment)}) AS "operational"
       FROM ${table}
       WHERE ${meta}->>'environment' = ${environment}
         AND ${meta}->>'operationalSessionId' IS NOT NULL
@@ -94,6 +103,7 @@ export function guestSessionOwnersSql(
     SELECT grouped."id",
       CASE WHEN grouped."proved" AND NOT grouped."hasAccount" AND grouped."visitorCount" = 1
         AND v."consentStatus" = 'GRANTED' AND v."trackingDisabledAt" IS NULL AND v."currentUserId" IS NULL
+        AND ${unlinkedGuestServiceSql(Prisma.sql`v."guestServiceProfileId"`, environment)}
         AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" l WHERE l."visitorId" = v."id")
         THEN v."id" ELSE NULL END AS "canonicalVisitorId",
       grouped."firstSeenAt", grouped."lastSeenAt", grouped."expiresAtMs", grouped."hasOperational"
