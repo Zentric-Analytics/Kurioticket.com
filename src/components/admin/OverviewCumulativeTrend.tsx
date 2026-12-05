@@ -211,6 +211,11 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             <path data-trend-axes="true" d={`M 0 0 V ${height} H ${plotWidth}`} fill="none"
               stroke="#94A3B8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
             {firstActiveIndex < 0 && <path data-trend-zero-baseline="true" d={`M 0 ${height} H ${plotWidth}`} fill="none" stroke="#94A3B8" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+            {paintOrder.map(item => needsNavyTrendOutline(item.color) ? (
+              <path key={item.category + "-outline"} data-trend-outline={item.category}
+                d={item.path} fill="none" stroke="#E2E8F0" strokeWidth={5}
+                strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            ) : null)}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
@@ -225,13 +230,20 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               const repetitions = Math.max(1, Math.round((xs[to] - xs[from]) / 80));
               const slot = 100 / (repetitions * members.length);
               return members.slice(0, -1).map((item, index) => (
-                <path key={categories + ":" + from + ":" + item.category}
-                  data-trend-overlap={categories} data-trend-overlap-category={item.category}
-                  data-trend-overlap-from={startIndex + from} data-trend-overlap-to={startIndex + to}
-                  d={smoothPath(xs.slice(from, to + 1), item.ys.slice(from, to + 1))}
-                  pathLength={100} fill="none" stroke={item.color} strokeWidth={2}
-                  strokeDasharray={slot + " " + slot * (members.length - 1)} strokeDashoffset={-slot * index}
-                  strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
+                <g key={categories + ":" + from + ":" + item.category}>
+                  {needsNavyTrendOutline(item.color) ? (
+                    <path d={smoothPath(xs.slice(from, to + 1), item.ys.slice(from, to + 1))}
+                      pathLength={100} fill="none" stroke="#E2E8F0" strokeWidth={5}
+                      strokeDasharray={slot + " " + slot * (members.length - 1)} strokeDashoffset={-slot * index}
+                      strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
+                  ) : null}
+                  <path data-trend-overlap={categories} data-trend-overlap-category={item.category}
+                    data-trend-overlap-from={startIndex + from} data-trend-overlap-to={startIndex + to}
+                    d={smoothPath(xs.slice(from, to + 1), item.ys.slice(from, to + 1))}
+                    pathLength={100} fill="none" stroke={item.color} strokeWidth={2}
+                    strokeDasharray={slot + " " + slot * (members.length - 1)} strokeDashoffset={-slot * index}
+                    strokeLinecap="butt" vectorEffect="non-scaling-stroke" />
+                </g>
               ));
             })}
           </svg>
