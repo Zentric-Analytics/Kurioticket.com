@@ -348,9 +348,15 @@ function matchingCarLocation(encoded: string | undefined, value: string) {
 }
 
 export function buildCarApiPayload(search: DealsSearch): LocationBoundCarSearchParams {
-  const pickupLocation = search.carPickupLocation.trim();
+  const pickup = search.carPickupLocation.trim();
+  const pickupTarget = matchingCarLocation(search.carPickupSelection, pickup);
+  const arrival = search.carPickupLinked && getIncludedProducts(search.mode).flight
+    ? getAirportByCode(search.flightDestinationCode)
+    : null;
+  const pickupLocation = !pickupTarget && arrival?.city.toLowerCase() === pickup.toLowerCase()
+    ? arrival.code
+    : pickup;
   const dropoffLocation = search.carReturnToDifferentLocation ? search.carReturnLocation.trim() : pickupLocation;
-  const pickupTarget = matchingCarLocation(search.carPickupSelection, pickupLocation);
   const dropoffTarget = search.carReturnToDifferentLocation
     ? matchingCarLocation(search.carReturnSelection, dropoffLocation)
     : pickupTarget;

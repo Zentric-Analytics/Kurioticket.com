@@ -14,7 +14,7 @@ import type { NormalizedCarResult } from "@/lib/cars/types";
 import type { DealsTripPlanCar } from "@/lib/deals/dealsTripPlan";
 import { buildDealsCarDetailsSelection } from "@/lib/deals/dealsCarDetails";
 import type { TravelSearchResponse } from "@/lib/travel/searchContract";
-import type { DealsSearch } from "@/lib/deals/dealsSearchParams";
+import { buildCarApiPayload, type DealsSearch } from "@/lib/deals/dealsSearchParams";
 import {
   buildDealsCarRequestIdentity,
 } from "@/lib/deals/dealsCarResults";
@@ -234,15 +234,7 @@ export function DealsCarResultsStage({
   return (
     <CarsResultsExperience
       results={results}
-      search={{
-        pickupLocation: search.carPickupLocation,
-        dropoffLocation: search.carReturnToDifferentLocation ? search.carReturnLocation : search.carPickupLocation,
-        pickupDate: search.carPickupDate,
-        pickupTime: search.carPickupTime,
-        dropoffDate: search.carReturnDate,
-        dropoffTime: search.carReturnTime,
-        driverAge: String(search.carDriverAge),
-      }}
+      search={buildCarApiPayload(search)}
       inventoryStatus="available"
       requestId={searchRequestId}
       hasSearchContext
