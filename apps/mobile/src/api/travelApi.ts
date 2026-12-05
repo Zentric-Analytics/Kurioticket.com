@@ -392,6 +392,8 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const prepareAccountActivity = Boolean(accountActivity && accountOwned && actor && startingEpoch === epoch
     && ordinarySession?.token === observedSessionToken && visitorIdentity.trackingContext() === accountActivity.context);
   const visitorHeaders = await prepare("visitor-headers", () => visitorIdentity.headers(path, ordinarySession, prepareAccountActivity), {});
+  const guestServiceCredential = operationalPaths.has(path) && currentIdentity() && !actor && !session?.token
+    ? await prepare("session", async () => (await import("../storage/guestServiceProfile")).readNativeGuestServiceCredential(base.baseUrl), null) : null;
   const requestVisitorContext = "x-kt-visitor" in visitorHeaders ? visitorIdentity.trackingContext() : null;
   const confirmedAccountActivity = accountActivity && prepareAccountActivity && epoch === accountEpoch && requestVisitorContext === accountActivity.context
     ? accountActivity.eventId : undefined;
@@ -464,6 +466,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...(handoffIdentity && (!accountOwned || confirmedAccountActivity) ? visitorHeaders : {}),
         ...(confirmedAccountActivity ? { [customerAccountActivityHeader]: confirmedAccountActivity } : {}),
         ...(sentOperationalCredential ? { "X-Kt-Search-Session": sentOperationalCredential } : {}),
+        ...(guestServiceCredential && currentIdentity() && !actor && !session?.token ? { "X-Kt-Guest-Service": guestServiceCredential } : {}),
         ...(observedChoice ? { "X-Kt-Analytics-Choice": observedChoice } : {}),
         ...(options.requestId ? { "X-Search-Request-Id": options.requestId } : {}),
         ...init.headers,
