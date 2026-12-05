@@ -32,9 +32,9 @@ export function historyDirectorySql(section: HistorySection, query: HistoryDirec
     const guests = Prisma.sql`
       SELECT 'guest'::text AS "kind", g."guestId" AS "id",
         'Guest'::text AS "name",
-        NULL::text AS "email", COUNT(*)::bigint AS "count", MAX(g."at") AS "lastSeenAt", g."guestSource"
+        NULL::text AS "email", COUNT(*)::bigint AS "count", MAX(g."at") AS "lastSeenAt", CASE WHEN BOOL_OR(g."guestSource" = 'consented') THEN 'consented' ELSE 'operational' END AS "guestSource"
       FROM (${guestAccessRecordsSql(query, environment, now, undefined, timeZone)}) g
-      GROUP BY g."guestId", g."guestSource"
+      GROUP BY g."guestId"
     `;
     source = query.tab === "registered" ? accounts : query.tab === "guests" ? guests : Prisma.sql`${accounts} UNION ALL ${guests}`;
   } else {
