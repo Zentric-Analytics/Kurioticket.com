@@ -84,7 +84,7 @@ export function AdminIdentityTable({
       >
         <table className="w-full min-w-[1080px] table-fixed text-left text-[13px]">
           <caption className="sr-only">
-            Registered accounts and consent-eligible guest identities, sorted by {sort === "newest" ? "latest recorded activity" : sort.replaceAll("_", " ")}
+            Registered accounts and recorded guest identities or sessions, sorted by {sort === "newest" ? "latest recorded activity" : sort.replaceAll("_", " ")}
           </caption>
           <colgroup>
             <col className="w-[25%]" />
@@ -119,7 +119,7 @@ export function AdminIdentityTable({
               const record = row.record;
               const lastSeen = row.lastSeenAt ?? (row.kind === "guest" ? row.record.lastSeenAt : null);
               const user = row.kind === "user" ? row.record : null;
-              const name = user ? user.name || "Unnamed user" : row.kind === "guest" && row.guestSource === "operational" ? "Essential guest" : "Consented guest";
+              const name = user ? user.name || "Unnamed user" : "Guest";
               return (
                 <tr
                   key={`${row.kind}:${record.id}`}

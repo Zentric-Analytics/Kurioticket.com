@@ -1,6 +1,6 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireAdminSession } from "@/lib/auth-guards";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
@@ -11,13 +11,15 @@ import { journeyHistoryHrefFromActivity } from "@/lib/adminActivityOverview";
 import { pageHistoryHrefFromActivity } from "@/lib/adminPageHistory";
 import { deviceHistoryHrefFromActivity } from "@/lib/adminDeviceHistory";
 import { loadAdminUnifiedActivity } from "@/services/adminUnifiedActivityService";
+import { loadAdminGuestCanonicalVisitor } from "@/services/adminGuestCookiePreferences";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminFullActivityWorkspace, FULL_ACTIVITY_CATEGORIES } from "@/components/admin/AdminFullActivityWorkspace";
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminUnifiedActivityList } from "@/components/admin/AdminUnifiedActivityList";
 import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivity";
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
-import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 
 export const metadata = { title: "Admin All User Activity" };
 // Live session reads must not be served from a static route cache.
@@ -49,6 +51,10 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   const breadcrumb = <Link href={back} className={linkClass}><ArrowLeft size={15} aria-hidden="true"/> Back to Activity</Link>;
   if (!parsed.ok || Array.isArray(input.cursor) || incompatible) return <div className="space-y-4">{breadcrumb}<AdminEmptyState title="Invalid activity filters" message={!parsed.ok ? parsed.error : incompatible ? "Product, interface and travel activity filters do not apply to this category." : "Invalid activity page."} action={<Link href={path} className={linkClass}>Reset filters</Link>}/></div>;
   const filters = parsed.filters;
+  if (kind === "guest") {
+    const canonical = await loadAdminGuestCanonicalVisitor(id, getPublicEnvironment());
+    if (canonical && validActivityIdentity("guest", canonical)) redirect(activityHref("/admin/users/guest/" + encodeURIComponent(canonical) + "/activity/all", newestParams, { cursor: null }));
+  }
   const result = await loadAdminUnifiedActivity(kind,id,filters,cursor,now);
   if (result.status === "not_found") notFound();
   if (result.status !== "ok") return <div className="space-y-4">{breadcrumb}<AdminEmptyState title="Activity history unavailable" message={result.status === "invalid_cursor" ? "The page link no longer matches the selected filters." : "Recorded activity could not be loaded. This does not mean no activity exists."} action={<Link href={activityHref(path,newestParams,{cursor:null})} className={linkClass}>Return to newest activity</Link>}/></div>;
@@ -56,7 +62,7 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   const operational = data.source === "operational";
   // This is the identity's dated all-time location summary, not a filter result.
   const locations = kind === "guest" ? await loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, data.environment, now, timeZone) : null;
-  const recordedLocation = locations?.get(guestRecordedLocationKey(id, operational ? "operational" : "consented"));
+  const recordedLocation = latestGuestRecordedLocation(locations, id);
   const returnHref = activityHref(path,cursor ? queryParams : newestParams,{cursor:cursor ?? null});
   const range = typeof raw.range === "string" ? raw.range : "today";
   const pagesHref = pageHistoryHrefFromActivity(kind,id,{...filters,tab:"pages",stage:"all",product:"all",q:""},range,returnHref);
@@ -67,8 +73,8 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   const unavailableCategory = operational && ["pages","selections","interactions"].includes(filters.tab);
   const unavailableStage = operational && !["all","SEARCH_COMPLETED","PROVIDER_HANDOFF_STARTED"].includes(filters.stage);
   const operationalUnavailable = "This activity is not collected for an essential guest session. Choose All activity to see its recorded searches and handoffs.";
-  return <AdminFullActivityWorkspace backHref={back} title={data.title}
-    identityType={operational ? "Essential operational activity" : data.source === "visitor" ? "Consented guest" : "Registered account"}
+  return <AdminFullActivityWorkspace backHref={back} title={kind === "guest" ? "Guest" : data.title}
+    identityType={kind === "guest" ? "Guest" : "Registered account"}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
     identityDetails={<div className="mt-1.5 space-y-1">
       <AdminIdentityReference kind={kind} id={id} />

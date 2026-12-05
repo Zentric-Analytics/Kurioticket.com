@@ -15,6 +15,13 @@ export function guestRecordedLocationKey(id: string, source: GuestSource) {
   return source + ":" + id;
 }
 
+/** Select the latest actual location from either eligible evidence source. */
+export function latestGuestRecordedLocation(locations: Map<string, RecordedGuestLocation> | null | undefined, id: string) {
+  const operational = locations?.get(guestRecordedLocationKey(id, "operational"));
+  const consented = locations?.get(guestRecordedLocationKey(id, "consented"));
+  return operational && (!consented || +operational.at > +consented.at) ? operational : consented ?? operational ?? null;
+}
+
 /** Optional, batched read only. This never creates identity associations or
  * searches another person's records. Failure must not hide Users counts/history. */
 export async function loadAdminGuestRecordedLocations(

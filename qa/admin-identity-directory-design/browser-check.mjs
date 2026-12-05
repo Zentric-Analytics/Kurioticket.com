@@ -79,13 +79,13 @@ try {
     await expect(page.getByRole("navigation",{name:"Users & Bots subsections"})
       .getByRole("link",{name:"Online Users",exact:true})).toBeVisible();
     const population = page.locator('section[aria-label="User population metrics"]');
-    await expect(population).toContainText("Consented guest");
+    await expect(population).toContainText("Analytics visitor identities");
     await expect(population).not.toContainText("Non consented guest");
     await expect(population).not.toContainText("New non consented guest");
     await expect(population.locator('[data-testid="user-population-metric"]').nth(3)
-      .getByText("Guest", {exact:true})).toBeVisible();
+      .getByText("Operational guest sessions", {exact:true})).toBeVisible();
     await expect(population.locator('[data-testid="user-population-metric"]').nth(6)
-      .getByText("New guest", {exact:true})).toBeVisible();
+      .getByText("New operational guest sessions", {exact:true})).toBeVisible();
     await expect(population).not.toContainText("Consented guest identities");
     await expect(population).toContainText("Total recorded accounts & guest sessions");
     await expect(population.getByRole("note")).toHaveCount(0);
@@ -228,7 +228,7 @@ try {
   await expect(page.locator("tbody tr").nth(0)).toContainText("Alana Example");
   await expect(page.locator("tbody tr").nth(1)).toContainText("Zara Example");
   const guest = page.locator("tbody tr").nth(2);
-  await expect(guest).toContainText("Consented guest");
+  await expect(guest).toContainText("Guest");
   await expect(guest.getByRole("link", {name:/^Guest ID: /})).toBeVisible();
   await expect(guest.getByRole("button", {name:/^Copy guest ID: /})).toBeVisible();
   const observedTimes = await page.locator('td[data-label="Last Seen"] time').evaluateAll(

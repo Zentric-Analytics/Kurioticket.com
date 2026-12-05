@@ -7,7 +7,7 @@ import { AdminUsersToolbar } from "@/components/admin/AdminUsersToolbar";
 import { AdminUserPopulationCards } from "@/components/admin/AdminUserPopulationCards";
 import { readUserPopulationMetrics } from "@/services/adminUserPopulationMetrics";
 import { withOptionalDb } from "@/lib/prisma";
-import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { requireAdminSession } from "@/lib/auth-guards";
@@ -184,8 +184,7 @@ async function AdminUsersPage({ searchParams }: PageProps) {
     result.rows.filter(row => row.kind === "guest").map(row => row.record.id),
     { range: "all", page: 1 }, environment, now, timeZone);
   const rowsWithLocations = result.rows.map(row => row.kind === "guest" ? {
-    ...row, lastRecordedLocation: guestLocations.get(guestRecordedLocationKey(row.record.id,
-      row.guestSource === "operational" ? "operational" : "consented")) ?? null,
+    ...row, lastRecordedLocation: latestGuestRecordedLocation(guestLocations, row.record.id),
   } : row);
   return (
     <div className="w-full min-w-0 bg-white">

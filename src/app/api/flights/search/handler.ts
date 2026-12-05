@@ -69,7 +69,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
   const handoffSearchBinding = operationalSession && operationalSearchTransport(request) ? createHandoffSearchBinding({ requestId,
     originProduct: "flight", identity: await activityIdentity(), session: operationalSession, request }) : undefined;
   const operationalQuery = { ...parsed.data, ...searchNetworkObservation(request),
-    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...handoffSearchHistoryMetadata(handoffSearchBinding) };
   const aggregate = await withSearchDiagnosticContext("flight", requestId, () => searchFlights(parsed.data, {
     signal: request.signal,

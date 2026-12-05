@@ -112,7 +112,8 @@ test("non-consented guest sessions join the Users directory without depending on
   assert.match(result.text, /"userId" IS NULL/);
   assert.match(result.text, /GROUP BY a\."sessionId"/);
   assert.equal(result.values.includes("staging"), true);
-  assert.doesNotMatch(result.text, /"consentStatus" = 'GRANTED'/);
+  assert.match(result.text, /owner\."canonicalVisitorId" IS NULL/);
+  assert.match(result.text, /"consentStatus" = 'WITHDRAWN'/);
 });
 
 test("operational session lookup and date limits remain parameterized", () => {
@@ -141,8 +142,8 @@ test("all-time and new operational metrics share one unfiltered first-seen cohor
   assert.equal((sourceCte.match(/FROM "RedirectLog" r/g) ?? []).length, 1,
     "One operational session cohort reads RedirectLog once");
   assert.match(result.text, /all_operational_sessions AS MATERIALIZED/);
-  assert.match(result.text, /MIN\(a\."createdAt"\) AS "firstSeenAt"/);
-  assert.match(result.text, /MAX\(a\."createdAt"\) AS "lastSeenAt"/);
+  assert.match(result.text, /MIN\(a\."createdAt"\) FILTER \(WHERE a\."operational"\) AS "firstSeenAt"/);
+  assert.match(result.text, /MAX\(a\."createdAt"\) FILTER \(WHERE a\."operational"\) AS "lastSeenAt"/);
   assert.match(result.text, /COUNT\(\*\)::bigint AS "operationalAllTimeCount"/);
   assert.match(result.text, /COUNT\(\*\) FILTER \(WHERE "firstSeenAt" >=/);
   assert.match(result.text, /summary\."operationalNewCount"/);

@@ -20,7 +20,7 @@ test("Users distinguishes database-read failures from truly empty account and gu
   // A database failure must still render the explicit unavailable state.
   assert.ok(users.indexOf("if (result === null) {") < users.indexOf("const guestLocations = await loadAdminGuestRecordedLocations("));
   assert.match(users, /const rowsWithLocations = result\.rows\.map\(row => row\.kind === "guest" \? \{/);
-  assert.match(users, /\.\.\.row, lastRecordedLocation: guestLocations\.get\(guestRecordedLocationKey\(row\.record\.id,\s*row\.guestSource === "operational" \? "operational" : "consented"\)\) \?\? null,\s*\} : row\);/);
+  assert.match(users, /\.\.\.row, lastRecordedLocation: latestGuestRecordedLocation\(guestLocations, row\.record\.id\),\s*\} : row\);/);
   assert.match(users, /<AdminIdentityTable rows=\{rowsWithLocations\}/);
   const locations = readFileSync("src/services/adminGuestRecordedLocationsService.ts", "utf8");
   assert.match(locations, /return withOptionalDb\(async db => \{/);

@@ -9,6 +9,7 @@ import { recordedGuestActivityHref } from "@/lib/adminLiveGuestActivityNavigatio
 import { readAdminOnlineUsers } from "@/services/adminOnlineUsersService";
 import { resolveAdminLiveGuestHistory } from "@/services/adminLiveGuestHistoryService";
 import { AdminCustomerActivityWorkspace } from "./AdminCustomerActivityWorkspace";
+import { AdminCookiePreferences } from "./AdminCookiePreferences";
 import { AdminFullActivityWorkspace, FULL_ACTIVITY_CATEGORIES } from "./AdminFullActivityWorkspace";
 import { AdminUnifiedActivityList, type AccessPreview } from "./AdminUnifiedActivityList";
 import { AdminActivityAccessSummary } from "./AdminActivityAccessSummary";
@@ -61,7 +62,7 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
       && (input.directory === undefined || Boolean(directory));
     const active = input.tab === "access" ? "access" : "all";
     const historyUnavailable = "Recorded history is unavailable for this temporary guest session.";
-    return <AdminFullActivityWorkspace backHref={overviewHref} title="Guest session" coverage="live"
+    return <AdminFullActivityWorkspace backHref={overviewHref} title="Guest" coverage="live"
       identityType={row ? "Live session" : "Unavailable"} prefetch={false}
       identityDetails={row && valid ? <div className="mt-1 space-y-1">
         <AdminIdentityReference kind="guest" id={null} />
@@ -83,8 +84,9 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
     </AdminFullActivityWorkspace>;
   }
 
-  return <AdminCustomerActivityWorkspace backHref={origin.href} backLabel={origin.label} title="Guest session" coverage="live"
-    badge={row ? "Live session" : "Unavailable"} avatar="G" firstLabel="First observed"
+  return <AdminCustomerActivityWorkspace backHref={origin.href} backLabel={origin.label} title="Guest" coverage="live"
+    badge="Guest" avatar="G" firstLabel="First observed"
+    cookiePreferences={<AdminCookiePreferences timeZone={timeZone}/>}
     firstSeenAt={row?.liveAccess ? new Date(row.liveAccess.firstSeenAt) : null}
     firstSeenUnavailableReason="No verified first-access observation is available for this live session."
     lastSeenAt={row ? new Date(row.lastSeenAt) : null} lastSeenAvailable={Boolean(row)}

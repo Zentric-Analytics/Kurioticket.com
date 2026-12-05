@@ -75,12 +75,20 @@ function syntheticQueryRows(statement) {
     const start = text.indexOf('FROM "SearchHistory" x');
     const end = text.indexOf("UNION ALL", start);
     const search = start >= 0 ? text.slice(start, end >= 0 ? end : undefined) : "";
-    if (!search.includes('x."userId" IS NULL AND x."visitorId" IS NULL')
-      || !search.includes('NOT EXISTS (SELECT 1 FROM "Visitor" existing')) {
+    // The current production query scopes the canonical owner, not just the
+    // raw session ID. These fixtures have no overlapping visitor/session
+    // ownership, so their canonical IDs equal their operational session IDs.
+    if (!text.includes('session_owners AS MATERIALIZED')
+      || !search.includes('JOIN session_owners owner ON owner."id" = x."query"->>\'operationalSessionId\'')
+      || !search.includes('x."userId" IS NULL')
+      || !search.includes('x."visitorId" IS NULL OR')
+      || !search.includes('NOT EXISTS (SELECT 1 FROM "Visitor" existing')
+      || !search.includes('COALESCE(owner."canonicalVisitorId", owner."id") IN (')) {
       throw new Error("Unscoped synthetic guest location query");
     }
     const environment = binding(search, /x\."query"->>'environment'\s*=\s*\$(\d+)/);
-    const requested = new Set(bindings(search, /x\."query"->>'operationalSessionId'\s+IN\s*\(([^)]+)\)/));
+    const requested = new Set(bindings(search, /COALESCE\(owner\."canonicalVisitorId",\s*owner\."id"\)\s+IN\s*\(([^)]+)\)/));
+    if (typeof environment !== "string" || !requested.size) throw new Error("Missing synthetic guest ownership scope");
     const platform = binding(search, /END\s*=\s*\$(\d+)/);
     const bounds = [...search.matchAll(/x\."createdAt"\s*(>=|<=|<)\s*\$(\d+)/g)]
       .map(match => ({ operator: match[1], at: values[Number(match[2]) - 1] }));

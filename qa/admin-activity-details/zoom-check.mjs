@@ -60,7 +60,12 @@ try {
             alignedFacts:factRects.every(rect=>Math.abs(rect.top-factRects[0].top)<2&&Math.abs(rect.width-factRects[0].width)<2),
             separatedSections:identity.getBoundingClientRect().bottom<=summary.getBoundingClientRect().top+2,
             datesUnwrapped:dates.every(t=>t.getBoundingClientRect().height<parseFloat(getComputedStyle(t).lineHeight||"24")*1.5),
-            values:[...document.querySelectorAll('section[aria-label="Customer identity"] dd,[data-testid="activity-metric-value"]')].map(el=>getComputedStyle(el).fontSize)
+            values:[...grid.querySelectorAll("dd"),...summary.querySelectorAll('[data-testid="activity-metric-value"]')].map(el=>getComputedStyle(el).fontSize),
+            cookieValues:[...identity.querySelectorAll('[data-testid="admin-cookie-preferences"] dd')].map(el=>getComputedStyle(el).fontSize),
+            cookieRowsFit:[...identity.querySelectorAll('[data-testid="admin-cookie-preferences"] dl > div')].every(row=>{
+              const label=row.querySelector("dt").getBoundingClientRect(), value=row.querySelector("dd").getBoundingClientRect();
+              return label.right<=value.left+1 && value.right<=identity.getBoundingClientRect().right+1;
+            })
           };
         });
         assert.equal(layout.overflow,false,JSON.stringify({width,zoom,kind,...layout}));
@@ -68,6 +73,8 @@ try {
         for(const key of ["summaryHeading","evenlySpaced","alignedFacts","separatedSections","datesUnwrapped"])
           assert.equal(layout[key],true,JSON.stringify({width,zoom,kind,...layout}));
         assert.deepEqual(layout.values,[...Array(3).fill("14px"),...Array(6).fill("20px")]);
+        assert.deepEqual(layout.cookieValues,Array(4).fill("13px"),"Cookie preference values preserve their own typography at each zoom");
+        assert.equal(layout.cookieRowsFit,true,JSON.stringify({width,zoom,kind,...layout}));
         await screenshot(`after-activity-${kind}-${width}-zoom-${Math.round(zoom*100)}`,zoom);
       }
       await page.goto(base+"/admin/users/user/qa-realistic-identity-0001/activity/all?range=all");

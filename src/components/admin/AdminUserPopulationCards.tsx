@@ -17,12 +17,12 @@ export function AdminUserPopulationCards({ metrics, period, operationalAllTimeCo
     { label: "Total recorded accounts & guest sessions", value: combinedTotal, icon: UsersRound,
       scope: "All time" },
     { label: "Registered accounts", value: metrics?.registered, icon: UserRoundCheck, scope: "All time" },
-    { label: "Consented guest", value: metrics?.guests, icon: UserRound, scope: "All time" },
-    { label: "Guest", value: operationalAllTimeCount, icon: ShieldOff,
+    { label: "Analytics visitor identities", value: metrics?.guests, icon: UserRound, scope: "All time" },
+    { label: "Operational guest sessions", value: operationalAllTimeCount, icon: ShieldOff,
       scope: "Recorded sessions · All time" },
     { label: "New registrations", value: metrics?.newRegistrations, icon: UserPlus, scope: period },
-    { label: "New consented guests", value: metrics?.newGuests, icon: UserRoundPlus, scope: period },
-    { label: "New guest", value: operationalNewCount, icon: ShieldOff,
+    { label: "New analytics visitor identities", value: metrics?.newGuests, icon: UserRoundPlus, scope: period },
+    { label: "New operational guest sessions", value: operationalNewCount, icon: ShieldOff,
       scope: `New recorded sessions · ${period}` },
   ];
   const rows = [

@@ -108,3 +108,31 @@ for (const platform of ["android", "ios"]) {
     assert.ok(h.calls.every(call => !new Headers(call.init.headers).has("x-kt-visitor") && !new Headers(call.init.headers).has("authorization")));
   });
 }
+
+
+for (const platform of ["android", "ios"]) {
+  test(`${platform}: necessary requests report an explicit local guest choice without granting analytics`, async () => {
+    let choice: "unknown" | "declined" | "granted" = "declined";
+    let loaded = true;
+    const h = nativeTravelApiHarness(platform, "0.3.0", base, async () => Response.json({ requestId, results: [], status: "empty" }), {
+      registered: false,
+      visitor: { headers: async () => ({}), trackingContext: () => null,
+        snapshot: () => ({ loaded, choice, tracking: false }) },
+    });
+    const observed = async () => {
+      await h.api.searchCars({});
+      return new Headers(h.calls.at(-1)!.init.headers);
+    };
+    for (const [local, expected] of [["declined", "declined"], ["unknown", "undecided"], ["granted", null]] as const) {
+      choice = local;
+      const headers = await observed();
+      assert.equal(headers.get("x-kt-analytics-choice"), expected);
+      assert.equal(headers.get("x-kt-visitor"), null);
+    }
+    choice = "declined"; loaded = false;
+    assert.equal((await observed()).get("x-kt-analytics-choice"), null);
+    loaded = true;
+    h.setSession({ user: { id: "test-user" }, token: "test-session" });
+    assert.equal((await observed()).get("x-kt-analytics-choice"), null);
+  });
+}

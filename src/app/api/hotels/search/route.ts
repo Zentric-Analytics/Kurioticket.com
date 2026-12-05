@@ -91,7 +91,7 @@ export async function POST(request: Request) {
   const searchStartedAt = Date.now();
   const operationalSession = crawler ? null : prepareOperationalSearchSession(request, searchStartedAt);
   const recordedSearch = { ...search, ...searchNetworkObservation(request),
-    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference) : {}),
+    ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...searchCrawlerMetadata(crawler) };
   // Reuse the same identity result for the private binding and history write.
   let searchIdentity: ReturnType<typeof resolveRequestActivityIdentity> | undefined;

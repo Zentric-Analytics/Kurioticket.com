@@ -9,7 +9,7 @@ import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
 import { AdminIdentityReference } from "./AdminIdentityReference";
 import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
-import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 
 const linkClass = "focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
 const format = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(date);
@@ -63,10 +63,10 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
                 <AdminIdentityReference kind={row.kind} id={row.id}
                   href={adminUsersActivityHref(row.kind, row.id, directoryHref, timeZone, now)} />
                 {section === "devices" && row.kind === "guest" ? <AdminRecordedGuestLocation
-                  location={locations.get(guestRecordedLocationKey(row.id, row.guestSource === "operational" ? "operational" : "consented"))} timeZone={timeZone}/> : null}
+                  location={latestGuestRecordedLocation(locations, row.id)} timeZone={timeZone}/> : null}
               </div>
             </div>
-            <span className="min-w-0 text-[12px] text-[#475569]">{row.kind === "user" ? "Registered" : row.guestSource === "operational" ? "Guest" : "Consented guest"}</span>
+            <span className="min-w-0 text-[12px] text-[#475569]">{row.kind === "user" ? "Registered" : "Guest"}</span>
             <span className="min-w-0 tabular-nums"><span className="text-[#64748B] md:hidden">{countLabel}: </span>{row.count.toLocaleString()}{section === "devices" ? <span className="mt-0.5 block text-[11px] text-[#64748B]">{row.kind === "user" ? "Sessions" : "Observations"}</span> : null}</span>
             <time dateTime={row.lastSeenAt.toISOString()} className="min-w-0 break-words text-[12px] tabular-nums text-[#64748B]">{format(row.lastSeenAt, timeZone)}</time>
             <Link href={href} aria-label={"View history for " + row.name + (row.email ? " (" + row.email + ")" : " (" + row.id + ")")}
