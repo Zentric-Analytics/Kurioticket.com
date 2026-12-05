@@ -46,3 +46,19 @@ export function ensureNativeCanonicalGuest(base: string): Promise<string | null>
   })().catch(() => null).finally(() => { pending = null; });
   return pending;
 }
+
+
+/** Consent may present an already-held guest credential, but cannot create
+ * a canonical identity or reset its lifetime. */
+export async function readNativeCanonicalGuest(base: string): Promise<string | null> {
+  const key = storageKey(base);
+  if (!key) return null;
+  try {
+    const revision = getSessionRevision();
+    if (await readStoredSession()) return null;
+    const raw = await SecureStore.getItemAsync(key);
+    const value = raw ? JSON.parse(raw) as Credential : null;
+    return value && tokenPattern.test(value.credential) && Date.parse(value.expiresAt) > Date.now()
+      && revision === getSessionRevision() && !(await readStoredSession()) ? value.credential : null;
+  } catch { return null; }
+}

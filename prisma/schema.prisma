@@ -1470,6 +1470,7 @@ model GuestIdentity {
   environment         String
   transport           String
   createdAt           DateTime @default(now())
+  lastSeenAt          DateTime @default(now())
   credentialExpiresAt DateTime
   retainUntil         DateTime
   searches            SearchHistory[]

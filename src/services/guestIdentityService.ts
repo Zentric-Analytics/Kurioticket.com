@@ -4,6 +4,7 @@ import { approvedGuestIdentityPolicy } from "@/lib/canonicalGuestIdentityPolicy"
 import { canonicalGuestActor, readCanonicalGuestCredential } from "@/lib/canonicalGuestCredential";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { canonicalGuestIdPattern } from "./guestIdentityCore";
+import { lockConsentedVisitor } from "./visitorActivityIdentity";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { createGuestIdentityCore } from "./guestIdentityCore";
 
@@ -51,10 +52,53 @@ export async function lockCanonicalGuestOwner(
 ): Promise<string | undefined> {
   if (!id || userId || !approvedGuestIdentityPolicy() || !canonicalGuestIdPattern.test(id)) return undefined;
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT "id" FROM "GuestIdentity" WHERE "id" = ${id}
+    UPDATE "GuestIdentity" SET "lastSeenAt" = GREATEST("lastSeenAt", ${now}) WHERE "id" = ${id}
       AND "environment" = ${getPublicEnvironment()}
       AND "credentialHash" IS NOT NULL AND "credentialExpiresAt" > ${now}
-      AND "retainUntil" > ${now} FOR UPDATE
+      AND "retainUntil" > ${now} RETURNING "id"
   `;
   return rows.length === 1 ? rows[0].id : undefined;
+}
+
+
+/** Both identities have been independently proved. The caller already holds
+ * the consented Visitor lock and the canonical owner lock, in that order.
+ * Never reassign an already associated Visitor to a different guest. */
+export async function associateCanonicalGuestVisitor(tx: Prisma.TransactionClient, id: string, visitorId: string) {
+  await tx.visitor.updateMany({
+    where: { id: visitorId, consentStatus: "GRANTED", trackingDisabledAt: null,
+      currentUserId: null, identityLinks: { none: {} },
+      OR: [{ guestIdentityId: null }, { guestIdentityId: id }] },
+    data: { guestIdentityId: id },
+  });
+}
+
+/** Called on an explicitly successful anonymous Analytics grant. No new guest
+ * credential is minted by the consent operation. A failed optional association
+ * cannot undo a successful consent response or show the consent banner again. */
+export async function associateGrantedGuestVisitor(request: Request, visitorId: string) {
+  const id = await resolveCanonicalGuestOperation(request, true);
+  if (!id) return;
+  try {
+    await requiredDatabase().$transaction(async tx => {
+      if (!await lockConsentedVisitor(tx, visitorId, null)) return;
+      const owner = await lockCanonicalGuestOwner(tx, id, null, new Date());
+      if (owner) await associateCanonicalGuestVisitor(tx, owner, visitorId);
+    });
+  } catch { /* The next verified operation may associate the same Visitor. */ }
+}
+
+/** Bounded, environment-local cleanup. Expired recognition stops even before
+ * physical deletion; retained necessary operation logs survive FK SET NULL. */
+export async function pruneCanonicalGuestIdentities(now = new Date()) {
+  if (!Number.isFinite(+now)) throw new Error("Invalid cleanup time");
+  const db = requiredDatabase();
+  const environment = getPublicEnvironment();
+  const expired = await db.guestIdentity.findMany({
+    where: { environment, retainUntil: { lte: now } },
+    orderBy: [{ retainUntil: "asc" }, { id: "asc" }], take: 100, select: { id: true },
+  });
+  return expired.length ? (await db.guestIdentity.deleteMany({
+    where: { environment, id: { in: expired.map(row => row.id) }, retainUntil: { lte: now } },
+  })).count : 0;
 }

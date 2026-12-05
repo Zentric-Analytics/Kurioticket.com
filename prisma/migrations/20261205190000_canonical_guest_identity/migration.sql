@@ -6,6 +6,7 @@ CREATE TABLE "GuestIdentity" (
     "environment" TEXT NOT NULL,
     "transport" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "lastSeenAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "credentialExpiresAt" TIMESTAMP(3) NOT NULL,
     "retainUntil" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "GuestIdentity_pkey" PRIMARY KEY ("id"),
