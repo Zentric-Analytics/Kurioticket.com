@@ -169,9 +169,8 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
     { density: "medium", className: "hidden @min-[24rem]:block @min-[42rem]:hidden", indices: overviewTrendTimeIndices(xs, timeLabels, 384, 6) },
     { density: "wide", className: "hidden @min-[42rem]:block", indices: overviewTrendTimeIndices(xs, timeLabels, 672, 6) },
   ];
-  // Cumulative series ending at zero contain no recorded activity. Keep
-  // those categories in reconciliation, legend and accessible data,
-  // but do not overlay colored zero paths or markers on the neutral axis.
+  // Full search charts display all eight categories, including zero-valued ones.
+  // Other product charts retain their existing inactive-series behavior.
   const plotLines = lines.flatMap((item, i) => {
     if (item.value === 0) return [];
     const ys = item.values.slice(startIndex).map(y);
@@ -179,10 +178,15 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
     // at that same boundary, including its real zero values before activity.
     return [{ ...item, index: i, ys, path: smoothPath(xs, ys) }];
   });
+  // Zero is plotted at the true baseline, never raised to imply activity.
+  // Marked dash slots make overlapping zero categories distinguishable on navy.
+  const zeroLines = comparison && firstActiveIndex >= 0 ? lines.flatMap((item, i) =>
+    item.value === 0 ? [{ ...item, index: i, ys: times.map(() => height), path: `M 0 ${height} H ${plotWidth}` }] : [],
+  ) : [];
   const paintOrder = [...plotLines].sort((a, b) => b.value - a.value || a.index - b.index);
   const coincidentRuns = coincidentTrendRuns(paintOrder, startIndex, times.length);
   const endpointGroups = new Map<number, typeof plotLines>();
-  for (const item of plotLines) {
+  for (const item of [...plotLines, ...zeroLines]) {
     const group = endpointGroups.get(item.value) ?? [];
     group.push(item);
     endpointGroups.set(item.value, group);
@@ -206,11 +210,19 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
                 </linearGradient>
               ))}
             </defs>
-            {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke="#334155" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
+            {ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} stroke={comparison ? "#273749" : "#334155"} strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
             {paintOrder.map(item => <path key={item.category} d={item.path + " L 1000 " + height + " L 0 " + height + " Z"} fill={"url(#" + id + "-" + item.index + ")"} />)}
             <path data-trend-axes="true" d={`M 0 0 V ${height} H ${plotWidth}`} fill="none"
               stroke="#94A3B8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
             {firstActiveIndex < 0 && <path data-trend-zero-baseline="true" d={`M 0 ${height} H ${plotWidth}`} fill="none" stroke="#94A3B8" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+            {zeroLines.map((item, index) => {
+              const slot = 100 / (8 * zeroLines.length);
+              return <path key={"zero-" + item.category} data-trend-zero-category={item.category} data-trend-final={0}
+                d={item.path} fill="none" stroke={item.color} strokeWidth={2} pathLength={100}
+                strokeDasharray={zeroLines.length === 1 ? "2 4" : slot + " " + slot * (zeroLines.length - 1)}
+                strokeDashoffset={zeroLines.length === 1 ? 0 : -slot * index}
+                vectorEffect="non-scaling-stroke" />;
+            })}
             {paintOrder.map(item => (
               <path key={item.category} data-trend-category={item.category} data-trend-final={item.value}
                 d={item.path} fill="none" stroke={item.color} strokeWidth={2}
@@ -235,6 +247,25 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
               ));
             })}
           </svg>
+          {/* Pixel-sized points remain legible at small chart widths. No change
+              to the curve coordinates, approved colors or 2px line strokes. */}
+          {plotLines.filter(item => needsNavyMarkerBorder(item.color)).flatMap(item => {
+            const first = item.values.slice(startIndex).findIndex(value => value > 0);
+            const middle = Math.floor((first + times.length - 1) / 2);
+            return [...new Set([first, middle])].filter(index => index > 0 && index < times.length - 1)
+              .map(index => <span key={item.category + ":" + index} data-trend-contrast-point={item.category}
+                className="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+                style={{ left: xs[index] / plotWidth * 100 + "%", top: item.ys[index], backgroundColor: item.color, borderColor: "#94A3B8" }} />);
+          })}
+          {/* The zero dots sit at the actual baseline, with fixed pixel sizing
+              and alternate category colors when several zero trends coincide. */}
+          {Array.from({ length: zeroLines.length ? Math.max(6, zeroLines.length * 2) : 0 }, (_, index) => {
+            const item = zeroLines[index % zeroLines.length];
+            const count = Math.max(6, zeroLines.length * 2);
+            return <span key={"zero-point-" + index} data-trend-zero-point={item.category}
+              className="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+              style={{ left: (index + 1) / (count + 1) * 100 + "%", top: height, backgroundColor: item.color, borderColor: "#94A3B8" }} />;
+          })}
           {/* One marker at each exact final value. Coincident endpoints share
               a segmented ring instead of painting one marker over another. */}
           {Array.from(endpointGroups.values()).map(group => {
@@ -242,13 +273,13 @@ export function OverviewCumulativeTrend({ total, segments, trends, series, label
             const categories = group.map(member => member.category).join(" ");
             const top = item.ys[item.ys.length - 1];
             if (group.length === 1) return (
-              <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
+              <span key={categories} data-trend-marker={categories} className="pointer-events-none absolute size-[10px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
                 style={{ left: "100%", top, backgroundColor: item.color, borderColor: needsNavyMarkerBorder(item.color) ? "#64748B" : item.color }} />
             );
             const stops = group.map((member, index) => member.color + " " + 360 * index / group.length + "deg " + 360 * (index + 1) / group.length + "deg");
             return (
               <span key={categories} data-trend-marker={categories} data-trend-shared-endpoint="true"
-                className="pointer-events-none absolute flex size-[7px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
+                className="pointer-events-none absolute flex size-[10px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
                 style={{ left: "100%", top, background: "conic-gradient(" + stops.join(", ") + ")" }}>
                 <span className="size-[3px] rounded-full bg-[#0C1B2B]" />
               </span>
