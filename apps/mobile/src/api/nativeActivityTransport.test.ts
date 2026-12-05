@@ -179,32 +179,3 @@ for (const platform of ["android", "ios"]) {
     assert.equal((await observed()).get("x-kt-analytics-choice"), null);
   });
 }
-
-
-test("canonical guest transport is independent of Analytics, limited to anonymous staged operations", async () => {
-  const credential = "B".repeat(43);
-  let reads = 0;
-  const h = nativeTravelApiHarness("android", "0.3.0", base, undefined, {
-    registered: false, canonicalGuest: async () => { reads++; return credential; },
-    visitor: { headers: async () => ({}), trackingContext: () => null,
-      snapshot: () => ({ loaded: true, choice: "declined", tracking: false }) },
-  });
-  await h.api.searchCars({}, { requestId });
-  const headers = new Headers(h.calls[0].init.headers);
-  assert.equal(headers.get("x-kt-guest-identity"), credential);
-  assert.equal(headers.get("x-kt-visitor"), null);
-  assert.equal(headers.get("authorization"), null);
-  assert.equal(headers.get("x-kt-analytics-choice"), "declined");
-  h.setSession({ user: { id: "account" }, token: "account-token" });
-  await h.api.searchCars({}, { requestId });
-  const registered = new Headers(h.calls[1].init.headers);
-  assert.equal(registered.get("x-kt-guest-identity"), null);
-  assert.equal(registered.get("authorization"), "Bearer account-token");
-  assert.equal(reads, 1);
-  const production = nativeTravelApiHarness("ios", "0.3.0", "https://kurioticket.com", undefined, {
-    registered: false, canonicalGuest: async () => { reads++; return credential; },
-  });
-  await production.api.searchCars({}, { requestId });
-  assert.equal(new Headers(production.calls[0].init.headers).get("x-kt-guest-identity"), null);
-  assert.equal(reads, 1);
-});

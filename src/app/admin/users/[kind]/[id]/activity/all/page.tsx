@@ -59,7 +59,7 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   if (result.status === "not_found") notFound();
   if (result.status !== "ok") return <div className="space-y-4">{breadcrumb}<AdminEmptyState title="Activity history unavailable" message={result.status === "invalid_cursor" ? "The page link no longer matches the selected filters." : "Recorded activity could not be loaded. This does not mean no activity exists."} action={<Link href={activityHref(path,newestParams,{cursor:null})} className={linkClass}>Return to newest activity</Link>}/></div>;
   const data = result.data;
-  const operational = data.source === "operational" || (data.source === "profile" && !data.analyticsAvailable);
+  const operational = data.source === "operational";
   // This is the identity's dated all-time location summary, not a filter result.
   const locations = kind === "guest" ? await loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, data.environment, now, timeZone) : null;
   const recordedLocation = latestGuestRecordedLocation(locations, id);

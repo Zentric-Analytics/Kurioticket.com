@@ -3,8 +3,6 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { withOptionalDb } from "@/lib/prisma";
 import { adminIdentityDateBounds, type AdminIdentityDate } from "@/lib/adminIdentityDirectory";
-import { retainedCanonicalGuestSql } from "@/lib/adminCanonicalGuest";
-import { getPublicEnvironment } from "@/lib/stagingSafety";
 
 export type UserPopulationMetrics = {
   /** Durable accounts and consented, unlinked visitor identities; not distinct people. */
@@ -62,7 +60,6 @@ export async function readUserPopulationMetrics(
         WHERE v."consentStatus" = 'GRANTED'
           AND v."trackingDisabledAt" IS NULL
           AND v."currentUserId" IS NULL
-          AND ${retainedCanonicalGuestSql(Prisma.sql`v."guestIdentityId"`, getPublicEnvironment())} IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM "VisitorIdentityLink" link
             WHERE link."visitorId" = v."id"

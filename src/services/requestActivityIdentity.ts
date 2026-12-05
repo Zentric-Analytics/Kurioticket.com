@@ -29,8 +29,8 @@ export async function resolveRequestActivityIdentity(
   request: Request,
   resolve: IdentityDependencies = dependencies,
   operationalSession?: PreparedOperationalSession | null,
-  options?: { requireBrowserConfirmation: true; beforeVisitor?: Promise<void>; operationalHandoff?: boolean },
-): Promise<{ userId: string | null; visitorId: string | null; guestIdentityId?: string } & ApplicationAttribution> {
+  options?: { requireBrowserConfirmation: true; beforeVisitor?: Promise<void> },
+): Promise<{ userId: string | null; visitorId: string | null } & ApplicationAttribution> {
   let userId: string | null = null;
   let application = resolveApplicationSource(request);
   try {
@@ -78,33 +78,24 @@ export async function resolveRequestActivityIdentity(
     application = { applicationSource: "UNKNOWN" };
   }
 
-  let guestIdentityId: string | undefined;
-  if (!userId && !declaresSearchCrawler(request) && (operationalSession || options?.operationalHandoff)
-      && process.env.KT_CANONICAL_GUEST_IDENTITY_APPROVED === "true") {
-    try {
-      const { resolveCanonicalGuestOperation } = await import("@/services/guestIdentityService");
-      guestIdentityId = await resolveCanonicalGuestOperation(request, true);
-    } catch { /* Attribution is not a prerequisite for travel. */ }
-  }
-  const canonicalGuest = guestIdentityId ? { guestIdentityId } : {};
   if (options?.beforeVisitor) await options.beforeVisitor;
   let visitorId: string | null = null;
-  if (visitorTrackingDenied(request)) return { userId, visitorId, ...application, ...canonicalGuest };
+  if (visitorTrackingDenied(request)) return { userId, visitorId, ...application };
   if (options?.requireBrowserConfirmation && !matchesBrowserActivityConfirmation(request, userId)) {
-    return { userId, visitorId, ...application, ...canonicalGuest };
+    return { userId, visitorId, ...application };
   }
   try {
     visitorId = await resolve.visitor(readVisitorToken(request), userId);
   } catch {
     // Visitor attribution is optional; retain an independently verified user.
   }
-  return { userId, visitorId, ...application, ...canonicalGuest };
+  return { userId, visitorId, ...application };
 }
 
 /** Optional browser observations bind to the confirmed account and Visitor
  * before any Visitor lookup or activity timestamp update. */
-export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies, beforeVisitor?: Promise<void>, operationalHandoff = false) {
-  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true, beforeVisitor, operationalHandoff });
+export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies, beforeVisitor?: Promise<void>) {
+  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true, beforeVisitor });
 }
 
 export function resolveObservedAccountActivityIdentity(request: Request, occurredAt: Date) {

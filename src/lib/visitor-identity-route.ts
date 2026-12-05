@@ -64,10 +64,6 @@ export function createIdentityHandlers({ transport, authenticate, identity, rate
         userId: account?.userId ?? null,
         policyVersion: parsed.data.policyVersion,
       });
-      if (!account && process.env.KT_CANONICAL_GUEST_IDENTITY_APPROVED === "true") {
-        try { await (await import("@/services/guestIdentityService")).associateGrantedGuestVisitor(request, visitor.id); }
-        catch { /* A confirmed grant must remain successful. */ }
-      }
       const identityMetadata = transport === "native" ? { visitorToken: visitor.token }
         : issueBrowserActivityConfirmation(request, visitor.token, account?.userId ?? null);
       const response = json({ analyticsTracking: "enabled", ...identityMetadata }, visitor.created ? 201 : 200);

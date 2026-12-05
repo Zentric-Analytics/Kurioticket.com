@@ -36,9 +36,7 @@ test("the activity reader never includes cross-environment or unowned history in
   assert.match(handoffScope, /owner, environmentScope\.handoff, \{ createdAt: window \}/);
   assert.match(handoffScope, /product === "FLIGHT" \|\| product === "HOTEL" \|\| product === "CAR" \? \[\{ type: product \}\]/);
   assert.match(reader, /guestHandoffOwnershipChangesSql\(isOperationalGuest \? \[id\] : associatedSessions, environment, window,/);
-  assert.match(reader, /canonicalGuestHandoffChangesSql\(id, environment, window, associatedSessions\)/);
-  assert.match(reader, /const included = profile \? profileChanges\.filter\(row => row\.belongs\)\.map\(row => row\.id\)\s+: changed\.filter\(row => isOperationalGuest && row\.originId === id\)/);
-  assert.match(reader, /const excluded = profile \? profileChanges\.filter\(row => !row\.belongs\)\.map\(row => row\.id\)\s+: changed\.filter\(row => !isOperationalGuest \|\| row\.originId !== id\)/);
+  assert.match(reader, /const included = changed\.filter\(row => isOperationalGuest && row\.originId === id\)/);
   const snapshotOwner = reader.slice(reader.indexOf("const snapshotRedirectOwner"), reader.indexOf("const snapshotJourneyOwner"));
   assert.match(snapshotOwner, /AND: \[redirectOwner,[^\n]+notIn: excluded/);
   assert.match(snapshotOwner, /id: \{ in: included \}/);

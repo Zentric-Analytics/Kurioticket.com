@@ -31,7 +31,6 @@ export type ProviderHandoffActivity = {
 export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution & {
   userId: string | null;
   visitorId: string | null;
-  guestIdentityId?: string;
   operationalSessionId?: string | null;
   operationalSessionExpiresAtMs?: number;
   analyticsRefusalObserved?: true;
@@ -212,7 +211,6 @@ export function createProviderHandoffStore(
         if (handoffKey) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('provider-handoff'), hashtext(${handoffKey}))`;
         const existing = handoffKey ? await tx.redirectLog.findUnique({ where: { handoffKey } }) : null;
         if (existing) {
-          if (existing.guestIdentityId && input.guestIdentityId && existing.guestIdentityId !== input.guestIdentityId) return null;
           const metadata = metadataObject(existing.metadata);
           const originalAcceptance = metadataObject(metadata.acceptedSearchResult);
           if (metadata.environment !== getPublicEnvironment()
@@ -253,22 +251,8 @@ export function createProviderHandoffStore(
           && (correlation.correlation === "linked" || correlation.correlation === "pending") && input.handoffDevice?.version === 1
           && (input.handoffDevice.platform === "desktop" || input.handoffDevice.platform === "mobile")
           ? { version: 1, platform: input.handoffDevice.platform } : undefined;
-        // Never let a replacement browser credential overwrite an exact original
-        // handoff owner. Pending handoffs from another session retain their
-        // original signed-session attribution instead of guessing.
-        let candidateGuest = input.guestIdentityId;
-        if (candidateGuest && originatingGuestSessionId) {
-          if (correlation.searchHistoryId) {
-            const original = await tx.searchHistory.findUnique({ where: { id: correlation.searchHistoryId }, select: { guestIdentityId: true } });
-            if (original?.guestIdentityId !== candidateGuest) candidateGuest = undefined;
-          } else if (originatingGuestSessionId !== input.operationalSessionId) candidateGuest = undefined;
-        }
-        const guestIdentityId = !input.userId && candidateGuest && (input.operationalSessionId || input.verifiedSearch?.owner === "guest") && input.applicationSource !== "BOT"
-          ? await (await import("./guestIdentityService")).lockCanonicalGuestOwner(tx, candidateGuest, input.userId, new Date()) : undefined;
-        if (guestIdentityId && visitorId) await (await import("./guestIdentityService")).associateCanonicalGuestVisitor(tx, guestIdentityId, visitorId);
         const redirect = await tx.redirectLog.create({ data: {
           handoffKey, userId: input.userId, visitorId,
-          ...(guestIdentityId ? { guestIdentityId } : {}),
           type: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
           provider: input.provider, route: input.route, price: input.price, currency: input.currency,
           destinationUrl: input.destinationUrl, userType: input.userId ? "user" : "guest",

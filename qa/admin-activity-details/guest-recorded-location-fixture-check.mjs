@@ -50,16 +50,6 @@ test("the fixture returns locations only for requested eligible identities", asy
   assert.equal(result.get(key(other)).label, "Nigeria");
 });
 
-test("the fixture returns a canonical guest location under the parent, not its session alias", async () => {
-  const parent = "g_52345678-1234-4123-8123-123456789abc";
-  const alias = "42345678-1234-4123-8123-123456789abc";
-  const result = await loadAdminGuestRecordedLocations([parent, alias], all, "staging", now);
-  assert.deepEqual([...result.keys()], [key(parent)]);
-  assert.equal(result.get(key(parent)).label, "Nigeria");
-  assert.equal((await loadAdminGuestRecordedLocations([alias], all, "staging", now)).size, 0);
-  assert.equal((await loadAdminGuestRecordedLocations([parent], all, "production", now)).size, 0);
-});
-
 test("the fixture preserves the environment boundary", async () => {
   assert.equal((await loadAdminGuestRecordedLocations([owner, other], all, "production", now)).size, 0);
 });

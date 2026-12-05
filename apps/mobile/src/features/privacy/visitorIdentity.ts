@@ -2,7 +2,6 @@ import { AppState, Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { getApiBaseUrl } from "../../config/apiUrl";
 import { readSession, subscribeSession } from "../../storage/sessionStorage";
-import { readNativeCanonicalGuest } from "../../storage/canonicalGuestIdentity";
 import { parseAccountAnalyticsPreference } from "../../../../../src/lib/accountAnalyticsPreference";
 import { VisitorIdentityCoordinator, type IdentitySession, type StoredVisitorIdentity } from "./visitorIdentityCoordinator";
 
@@ -29,8 +28,6 @@ async function writeIdentity(value: StoredVisitorIdentity) {
 async function identityRequest(path: "visitor" | "merge", method: "POST" | "DELETE", token: string | null, session: IdentitySession = null) {
   const base = getApiBaseUrl(Platform.OS, __DEV__);
   if (!base.ok) throw new Error("Analytics connection unavailable.");
-  const guestCredential = !session && path === "visitor" && method === "POST"
-    ? await readNativeCanonicalGuest(base.baseUrl) : null;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
@@ -43,7 +40,6 @@ async function identityRequest(path: "visitor" | "merge", method: "POST" | "DELE
         "Content-Type": "application/json",
         "X-Mobile-Platform": Platform.OS,
         ...(token ? { "x-kt-visitor": token } : {}),
-        ...(guestCredential ? { "x-kt-guest-identity": guestCredential } : {}),
         ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
       },
       ...(path === "visitor" && method === "POST" ? { body: JSON.stringify({ analytics: true, policyVersion: POLICY_VERSION }) } : {}),

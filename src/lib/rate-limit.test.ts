@@ -138,7 +138,6 @@ test("default policies include consent and journey handlers that inject the limi
     assert.equal(limiter.check(`visitor-merge:${transport}:192.0.2.1`, 30, 60_000).allowed, true);
   }
   assert.equal(limiter.check("journey-event:192.0.2.1", 60, 60_000).allowed, true);
-  for (const transport of ["web", "native"]) assert.equal(limiter.check(`canonical-guest:${transport}:192.0.2.1`, 20, 60_000).allowed, true);
 });
 
 test("public bootstrap diagnostic volume cannot consume the separate search observation budget", () => {

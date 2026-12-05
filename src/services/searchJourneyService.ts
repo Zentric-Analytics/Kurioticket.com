@@ -64,7 +64,6 @@ export type ClientJourneyEventInput = ApplicationAttribution & {
 export type SearchHistoryInput = ApplicationAttribution & {
   userId?: string | null;
   visitorId?: string | null;
-  guestIdentityId?: string;
   requestId?: string | null;
   type: "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE";
   origin?: string | null;
@@ -446,7 +445,6 @@ export function createSearchJourneyService(
         if (input.requiresActivityOwner && !userId && !visitorId) return null;
         const existing = input.requestId ? await tx.searchHistory.findUnique({ where: { requestId: input.requestId } }) : null;
         if (existing) {
-          if (existing.guestIdentityId && input.guestIdentityId && existing.guestIdentityId !== input.guestIdentityId) return null;
           const sameOwner = existing.visitorId === visitorId
             && (existing.userId === userId || (!existing.userId && Boolean(visitorId)));
           if (existing.type !== input.type) return null;
@@ -532,13 +530,9 @@ export function createSearchJourneyService(
           }
         }
         const packageComponent = await verifiedPackageComponent(tx, input, userId, now().getTime());
-        const guestIdentityId = !userId && input.guestIdentityId && typeof query.operationalSessionId === "string" && input.applicationSource !== "BOT"
-          ? await (await import("./guestIdentityService")).lockCanonicalGuestOwner(tx, input.guestIdentityId, userId, now()) : undefined;
-        if (guestIdentityId && visitorId) await (await import("./guestIdentityService")).associateCanonicalGuestVisitor(tx, guestIdentityId, visitorId);
         return tx.searchHistory.create({ data: {
           userId,
           visitorId,
-          ...(guestIdentityId ? { guestIdentityId } : {}),
           requestId: input.requestId || undefined,
           type: input.type,
           countAsSearch: input.countAsSearch,

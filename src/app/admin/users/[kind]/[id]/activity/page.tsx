@@ -124,7 +124,7 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   </div>;
   const data = result.data;
   const environment = data.environment;
-  const operational = data.source === "operational" || (data.source === "profile" && !data.analyticsAvailable);
+  const operational = data.source === "operational";
   const [deviceSessions, guestAccess, locations, cookiePreferences] = await Promise.all([
     kind === "user" ? loadAdminDeviceSessions(id, timeZone, now, "all") : null,
     kind === "guest" ? loadAdminGuestAccessHistory(id, { range: "all", page: 1 }, timeZone, now) : null,
