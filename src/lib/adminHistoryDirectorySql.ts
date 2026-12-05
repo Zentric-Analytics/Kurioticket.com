@@ -31,7 +31,7 @@ export function historyDirectorySql(section: HistorySection, query: HistoryDirec
     `;
     const guests = Prisma.sql`
       SELECT 'guest'::text AS "kind", g."guestId" AS "id",
-        CASE WHEN g."guestSource" = 'consented' THEN 'Guest visitor' ELSE 'Guest session' END AS "name",
+        'Guest'::text AS "name",
         NULL::text AS "email", COUNT(*)::bigint AS "count", MAX(g."at") AS "lastSeenAt", g."guestSource"
       FROM (${guestAccessRecordsSql(query, environment, now, undefined, timeZone)}) g
       GROUP BY g."guestId", g."guestSource"
@@ -48,7 +48,7 @@ export function historyDirectorySql(section: HistorySection, query: HistoryDirec
       WITH eligible_visitors AS MATERIALIZED (${eligibleCustomerPageVisitorsSql(owner)})
       SELECT CASE WHEN v."currentUserId" IS NULL THEN 'guest' ELSE 'user' END AS "kind",
         COALESCE(v."currentUserId", v."id") AS "id",
-        CASE WHEN v."currentUserId" IS NULL THEN 'Guest visitor'
+        CASE WHEN v."currentUserId" IS NULL THEN 'Guest'
           ELSE COALESCE(NULLIF(v."name", ''), v."email", 'Registered user') END AS "name",
         v."email", COUNT(*)::bigint AS "count", MAX(a."createdAt") AS "lastSeenAt",
         CASE WHEN v."currentUserId" IS NULL THEN 'consented' ELSE NULL END AS "guestSource"
