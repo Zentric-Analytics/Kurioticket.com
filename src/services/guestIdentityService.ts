@@ -10,6 +10,7 @@ export { associateCanonicalGuestVisitor } from "./guestIdentityAssociation";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { createGuestIdentityCore } from "./guestIdentityCore";
 import { renewActiveGuestCredential } from "./guestIdentityRenewal";
+import { runGuestIdentityCleanup } from "./guestIdentityCleanup";
 
 function requiredDatabase() {
   const db = getOptionalPrisma();
@@ -83,14 +84,5 @@ export async function associateGrantedGuestVisitor(request: Request, visitorId: 
 /** Bounded, environment-local cleanup. Expired recognition stops even before
  * physical deletion; retained necessary operation logs survive FK SET NULL. */
 export async function pruneCanonicalGuestIdentities(now = new Date()) {
-  if (!Number.isFinite(+now)) throw new Error("Invalid cleanup time");
-  const db = requiredDatabase();
-  const environment = getPublicEnvironment();
-  const expired = await db.guestIdentity.findMany({
-    where: { environment, retainUntil: { lte: now } },
-    orderBy: [{ retainUntil: "asc" }, { id: "asc" }], take: 100, select: { id: true },
-  });
-  return expired.length ? (await db.guestIdentity.deleteMany({
-    where: { environment, id: { in: expired.map(row => row.id) }, retainUntil: { lte: now } },
-  })).count : 0;
+  return runGuestIdentityCleanup(requiredDatabase(), getPublicEnvironment(), now);
 }

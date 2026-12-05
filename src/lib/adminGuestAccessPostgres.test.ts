@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { associateCanonicalGuestVisitor } from "../services/guestIdentityAssociation";
 import { guestCredentialHash, createGuestIdentityCore } from "../services/guestIdentityCore";
 import { renewActiveGuestCredential } from "../services/guestIdentityRenewal";
+import { runGuestIdentityCleanup } from "../services/guestIdentityCleanup";
 import { getPrisma } from "./prisma";
 import { createAccountAnalyticsPreferenceService } from "../services/accountAnalyticsPreferenceCore";
 import { createGuestAnalyticsObservationService } from "../services/guestAnalyticsObservationCore";
@@ -706,6 +707,56 @@ test("one canonical guest owns operations across sessions, refusal, grant, withd
     await db.searchHistory.deleteMany({ where: { id: { in: [...searches, foreign] } } });
     await db.visitor.deleteMany({ where: { id: { in: visitorIds } } });
     await db.guestIdentity.deleteMany({ where: { id: { in: profileIds } } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  }
+});
+
+test("canonical retention cleanup detaches expired profiles without deleting search, handoff or Visitor records", {
+  skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL,
+}, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  // Historical synthetic cutoff keeps this fixture independent of other
+  // tests using current timestamps. Never point this test at a live database.
+  const now = new Date("2001-03-02T00:00:00Z");
+  const ids = Array.from({ length: 3 }, () => "g_" + randomUUID());
+  const searchId = randomUUID(), handoffId = randomUUID(), tokenHash = randomUUID();
+  let visitorId: string | undefined;
+  try {
+    for (const [index, id] of ids.entries()) {
+      await db.guestIdentity.create({ data: {
+        id, credentialHash: guestCredentialHash(randomUUID().replace(/-/g, "").padEnd(43, "A"))!,
+        environment: index === 2 ? "production" : "staging", transport: "web",
+        createdAt: new Date("2001-01-01T00:00:00Z"), lastSeenAt: new Date("2001-01-01T00:00:00Z"),
+        credentialExpiresAt: new Date("2001-01-31T00:00:00Z"),
+        retainUntil: index === 1 ? new Date(+now + 86400_000) : now,
+      } });
+    }
+    const visitor = await db.visitor.create({ data: { tokenHash, guestIdentityId: ids[0] } });
+    visitorId = visitor.id;
+    await db.searchHistory.create({ data: { id: searchId, type: "CAR", guestIdentityId: ids[0], visitorId, query: { environment: "staging" } } });
+    await db.redirectLog.create({ data: { id: handoffId, type: "CAR", provider: "QA", destinationUrl: "https://example.invalid", userType: "guest", sourcePage: "QA",
+      guestIdentityId: ids[0], visitorId, metadata: { environment: "staging" } } });
+    assert.deepEqual(await runGuestIdentityCleanup(db, "staging", now), { deleted: 1, batchLimitReached: false });
+    assert.equal(await db.guestIdentity.findUnique({ where: { id: ids[0] } }), null);
+    assert.ok(await db.guestIdentity.findUnique({ where: { id: ids[1] } }), "credential expiry alone must not delete a retained profile");
+    assert.ok(await db.guestIdentity.findUnique({ where: { id: ids[2] } }), "production profile must remain untouched");
+    const search = await db.searchHistory.findUniqueOrThrow({ where: { id: searchId } });
+    const handoff = await db.redirectLog.findUniqueOrThrow({ where: { id: handoffId } });
+    const retainedVisitor = await db.visitor.findUniqueOrThrow({ where: { id: visitorId } });
+    assert.equal(search.guestIdentityId, null); assert.equal(search.visitorId, visitorId);
+    assert.equal(handoff.guestIdentityId, null); assert.equal(handoff.visitorId, visitorId);
+    assert.equal(retainedVisitor.guestIdentityId, null);
+    assert.equal(retainedVisitor.tokenHash, tokenHash);
+    assert.deepEqual(await runGuestIdentityCleanup(db, "staging", now), { deleted: 0, batchLimitReached: false });
+  } finally {
+    await db.redirectLog.deleteMany({ where: { id: handoffId } });
+    await db.searchHistory.deleteMany({ where: { id: searchId } });
+    if (visitorId) await db.visitor.deleteMany({ where: { id: visitorId } });
+    await db.guestIdentity.deleteMany({ where: { id: { in: ids } } });
     await db.$disconnect();
     if (previous === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = previous;

@@ -30,6 +30,20 @@ KT_CANONICAL_GUEST_IDENTITY_APPROVED=false
 
 These are the selected durations, not implicit runtime defaults or authorization to collect persistent identifiers. The service purpose, necessity/classification, disclosure, retention justification, reset/deletion rules, cleanup scheduling and verification must still be completed before enabling issuance. No production or staging environment has been modified by this change.
 
+### Automatic retention cleanup (staging preparation)
+
+A dedicated internal POST endpoint `/api/internal/cron/guest-identity-cleanup` runs the existing retention cleanup against the staging database only. A separate opt-in flag, exact configured staging origins and a dedicated bearer secret of at least 32 characters are required. It remains independent of issuance so cleanup can still operate if issuance is later paused. The cutoff is server time, never request data. Each run processes at most 10 batches of 100 eligible profiles and returns aggregate deleted count and a batch-limit flag; overlapping runs recheck the current deadline when deleting. Profile deletion detaches its links with ON DELETE SET NULL and does not delete underlying SearchHistory, RedirectLog or Visitor records, or change their own retention policies.
+
+Proposed scheduling: every hour, UTC (`0 * * * *`), using an approved existing scheduler or a separately approved Render cron. The command for that scheduler is:
+
+```sh
+curl -fsS --max-time 120 -X POST \
+  "https://staging.kurioticket.com/api/internal/cron/guest-identity-cleanup" \
+  -H "Authorization: Bearer $KT_CANONICAL_GUEST_CLEANUP_SECRET"
+```
+
+Set the same dedicated secret securely in the staging web service and the scheduler. Enable `KT_CANONICAL_GUEST_CLEANUP_ENABLED=true` only after confirming the isolated staging database, reviewing the deletion scope and authorizing a scheduled cleanup. Monitor non-2xx responses and `batchLimitReached`; if batches repeatedly saturate, review backlog and schedule capacity. The 60-day eligibility boundary is enforced immediately for recognition and Admin reads; physical deletion occurs on subsequent successful cleanup runs. An hourly interval does not guarantee deletion exactly at the deadline. The endpoint is disabled by default; no scheduler has been provisioned, no secrets configured and no real records deleted by this PR. Do not create a paid Render service without separate approval.
+
 ## Implemented in this draft
 
 - Nullable canonical guest-owner relations on SearchHistory, RedirectLog and Visitor, with no backfill.
@@ -47,7 +61,7 @@ These are the selected durations, not implicit runtime defaults or authorization
 1. Approve the user-facing service purpose, necessity/classification, issuance trigger and justification of the selected 30-day credential and 60-day profile inactivity windows; configure them explicitly, with no default lifetime. No change to the existing cookie prompts, optional Analytics lifetime or 30-minute operational sessions.
 2. Verify first-search ordering, concurrent web tabs, visible return/navigation, native renewal using the held token, inactivity expiry, rolling retention beyond original creation deadlines, reset behavior, unsupported Web Locks/storage, native startup and updated app builds, and recovery from ambiguous responses. Legacy clients without a canonical credential retain their existing behavior.
 3. Verify writer links across search products, progressive/duplicate requests, package continuations, deferred and exact handoff provenance, account transitions and all Admin navigation. The canonical profile is not a distinct-person count or authority to revive withdrawn Analytics. Existing single-Visitor management actions must not be broadened to multiple Visitors without authorization review.
-4. Configure and verify scheduling of bounded cleanup at the renewed retention deadline. Verify cleanup rechecks the current deadline and cannot delete a profile renewed concurrently. Validate the migration, policy changes and FK SET NULL behavior on PostgreSQL.
+4. Deploy the protected cleanup endpoint with issuance disabled, then configure and verify the approved hourly scheduler and dedicated secret. Confirm staging isolation, aggregate successful execution, capacity and the deletion recheck against renewal. Validate the migration, policy changes and FK SET NULL behavior on PostgreSQL.
 5. Run repository checks, the new PostgreSQL regression fixture, browser/native acceptance and review before rollout. The six original isolated core tests passed earlier, but the new integration has not been executed locally: repository checkout is blocked by GitHub DNS in the execution environment.
 
 The hard server release gate remains false. This candidate contains the canonical identity and core Admin/Analytics association code, not a live activation. Production and staging issuance must remain disabled until the above requirements are satisfied.
