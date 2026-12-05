@@ -34,13 +34,32 @@ export function analyticsDenialCookie(denied: boolean, secure: boolean) {
   return `${visitorDenialCookieName}=${denied ? "1" : ""}; Path=/; SameSite=Lax; Max-Age=${denied ? 60 * 60 * 24 * 365 : 0}${secure ? "; Secure" : ""}`;
 }
 
+/** Non-identifying marker; distinguishes no choice and a temporary/account block
+ * from an explicit guest refusal. Never a grant or a tracking identifier. */
+export function analyticsBlockedCookie(kind: "undecided" | "account", secure: boolean) {
+  return `${visitorDenialCookieName}=${kind}; Path=/; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+export function hasAnalyticsBlockMarker(cookieHeader: string, kind: "undecided" | "account") {
+  return cookieHeader.split(";").some(item => item.trim() === `${visitorDenialCookieName}=${kind}`);
+}
+
 let browserAnalyticsAccount: string | null = null;
+let confirmedAccountChoice: { accountId: string; choice: AnalyticsConsentChoice } | null = null;
+export function setBrowserAccountAnalyticsChoice(accountId: string, choice: AnalyticsConsentChoice) {
+  if (confirmedAccountChoice?.accountId === accountId && confirmedAccountChoice.choice === choice) return;
+  confirmedAccountChoice = { accountId, choice };
+  if (browserAnalyticsAccount === accountId) setBrowserAnalyticsConfirmation(accountId, false);
+}
+
 let browserAnalyticsConfirmation: { controller: AbortController; proof: string } | null = null;
 
 export function browserAllowsAnalytics() {
   try {
-    return !hasAnalyticsDenial(document.cookie)
-      && parseAnalyticsConsent(window.localStorage.getItem(analyticsConsentStorageKey)) === "granted";
+    if (hasAnalyticsDenial(document.cookie) || hasAnalyticsBlockMarker(document.cookie, "account") || hasAnalyticsBlockMarker(document.cookie, "undecided")) return false;
+    if (browserAnalyticsAccount && browserAnalyticsAccount !== "guest") {
+      return confirmedAccountChoice?.accountId === browserAnalyticsAccount && confirmedAccountChoice.choice === "granted";
+    }
+    return parseAnalyticsConsent(window.localStorage.getItem(analyticsConsentStorageKey)) === "granted";
   } catch {
     return false;
   }
