@@ -12,6 +12,7 @@ export type StoredVisitorIdentity = {
   reviewVersion?: string;
   confirmedReviewVersion?: string;
   accountChoiceOwner?: string;
+  accountChoiceRevision?: number;
   guestChoice?: AnalyticsChoice;
   guestReviewVersion?: string;
 };
@@ -60,6 +61,7 @@ export function parseStoredVisitorIdentity(value: unknown): StoredVisitorIdentit
     ...(typeof stored.reviewVersion === "string" ? { reviewVersion: stored.reviewVersion } : {}),
     ...(typeof stored.confirmedReviewVersion === "string" ? { confirmedReviewVersion: stored.confirmedReviewVersion } : {}),
     ...(typeof stored.accountChoiceOwner === "string" ? { accountChoiceOwner: stored.accountChoiceOwner } : {}),
+    ...(Number.isSafeInteger(stored.accountChoiceRevision) && stored.accountChoiceRevision! >= 0 ? { accountChoiceRevision: stored.accountChoiceRevision } : {}),
     ...(stored.guestChoice === "granted" || stored.guestChoice === "declined" || stored.guestChoice === "unknown" ? { guestChoice: stored.guestChoice } : {}),
     ...(typeof stored.guestReviewVersion === "string" ? { guestReviewVersion: stored.guestReviewVersion } : {}),
   };
@@ -111,7 +113,7 @@ export class VisitorIdentityCoordinator {
 
   snapshot = (): AnalyticsSnapshot => ({
     loaded: this.loaded,
-    choice: this.state.choice,
+    choice: this.accountSyncEnabled && this.session && !this.accountPreference && !this.accountMutation ? "unknown" : this.state.choice,
     tracking: this.loaded && (!this.accountSyncEnabled || !this.session || (this.accountPreference?.accountId === this.session.user.id && this.accountPreference.choice === "granted" && !this.accountMutation)) && !this.reviewRequired() && (!this.dependencies.reviewVersion || (!this.storageDirty && this.state.confirmedReviewVersion === this.dependencies.reviewVersion)) && this.state.choice === "granted" && Boolean(this.state.visitorToken) && this.sessionKnown && this.state.userId === (this.session?.user.id ?? null),
     pending: Boolean(this.task || this.accountMutation) || this.state.pendingWithdrawals.length > 0,
     error: this.failed,
@@ -177,7 +179,7 @@ export class VisitorIdentityCoordinator {
         const priorOwner = this.state.accountChoiceOwner ?? this.state.userId ?? this.state.pendingUserId ?? undefined;
         this.accountPreference = null;
         this.accountMutation = null;
-        if (priorOwner !== target || target) {
+        if (priorOwner !== target) {
           // Keep the anonymous choice distinct from any account decision. A
           // signed-out phone must not inherit another account\u0027s Analytics grant.
           if (!priorOwner) {
@@ -185,6 +187,7 @@ export class VisitorIdentityCoordinator {
             this.state.guestReviewVersion = this.state.reviewVersion;
           }
           this.state.accountChoiceOwner = target;
+          this.state.accountChoiceRevision = undefined;
           this.state.choice = target ? "unknown" : this.state.guestChoice ?? "unknown";
           this.state.reviewVersion = target ? undefined : this.state.guestReviewVersion;
           this.state.confirmedReviewVersion = undefined;
@@ -225,11 +228,12 @@ export class VisitorIdentityCoordinator {
     if (preference.accountId !== session.user.id || this.session?.token !== session.token) return false;
     if (this.accountPreference && preference.revision < this.accountPreference.revision) return false;
     const next = preference.choice ?? "unknown";
-    const changed = this.accountPreference?.revision !== preference.revision || this.state.choice !== next;
+    const changed = this.state.accountChoiceRevision !== preference.revision || this.state.accountChoiceOwner !== session.user.id || this.state.choice !== next || (Boolean(preference.choice) && this.state.reviewVersion !== this.dependencies.reviewVersion);
     this.accountPreference = preference;
     if (changed) {
       this.revision += 1;
       this.state.accountChoiceOwner = session.user.id;
+      this.state.accountChoiceRevision = preference.revision;
       this.state.choice = next;
       this.state.reviewVersion = preference.choice ? this.dependencies.reviewVersion : undefined;
       this.state.confirmedReviewVersion = undefined;
@@ -387,7 +391,7 @@ export class VisitorIdentityCoordinator {
       let preference: AccountAnalyticsPreference;
       try { preference = await this.dependencies.readAccountPreference!(session); }
       catch (error) {
-        if (generation === this.revision && this.session?.token === session.token) { this.accountPreference = null; this.state.choice = "unknown"; this.publish(); }
+        if (generation === this.revision && this.session?.token === session.token) { this.accountPreference = null; this.publish(); }
         throw error;
       }
       if (generation !== this.revision || this.session?.token !== session.token || this.accountMutation) return;
