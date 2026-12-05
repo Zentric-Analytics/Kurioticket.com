@@ -31,7 +31,7 @@ function InteractionDetails({ event }: { event: SearchScopedEvent }) {
   if (event.evidence === "operational") {
     const handoff = handoffLabel(event);
     return <>
-      {event.provider ? <p>{event.provider}</p> : null}
+      {event.provider ? <p>{event.detail ? event.detail + " · " : ""}{event.provider}</p> : null}
       {handoff ? <p className="mt-0.5 text-[#64748B]">{handoff}</p> : null}
       <p className="mt-0.5 text-[11px] text-[#64748B]">Operational record</p>
     </>;

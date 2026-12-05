@@ -124,6 +124,9 @@ export function PackageOfferPicker({ products, loadStage }: {
       accessibilityLabel={[`Select ${offer.title}`, offer.detail, ...itinerary, price].join(", ")}
       onPress={() => {
         if (!component) return;
+        const carOffer = "offers" in result ? primaryValidCarOffer(result.offers) : undefined;
+        journeyEvents.offerSelected(component.requestId, carOffer?.id ?? result.id,
+          carOffer?.bookingProviderName ?? ("provider" in result ? result.provider : undefined), "/package-results");
         setSelections(current => ({ ...current, [currentProduct]: { result, requestId: component.requestId } }));
         const next = products.find(item => item !== currentProduct && !selections[item]);
         if (next) showProduct(next);

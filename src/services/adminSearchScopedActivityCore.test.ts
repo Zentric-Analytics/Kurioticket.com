@@ -297,3 +297,21 @@ test("unavailable and absent sources preserve distinct response semantics", asyn
   assert.equal((await reader({ fail: true }).read(searchId, urlParams())).status, "unavailable");
   assert.equal((await reader({ search: null }).read(searchId, urlParams())).status, "not_found");
 });
+
+test("package handoffs follow recorded child relationships and retain the component label", async () => {
+  const instance = reader({
+    search: searchRow({ type: "PACKAGE", visitorId: null, visitor: null, userId: null }),
+    handoffs: [handoffRow({ packageStage: "hotel" })],
+  });
+  const result = await instance.read(searchId, urlParams());
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.equal(result.data.events[0]?.stage, "PROVIDER_HANDOFF_STARTED");
+  assert.equal(result.data.events[0]?.detail, "Hotel");
+  const query = instance.inspected().handoffQuery;
+  assert.match(query?.sql ?? "", /child\."id" = correlation\."searchHistoryId"/);
+  assert.match(query?.sql ?? "", /parentSearchHistoryId/);
+  assert.match(query?.sql ?? "", /parentRequestId/);
+  assert.ok(query?.values.includes(searchId));
+  assert.ok(query?.values.includes(requestId));
+});

@@ -133,7 +133,12 @@ async function AdminProvidersPage({ searchParams }: { searchParams: SearchParams
 
   return (
     <div className="w-full min-w-0 bg-white text-[#020617]">
-      {!attribution ? <h1 className="sr-only">Provider Health</h1> : null}
+      {!attribution ? <>
+        <h1 className="sr-only">Provider Health</h1>
+        <Link className="text-sm font-semibold text-[#004BB8] underline" href="/admin/searches/activity?product=PACKAGE#package-provider-health">
+          Package provider health
+        </Link>
+      </> : null}
 
       {attribution ? (
         <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-[#D8E1EC] pb-4 pt-1">

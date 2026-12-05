@@ -2,6 +2,7 @@ import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralP
 import { SearchDetailActivityPanel } from "@/components/admin/SearchDetailActivityPanel";
 import { countryCodeToCountryName } from "@/lib/geo/context";
 import { ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
 
@@ -119,7 +120,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
           {search.appVersion?<Field label="App version" value={search.appVersion}/>:null}
           {packageSearch ? <>
             <Field label="Combination" value={packageSearch.combination ?? "Not recorded"} />
-            {packageSearch.staged ? <Field label="Search flow" value="Staged website search" /> : null}
+            {packageSearch.staged ? <Field label="Search flow" value="Staged search" /> : null}
           </> : null}
           {search.checkIn || search.checkOut || packageSearch ? (
             <Field
@@ -154,12 +155,18 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
           <h2 className="text-[14px] font-semibold text-[#111827]">Package components</h2>
           {packageSearch.components.length ? (
             <ul className="mt-2 divide-y divide-slate-200">
-              {packageSearch.components.map(part => (
+              {packageSearch.components.map(part => {
+                const recordId = part.requestId ? search.packageComponentRecordIds?.[part.requestId] : null;
+                return (
                 <li key={part.product} className="py-2 text-[13px]">
                   <p className="font-semibold">{packageComponentName(part.product)} · {{
                     success: "Complete", partial: "Partial", empty: "Zero results", unavailable: "Unavailable", not_run: "Not run yet",
                   }[part.outcome]}{part.resultCount === null || part.outcome === "empty" ? "" : ` · ${part.resultCount.toLocaleString()} results`}</p>
                   <p>{[...new Set([part.origin, part.destination].filter(Boolean))].join(" → ") || "Location not recorded"} · {part.start || part.end ? formatTravelDates(part.start, part.end) : "Dates not recorded"}</p>
+                  {recordId ? <Link className="text-[#004BB8] underline" href={`/admin/searches/${encodeURIComponent(recordId)}?environment=${search.environment}`}>
+                    View {packageComponentName(part.product).toLowerCase()} search record
+                  </Link> : null}
+                  {part.latencyMs != null ? <p>Search duration · {searchDetailDuration(part.latencyMs)}</p> : null}
                   {part.outcome === "unavailable" || part.outcome === "partial" ? <p>Reason · {part.reason ? packageReasonLabel(part.reason) : "Not recorded"}</p> : null}
                   {part.providers.map((provider, index) => (
                     <p className="break-words text-slate-600" key={provider.provider + index}>
@@ -169,7 +176,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
                   ))}
                   {part.outcome !== "not_run" && !part.providers.length ? <p className="text-slate-600">Provider evidence · Not recorded</p> : null}
                 </li>
-              ))}
+              ); })}
             </ul>
           ) : <p className="mt-2 text-[13px] text-slate-600">Component outcomes · Not recorded</p>}
         </section>
