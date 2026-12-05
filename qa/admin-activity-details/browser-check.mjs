@@ -478,7 +478,7 @@ try {
   await page.getByRole("link",{name:"Back to Activity",exact:true}).click();
   await expect(countryAccess).toContainText("Nigeria");
   await page.goto(operationalPath + "?range=all");
-  await expect(page.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Guest session",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/Manage guest/})).toHaveCount(0);
   await expect(page.getByRole("link",{name:"View recorded session activity"})).toHaveCount(0);
 
