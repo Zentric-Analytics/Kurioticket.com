@@ -3,8 +3,13 @@ import type { GuestIdentityPolicy } from "@/services/guestIdentityCore";
 
 /** No implicit retention. Both durations must be explicitly approved and set
  * on the server. The initial implementation is staging-only. */
+// Keep the new transport dormant even if an environment variable is set
+// prematurely. Release requires the same-guest Admin projection, consent
+// association, retention cleanup, and end-to-end acceptance to be completed.
+const canonicalGuestIdentityReleaseReady: boolean = false;
+
 export function approvedGuestIdentityPolicy(env: NodeJS.ProcessEnv = process.env): GuestIdentityPolicy | null {
-  if (getPublicEnvironment() !== "staging" || env.KT_CANONICAL_GUEST_IDENTITY_APPROVED !== "true") return null;
+  if (!canonicalGuestIdentityReleaseReady || getPublicEnvironment() !== "staging" || env.KT_CANONICAL_GUEST_IDENTITY_APPROVED !== "true") return null;
   const seconds = (value: string | undefined) => value && /^[1-9][0-9]*$/.test(value) ? Number(value) : NaN;
   const credentialLifetimeSeconds = seconds(env.KT_CANONICAL_GUEST_CREDENTIAL_SECONDS);
   const profileRetentionSeconds = seconds(env.KT_CANONICAL_GUEST_RETENTION_SECONDS);
