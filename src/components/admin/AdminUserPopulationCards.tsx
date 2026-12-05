@@ -15,11 +15,11 @@ export function AdminUserPopulationCards({ metrics, period, operationalAllTimeCo
     { label: "Total recorded identities", value: metrics?.total, icon: UsersRound,
       scope: "All time" },
     { label: "Registered accounts", value: metrics?.registered, icon: UserRoundCheck, scope: "All time" },
-    { label: "Analytics visitor identities", value: metrics?.guests, icon: UserRound, scope: "All time" },
+    { label: process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true" ? "Guest identities" : "Analytics visitor identities", value: metrics?.guests, icon: UserRound, scope: "All time" },
     { label: "Operational guest sessions", value: operationalAllTimeCount, icon: ShieldOff,
       scope: "Recorded sessions · All time" },
     { label: "New registrations", value: metrics?.newRegistrations, icon: UserPlus, scope: period },
-    { label: "New analytics visitor identities", value: metrics?.newGuests, icon: UserRoundPlus, scope: period },
+    { label: process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true" ? "New guest identities" : "New analytics visitor identities", value: metrics?.newGuests, icon: UserRoundPlus, scope: period },
     { label: "New operational guest sessions", value: operationalNewCount, icon: ShieldOff,
       scope: `New recorded sessions · ${period}` },
   ];
