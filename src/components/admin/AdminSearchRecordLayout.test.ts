@@ -41,6 +41,18 @@ test("Search Records fits its workspace with all ten fields visible and compact 
   assert.match(css, /white-space: nowrap/);
 });
 
+test("Search Activity lists top-level product names while Package combinations remain in details", () => {
+  const details = readFileSync("src/app/admin/searches/[id]/page.tsx", "utf8");
+  assert.match(searchTable, /data-label="Product"[^>]*>\{productColumnLabel\(search\.product\)\}<\/td>/);
+  assert.match(searchTable, /product === "FLIGHT" \? "Flights"/);
+  assert.match(searchTable, /product === "HOTEL" \? "Hotels"/);
+  assert.match(searchTable, /product === "CAR" \? "Cars"/);
+  assert.match(searchTable, /product === "PACKAGE" \? "Packages"/);
+  assert.doesNotMatch(searchTable, /data-label="Product"[^>]*packageSearch\?\.combination/);
+  assert.match(details, /packageSearch\.combination/);
+  assert.match(searchTable, /detailHref\(search, detailQuery\)/);
+});
+
 test("Search Records metric headings and identity values stay on one line without table scroll", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
   const widthsMatch = searchTable.match(/\[13, 8, 11, 11, 9, 8, 10, 9, 10, 11\]/);
