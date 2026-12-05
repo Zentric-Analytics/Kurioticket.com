@@ -87,7 +87,7 @@ test("provider-only Hotel search still uses the canonical server search and deta
   assert.match(aggregator, /export async function searchHotelsByProvider/);
   assert.match(aggregator, /individualResults: NormalizedHotelResult\[\] = results/);
   assert.match(aggregator, /rememberProviderResults\("hotel", individualResults, search/);
-  assert.match(aggregator, /rememberHotelSearchCohort\(results, search\)/);
+  assert.match(aggregator, /rememberHotelSearchCohort\(results, search, publishedAt, handoff\)/);
   // Snapshot durability and legacy memory continuity are exercised by the
   // functional hotelSnapshotCertification suites, not a universal memory write.
 });
