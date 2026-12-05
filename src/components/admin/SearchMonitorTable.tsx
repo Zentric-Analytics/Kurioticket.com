@@ -10,7 +10,6 @@ import { formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { useEffect, useRef, useState } from "react";
 
 import type { AdminSearchActivityRead } from "@/services/adminOperationalReadContract";
-import { AdminRecordedIdentity } from "./AdminIdentityReference";
 
 function SearchMonitorTableState({
   initialItems,
@@ -164,9 +163,7 @@ function SearchMonitorTableState({
                 <td data-label="Results" className="px-2 py-3 align-top">{search.product === "HOTEL" ? <span className="block whitespace-normal break-words leading-4">{hotelResultSummary(search.resultCount, search.hotelPropertyCount)}</span> : search.product === "PACKAGE" ? <span className="block whitespace-normal break-words leading-4">{formatNumber(search.resultCount)} component results</span> : formatNumber(search.resultCount)}</td>
                 <td data-label="Providers" className="px-2 py-3 align-top" title={search.providerTelemetry ? [search.providers.join(", "), search.providerTelemetry.successful + " successful", search.providerTelemetry.failed + " failed", search.providerTelemetry.degraded + " degraded", search.providerTelemetry.disabled + " disabled"].filter(Boolean).join(" · ") : "No exact provider telemetry recorded"}>{search.providerTelemetry ? search.providerTelemetry.total : "—"}</td>
                 <td data-label="Identity" className="min-w-0 px-2 py-3 align-top">
-                  {searchActivityIdentityLabels[search.identity.kind]}
-                  {search.identity.kind === "bot" ? <span className="block break-words text-[11px] text-slate-600">{searchDetailCrawlerName(search.crawlerName)}</span>
-                    : <div className="relative z-10 mt-1 min-w-0 whitespace-normal"><AdminRecordedIdentity identity={search.identity} /></div>}
+                  <CompactSearchIdentity search={search} />
                 </td>
                 <td data-label="Status" className="px-2 py-3 align-top"><MonitorStatus status={search.status} label={search.packageSearch?.components.some(part => part.outcome === "not_run")
                   && !search.packageSearch.components.some(part => part.outcome === "unavailable" || part.outcome === "partial")
@@ -200,6 +197,26 @@ function SearchMonitorTableState({
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Keep the record list scan-friendly; full identifiers and copy buttons live in Search Details. */
+function CompactSearchIdentity({ search }: { search: AdminSearchActivityRead }) {
+  const { identity } = search;
+  const detail = identity.kind === "bot" ? searchDetailCrawlerName(search.crawlerName)
+    : identity.kind === "guest" ? (identity.guestId || identity.visitorId ? "Guest ID available" : "Guest ID not recorded")
+    : identity.userId && identity.visitorId ? "User + Visitor IDs available"
+    : identity.userId ? "User ID available"
+    : identity.visitorId ? "Visitor ID available"
+    : "IDs not recorded";
+
+  return (
+    <div data-search-identity-summary className="min-w-0">
+      <span className="block font-medium text-[#111827]">{searchActivityIdentityLabels[identity.kind]}</span>
+      <span data-search-identity-detail className="mt-0.5 block min-w-0 text-[11px] leading-4 text-[#64748B]" title={detail}>
+        {detail}
+      </span>
+    </div>
   );
 }
 
