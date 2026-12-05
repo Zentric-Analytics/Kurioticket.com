@@ -39,7 +39,6 @@ test("saved transport refuses wrong-owner work and discards a response after sig
   const modules: Record<string, unknown> = {
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },
     "../config/apiUrl": { getApiBaseUrl: () => ({ ok: true, baseUrl: "https://kurioticket.com" }) },
-    "../storage/canonicalGuestIdentity": { nativeCanonicalGuestEnabled: () => false, ensureNativeCanonicalGuest: async () => null },
     "../storage/sessionStorage": { readSession: async () => actor, subscribeSession: (fn: typeof onSession) => { onSession = fn; } },
     "react-native": { Platform: { OS: "ios" } }, "expo-constants": { default: { expoConfig: { version: "0.3.0" } } }, "expo-crypto": { randomUUID: () => "request" },
     "./exploreCatalogueContract": {}, "../features/search/flightSearchDiagnostics": {},

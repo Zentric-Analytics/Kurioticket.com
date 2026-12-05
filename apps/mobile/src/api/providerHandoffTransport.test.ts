@@ -55,7 +55,6 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },
     "../config/apiUrl": { getApiBaseUrl: () => ({ ok: true, baseUrl: "https://staging.kurioticket.com" }) },
-    "../storage/canonicalGuestIdentity": { nativeCanonicalGuestEnabled: () => false, ensureNativeCanonicalGuest: async () => null },
     "../storage/sessionStorage": { readSession: async () => session, subscribeSession: (listener: typeof sessionListener) => { sessionListener = listener; } },
     "react-native": { Platform: { OS: platform } },
     "expo-constants": { default: { expoConfig: { version: "0.1.0" } } },

@@ -10,7 +10,7 @@ import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../../src/lib/resultHandoffAuthorizationWire";
 import { createNativeHotelPerformance } from "../../../../../src/shared/search/nativeHotelPerformance";
-export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;canonicalGuest?:()=>Promise<string|null>;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null;snapshot?: () => {loaded:boolean;choice:"unknown"|"declined"|"granted";tracking:boolean}}}={}) {
+export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null;snapshot?: () => {loaded:boolean;choice:"unknown"|"declined"|"granted";tracking:boolean}}}={}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const journeyResponses:unknown[]=[];
   const journeyContexts: Array<number | null> = [];
@@ -25,10 +25,6 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     "../../../../src/shared/search/diagnostics": { measureSearchPreparation, createSearchDiagnostics: (...args: Parameters<typeof createSearchDiagnostics>) => createSearchDiagnostics(args[0],args[1],args[2],{...args[3],sink:event=>{diagnostics.push(event);if(args[3]?.sink)args[3].sink(event);else console.info("[search:lifecycle]",JSON.stringify(event));}}) },
     "./travelTransportFailure": { abortTravelRequest, travelAbortReason, describeTransportFailure },
     "../config/apiUrl": { getApiBaseUrl: () => ({ ok: true, baseUrl }) },
-    "../storage/canonicalGuestIdentity": {
-      nativeCanonicalGuestEnabled: (base: string) => base === "https://staging.kurioticket.com" && !!options.canonicalGuest,
-      ensureNativeCanonicalGuest: options.canonicalGuest ?? (async () => null),
-    },
     "../storage/sessionStorage": { readSession: async () => { await options.beforeSessionRead?.(); return session; }, subscribeSession: (listener: (next: HarnessSession) => void) => {
       sessionListeners.add(listener); return () => { sessionListeners.delete(listener); };
     } },

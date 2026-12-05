@@ -5,7 +5,6 @@ import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminIdentityTable, type IdentityRow } from "@/components/admin/AdminIdentityTable";
 import { AdminUsersToolbar } from "@/components/admin/AdminUsersToolbar";
 import { AdminUserPopulationCards } from "@/components/admin/AdminUserPopulationCards";
-import { legacyGuestOwnerWhere } from "@/lib/adminCanonicalGuest";
 import { readUserPopulationMetrics } from "@/services/adminUserPopulationMetrics";
 import { withOptionalDb } from "@/lib/prisma";
 import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
@@ -73,7 +72,7 @@ async function AdminUsersPage({ searchParams }: PageProps) {
   const guestWhere = {
     ...(dateWhere ? { OR: [{ firstSeenAt: dateWhere }, { lastSeenAt: dateWhere }] } : {}),
     consentStatus: "GRANTED" as const, trackingDisabledAt: null,
-    currentUserId: null, identityLinks: { none: {} }, ...legacyGuestOwnerWhere(environment, now),
+    currentUserId: null, identityLinks: { none: {} },
     ...(q ? { id: { contains: prismaQuery, mode: "insensitive" as const } } : {}),
   };
   const showUsers = tab !== "GUEST" && registeredEligibleForFilters;
@@ -150,7 +149,7 @@ async function AdminUsersPage({ searchParams }: PageProps) {
       }
       // A withdrawn/linked visitor cannot reappear via an operational fallback.
       const record = identity.guestSource === "visitor" ? guestMap.get(identity.id)
-        : (identity.guestSource === "operational" || identity.guestSource === "profile") && identity.firstSeenAt && identity.lastSeenAt
+        : identity.guestSource === "operational" && identity.firstSeenAt && identity.lastSeenAt
           ? { id: identity.id, firstSeenAt: identity.firstSeenAt, lastSeenAt: identity.lastSeenAt } : null;
       return record ? [{ kind: "guest" as const, record, lastSeenAt: observed.get("guest:" + identity.id) ?? record.lastSeenAt,
         guestSource: identity.guestSource ?? undefined, guestStatus: identity.guestStatus ?? "UNAVAILABLE" }] : [];
