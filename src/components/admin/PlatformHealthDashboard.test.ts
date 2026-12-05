@@ -179,9 +179,9 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
     assert.doesNotMatch(overview, /data-testid="overview-donut-ring"|data-donut-segment=/);
     assert.equal((overview.match(/data-legend-metric=/g) || []).length, 11);
     const searchMetrics = [
-        ["WEB", "Website", 12, "#60A5FA"], ["IOS", "iOS", 12, "#C084FC"], ["ANDROID", "Android", 12, "#22D3EE"],
-        ["BOT", "Bots", 7, "#FB923C"], ["UNKNOWN", "Unverified", 12, "#CBD5E1"],
-        ["SUCCESS", "Successful", 31, "#4ADE80"], ["FAILED", "Failed", 9, "#FB7185"], ["PARTIAL", "Partial", 15, "#FACC15"],
+        ["WEB", "Website", 12, "#0047FF"], ["IOS", "iOS", 12, "#6221A6"], ["ANDROID", "Android", 12, "#A65A2A"],
+        ["BOT", "Bots", 7, "#111111"], ["UNKNOWN", "Unverified", 12, "#8F98A7"],
+        ["SUCCESS", "Successful", 31, "#087A38"], ["FAILED", "Failed", 9, "#FF289B"], ["PARTIAL", "Partial", 15, "#F5E500"],
     ] as const;
     const handoffMetrics = [
         ["FLIGHT", "Flights", 4, "#60A5FA"], ["HOTEL", "Hotels", 3, "#C084FC"], ["CAR", "Cars", 2, "#22D3EE"],
@@ -197,7 +197,9 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
         assert.match(plot, new RegExp(`data-trend-category="${category}" data-trend-final="${count}"[^>]*stroke="${color}"`));
         const stops = Array.from(plot.matchAll(new RegExp(`stop-color="${color}" stop-opacity="([^"]+)"`, "g")), match => match[1]);
         assert.deepEqual(stops, ["0.08", "0.008"], category);
-        assert.ok(contrastOnNavy(color) >= 3, category);
+        if (contrastOnNavy(color) < 3) {
+            assert.match(plot, new RegExp(`data-trend-outline="${category}"[^>]*stroke="#E2E8F0"`));
+        }
         assert.ok(markers.find(([, keys]) => keys.split(" ").includes(category))?.[2].includes(color), category);
         const metric = overview.match(new RegExp(`data-legend-metric="${label}"[^>]*>([\\s\\S]*?)</div>`))?.[1];
         assert.ok(metric, label);
