@@ -40,7 +40,8 @@ export function issuePackageContinuity(request: Request, parentRequestId: string
   const browser = randomBytes(24).toString("base64url");
   const anchor = randomBytes(24).toString("base64url");
   const credential = `${anchor}.${expiresAt}.${sign(secret, parentRequestId, userId, browser, anchor, expiresAt)}`;
-  const cookie = `${cookieName(parentRequestId)}=${browser}; Path=/api/packages; Max-Age=${Math.ceil((expiresAt - now) / 1000)}; HttpOnly; SameSite=Strict${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
+  const secure = process.env.NODE_ENV === "production" || new URL(request.url).protocol === "https:";
+  const cookie = `${cookieName(parentRequestId)}=${browser}; Path=/api/packages; Max-Age=${Math.ceil((expiresAt - now) / 1000)}; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
   return { credential, cookie, history: { parentRequestId, anchor, expiresAt, verified: false } satisfies PackageHistoryContinuity };
 }
 
