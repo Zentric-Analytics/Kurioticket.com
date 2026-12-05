@@ -85,3 +85,26 @@ test("multi-city recent searches preserve every leg rather than silently becomin
  assert.deepEqual(restored.payload.legs,payload.legs);
  assert.equal(restored.payload.currency,"USD");
 });
+
+test("a bounded guided flight publication certifies only the selected offers", async () => {
+ const previous = process.env.NODE_ENV;
+ process.env.NODE_ENV = "test";
+ try {
+  const flight = flightSearchSchema.parse({tripType:"round-trip",origin:"LAX",destination:"SFO",departureDate:"2027-01-01",returnDate:"2027-01-04",adults:1,children:0,infants:0,travelers:1,cabinClass:"economy",currency:"USD"});
+  const baseline = flightFixture(flight);
+  const laterLegs = baseline.legs!.map(leg => ({...leg, departureTime:leg.departureTime.replace("T10:","T11:")}));
+  const later = {...baseline,id:"fixture:flight:later",price:120,departureTime:laterLegs[0].departureTime,legs:laterLegs};
+  const writes: string[][] = [];
+  setFlightResultCacheBackendForTests({write:async records=>{
+   const ids = records.map(row=>row.publicResultId);
+   writes.push(ids);
+   return ids;
+  },find:async()=>null,findCompatible:async()=>[],cleanupExpired:async()=>0});
+  const options = {providers:[fixtureProvider("flights",[later,baseline])]};
+  const bounded = await searchFlights(flight,{...options,maxOffersPerProvider:1});
+  assert.deepEqual(bounded.results.map(result=>result.id),["fixture-flights:"+baseline.id]);
+  assert.deepEqual(writes,[["fixture-flights:"+baseline.id]]);
+  const unbounded = await searchFlights(flight,options);
+  assert.deepEqual(unbounded.results.map(result=>result.id),["fixture-flights:"+baseline.id,"fixture-flights:"+later.id]);
+ } finally {if(previous===undefined)Reflect.deleteProperty(process.env,"NODE_ENV");else process.env.NODE_ENV=previous;}
+});

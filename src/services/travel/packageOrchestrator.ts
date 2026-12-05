@@ -74,7 +74,11 @@ export async function searchPackage(
   };
   const tasks: Partial<Record<DealsProduct, Promise<PackageComponent>>> = {};
 
-  if (included.flight) tasks.flight = overrides.flight?.() ?? isFeatureEnabled("FLIGHT_SEARCH_ENABLED").then((enabled) => enabled ? searchFlights(buildFlightApiPayload(query), requestOptions("flight"))
+  if (included.flight) tasks.flight = overrides.flight?.() ?? isFeatureEnabled("FLIGHT_SEARCH_ENABLED").then((enabled) => enabled ? searchFlights(buildFlightApiPayload(query), {
+    ...requestOptions("flight"),
+    // Bound persistence for the guided results before any offers are published.
+    ...(scope === "flight" ? { maxOffersPerProvider: 100 } : {}),
+  })
     .then((aggregate) => {
       observeProviders?.("flight", aggregate.providerStatuses);
       if (aggregate.unavailableMessage) return failed("flight", "provider_unavailable");

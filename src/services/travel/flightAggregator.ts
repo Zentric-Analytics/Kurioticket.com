@@ -24,7 +24,7 @@ import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 /** The sole production flight pipeline. Provider policy is deliberately not configurable. */
 export async function searchFlights(
   search: FlightSearchParams,
-  options: { signal?: AbortSignal; deadlineMs?: number; onProviderStart?: () => void; requestId?: string; handoffSearchBinding?: HandoffSearchBinding; kayak?: KayakRequestContext; fareOnly?: boolean; providers?: readonly ProviderRegistration<"flights">[] } = {},
+  options: { signal?: AbortSignal; deadlineMs?: number; onProviderStart?: () => void; requestId?: string; handoffSearchBinding?: HandoffSearchBinding; kayak?: KayakRequestContext; fareOnly?: boolean; maxOffersPerProvider?: number; providers?: readonly ProviderRegistration<"flights">[] } = {},
 ): Promise<AggregatedResult<NormalizedFlightResult> & {
   performance: {
     supplierMs: number;
@@ -54,12 +54,16 @@ export async function searchFlights(
   const deduplicatedResults = deduplicateFlightOffers(usableResults);
   const deduplicationMs = performance.now() - deduplicationStartedAt;
   createSearchDiagnostics("flight", options.requestId, "server", { span: "aggregation" })("deduplication", { count: deduplicatedResults.length, durationMs: deduplicationMs });
-  const results = assignBadges(
-    sortFlights(
-      deduplicatedResults,
-      search.sort || "cheapest",
-    ),
-  );
+  const sortedResults = sortFlights(deduplicatedResults, search.sort || "cheapest");
+  const maxOffersPerProvider = options.maxOffersPerProvider;
+  const providerCounts = new Map<string, number>();
+  const publishedResults = maxOffersPerProvider === undefined ? sortedResults : sortedResults.filter(result => {
+    const count = providerCounts.get(result.provider) ?? 0;
+    if (count >= maxOffersPerProvider) return false;
+    providerCounts.set(result.provider, count + 1);
+    return true;
+  });
+  const results = assignBadges(publishedResults);
   const aggregationMs = performance.now() - aggregationStartedAt;
   const liveResults = results.filter(result=>!productionSandboxInventory(result));
   const groups=new Map<string,NormalizedFlightResult[]>();
