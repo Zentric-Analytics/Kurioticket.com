@@ -107,7 +107,11 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
   const accountKeyRef = useRef<string | null>(null);
   const synchronizerRef = useRef<ReturnType<typeof createVisitorConsentSynchronizer> | null>(null);
 
+  // Keep the last verified choice separate from the availability of a fresh read.
+  // A transport failure is not a new consent decision.
   const accountPreferenceRef = useRef<AccountAnalyticsPreference | null>(null);
+  const accountPreferenceAvailableRef = useRef(false);
+  const accountReadRequestRef = useRef(0);
   const accountMutationRef = useRef<{ choice: Exclude<AnalyticsConsentChoice, null>; revision: number } | null>(null);
   const pathname = usePathname();
   const consentConfirmed = syncState === "saved" && choice === "granted" && !decisionPending;
@@ -120,6 +124,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
   const applyAccountPreference = useCallback((preference: AccountAnalyticsPreference) => {
     if (!activeRef.current || preference.accountId !== accountKey || (accountPreferenceRef.current && preference.revision < accountPreferenceRef.current.revision)) return;
     accountPreferenceRef.current = preference;
+    accountPreferenceAvailableRef.current = true;
     choiceRef.current = preference.choice;
     setBrowserAccountAnalyticsChoice(accountKey, preference.choice);
     if (preference.choice === "granted") setDenied(false); else setBlocked("account");
@@ -136,25 +141,27 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
   const refreshAccountPreference = useCallback(async () => {
     if (!accountScoped || accountMutationRef.current) return;
     const generation = revisionRef.current;
+    const request = ++accountReadRequestRef.current;
+    const isCurrent = () => activeRef.current && generation === revisionRef.current && request === accountReadRequestRef.current && !accountMutationRef.current;
     try {
       const response = await requestIdentity("/api/identity/account-consent", {
         method: "GET", credentials: "same-origin", cache: "no-store",
       });
       const preference = response.ok ? parseAccountAnalyticsPreference(await response.json()) : null;
-      if (!activeRef.current || generation !== revisionRef.current || accountMutationRef.current) return;
+      if (!isCurrent()) return;
       if (!preference || preference.accountId !== accountKey) throw new Error("Account preferences unavailable.");
-      if (accountPreferenceRef.current?.revision !== preference.revision || choiceRef.current !== preference.choice) {
+      if (!accountPreferenceAvailableRef.current || accountPreferenceRef.current?.revision !== preference.revision || choiceRef.current !== preference.choice) {
         applyAccountPreference(preference);
       }
     } catch {
-      if (!activeRef.current || generation !== revisionRef.current || accountMutationRef.current) return;
-      // A failed refresh is not an account decision. Pause optional browser events.
-      accountPreferenceRef.current = null;
-      choiceRef.current = null;
+      if (!isCurrent()) return;
+      // Preserve the last verified choice and revision, but suspend optional
+      // delivery and the initial consent UI until the account can be read again.
+      // An unavailable first read must not be presented as an undecided account.
+      accountPreferenceAvailableRef.current = false;
       setBrowserAccountAnalyticsChoice(accountKey, null);
       setBlocked("account");
-      setChoice(null);
-      setReady(true);
+      setReady(false);
       setSyncState("error");
       void synchronizerRef.current?.sync({ choice: null, accountKey }, true);
     }
@@ -195,7 +202,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
         request: requestIdentity,
         bindBrowserConfirmation: true,
         readChoice: () => {
-          if (accountScoped) return accountMutationRef.current || !accountPreferenceRef.current ? null : choiceRef.current;
+          if (accountScoped) return accountMutationRef.current || !accountPreferenceAvailableRef.current ? null : choiceRef.current;
           const nextChoice = resolveAnalyticsConsentChoice({ saved: readSavedChoice(), current: choiceRef.current, saveFailed: saveFailedRef.current, denied: isDenied() });
           if (nextChoice !== choiceRef.current) {
             choiceRef.current = nextChoice;
@@ -203,8 +210,9 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
           }
           return nextChoice;
         },
-        onState: (nextState) => { if (activeRef.current && !accountMutationRef.current && (!accountScoped || accountPreferenceRef.current)) setSyncState(nextState); },
+        onState: (nextState) => { if (activeRef.current && !accountMutationRef.current && (!accountScoped || accountPreferenceAvailableRef.current)) setSyncState(nextState); },
         onSaved: (confirmed) => {
+          if (accountScoped && !accountPreferenceAvailableRef.current) return;
           if (activeRef.current && !accountMutationRef.current && confirmed.accountKey === accountKey) window.dispatchEvent(new CustomEvent(analyticsConsentChangedEvent, { detail: { confirmed: confirmed.choice === "granted", accountKey: confirmed.accountKey, proof: confirmed.proof } }));
           if (!activeRef.current || !decisionPendingRef.current || confirmed.choice !== choiceRef.current) return;
           if (!accountScoped && confirmed.accountKey === "guest" && confirmed.choice) {
@@ -310,6 +318,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
     return () => {
       cancelled = true;
       activeRef.current = false;
+      accountReadRequestRef.current += 1;
       synchronizerRef.current?.dispose();
       synchronizerRef.current = null;
       controller.abort();
@@ -324,7 +333,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
   }, [accountKey, accountScoped, refreshAccountPreference]);
 
   useEffect(() => {
-    if (!ready || (accountScoped && (!accountPreferenceRef.current || accountMutationRef.current))) return;
+    if (!ready || (accountScoped && (!accountPreferenceAvailableRef.current || accountMutationRef.current))) return;
     void synchronizerRef.current!.sync({ choice, accountKey });
   }, [ready, choice, accountKey, accountScoped]);
 
@@ -361,7 +370,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
   const retry = useCallback(() => {
     if (accountScoped) {
       if (accountMutationRef.current) void submitAccountChoice();
-      else if (!accountPreferenceRef.current) void refreshAccountPreference();
+      else if (!accountPreferenceAvailableRef.current) void refreshAccountPreference();
       else if (ready) void synchronizerRef.current!.sync({ choice: choiceRef.current, accountKey }, true);
       return;
     }
@@ -396,7 +405,7 @@ function ScopedWebsiteAnalyticsConsentBridge({ accountKey }: { accountKey: strin
       // Explicit account writes only; initialisation, focus and polling never
       // upload a browser's stale local choice to the shared account.
       if (accountMutationRef.current) { void submitAccountChoice(); return; }
-      const current = accountPreferenceRef.current;
+      const current = accountPreferenceAvailableRef.current ? accountPreferenceRef.current : null;
       if (!current) { setSyncState("error"); void refreshAccountPreference(); return; }
       revisionRef.current += 1;
       accountMutationRef.current = { choice: nextChoice, revision: current.revision };
