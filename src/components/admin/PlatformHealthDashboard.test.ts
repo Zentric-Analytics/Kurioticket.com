@@ -205,7 +205,8 @@ test("empty activity remains UNKNOWN with no invented latency; Overview keeps un
         const metric = overview.match(new RegExp(`data-legend-metric="${label}"[^>]*>([\\s\\S]*?)</div>`))?.[1];
         assert.ok(metric, label);
         assert.match(metric, /<dt[^>]*text-\[#E2E8F0\]/);
-        assert.match(metric, new RegExp(`style="background-color:${color}"`));
+        assert.match(metric, new RegExp(`style="background-color:${color}(?:;box-shadow:[^"]+)?"`));
+        if (contrastOnNavy(color) < 3) assert.match(metric, /box-shadow:0 0 0 1px #E2E8F0/);
         assert.match(metric, new RegExp(`>${label}</(?:span|a></span)></dt><dd[^>]*text-\\[#E2E8F0\\]"[^>]*><span aria-hidden="true">= </span>${count}</dd>$`));
     }
     assert.doesNotMatch(overview, /min-h-\[72px\]|bg-slate-50 p-3/);
