@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AdminCustomerActivityWorkspace } from "@/components/admin/AdminCustomerActivityWorkspace";
+import { AdminCookiePreferences } from "@/components/admin/AdminCookiePreferences";
+import { loadAdminGuestCookiePreferences } from "@/services/adminGuestCookiePreferences";
 import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivity";
 
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
@@ -118,10 +120,11 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const data = result.data;
   const environment = data.environment;
   const operational = data.source === "operational";
-  const [deviceSessions, guestAccess, locations] = await Promise.all([
+  const [deviceSessions, guestAccess, locations, cookiePreferences] = await Promise.all([
     kind === "user" ? loadAdminDeviceSessions(id, timeZone, now, "all") : null,
     kind === "guest" ? loadAdminGuestAccessHistory(id, { range: "all", page: 1 }, timeZone, now) : null,
     kind === "guest" ? loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, environment, now, timeZone) : null,
+    loadAdminGuestCookiePreferences(id, data.source, environment),
   ]);
   const recordedLocation = locations?.get(guestRecordedLocationKey(id, operational ? "operational" : "consented"));
   const activityReturn = activityHref(basePath, queryParams, {});
@@ -143,8 +146,9 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
 
   return <AdminCustomerActivityWorkspace
     backHref={backHref} backLabel={origin.label}
-    title={kind === "guest" ? operational ? "Guest session" : "Visitor" : data.title}
-    badge={kind === "guest" ? operational ? "Essential guest session" : "Consented guest" : "Registered account"}
+    title={kind === "guest" ? "Guest" : data.title}
+    badge={kind === "guest" ? "Guest" : "Registered account"}
+    cookiePreferences={<AdminCookiePreferences analytics={cookiePreferences} timeZone={timeZone}/>}
     accountStatus={kind === "user" ? data.status === "ACTIVE" ? "Account enabled" : "Account " + data.status.toLowerCase().replaceAll("_", " ") : undefined}
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
     avatar={(kind === "guest" ? "G" : (data.title || "U").slice(0,1)).toUpperCase()}
