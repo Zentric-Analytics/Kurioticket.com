@@ -2,7 +2,7 @@ import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { guestOperationalIdPattern, guestSessionOwnersSql, operationalGuestRowSql, type GuestSessionOwner } from "@/lib/adminGuestSessionOwnership";
+import { guestOperationalIdPattern, guestSessionOwnersSql, operationalGuestRowSql, unlinkedGuestServiceSql, type GuestSessionOwner } from "@/lib/adminGuestSessionOwnership";
 import { countTrackedSearchJourneys } from "./adminJourneyCore";
 import { eligibleGuestVisitorWhere, eligibleJourneyLinkedVisitorWhere, eligibleJourneyEventCandidateWhere, eligibleLinkedVisitorWhere, journeyActivityLabels, mergeAdminActivity, recordedSearchContext, sharedJourneyActionLabels, toAdminJourneyActivity, type ActivityRow, type IdentityKind, type JourneyEventRecord } from "@/lib/adminIdentityJourney";
 import {
@@ -183,7 +183,8 @@ export type IdentityActivityRecord = {
   environment: PublicEnvironment;
   adminNavigationAvailable?: boolean;
   /** Operational search records do not imply a consented analytics identity. */
-  source: "account" | "visitor" | "operational";
+  source: "account" | "visitor" | "operational" | "profile";
+  analyticsVisitorId?: string;
   /** Recent verified operational search sessions, with exact period total. */
   operationalSessions?: ProfileOperationalSessions | null;
 };
@@ -221,7 +222,16 @@ export async function loadAdminIdentityActivity(
       where: { id },
       select: { id: true, name: true, email: true, role: true, status: true, createdAt: true },
     }) : null;
-    const visitor = kind === "guest" ? await db.visitor.findFirst({
+    const serviceProfileRequest = kind === "guest" && id.startsWith("gp_") && guestOperationalIdPattern.test(id.slice(3));
+    const serviceScope = { environment, expiresAt: { gt: new Date() } };
+    const serviceProfile = serviceProfileRequest && process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true"
+      ? await db.guestServiceProfile.findFirst({ where: { id, ...serviceScope }, select: { id: true, createdAt: true, lastSeenAt: true } }) : null;
+    if (serviceProfileRequest && !serviceProfile) return { status: "not_found" };
+    const analyticsVisitor = serviceProfile ? await db.visitor.findFirst({
+      where: { guestServiceProfileId: id, consentStatus: "GRANTED", trackingDisabledAt: null, currentUserId: null, identityLinks: { none: {} } },
+      select: { id: true },
+    }) : null;
+    const visitor = kind === "guest" && !serviceProfile ? await db.visitor.findFirst({
       where: eligibleGuestVisitorWhere(id),
       select: { id: true, firstSeenAt: true, lastSeenAt: true },
     }) : null;
@@ -229,7 +239,7 @@ export async function loadAdminIdentityActivity(
     // A withdrawn or account-linked Visitor must never be reinterpreted as an
     // operational session with the same imported ID. Recheck on the canonical
     // page even when navigation previously verified a current guest owner.
-    if (kind === "guest" && !visitor && await db.visitor.findUnique({ where: { id }, select: { id: true } })) {
+    if (kind === "guest" && !visitor && !serviceProfile && await db.visitor.findUnique({ where: { id }, select: { id: true } })) {
       return { status: "not_found" };
     }
     const isOperationalGuest = kind === "guest" && !visitor;
@@ -243,9 +253,9 @@ export async function loadAdminIdentityActivity(
     // One guest activity reader serves both consented visitor IDs and the
     // short-lived operational session IDs. The history rows themselves persist
     // after the signed credential expires. Never interpret either as a person.
-    let operationalFirstSeen: Date | null = null;
-    let operationalLastSeen: Date | null = null;
-    if (isOperationalGuest) {
+    let operationalFirstSeen: Date | null = serviceProfile?.createdAt ?? null;
+    let operationalLastSeen: Date | null = serviceProfile?.lastSeenAt ?? null;
+    if (isOperationalGuest && !serviceProfile) {
       if (!guestOperationalIdPattern.test(id)) return { status: "not_found" };
       // Only the independent operational session is accessible after withdrawal.
       // The former Visitor ID and all optional activity remain ineligible.
@@ -261,12 +271,14 @@ export async function loadAdminIdentityActivity(
           SELECT s."createdAt", s."id", 'search' AS "source", s."visitorId" IS NOT NULL AS "retired"
           FROM "SearchHistory" s
           WHERE ${operationalGuestRowSql(Prisma.sql`s."query"`, Prisma.sql`s."createdAt"`, Prisma.sql`s."userId"`, Prisma.sql`s."visitorId"`)}
+            AND ${unlinkedGuestServiceSql(Prisma.sql`s."guestServiceProfileId"`, environment)}
             AND s."query"->>'operationalSessionId' = ${id}
             AND s."query"->>'environment' = ${environment}
           UNION ALL
           SELECT r."createdAt", r."id", 'handoff' AS "source", r."visitorId" IS NOT NULL AS "retired"
           FROM "RedirectLog" r
           WHERE ${operationalGuestRowSql(Prisma.sql`r."metadata"`, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)}
+            AND ${unlinkedGuestServiceSql(Prisma.sql`r."guestServiceProfileId"`, environment)}
             AND r."metadata"->>'operationalSessionId' = ${id}
             AND r."metadata"->>'environment' = ${environment}
         ) activity
@@ -278,15 +290,16 @@ export async function loadAdminIdentityActivity(
       retiredHandoffIds = times.retiredHandoffIds ?? [];
     }
     const retiredVisitor = { consentStatus: "WITHDRAWN" as const, trackingDisabledAt: { not: null }, currentUserId: null, identityLinks: { none: {} } };
-    const operationalSearchOwner: Prisma.SearchHistoryWhereInput = {
-      AND: [
+    const standaloneScope = process.env.KT_GUEST_SERVICE_PROFILE_ENABLED === "true" ? { OR: [{ guestServiceProfileId: null }, { guestServiceProfile: { is: { OR: [{ environment: { not: environment } }, { expiresAt: { lte: new Date() } }] } } }] } : {};
+    const operationalSearchOwner: Prisma.SearchHistoryWhereInput = serviceProfile ? { userId: null, guestServiceProfileId: id, guestServiceProfile: { is: serviceScope }, AND: [environmentScope.search] } : {
+      AND: [standaloneScope,
         { userId: null, ...(retiredSearchIds.length ? { OR: [{ visitorId: null }, { id: { in: retiredSearchIds }, visitor: { is: retiredVisitor } }] } : { visitorId: null }) },
         { query: { path: ["operationalSessionId"], equals: id } },
         environmentScope.search,
       ],
     };
-    const operationalRedirectOwner: Prisma.RedirectLogWhereInput = {
-      AND: [
+    const operationalRedirectOwner: Prisma.RedirectLogWhereInput = serviceProfile ? { userId: null, guestServiceProfileId: id, guestServiceProfile: { is: serviceScope }, AND: [environmentScope.handoff] } : {
+      AND: [standaloneScope,
         { userId: null, ...(retiredHandoffIds.length ? { OR: [{ visitorId: null }, { id: { in: retiredHandoffIds }, visitor: { is: retiredVisitor } }] } : { visitorId: null }) },
         { metadata: { path: ["operationalSessionId"], equals: id } },
         environmentScope.handoff,
@@ -504,6 +517,7 @@ export async function loadAdminIdentityActivity(
       await db.$transaction(async tx => {
         // A consent or account change between identity resolution and the
         // repeatable-read snapshot must not broaden the merged guest history.
+        if (serviceProfile && !(await tx.guestServiceProfile.findFirst({ where: { id, ...serviceScope }, select: { id: true } }))) throw new Error("Guest service profile reset");
         if (associatedSessions.length && (await canonicalSessions(tx)).join(",") !== associatedSessions.join(",")) {
           throw new Error("Guest session ownership changed");
         }
@@ -867,10 +881,10 @@ export async function loadAdminIdentityActivity(
       }
     }
     let operationalSessions: ProfileOperationalSessions | null | undefined;
-    if (overview && !isOperationalGuest && filters.tab === "all" && filters.stage === "all" && filters.product === "all" && !filters.q && filters.interface !== "admin") {
+    if (overview && (!isOperationalGuest || serviceProfile) && filters.tab === "all" && filters.stage === "all" && filters.product === "all" && !filters.q && filters.interface !== "admin") {
       try {
         operationalSessions = profileOperationalSessionsFromRows(await db.$queryRaw<ProfileOperationalSessionRow[]>(
-          adminProfileOperationalSessionsSql(kind, id, environment, window)));
+          adminProfileOperationalSessionsSql(kind, id, environment, window, Boolean(serviceProfile))));
       } catch {
         operationalSessions = null;
       }
@@ -887,7 +901,8 @@ export async function loadAdminIdentityActivity(
         firstSeenAt: account?.createdAt ?? visitor?.firstSeenAt ?? operationalFirstSeen!,
         lastSeenAt: account ? accountLastSeen : visitor?.lastSeenAt ?? operationalLastSeen ?? latestVisibleActivityAt(page),
         lastSeenAvailable,
-        source: kind === "user" ? "account" : isOperationalGuest ? "operational" : "visitor",
+        source: kind === "user" ? "account" : serviceProfile ? "profile" : isOperationalGuest ? "operational" : "visitor",
+        ...(analyticsVisitor ? { analyticsVisitorId: analyticsVisitor.id } : {}),
         events: page,
         summary,
         ...(operationalSessions !== undefined ? { operationalSessions } : {}),
