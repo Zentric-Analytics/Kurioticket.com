@@ -105,7 +105,7 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
       ${platforms.length ? Prisma.sql`AND a."metadata"->>'platform' IN (${Prisma.join(platforms)})` : Prisma.empty}
       ${transport ? Prisma.sql`AND a."metadata"->>'transport' = ${transport}` : Prisma.empty}
   `;
-  return Prisma.sql`WITH session_owners AS MATERIALIZED (${guestSessionOwnersSql(environment)})
+  return Prisma.sql`WITH session_owners AS MATERIALIZED (${guestSessionOwnersSql(environment, typeof id === "string" ? { profileIds: [id] } : id ? { profileIds: id } : undefined)})
     ${consented} UNION ALL ${operational("search")} UNION ALL ${operational("handoff")}`;
 }
 
