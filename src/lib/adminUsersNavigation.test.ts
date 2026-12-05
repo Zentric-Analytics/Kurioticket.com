@@ -180,3 +180,12 @@ test("original search return ignores arbitrary destinations and keeps independen
   assert.equal(url.searchParams.has("activityReturn"), false);
   assert.equal(url.pathname, "/admin/searches/qa-search-0001");
 });
+
+ test("operational session activity preserves the separate session directory on return", () => {
+  const origin = "/admin/users?tab=SESSIONS&date=today";
+  const href = adminUsersActivityHref("guest", "12345678-1234-4123-8123-123456789abc", origin);
+  assert.ok(href);
+  const params = new URL(href, "https://fixture.invalid").searchParams;
+  assert.equal(params.get("usersReturn"), origin);
+  assert.equal(adminUsersActivityReturn({usersReturn: params.get("usersReturn")!}).href, origin);
+});
