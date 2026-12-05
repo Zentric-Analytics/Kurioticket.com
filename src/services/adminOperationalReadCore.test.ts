@@ -911,7 +911,7 @@ test("package insights count parent searches and limit provider evidence to the 
     database: () => ({
       $queryRaw: async (query: (typeof queries)[number]) => {
         queries.push(query);
-        if (query.sql.includes("package_counts")) return [{ mode: "hotel-car", outcome: "empty", count: 1n }];
+        if (query.sql.includes("package_counts")) return [{ mode: "hotel-car", outcome: "empty", count: BigInt(1) }];
         return [];
       },
     }) as never,

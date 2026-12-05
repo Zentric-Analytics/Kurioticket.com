@@ -32,6 +32,15 @@ export function AdminPackageInsights({ result }: { result: Result }) {
         </ul>
         {!result.data.combinations.length ? <p>No package outcomes in this scope.</p> : null}
       </div>
+      <AdminPackageProviderEvidence result={result} />
+    </>}
+  </section>;
+}
+
+
+export function AdminPackageProviderEvidence({ result }: { result: Result }) {
+  if (result.status !== "ok") return <p>Package provider evidence is unavailable.</p>;
+  return (
       <div id="package-provider-health">
         <h2 className="font-semibold">Package provider evidence</h2>
         <p className="text-sm text-slate-600">Provider responses from the latest recorded run of each component.</p>
@@ -42,6 +51,5 @@ export function AdminPackageInsights({ result }: { result: Result }) {
         </ul>
         {!result.data.providers.length ? <p>No provider evidence in this scope.</p> : null}
       </div>
-    </>}
-  </section>;
+  );
 }

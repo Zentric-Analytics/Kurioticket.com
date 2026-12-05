@@ -1,3 +1,5 @@
+import { AdminPackageProviderEvidence } from "@/components/admin/AdminPackageInsights";
+import { adminOperationalReads } from "@/services/adminOperationalReadService";
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import AdminReferralAttributionPage from "@/app/admin/referral-attribution/page";
 import { ReferralWindowFilter } from "@/components/admin/ReferralWindowFilter";
@@ -53,6 +55,27 @@ async function AdminProvidersPage({ searchParams }: { searchParams: SearchParams
   const monitoringWindow = monitoringPeriod === "today" ? { label: "Today" }
     : monitoringPeriod === "custom" && monitoringRange ? { label: monitoringRange.fromDate + " – " + monitoringRange.toDate }
     : { label: monitoringHours === 72 ? "Last 3 days" : monitoringHours === 168 ? "Last 7 days" : "Last 24 hours" };
+
+  const packageProviderHref = providerHealthRangeHref("packages", monitoringRange, monitoringHours, monitoringPeriod);
+  if (!attribution && raw.product === "packages") {
+    const from = monitoringRange?.from ?? new Date(monitoringNow.getTime() - monitoringHours * 60 * 60 * 1000);
+    const params = new URLSearchParams({ product: "PACKAGE", from: from.toISOString() });
+    if (monitoringRange) params.set("to", monitoringRange.to.toISOString());
+    const result = monitoringSelection.error ? null : await adminOperationalReads.packageInsights(params);
+    return <section className="space-y-5">
+      <h1 className="font-semibold">Provider Health</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-2">
+        <nav aria-label="Filter providers by product" className="flex flex-wrap items-center gap-5 text-sm">
+          {productFilters.map(item => <Link key={item.key} href={providerHealthRangeHref(item.key, monitoringRange, monitoringHours, monitoringPeriod)}>{item.label}</Link>)}
+          <Link aria-current="page" className="font-semibold underline" href={packageProviderHref}>Packages</Link>
+        </nav>
+        <ProviderHealthWindowFilter product="packages" hours={monitoringHours} period={monitoringPeriod}
+          timeZone={timeZone} nowIso={monitoringNow.toISOString()}
+          custom={monitoringPeriod === "custom" ? monitoringRange : null} />
+      </div>
+      {result ? <AdminPackageProviderEvidence result={result} /> : <p role="alert">{monitoringSelection.error}</p>}
+    </section>;
+  }
 
   // Referral reporting has its own read path; avoid unnecessary readiness queries.
   const providerData = attribution
@@ -133,12 +156,7 @@ async function AdminProvidersPage({ searchParams }: { searchParams: SearchParams
 
   return (
     <div className="w-full min-w-0 bg-white text-[#020617]">
-      {!attribution ? <>
-        <h1 className="sr-only">Provider Health</h1>
-        <Link className="text-sm font-semibold text-[#004BB8] underline" href="/admin/searches/activity?product=PACKAGE#package-provider-health">
-          Package provider health
-        </Link>
-      </> : null}
+      {!attribution ? <h1 className="sr-only">Provider Health</h1> : null}
 
       {attribution ? (
         <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-[#D8E1EC] pb-4 pt-1">
@@ -290,6 +308,10 @@ async function AdminProvidersPage({ searchParams }: { searchParams: SearchParams
                     {item.label}
                   </Link>
                 ))}
+                <Link href={packageProviderHref}
+                  className="inline-flex h-10 shrink-0 items-center border-b-2 border-transparent px-1 text-[13px] font-medium hover:border-[#D8E1EC]">
+                  Packages
+                </Link>
               </nav>
               <div className="relative z-10 ml-auto min-w-[152px] max-w-full pb-1">
                 <ProviderHealthWindowFilter product={filter} hours={monitoringHours} period={monitoringPeriod}

@@ -215,6 +215,7 @@ function SearchDetailContent({ search, timeZone }: { search: AdminSearchActivity
       </section> : null}
 
       <SearchDetailActivityPanel
+        packageSearch={Boolean(packageSearch)}
         key={search.environment + ":" + search.id}
         searchId={search.id}
         environment={search.environment}
