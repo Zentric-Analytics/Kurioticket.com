@@ -8,6 +8,7 @@ import { createVisitorIdentityService } from "../services/visitorIdentityCore";
 import { lockConsentedVisitor } from "../services/visitorActivityIdentity";
 import { prepareOperationalSearchSession, operationalSessionMetadata } from "./operationalSearchSession";
 import { guestSessionOwnersSql, type GuestSessionOwner } from "./adminGuestSessionOwnership";
+import { adminProfileOperationalSessionsSql, profileOperationalSessionsFromRows, type ProfileOperationalSessionRow } from "./adminProfileOperationalSessions";
 import { visitorFreeAccountAnalyticsWhere } from "./adminAnalyticsVisibility";
 import { guestAccessHistorySql, guestLatestRecordedLocationsSql } from "./adminGuestAccessSql";
 import { recordedGuestAccessLocation, recordedGuestLocationSummary } from "./guestAccessObservation";
@@ -451,5 +452,60 @@ test("guest choice requires an existing signed anonymous operation and expires w
     await db.visitor.deleteMany({ where: { id: { in: visitors } } });
     await db.$disconnect();
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
+});
+
+
+test("profile session history groups exact operations without manufacturing guest continuity", {
+  skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL,
+}, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const visitorId = randomUUID(), otherVisitorId = randomUUID(), userId = randomUUID();
+  const firstSession = randomUUID(), secondSession = randomUUID(), unrelatedSession = randomUUID(), userSession = randomUUID();
+  const ids = Array.from({ length: 8 }, () => randomUUID()), handoffId = randomUUID();
+  const at = new Date("2026-12-05T09:00:00Z"), later = new Date(+at + 2 * 60 * 60_000);
+  const metadata = (sessionId: string, start: Date, environment = "staging") => ({
+    environment, operationalSessionId: sessionId, operationalSessionExpiresAtMs: +start + 30 * 60_000, applicationSource: "WEB",
+  });
+  const read = async (kind: "guest" | "user", id: string, window: { gte?: Date; lt?: Date } = {}) =>
+    profileOperationalSessionsFromRows(await db.$queryRaw<ProfileOperationalSessionRow[]>(adminProfileOperationalSessionsSql(kind, id, "staging", window)));
+  try {
+    await db.user.create({ data: { id: userId, email: userId + "@example.invalid", status: "ACTIVE" } });
+    await db.visitor.createMany({ data: [visitorId, otherVisitorId].map(id => ({ id, tokenHash: randomUUID(), consentStatus: "GRANTED" as const })) });
+    await db.searchHistory.createMany({ data: [
+      { id: ids[0], type: "FLIGHT", createdAt: at, query: metadata(firstSession, at) },
+      { id: ids[1], type: "HOTEL", visitorId, createdAt: new Date(+at + 1000), query: metadata(firstSession, at) },
+      { id: ids[2], type: "CAR", visitorId, createdAt: later, query: metadata(secondSession, later) },
+      { id: ids[3], type: "CAR", createdAt: later, query: metadata(unrelatedSession, later) },
+      { id: ids[4], type: "CAR", visitorId: otherVisitorId, createdAt: later, query: metadata(unrelatedSession, later) },
+      { id: ids[5], type: "CAR", visitorId, createdAt: later, query: metadata(secondSession, later, "production") },
+      { id: ids[6], type: "CAR", userId, createdAt: at, query: metadata(userSession, at) },
+      { id: ids[7], type: "CAR", visitorId, createdAt: later, query: { ...metadata(secondSession, later), operationalSessionExpiresAtMs: +at } },
+    ] });
+    await db.redirectLog.create({ data: { id: handoffId, type: "HOTEL", visitorId, provider: "QA",
+      destinationUrl: "https://example.invalid", userType: "guest", sourcePage: "QA",
+      createdAt: new Date(+at + 2000), metadata: metadata(firstSession, at) } });
+    const history = await read("guest", visitorId);
+    assert.ok(history);
+    assert.equal(history.total, 2);
+    assert.deepEqual(history.sessions.map(s => [s.id, s.searches, s.handoffs]), [
+      [secondSession, 1, 0], [firstSession, 2, 1],
+    ]);
+    assert.equal(+history.sessions[1].expiresAt, +at + 30 * 60_000);
+    assert.equal((await read("guest", visitorId, { gte: later }))?.total, 1);
+    assert.deepEqual((await read("user", userId))?.sessions.map(s => [s.id, s.searches]), [[userSession, 1]]);
+    await db.visitor.update({ where: { id: visitorId }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: later } });
+    assert.deepEqual(await read("guest", visitorId), { total: 0, sessions: [] });
+    assert.equal((await read("user", userId))?.total, 1);
+  } finally {
+    await db.redirectLog.deleteMany({ where: { id: handoffId } });
+    await db.searchHistory.deleteMany({ where: { id: { in: ids } } });
+    await db.visitor.deleteMany({ where: { id: { in: [visitorId, otherVisitorId] } } });
+    await db.user.deleteMany({ where: { id: userId } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
   }
 });
