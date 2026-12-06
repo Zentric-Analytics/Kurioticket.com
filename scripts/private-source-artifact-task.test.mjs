@@ -9,8 +9,68 @@ import {runPrivateSourceArtifactTask as run} from './lib/private-source-artifact
 import {sourceGroupHasNoLiveWriters} from './lib/private-source-process.mjs';
 import {once} from 'node:events';
 import {promises as fsp,lstatSync,mkdirSync,renameSync} from 'node:fs';
+import {privateSourcePhaseLine} from './lib/private-source-phase.mjs';
 
 const enabled=process.platform==='linux';
+
+// Inject bytes on the owned worker pipe while it is still held before release.
+// This tests transport confinement, not authentication of stdout provenance.
+async function injectedPhase(module,mode){
+  const original=childProcess.fork,control=new AbortController();
+  const patched=mock.method(childProcess,'fork',function(url,...args){
+    const child=original.call(this,url,...args);
+    if(String(url).endsWith('/private-source-artifact-worker.mjs'))child.once('message',()=>{
+      const marker=Buffer.from(privateSourcePhaseLine('context-compare'));
+      if(mode==='flood')child.stdout.emit('data',Buffer.concat([marker,Buffer.alloc(65537)]));
+      else {
+        child.stdout.emit('data',mode==='partial'?marker.subarray(0,marker.length-1):marker);
+        control.abort();
+        child.stdout.emit('data',Buffer.from(privateSourcePhaseLine('source-finalize')));
+      }
+    });return child;
+  });syncBuiltinESMExports();
+  try{return await run(module,'{}',{signal:control.signal});}
+  finally{patched.mock.restore();syncBuiltinESMExports();}
+}
+
+test('fixed source task retains observed phase frozen before late transport output',{skip:!enabled},async()=>{
+  const result=await injectedPhase(new URL('./lib/private-git-source-task.mjs',import.meta.url),'marker');
+  assert.equal(result.ok,false);assert.equal(result.reason,'cancelled');assert.equal(result.phase,'context-compare');
+});
+test('generic tasks ignore even a valid phase marker',{skip:!enabled},async()=>{
+  const result=await injectedPhase(new URL('./lib/private-source-task-worker.mjs',import.meta.url),'marker');
+  assert.equal(result.ok,false);assert.equal(result.reason,'cancelled');assert.equal(Object.hasOwn(result,'phase'),false);
+});
+test('cancellation mid-marker cannot publish a truncated phase',{skip:!enabled},async()=>{
+  const result=await injectedPhase(new URL('./lib/private-git-source-task.mjs',import.meta.url),'partial');
+  assert.equal(result.ok,false);assert.equal(result.reason,'cancelled');assert.equal(result.phase,'allocation-ready');
+});
+test('actual deadline mid-marker preserves the last complete phase',{skip:!enabled},async()=>{
+  const original=childProcess.fork;let injected=false;
+  const patched=mock.method(childProcess,'fork',function(url,...args){
+    const child=original.call(this,url,...args);
+    if(String(url).endsWith('/private-source-artifact-worker.mjs')){
+      const send=child.send.bind(child);
+      child.send=function(message,...rest){
+        if(message.type==='release'){
+          injected=true;child.stdout.emit('data',Buffer.from(privateSourcePhaseLine('worktree-compare').slice(0,-1)));
+          // Keep this owned fixture worker held until the real watchdog fires.
+          return true;
+        }
+        return send(message,...rest);
+      };
+    }return child;
+  });syncBuiltinESMExports();
+  try{
+    const result=await run(new URL('./lib/private-git-source-task.mjs',import.meta.url),'{}',{timeoutMs:1000});
+    assert.equal(injected,true);assert.equal(result.ok,false);assert.equal(result.reason,'timeout');
+    assert.equal(result.phase,'task-released');
+  }finally{patched.mock.restore();syncBuiltinESMExports();}
+});
+test('fixed-task stdout overflow is counted before parsing and retains output-bound rejection',{skip:!enabled},async()=>{
+  const result=await injectedPhase(new URL('./lib/private-git-source-task.mjs',import.meta.url),'flood');
+  assert.equal(result.ok,false);assert.equal(result.reason,'output-bound');assert.equal(result.phase,'allocation-ready');
+});
 async function fixture(mode,check){
   const root=mkdtempSync('/tmp/kt-artifact-fixture-'),taskModuleFile=join(root,'task.mjs'),journal=join(root,'journal.json');
   writeFileSync(taskModuleFile,`import{mkdirSync,writeFileSync}from'node:fs';import{spawn}from'node:child_process';

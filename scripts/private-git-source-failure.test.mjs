@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {stagingSourceFailure,stagingSourceFailureCategory} from './lib/private-git-source-failure.mjs';
+import {stagingSourceFailure,stagingSourceFailureCategory,stagingSourceFailurePhase} from './lib/private-git-source-failure.mjs';
 import {verifyStagingDiagnosticSource} from './lib/private-git-staging-source.mjs';
 import {runCatalogCli} from './staging-catalog-readonly.mjs';
 import {runHistoricalCli} from '../services/preview-release/historical-report-cli.mjs';
@@ -93,4 +93,38 @@ test('later failures never claim that context validation failed',async()=>{
     createPool:()=>({on(){}}),readReport:()=>{throw error;},cleanup:async()=>{},
     stderr:{write(text){historicalErrors.push(text);}}}),1);
   assert.deepEqual(historicalErrors,['Preview historical ledger report failed; no successful report was confirmed.\n']);
+});
+
+test('only known own-data phases survive branded propagation and fixed private CLI output',async()=>{
+  for(const phase of ['actor-start','worktree-compare','source-finalize']){
+    const error=await rejected({ok:false,reason:'timeout',phase,privateDetail:'synthetic-private-marker'});
+    assert.equal(stagingSourceFailurePhase(error),phase);
+    assert.equal(JSON.stringify(error),'{}');
+    for(const kind of ['catalog','historical']){
+      const errors=[];
+      const options={argv:kind==='catalog'?[...argv,'--expected-query','750142780119030b919d59612e9db9439706a52bd4e9abb068b83168aa9a4925']:[...argv,'--source',sourceSha],
+        loadContext:()=>{throw error;},loadPg:()=>assert.fail('no driver'),createClient:()=>assert.fail('no client'),
+        createPool:()=>assert.fail('no pool'),stdout:{write(){assert.fail('no success');}},stderr:{write(text){errors.push(text);}}};
+      assert.equal(await(kind==='catalog'?runCatalogCli:runHistoricalCli)(options),1);
+      assert.equal(errors.at(-1),`${kind==='catalog'?'CATALOG':'PREVIEW'}_SOURCE_GUARD_PHASE ${phase}\n`);
+      assert.ok(!errors.join('').includes('synthetic-private-marker'));
+    }
+  }
+});
+
+test('accessor, inherited, unknown and forged phases never become diagnostics',async()=>{
+  let reads=0;
+  for(const result of [{ok:false,reason:'timeout',get phase(){reads++;throw Error('private');}},
+    Object.assign(Object.create({phase:'worktree-compare'}),{ok:false,reason:'timeout'}),
+    {ok:false,reason:'timeout',phase:'synthetic-private-marker'},{ok:false,reason:'timeout',phase:42}]){
+    const error=await rejected(result);assert.equal(stagingSourceFailureCategory(error),'timeout');
+    assert.equal(stagingSourceFailurePhase(error),undefined);
+  }
+  assert.equal(reads,0);
+  for(const value of [null,{},Error('worktree-compare'),{phase:'worktree-compare'},
+    new Proxy({},{get(){assert.fail('must not read properties');}})])
+    assert.equal(stagingSourceFailurePhase(value),undefined);
+  assert.equal(stagingSourceFailurePhase(stagingSourceFailure('timeout',{toString(){assert.fail('must not coerce');}})),undefined);
+  const dirty=await rejected({ok:true,reason:'timeout',phase:'worktree-compare',value:{clean:false,head:sourceSha,tree:sourceTree}});
+  assert.equal(stagingSourceFailurePhase(dirty),undefined);
 });
