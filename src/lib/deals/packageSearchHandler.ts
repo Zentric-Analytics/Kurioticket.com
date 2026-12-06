@@ -235,7 +235,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       });
       return attachOperationalSearchSession(reply({ ...result, requestId }), operationalSession);
     }));
-    if (productionSandboxHost() && response.ok) {
+    if (response.ok && productionSandboxHost()) {
       published = await response.clone().json() as PublishedPackage;
       const parts = Object.values(published.components);
       if (parts.some(part => part.status === "partial" || part.status === "unavailable")) {
