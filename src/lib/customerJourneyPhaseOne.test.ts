@@ -33,7 +33,7 @@ test("the activity overview uses verified search journeys alongside its existing
   const workspace = read("src/components/admin/AdminCustomerActivityWorkspace.tsx");
   assert.match(activityPage, /<AdminCustomerActivityWorkspace/);
   assert.match(activityPage, /summary=\{data\.summary\}/);
-  for (const [label, field] of [["Searches", "searches"], ["Results viewed", "resultsViewed"], ["Offers selected", "offersSelected"], ["Provider handoffs", "providerHandoffs"], ["Journeys tracked", "journeysTracked"]]) {
+  for (const [label, field] of [["Recorded actions", "recordedActions"], ["Searches", "searches"], ["Results viewed", "resultsViewed"], ["Provider handoffs", "providerHandoffs"], ["Journeys tracked", "journeysTracked"], ["Pages visited", "pagesVisited"]]) {
     assert.match(workspace, new RegExp('key:\\s*"' + field + '",\\s*label:\\s*"' + label + '"'), label);
   }
   assert.match(workspace, /summary\[key\]/);
@@ -41,6 +41,15 @@ test("the activity overview uses verified search journeys alongside its existing
   assert.match(overview, /search\.unsaved/);
   assert.match(overview, /search\.shared/);
   assert.match(overview, /search\.priceAlertsCreated/);
+});
+
+test("the Offer selected event remains available outside the two removed summary metrics", () => {
+  const workspace = read("src/components/admin/AdminCustomerActivityWorkspace.tsx");
+  const identityHistory = read("src/app/admin/users/[kind]/[id]/journeys/page.tsx");
+  const globalHistory = read("src/app/admin/journeys/page.tsx");
+  assert.doesNotMatch(workspace, /Offers selected/);
+  assert.doesNotMatch(identityHistory, /Offers selected/);
+  assert.match(globalHistory, /<Metric label="Offers selected" value=\{summary\.data\.stages\.OFFER_SELECTED\.events\}/);
 });
 
 test("Journey History links unlinked account actions to the same identity's complete history without invented correlations", () => {

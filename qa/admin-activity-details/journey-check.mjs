@@ -43,6 +43,8 @@ try {
   assert.equal(historyUrl.searchParams.get("product"),"FLIGHT");
   assert.equal(historyUrl.searchParams.get("q"),null);
   await expect(page.getByRole("heading",{name:"Journey history"})).toBeVisible();
+  const journeySummary=page.getByRole("region",{name:"Selected visitor journey summary"});
+  await expect(journeySummary.locator("div > p:first-child")).toHaveText(["Tracked searches","Results viewed","Provider handoffs","Recorded events"]);
   await expect(page.getByRole("navigation",{name:"Breadcrumb"}).getByRole("link",{name:"Activity",exact:true})).toBeVisible();
   await expect(page.getByRole("link",{name:"Back to Activity"})).toHaveCount(0);
   await expect(page.getByRole("link",{name:/Other recorded activity/})).toHaveCount(0);

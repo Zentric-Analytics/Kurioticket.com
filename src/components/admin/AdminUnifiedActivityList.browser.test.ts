@@ -12,9 +12,9 @@ const setup = `
   window.fixtureEvents=[
     {id:'s-guest-search',at,stage:'SEARCH_COMPLETED',label:'Search completed',detail:'CAR · CDG → CDG · FAILED',product:'CAR',resultCount:0,
       searchHistoryId:'original-guest-search-0001',originalSearchIdentity:'guest',searchOutcome:'FAILED',platform:'WEB',platformSource:'search'},
-    {id:'e-saved',at:new Date(+at-1000),stage:'ACCOUNT_ACTIVITY',label:'Save confirmed',detail:'Flight · Web · Reference: result-0123456789',product:'FLIGHT',platform:'WEB',platformSource:'action'},
+    {id:'e-saved',at:new Date(+at-1000),stage:'ACCOUNT_ACTIVITY',label:'Save confirmed',detail:'Flight · Web · Reference: result-0123456789',product:'FLIGHT',platform:'WEB',platformSource:'action',originalIdentity:'registered'},
     {id:'e-page',at:new Date(+at-2000),stage:'PAGE_VIEW',label:'Homepage',detail:'/ · Desktop web',pageView:{path:'/',previousPath:'/cars',transport:'web',platform:'Desktop web',href:'https://staging.kurioticket.com/',interface:'customer',originalIdentity:'guest'}},
-    {id:'e-unlabelled',at:new Date(+at-3000),stage:'SEARCH_COMPLETED',label:'Search completed',detail:'HOTEL · Lagos',product:'HOTEL',resultCount:0},
+    {id:'e-unlabelled',at:new Date(+at-3000),stage:'SEARCH_COMPLETED',label:'Search completed',detail:'HOTEL · Lagos · '+('LongRecordedSearchDescription').repeat(12),product:'HOTEL',resultCount:0},
     {id:'e-old',at:new Date(+at-4000),stage:'RESULTS_VIEWED',label:'Results viewed',detail:'FLIGHT · LOS → LHR',product:'FLIGHT'}
   ];
   window.fixtureRender=()=>root.render(React.createElement(AdminUnifiedActivityList,{
@@ -33,14 +33,22 @@ for (const width of [390, 1280]) test(`activity details open by keyboard, retain
     await expect(guest.locator("summary")).toContainText("Search originally recorded as guest");
     await expect(guest.getByRole("link", { name: "View original search" })).not.toBeVisible();
     await expect(saved.locator("code")).not.toBeVisible();
+    await expect(saved.locator("summary")).toContainText("Registered account");
     const visit = page.locator('[data-activity-id="e-page"]');
+    await expect(visit.locator("summary")).toContainText(/User role\s*Guest/);
     await visit.locator("summary").focus();
     await page.keyboard.press("Enter");
     await expect(visit.getByText("Identity at visit")).toBeVisible();
-    await expect(visit.getByText("Guest", { exact: true })).toBeVisible();
+    await expect(visit.getByTestId("activity-event-details").getByText("Guest", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "View pages visited" })).toHaveCount(0);
-    await expect(page.locator('[data-activity-id="e-unlabelled"] summary')).not.toContainText("guest");
-    await expect(page.locator('[data-activity-id="e-unlabelled"] summary')).not.toContainText("Search failed");
+    const unlabelled = page.locator('[data-activity-id="e-unlabelled"]');
+    await expect(unlabelled.locator("summary")).not.toContainText("guest");
+    await expect(unlabelled.locator("summary")).not.toContainText("Search failed");
+    await unlabelled.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(unlabelled.getByTestId("activity-event-details")).toContainText("LongRecordedSearchDescription".repeat(12));
+    await expect(unlabelled.getByTestId("activity-event-details")).toBeVisible();
+    await page.keyboard.press("Enter");
     const initialUrl = page.url();
     await guest.locator("summary").focus();
     await page.keyboard.press("Enter");

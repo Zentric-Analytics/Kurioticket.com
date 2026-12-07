@@ -13,6 +13,10 @@ const products: Record<string, string> = { FLIGHT: "Flight", HOTEL: "Hotel", CAR
 const platforms: Record<string, string> = { WEB: "Website", IOS: "iOS app", ANDROID: "Android app" };
 const outcomes: Record<string, string> = { SUCCESS: "Success", PARTIAL: "Partial provider coverage", FAILED: "Failed" };
 const identities = { administrator: "Administrator", registered: "Registered account", guest: "Guest" };
+const recentActivityGrid = "min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)_1.5rem] gap-x-2 @min-[50rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1.5fr)_minmax(0,0.65fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_8.25rem_1.5rem] @min-[50rem]:gap-x-3";
+const recentActivityColumns = ["Activity", "Details", "Travel product", "Platform / device", "User role", "Date and time"];
+const recentMetadata = "min-w-0 text-[12px] leading-5 text-[#64748B] [overflow-wrap:anywhere] @min-[50rem]:row-start-1";
+const recentMetadataLabel = "block text-[11px] font-medium leading-4 @min-[50rem]:sr-only";
 
 function displayPlatform(event: ActivityRow | undefined) {
   if (event?.pageView) return event.pageView.platform;
@@ -158,15 +162,18 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
   if (access && !overview) rows.push({ id: "latest-access-summary", at: access.at, label: access.label ?? "Latest recorded access", detail: access.detail, href: access.href, access: true });
   rows.sort((a,b) => +b.at - +a.at || a.id.localeCompare(b.id));
   const date = new Intl.DateTimeFormat("en-GB", { day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false,timeZone });
-  return <section data-testid="unified-activity-list" aria-label={overview ? "Recent activity" : "All activity"} className="min-w-0 space-y-2">
-    <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+  return <section data-testid="unified-activity-list" aria-label={overview ? "Recent activity" : "All activity"} className={overview ? "@container min-w-0 space-y-2" : "min-w-0 space-y-2"}>
+    <div className={"flex flex-wrap items-center justify-between gap-3" + (overview ? "" : " pb-2")}>
       <div>{overview ? <h2 className="text-[16px] font-semibold">Recent activity</h2> : null}
         <p className={(overview ? "mt-1 " : "") + "text-[12px] text-[#64748B]"}>{overview ? "Latest five recorded actions in this period" : "Newest first"} · Select an action for details</p>
       </div>
       {allHref ? <Link href={allHref} prefetch={allHrefPrefetch} className="focus-ring inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[#004BB8] px-4 py-2 text-[13px] font-medium text-white hover:bg-[#003D97]">View all activity <ChevronRight size={15} aria-hidden="true"/></Link> : null}
     </div>
     {overview && (accessUnavailable || pagesUnavailable) ? <p role="status" className="text-[12px] text-[#64748B]">{accessUnavailable ? "Access information temporarily unavailable. " : ""}{pagesUnavailable ? "Page visit information temporarily unavailable." : ""}</p> : null}
-    {!rows.length ? <p className="rounded-lg border border-[#E2E8F0] p-4 text-[13px] text-[#64748B]">{historyUnavailable ?? "No recorded activity matches this view."}</p> :
+    {!rows.length ? <p className="rounded-lg border border-[#E2E8F0] p-4 text-[13px] text-[#64748B]">{historyUnavailable ?? "No recorded activity matches this view."}</p> : <>
+      {overview ? <div aria-hidden="true" className={recentActivityGrid + " mb-0! hidden px-2 py-1.5 text-[12px] font-medium leading-5 text-[#64748B] @min-[50rem]:grid"}>
+        {recentActivityColumns.map(label => <span key={label}>{label}</span>)}
+      </div> : null}
       <ol className="divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]">
         {rows.map(row => {
           const { Icon, color } = appearance(row);
@@ -174,28 +181,65 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
           const description = summary(row);
           const platform = displayPlatform(event);
           const platformIsSearch = !event?.pageView && !event?.reportedActionPlatform && event?.platformSource === "search" && event.stage !== "SEARCH_COMPLETED";
+          const platformLabel = platform ? (platformIsSearch ? "Search: " : "") + platform : null;
+          const product = event?.product ? products[event.product] : undefined;
+          const originalIdentity = event?.originalIdentity ?? event?.pageView?.originalIdentity ?? (event?.stage === "SEARCH_COMPLETED" ? event.originalSearchIdentity : undefined);
+          const role = originalIdentity ? identities[originalIdentity] : null;
+          const guestSearch = event?.originalSearchIdentity === "guest";
+          const roleIsGuestSearch = guestSearch && event?.stage === "SEARCH_COMPLETED" && originalIdentity === "guest";
+          const dateLabel = date.format(row.at);
           return <li key={row.id} data-activity-id={row.id} data-users-refresh-anchor={row.id} className="min-w-0">
             {/* Native disclosure keeps keyboard behavior and open state on the
                 keyed row when a background refresh inserts newer actions. */}
             <details data-admin-behavioral-disclosure="activity-details" className="group min-w-0">
-              <summary aria-controls={"activity-details-" + row.id} aria-label={row.label + " — " + date.format(row.at)} className="focus-ring flex min-w-0 cursor-pointer list-none items-start gap-3 rounded-lg py-3.5 text-left hover:bg-[#F8FAFC] [&::-webkit-details-marker]:hidden sm:py-4">
-                <span className={"mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl " + color}><Icon size={17} aria-hidden="true"/></span>
-                <span className="block min-w-0 flex-1">
-                  <span className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                    <span className="text-[14px] font-medium leading-5 text-[#0F172A]">{row.label}</span>
-                    <time className="shrink-0 text-[12px] tabular-nums leading-5 text-[#64748B]" dateTime={row.at.toISOString()}>{date.format(row.at)}</time>
+              <summary aria-controls={"activity-details-" + row.id} aria-label={row.label + " — " + dateLabel}
+                className={"focus-ring min-w-0 cursor-pointer list-none rounded-lg text-left hover:bg-[#F8FAFC] [&::-webkit-details-marker]:hidden " +
+                  (overview ? recentActivityGrid + " grid items-center gap-y-1 px-2 py-2" : "flex items-start gap-3 py-3.5 sm:py-4")}>
+                {overview ? <>
+                  <span className="col-span-2 row-start-1 flex min-w-0 items-center gap-2 @min-[50rem]:col-span-1">
+                    <span className={"flex h-8 w-8 shrink-0 items-center justify-center rounded-xl " + color}><Icon size={17} aria-hidden="true"/></span>
+                    <span className="min-w-0 text-[14px] font-medium leading-5 text-[#0F172A] [overflow-wrap:anywhere]">{row.label}</span>
                   </span>
-                  {description ? <span className="mt-1 block break-words text-[13px] leading-5 text-[#64748B]">{description}</span> : null}
-                  {event?.product || platform || event?.interface || event?.originalSearchIdentity === "guest" ? <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] leading-4 text-[#64748B]">
-                    {event?.interface ? <span>{event.interface === "admin" ? "Admin" : "Customer"}</span> : null}
-                    {event?.product && products[event.product] ? <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-medium text-[#526B88]">{products[event.product]}</span> : null}
-                    {platform ? <span>{platformIsSearch ? "Search: " : ""}{platform}</span> : null}
-                    {event?.originalSearchIdentity === "guest" ? <span className="rounded bg-[#FFF8E8] px-1.5 py-0.5 text-[#89662D]">Search originally recorded as guest</span> : null}
-                  </span> : null}
-                </span>
+                  <span className={"col-span-4 row-start-2 min-w-0 text-[13px] leading-5 text-[#64748B] [overflow-wrap:anywhere] @min-[50rem]:col-span-1 @min-[50rem]:col-start-2 @min-[50rem]:row-start-1 " +
+                    (description || (guestSearch && !roleIsGuestSearch) ? "block" : "hidden @min-[50rem]:block")}>
+                    {description ? <span className="line-clamp-2">{description}</span> : guestSearch && !roleIsGuestSearch ? null : "—"}
+                    {guestSearch && !roleIsGuestSearch ? <span className="mt-0.5 block w-fit rounded bg-[#FFF8E8] px-1.5 text-[11px] text-[#89662D]" title="Search originally recorded as guest">Guest search<span className="sr-only"> (Search originally recorded as guest)</span></span> : null}
+                  </span>
+                  <span className={"col-span-4 row-start-3 min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-x-2 @min-[50rem]:contents " +
+                    (product || platformLabel || role ? "grid" : "hidden")}>
+                    <span className={recentMetadata + " col-start-1 @min-[50rem]:col-start-3 " + (product ? "block" : "hidden @min-[50rem]:block")}>
+                      <span className={recentMetadataLabel}>Travel product</span>
+                      {product ? <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-medium text-[#526B88]">{product}</span> : "—"}
+                    </span>
+                    <span className={recentMetadata + " col-start-2 @min-[50rem]:col-start-4 " + (platformLabel ? "block" : "hidden @min-[50rem]:block")}>
+                      <span className={recentMetadataLabel}>Platform</span>{platformLabel ?? "—"}
+                    </span>
+                    <span className={recentMetadata + " col-start-3 @min-[50rem]:col-start-5 " + (role ? "block" : "hidden @min-[50rem]:block")}>
+                      <span className={recentMetadataLabel}>User role</span>
+                      {roleIsGuestSearch ? <span className="rounded bg-[#FFF8E8] px-1.5 py-0.5 font-medium text-[#89662D]" title="Search originally recorded as guest">{role}<span className="sr-only"> (Search originally recorded as guest)</span></span>
+                        : role ?? "—"}
+                    </span>
+                  </span>
+                  <time className="col-start-3 row-start-1 text-right text-[12px] tabular-nums leading-5 text-[#64748B] @min-[50rem]:col-start-6 @min-[50rem]:text-left" dateTime={row.at.toISOString()}>{dateLabel}</time>
+                </> : <>
+                  <span className={"mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl " + color}><Icon size={17} aria-hidden="true"/></span>
+                  <span className="block min-w-0 flex-1">
+                    <span className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                      <span className="text-[14px] font-medium leading-5 text-[#0F172A]">{row.label}</span>
+                      <time className="shrink-0 text-[12px] tabular-nums leading-5 text-[#64748B]" dateTime={row.at.toISOString()}>{dateLabel}</time>
+                    </span>
+                    {description ? <span className="mt-1 block break-words text-[13px] leading-5 text-[#64748B]">{description}</span> : null}
+                    {event?.product || platform || event?.interface || guestSearch ? <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] leading-4 text-[#64748B]">
+                      {event?.interface ? <span>{event.interface === "admin" ? "Admin" : "Customer"}</span> : null}
+                      {product ? <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-medium text-[#526B88]">{product}</span> : null}
+                      {platformLabel ? <span>{platformLabel}</span> : null}
+                      {guestSearch ? <span className="rounded bg-[#FFF8E8] px-1.5 py-0.5 text-[#89662D]">Search originally recorded as guest</span> : null}
+                    </span> : null}
+                  </span>
+                </>}
                 {/* The 16px icon reaches roughly 23px across mid-rotation.
                     Reserve that space so the animation stays inside the row. */}
-                <span className="flex h-5 w-6 shrink-0 items-center justify-center">
+                <span className={"flex h-5 w-6 shrink-0 items-center justify-center " + (overview ? "col-start-4 row-start-1 @min-[50rem]:col-start-7" : "")}>
                   <ChevronRight size={16} aria-hidden="true" className="text-[#94A3B8] transition-transform group-open:rotate-90"/>
                 </span>
               </summary>
@@ -203,7 +247,8 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
             </details>
           </li>;
         })}
-      </ol>}
+      </ol>
+    </>}
     {nextHref || newestHref ? <nav aria-label="Activity pagination" className="flex flex-wrap items-center justify-between gap-3 pt-3">
       {newestHref ? <Link href={newestHref} className="focus-ring inline-flex min-h-11 items-center rounded-lg border border-[#E2E8F0] px-3 text-[13px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]">Newest activity</Link> : <span className="text-[12px] text-[#64748B]">{rows.length} {rows.length === 1 ? "record" : "records"} on this page</span>}
       {nextHref ? <Link href={nextHref} className="focus-ring inline-flex min-h-11 items-center gap-1 rounded-lg border border-[#E2E8F0] px-3 text-[13px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]">Next page <ChevronRight size={14} aria-hidden="true"/></Link> : null}

@@ -12,8 +12,8 @@ import { AdminIdentityReference } from "@/components/admin/AdminIdentityReferenc
 import { UserStatusActions } from "@/components/admin/UserStatusActions";
 import { GuestTrackingActions } from "@/components/admin/GuestTrackingActions";
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
-import { AdminUnifiedActivityList, type AccessPreview } from "@/components/admin/AdminUnifiedActivityList";
-import { AdminActivityAccessSummary } from "@/components/admin/AdminActivityAccessSummary";
+import { AdminUnifiedActivityList } from "@/components/admin/AdminUnifiedActivityList";
+import { AdminActivityAccessSummary, type RecordedAccessPreview } from "@/components/admin/AdminActivityAccessSummary";
 import { ActivityFiltersBar } from "@/components/admin/ActivityFiltersBar";
 import { platformLabel } from "@/components/admin/AdminIdentityDeviceAccess";
 import { loadAdminGuestAccessHistory } from "@/services/adminGuestAccessService";
@@ -140,10 +140,15 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const accessHref = deviceHistoryHrefFromActivity(kind, id, filters, range, activityReturn, timeZone);
   const latestDevice = deviceSessions?.status === "ok" ? deviceSessions.sessions[0] : undefined;
   const latestGuest = guestAccess?.status === "ok" ? guestAccess.records[0] : undefined;
-  const access: AccessPreview | null = latestDevice
-    ? { at: latestDevice.lastSeenAt, href: accessHref, detail: [platformLabel(latestDevice), latestDevice.deviceLabel, latestDevice.os, latestDevice.browser, latestDevice.locationLabel ?? "Location unavailable"].filter(Boolean).join(" · ") }
-    : latestGuest ? { at: latestGuest.at, href: accessHref, detail: [latestGuest.platform, latestGuest.deviceLabel, latestGuest.os, latestGuest.browser, latestGuest.locationLabel ?? "Location unavailable"].filter(Boolean).join(" · ") }
-    : null;
+  const latestAccess = latestDevice ?? latestGuest;
+  const access: RecordedAccessPreview | null = latestAccess ? {
+    at: "lastSeenAt" in latestAccess ? latestAccess.lastSeenAt : latestAccess.at,
+    platform: "lastSeenAt" in latestAccess ? platformLabel(latestAccess) : latestAccess.platform,
+    device: latestAccess.deviceLabel,
+    os: latestAccess.os,
+    browser: latestAccess.browser,
+    location: latestAccess.locationLabel ?? "Location unavailable",
+  } : null;
   const recentEvents = data.events;
   const allHref = activityHref(basePath + "/all", queryParams, { cursor: null });
   const activityMetricHref = (tab: string, stage?: string) => activityHref(basePath + "/all", queryParams, { tab, stage: stage ?? null, cursor: null });
@@ -166,9 +171,9 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
       timeZone={timeZone} now={now.toISOString()} tabs={null}
       initial={{tab:"all",q:"",product:"all",stage:"all",order:"newest",from:filters.from,to:filters.to,range}}/>}
     metricLinks={{searches:activityMetricHref("searches","SEARCH_COMPLETED"),resultsViewed:activityMetricHref("searches","RESULTS_VIEWED"),
-      offersSelected:activityMetricHref("selections","OFFER_SELECTED"),providerHandoffs:activityMetricHref("handoffs"),
+      providerHandoffs:activityMetricHref("handoffs"),
       journeysTracked:journeyHistoryHrefFromActivity(kind,id,filters,range,activityReturn),pagesVisited:pagesHref}}
-    unavailableMetrics={operational ? {resultsViewed:unsupported,offersSelected:unsupported,journeysTracked:unsupported,pagesVisited:unsupported} : undefined}
+    unavailableMetrics={operational ? {resultsViewed:unsupported,journeysTracked:unsupported,pagesVisited:unsupported} : undefined}
     accessContext={<AdminActivityAccessSummary access={access} href={accessHref} timeZone={timeZone}
       unavailable={kind === "user" ? deviceSessions?.status !== "ok" : guestAccess?.status !== "ok"}
       location={kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}/>}
