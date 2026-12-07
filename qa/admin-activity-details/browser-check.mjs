@@ -219,7 +219,7 @@ try {
     assert.ok(stamps.every((t,i)=>i===0||t<=stamps[i-1]));
     if (width >= 1280) {
       const recent=outerCard.getByRole("region",{name:"Recent activity"});
-      for (const column of ["Activity","Details","Travel product","Platform / device","User role","Date and time"]) {
+      for (const column of ["Activity","Details","Travel product","Platform / device","Interface","Date and time"]) {
         await expect(recent.getByText(column,{exact:true}).first()).toBeVisible();
       }
     }

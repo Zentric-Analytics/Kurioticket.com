@@ -14,7 +14,7 @@ const platforms: Record<string, string> = { WEB: "Website", IOS: "iOS app", ANDR
 const outcomes: Record<string, string> = { SUCCESS: "Success", PARTIAL: "Partial provider coverage", FAILED: "Failed" };
 const identities = { administrator: "Administrator", registered: "Registered account", guest: "Guest" };
 const recentActivityGrid = "min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)_1.5rem] gap-x-2 @min-[50rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1.5fr)_minmax(0,0.65fr)_minmax(0,0.85fr)_minmax(0,0.85fr)_8.25rem_1.5rem] @min-[50rem]:gap-x-3";
-const recentActivityColumns = ["Activity", "Details", "Travel product", "Platform / device", "User role", "Date and time"];
+const recentActivityColumns = ["Activity", "Details", "Travel product", "Platform / device", "Interface", "Date and time"];
 const recentMetadata = "min-w-0 text-[12px] leading-5 text-[#64748B] [overflow-wrap:anywhere] @min-[50rem]:row-start-1";
 const recentMetadataLabel = "block text-[11px] font-medium leading-4 @min-[50rem]:sr-only";
 
@@ -183,10 +183,13 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
           const platformIsSearch = !event?.pageView && !event?.reportedActionPlatform && event?.platformSource === "search" && event.stage !== "SEARCH_COMPLETED";
           const platformLabel = platform ? (platformIsSearch ? "Search: " : "") + platform : null;
           const product = event?.product ? products[event.product] : undefined;
-          const originalIdentity = event?.originalIdentity ?? event?.pageView?.originalIdentity ?? (event?.stage === "SEARCH_COMPLETED" ? event.originalSearchIdentity : undefined);
-          const role = originalIdentity ? identities[originalIdentity] : null;
+          const interfaceLabel = event?.interface === "admin" ? "Admin" : event?.interface === "customer" ? "Customer" : null;
+          const actingIdentity = event?.originalIdentity;
+          const visitIdentity = event?.pageView?.originalIdentity;
+          const registeredSearch = event?.stage === "SEARCH_COMPLETED" && event.originalSearchIdentity === "registered";
+          const recordedIdentity = actingIdentity ?? visitIdentity ?? (registeredSearch ? "registered" : undefined);
+          const identityLabel = actingIdentity ? "Acting identity" : visitIdentity ? "Identity at visit" : "Original search identity";
           const guestSearch = event?.originalSearchIdentity === "guest";
-          const roleIsGuestSearch = guestSearch && event?.stage === "SEARCH_COMPLETED" && originalIdentity === "guest";
           const dateLabel = date.format(row.at);
           return <li key={row.id} data-activity-id={row.id} data-users-refresh-anchor={row.id} className="min-w-0">
             {/* Native disclosure keeps keyboard behavior and open state on the
@@ -198,15 +201,18 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
                 {overview ? <>
                   <span className="col-span-2 row-start-1 flex min-w-0 items-center gap-2 @min-[50rem]:col-span-1">
                     <span className={"flex h-8 w-8 shrink-0 items-center justify-center rounded-xl " + color}><Icon size={17} aria-hidden="true"/></span>
-                    <span className="min-w-0 text-[14px] font-medium leading-5 text-[#0F172A] [overflow-wrap:anywhere]">{row.label}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <span className="block text-[14px] font-medium leading-5 text-[#0F172A]">{row.label}</span>
+                      {recordedIdentity ? <span className="block text-[11px] leading-4 text-[#64748B]"><span>{identityLabel}</span> · {identities[recordedIdentity]}</span> : null}
+                    </span>
                   </span>
                   <span className={"col-span-4 row-start-2 min-w-0 text-[13px] leading-5 text-[#64748B] [overflow-wrap:anywhere] @min-[50rem]:col-span-1 @min-[50rem]:col-start-2 @min-[50rem]:row-start-1 " +
-                    (description || (guestSearch && !roleIsGuestSearch) ? "block" : "hidden @min-[50rem]:block")}>
-                    {description ? <span className="line-clamp-2">{description}</span> : guestSearch && !roleIsGuestSearch ? null : "—"}
-                    {guestSearch && !roleIsGuestSearch ? <span className="mt-0.5 block w-fit rounded bg-[#FFF8E8] px-1.5 text-[11px] text-[#89662D]" title="Search originally recorded as guest">Guest search<span className="sr-only"> (Search originally recorded as guest)</span></span> : null}
+                    (description || guestSearch ? "block" : "hidden @min-[50rem]:block")}>
+                    {description ? <span className="line-clamp-2">{description}</span> : guestSearch ? null : "—"}
+                    {guestSearch ? <span className="mt-0.5 block w-fit rounded bg-[#FFF8E8] px-1.5 text-[11px] leading-4 text-[#89662D]">Search originally recorded as guest</span> : null}
                   </span>
                   <span className={"col-span-4 row-start-3 min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-x-2 @min-[50rem]:contents " +
-                    (product || platformLabel || role ? "grid" : "hidden")}>
+                    (product || platformLabel || interfaceLabel ? "grid" : "hidden")}>
                     <span className={recentMetadata + " col-start-1 @min-[50rem]:col-start-3 " + (product ? "block" : "hidden @min-[50rem]:block")}>
                       <span className={recentMetadataLabel}>Travel product</span>
                       {product ? <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-medium text-[#526B88]">{product}</span> : "—"}
@@ -214,10 +220,8 @@ export function AdminUnifiedActivityList({ events, timeZone, environment, overvi
                     <span className={recentMetadata + " col-start-2 @min-[50rem]:col-start-4 " + (platformLabel ? "block" : "hidden @min-[50rem]:block")}>
                       <span className={recentMetadataLabel}>Platform</span>{platformLabel ?? "—"}
                     </span>
-                    <span className={recentMetadata + " col-start-3 @min-[50rem]:col-start-5 " + (role ? "block" : "hidden @min-[50rem]:block")}>
-                      <span className={recentMetadataLabel}>User role</span>
-                      {roleIsGuestSearch ? <span className="rounded bg-[#FFF8E8] px-1.5 py-0.5 font-medium text-[#89662D]" title="Search originally recorded as guest">{role}<span className="sr-only"> (Search originally recorded as guest)</span></span>
-                        : role ?? "—"}
+                    <span className={recentMetadata + " col-start-3 @min-[50rem]:col-start-5 " + (interfaceLabel ? "block" : "hidden @min-[50rem]:block")}>
+                      <span className={recentMetadataLabel}>Interface</span>{interfaceLabel ?? "—"}
                     </span>
                   </span>
                   <time className="col-start-3 row-start-1 text-right text-[12px] tabular-nums leading-5 text-[#64748B] @min-[50rem]:col-start-6 @min-[50rem]:text-left" dateTime={row.at.toISOString()}>{dateLabel}</time>
