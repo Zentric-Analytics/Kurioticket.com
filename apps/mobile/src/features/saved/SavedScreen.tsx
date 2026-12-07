@@ -115,7 +115,7 @@ function SavedCard({ model, remove }: { model: SavedCardModel; remove: (item: Mo
 export function SavedScreen() {
   const { theme } = useAppTheme();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  const { isAuthenticated, authResolved } = useSavedDestinations();
+  const { isAuthenticated, authResolved } = useSavedDestinations(false);
   const canonical = useCanonicalSaved();
   const cards = canonicalSavedCards(canonical.items);
   const confirmRemove = (item: MobileSavedItem, title: string) => Alert.alert("Remove from saved?", `Remove ${title} from your saved travel?`, [

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { CarResult, CreateMobileSavedItem, FlightResult, MobileSavedItem } from "../api/travelApi";
+import type { CarResult, CreateMobileSavedItem, FlightResult, HotelResult, MobileSavedItem } from "../api/travelApi";
 import { carSavedSignature, flightSavedSignature, mapCarToSaved, mapFlightToSaved } from "./savedMapping";
 import { SavedRepository, type SavedRepositoryDependencies } from "./savedRepositoryCore";
 
@@ -29,7 +29,7 @@ function harness(initial: MobileSavedItem[] = []) {
     readDestinations: async () => [], writeDestinations: async () => undefined, readFlights: async () => [], writeFlights: async () => undefined,
   };
   const repository = new SavedRepository("user", dependencies);
-  return { repository, creates, removes, setCreate: (fn: typeof createImpl) => { createImpl = fn; }, setRemove: (fn: typeof removeImpl) => { removeImpl = fn; } };
+  return { repository, dependencies, creates, removes, setCreate: (fn: typeof createImpl) => { createImpl = fn; }, setRemove: (fn: typeof removeImpl) => { removeImpl = fn; } };
 }
 
 test("a failed concurrent save cannot roll back another successful save", async () => {
@@ -199,4 +199,150 @@ test("successful delete never republishes a stale saved cache during canonical r
   const afterOptimisticRemoval = states.slice(states.indexOf(false));
   assert.equal(afterOptimisticRemoval.every(saved => !saved), true);
   assert.equal(h.repository.snapshot().flights.size, 0);
+});
+
+test("concurrent refreshes share one request through hydration and migration", async () => {
+  const response = deferred<{ items: MobileSavedItem[]; summary: Record<string, number> }>();
+  let cacheReads = 0;
+  let listRequests = 0;
+  const repository = new SavedRepository("owner", {
+    readCache: async () => { cacheReads++; return []; },
+    list: () => { listRequests++; return response.promise; },
+    writeCache: async () => undefined,
+    create: async () => assert.fail("Unexpected migration"),
+    remove: async () => undefined,
+    readDestinations: async () => [],
+    writeDestinations: async () => undefined,
+    readFlights: async () => [],
+    writeFlights: async () => undefined,
+  });
+  const refreshes = Array.from({ length: 20 }, () => repository.refresh());
+  assert.equal(new Set(refreshes).size, 1);
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(cacheReads, 1);
+  assert.equal(listRequests, 1);
+  response.resolve({ items: [], summary: {} });
+  await Promise.all(refreshes);
+  await repository.refresh();
+  assert.equal(listRequests, 2, "a later focus or explicit refresh is still allowed");
+});
+
+test("account switch during a shared list request cannot publish or cache the old owner's response", async () => {
+  const response = deferred<{ items: MobileSavedItem[]; summary: Record<string, number> }>();
+  const started = deferred<void>();
+  const writes: Array<[string, string[]]> = [];
+  const dependencies: SavedRepositoryDependencies = {
+    readCache: async () => [],
+    list: () => { started.resolve(); return response.promise; },
+    writeCache: async (owner, items) => { writes.push([owner, items.map(item => item.id)]); },
+    create: async () => assert.fail("Unexpected migration"),
+    remove: async () => undefined,
+    readDestinations: async () => [],
+    writeDestinations: async () => undefined,
+    readFlights: async () => [],
+    writeFlights: async () => undefined,
+  };
+  const old = new SavedRepository("old-owner", dependencies);
+  const refresh = old.refresh();
+  await started.promise;
+  assert.equal(old.refresh(), refresh);
+  old.deactivate();
+  const replacement = new SavedRepository("new-owner", { ...dependencies, list: async () => ({ items: [], summary: {} }) });
+  await replacement.refresh();
+  response.resolve({ items: [serverItem(flight())], summary: {} });
+  await refresh;
+  assert.deepEqual(old.readSnapshot().items, []);
+  assert.deepEqual(replacement.readSnapshot().items, []);
+  assert.ok(writes.every(([, ids]) => ids.length === 0));
+});
+
+const hotel = { id: "hotel-1", name: "Example Hotel", provider: "KAYAK", totalPrice: 140, currency: "USD" } as HotelResult;
+const hotelParams = { destination: "Paris", checkIn: "2030-01-01", checkOut: "2030-01-03" };
+const savedActions = {
+  Flight: (repo: SavedRepository) => repo.toggleFlight(flight()),
+  Hotel: (repo: SavedRepository) => repo.toggleHotel(hotel, hotelParams),
+  Car: (repo: SavedRepository) => repo.toggleCar(car, carParams),
+  Destination: (repo: SavedRepository) => repo.toggleDestination("fr-paris"),
+};
+
+for (const [product, toggle] of Object.entries(savedActions)) {
+  test(`${product} save and unsave finish on acknowledgment while an older read remains open`, async () => {
+    const { repository, dependencies, creates, removes, setCreate, setRemove } = harness();
+    await repository.refresh();
+    type ListResult = Awaited<ReturnType<SavedRepositoryDependencies["list"]>>;
+    const oldRead = deferred<ListResult>();
+    const replacement = deferred<ListResult>();
+    const created = deferred<{ item: MobileSavedItem }>();
+    const deleted = deferred<void>();
+    let reads = 0;
+    dependencies.list = () => (++reads === 1 ? oldRead : replacement).promise;
+    setCreate(() => created.promise);
+    setRemove(() => deleted.promise);
+    const refresh = repository.refresh();
+    await Promise.resolve();
+    const save = toggle(repository);
+    assert.equal(repository.snapshot().items.length, 1);
+    const optimisticId = repository.snapshot().items[0].id;
+    assert.ok(optimisticId.startsWith("optimistic-"));
+    assert.ok(!(await toggle(repository)));
+    assert.equal(await repository.remove(repository.snapshot().items[0].type, optimisticId), false);
+    assert.equal(creates.length, 1);
+    assert.equal(removes.length, 0);
+    const item = { ...creates[0], id: "confirmed", createdAt: "2030-01-01T00:00:00Z" } as MobileSavedItem;
+    created.resolve({ item });
+
+    // Bound the assertion to one turn. A regression must fail while the old
+    // request is still unresolved rather than letting the test wait forever.
+    const thisTurn = () => new Promise(resolve => setImmediate(() => resolve("still pending")));
+    assert.equal(await Promise.race([save, thisTurn()]), true);
+    assert.equal(repository.snapshot().items[0]?.id, "confirmed");
+    assert.equal(repository.snapshot().pendingFlightKeys.size, 0);
+    assert.equal(reads, 1);
+
+    const unsave = toggle(repository);
+    assert.equal(repository.snapshot().items.length, 0);
+    assert.ok(!(await toggle(repository)));
+    assert.equal(await repository.remove(item.type, item.id), false);
+    assert.deepEqual(removes, ["confirmed"]);
+    deleted.resolve();
+    assert.equal(await Promise.race([unsave, thisTurn()]), true);
+
+    const afterWrites = repository.refresh();
+    oldRead.resolve({ items: [item], summary: {} });
+    await refresh;
+    await thisTurn();
+    assert.equal(reads, 2, "the two acknowledged actions share one replacement read");
+    assert.deepEqual(repository.snapshot().items, [], "the old response cannot restore the removed item");
+    replacement.resolve({ items: [], summary: {} });
+    await afterWrites;
+    assert.deepEqual(repository.snapshot().items, []);
+  });
+}
+
+test("a concurrent failure still reconciles the acknowledged write without holding its completion", async () => {
+  const { repository, dependencies, setCreate } = harness();
+  await repository.refresh();
+  const failed = deferred<{ item: MobileSavedItem }>();
+  let readCount = 0;
+  const readStarted = deferred<void>();
+  const read = deferred<{ items: MobileSavedItem[]; summary: Record<string, number> }>();
+  const saved = serverItem(flight("acknowledged", "second-provider"), "acknowledged-id");
+  dependencies.list = () => { readCount++; readStarted.resolve(); return read.promise; };
+  setCreate(value => value.provider === "duffel" ? failed.promise : Promise.resolve({ item: saved }));
+
+  const first = repository.toggleFlight(flight());
+  const rolledBack = assert.rejects(first, /offline/);
+  assert.equal(await repository.toggleFlight(flight("acknowledged", "second-provider")), true);
+  assert.equal(readCount, 0);
+  failed.reject(new Error("offline"));
+  await rolledBack;
+  await Promise.race([readStarted.promise, new Promise(resolve => setImmediate(resolve))]);
+  assert.equal(readCount, 1);
+  assert.deepEqual(repository.snapshot().items.map(item => item.id), [saved.id]);
+  const reconciliation = repository.refresh();
+  read.resolve({ items: [saved], summary: {} });
+  await reconciliation;
+  assert.deepEqual(repository.snapshot().items.map(item => item.id), [saved.id]);
 });

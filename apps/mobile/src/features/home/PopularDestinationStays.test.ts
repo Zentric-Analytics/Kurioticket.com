@@ -146,7 +146,7 @@ test("guest canonical toggles retain the existing sign-in prompt path", () => {
     join(process.cwd(), "src/storage/useSavedDestinations.ts"),
     "utf8",
   );
-  assert.match(savedHook, /favoriteAction\(userId\) === "sign-in"/);
+  assert.match(savedHook, /if \(!account\)/);
   assert.match(savedHook, /showFavoriteSignInPrompt\("\/saved"\)/);
 });
 

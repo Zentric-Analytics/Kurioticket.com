@@ -74,8 +74,8 @@ test("only image-card consumers opt into the mobile-web overlay variant", () => 
 test("favorite behavior, navigation, and propagation remain unchanged", () => {
   const hook = source("src/storage/useSavedDestinations.ts");
   const store = source("src/storage/savedDestinationsStore.ts");
-  assert.match(hook, /favoriteAction\(userId\) === "sign-in"/);
-  assert.match(hook, /showFavoriteSignInPrompt\("\/saved"\);return;/);
+  assert.match(hook, /if \(!account\)/);
+  assert.match(hook, /showFavoriteSignInPrompt\("\/saved"\);\s*return;/);
   assert.match(store, /next\.has\(id\) \? next\.delete\(id\) : next\.add\(id\)/);
   assert.match(explore, /onPress=\{onSelect\}/);
 });

@@ -24,8 +24,8 @@ test("Cars keeps filter and sort initiated scroll reset without the floating con
   assert.match(cars, /carScrollRef=useRef<FlatList<CarResult>>\(null\)/);
   assert.match(cars, /const scrollCarResultsToTop=useCallback\(\(\)=>\{/);
   assert.match(cars, /carScrollRef\.current\?\.scrollToOffset\(\{offset:0,animated:true\}\)/);
-  assert.match(cars, /startCarResultsTransition=\(\)=>\{[^}]*scrollCarResultsToTop\(\)/);
-  assert.match(cars, /onApplySort=[^\n]*startCarResultsTransition\(\)/);
+  assert.match(cars, /const completeCarFilterSession = \(\) => \{[\s\S]*?scrollCarResultsToTop\(\)/);
+  assert.match(cars, /const applySort = \(next: CarSort\) => \{[\s\S]*?scrollCarResultsToTop\(\)/);
   assert.doesNotMatch(cars, /onPress=\{scrollCarResultsToTop\}/);
 });
 
@@ -53,7 +53,7 @@ test("native Cars retains its stable virtualized FlatList scrolling", () => {
 
 test("cars retains result count and continuous listing", () => {
   assert.match(cars, /data=\{listData\}/);
-  assert.match(cars, /renderItem=\{\(\{item,index\}\)=>/);
+  assert.match(cars, /renderItem=\{\(\{item\}\)=>/);
   assert.match(cars, /carResultCountLabel\(filtered\.length\)/);
   assert.doesNotMatch(cars, /Page \{page\}|label="Previous"|label="Next"|pageSize|totalPages/);
 });

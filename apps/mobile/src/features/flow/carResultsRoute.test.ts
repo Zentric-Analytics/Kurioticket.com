@@ -56,14 +56,14 @@ test("car results preserve controls and count with one continuous virtualized li
   assert.doesNotMatch(screen, /\bBottomNav\b/);
   assert.match(screen, /<CarFilterSheet/);
   assert.match(screen, /carQuickFilterGroupIds/);
-  assert.match(screen, /filterCarResults\(results,filters,pricePerDay\)/);
+  assert.match(screen, /filterCarResults\(results, filters, pricePerDay\)/);
   assert.match(screen, /sortCarResults\(/);
   assert.doesNotMatch(screen, /cycle\(|priceFilter|setCategory|setCompany|Rental company/);
   assert.match(screen, /carResultCountLabel\(filtered\.length\)/);
   assert.doesNotMatch(screen, /style=\{r\.range\}|range:\{/);
   assert.match(screen, /<FlatList ref=\{carScrollRef\}/);
   assert.match(screen, /data=\{listData\}/);
-  assert.match(screen, /renderItem=\{\(\{item,index\}\)=>/);
+  assert.match(screen, /renderItem=\{\(\{item\}\)=>/);
   assert.doesNotMatch(screen, /pageSize|totalPages|filtered\.slice|Page \{page\}/);
   assert.match(screen, /<CarResultsShortcut label=\{sort/);
   assert.doesNotMatch(screen, /Sort by:/);
@@ -102,8 +102,8 @@ test("car result and details share the account-backed canonical save store", () 
   const store = readFileSync("src/features/search/carSavedState.ts", "utf8");
   assert.match(card, /useSavedCar\(result, searchParams, journeyRequestId\)/);
   assert.match(detail, /useSavedCar\(\s*result,\s*params\s*\)/);
-  assert.match(store, /useCanonicalSaved/);
-  assert.match(store, /savedState\.toggleCar\(result, searchParams, journeyRequestId/);
+  assert.match(store, /useSavedSelection/);
+  assert.match(store, /toggleCar\(result, searchParams, journeyRequestId/);
   assert.doesNotMatch(store, /new Set/);
 });
 

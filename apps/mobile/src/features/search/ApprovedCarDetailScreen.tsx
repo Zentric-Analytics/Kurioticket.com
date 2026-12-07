@@ -12,6 +12,7 @@ import { useAppTheme } from "../../theme/AppTheme";
 import { formatMarketCurrency } from "../currency/displayCurrency";
 import { buildSearchPlan, safeCanonicalCarResult } from "../flow/travelSearchModel";
 import { Button, money, ui } from "./SearchUi";
+import { useSavedAccountRefresh } from "../../storage/useSavedAccount";
 import { useSavedCar } from "./carSavedState";
 import { shareNativeResult } from "../privacy/nativeShareTracking";
 import { useNativeSectionTracking } from "../privacy/useNativePageViews";
@@ -63,6 +64,7 @@ function CarDetailContent({result,params}:{result:CarResult;params:Params}) {
   const carHeaderProtectedRef = useRef(false);
   const [carHeaderProtected, setCarHeaderProtected] = useState(false);
   const carTabScrollOffsets = useRef<Record<CarDetailTab, number | null>>({ compare: 0, pickup: null, location: null });
+  useSavedAccountRefresh();
   const saved = useSavedCar(result, params);
   const { displayCurrency, rates } = useCarDisplayCurrency();
   const providerOffers = useMemo(() => comparisonCarOffers(result.offers), [result.offers]);
