@@ -363,6 +363,9 @@
     "customer.navigation-proposed": "Deferred account, legal, packages or in-page navigation gap. Collection requires approval."
   },
   "reviews": {
+    "src/app/auth/complete-signin/route.ts#f3613149b17d14ec": { "exclusion": "Server-side sign-in completion redirects after account assurance checks. The security redirect records no optional activity." },
+    "src/components/auth/SigninForm.tsx#cd63639c86015ac1": { "exclusion": "Starts the existing Google authentication flow. The completion callback belongs to the security workflow and records no optional interaction." },
+    "src/components/auth/SignupForm.tsx#4964c52efdd1d892": { "exclusion": "Starts the existing Google authentication flow before onboarding. Any eligible onboarding observation belongs to the destination." },
     "src/components/results/DealsResultsClient.tsx#5a6f11a77963b5f3": { "exclusion": "Navigates to staged results for the new submission. Existing page observation handles the destination." },
     "src/components/results/DealsResultsClient.tsx#0c25fb257c19c9f0": { "exclusion": "Navigates to results for the new submission. Existing page observation handles the destination." },
     "src/components/results/deals/DealsJourneyShell.tsx#92832a0bc971046c": { "exclusion": "Navigates to the first stage after search submission. The submission activity is already recorded." },
