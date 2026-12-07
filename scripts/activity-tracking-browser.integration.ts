@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
@@ -319,3 +319,72 @@ test("mobile web guest page capture observes explicit consent, refusal, and repo
     await db.$disconnect();
   }
 });
+
+for (const device of ["Desktop Chrome", "iPhone 13", "Pixel 7"] as const) {
+  test(`${device} requires second-factor completion after email login`, { timeout: 120_000 }, async () => {
+    const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+    const email = `mfa-${randomUUID()}@example.test`;
+    const loginCode = "654321";
+    const recoveryCode = randomUUID().replaceAll("-", "").toUpperCase();
+    const identifier = `login-verification:${email}`;
+    const user = await db.user.create({ data: {
+      email, emailVerified: new Date(),
+      securitySettings: { create: { twoFactorEnabled: true, recoveryCodesHash: JSON.stringify([digest(`recovery:${recoveryCode}`)]) } },
+    } });
+    const browser = await chromium.launch({ executablePath: process.env.ACTIVITY_QA_CHROMIUM });
+    try {
+      await db.verificationToken.create({ data: {
+        identifier, token: digest(`${email}:${loginCode}`), expires: new Date(Date.now() + 600_000),
+      } });
+      const context = await browser.newContext({ ...devices[device], baseURL: app.href });
+      await context.route(url => url.origin !== app.origin || url.pathname === "/_next/image", route => route.abort());
+      const page = await context.newPage();
+      const callback = "/faq?source=signin";
+      // Seed the email delivery fixture but use the real credentials callback,
+      // account session, sign-out and second-factor confirmation endpoints.
+      await page.route("**/api/auth/request-login-code", route => route.fulfill({ json: { cooldownSeconds: 30 } }));
+      if (device === "iPhone 13") {
+        await page.goto(`/auth/verify-login?email=${encodeURIComponent(email)}&callbackUrl=${encodeURIComponent(callback)}`);
+      } else {
+        await page.goto(`/auth/signin?callbackUrl=${encodeURIComponent(callback)}`);
+      }
+      await page.getByRole("button", { name: "Accept all", exact: true }).click();
+      await page.locator("[data-cookie-consent-banner]").waitFor({ state: "hidden" });
+      if (device !== "iPhone 13") {
+        await page.locator('[name="email"]').fill(email);
+        await page.locator('[name="password"]').fill("FixturePassword123!");
+        await page.getByRole("button", { name: "Log in", exact: true }).click();
+      }
+      await page.locator('[name="code"]').pressSequentially(loginCode);
+      await page.getByRole("button", { name: "Verify login", exact: true }).click();
+      await page.waitForURL(url => url.pathname === "/auth/two-factor");
+      assert.equal(new URL(page.url()).searchParams.get("callbackUrl"), callback);
+      const session = async () => (await context.request.get("/api/auth/session")).json();
+      const pending = await session();
+      assert.equal(pending.user.id, user.id);
+      assert.equal(pending.user.twoFactorVerified, false);
+      assert.equal(pending.user.assuranceLevel, "PRIMARY");
+      assert.equal((await context.request.get("/api/identity/account-consent")).status(), 401);
+
+      if (device === "Pixel 7") {
+        await page.getByRole("button", { name: "Back / sign out", exact: true }).click();
+        await page.waitForURL("**/auth/signin");
+        assert.equal((await session()).user, undefined);
+      } else {
+        await page.locator('[autocomplete="one-time-code"]').fill(recoveryCode);
+        await page.locator("form button").first().click();
+        await page.waitForURL(new URL(callback, app).href);
+        assert.equal((await session()).user.assuranceLevel, "MFA");
+        assert.equal((await context.request.get("/api/identity/account-consent")).status(), 200);
+        const record = await db.accountSession.findUniqueOrThrow({ where: { id: pending.user.accountSessionId } });
+        assert.equal(record.assuranceLevel, "MFA");
+        assert.ok(record.twoFactorVerifiedAt);
+      }
+    } finally {
+      await browser.close();
+      await db.verificationToken.deleteMany({ where: { identifier } });
+      await db.user.delete({ where: { id: user.id } });
+      await db.$disconnect();
+    }
+  });
+}

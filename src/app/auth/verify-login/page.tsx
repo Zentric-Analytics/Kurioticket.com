@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { safeAuthCallback } from "@/lib/auth-callback";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { Footer } from "@/components/layout/Footer";
 import { VerifyLoginForm } from "@/components/auth/VerifyLoginForm";
@@ -24,10 +25,7 @@ type VerifyLoginPageProps = {
 export default async function VerifyLoginPage({ searchParams }: VerifyLoginPageProps) {
   const params = await searchParams;
   const email = typeof params?.email === "string" ? params.email : "";
-  const callbackUrl =
-    params?.callbackUrl?.startsWith("/") && !params.callbackUrl.startsWith("//")
-      ? params.callbackUrl
-      : "/";
+  const callbackUrl = safeAuthCallback(params?.callbackUrl);
 
   return (
     <>

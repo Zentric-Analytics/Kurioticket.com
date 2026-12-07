@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
+import { signInCompletionUrl } from "@/lib/auth-callback";
 
 import { useLocale } from "@/components/layout/LocaleProvider";
 import { Button } from "@/components/ui/Button";
@@ -20,6 +21,7 @@ export function VerifyLoginForm({
   callbackUrl = "/",
 }: VerifyLoginFormProps) {
   const { t } = useLocale();
+  const completionUrl = signInCompletionUrl(callbackUrl);
   const [code, setCode] = useState("");
   const [resendPassword, setResendPassword] = useState("");
   const [error, setError] = useState("");
@@ -64,7 +66,7 @@ export function VerifyLoginForm({
         redirect: false,
         email,
         loginCode,
-        callbackUrl,
+        callbackUrl: completionUrl,
       });
 
       if (!result?.ok) {
@@ -82,7 +84,7 @@ export function VerifyLoginForm({
       setMessage(t.loginVerifiedRedirecting);
 
       startTransition(() => {
-        window.location.href = result.url || callbackUrl;
+        window.location.href = result.url || completionUrl;
       });
     } catch (error) {
       console.error("[verify-login]", error);

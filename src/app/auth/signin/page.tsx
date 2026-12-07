@@ -1,3 +1,4 @@
+import { safeAuthCallback } from "@/lib/auth-callback";
 import { cookies } from "next/headers";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { Footer } from "@/components/layout/Footer";
@@ -28,32 +29,6 @@ type SigninPageProps = {
   }>;
 };
 
-function getSafeCallbackUrl(callbackUrl?: string) {
-  if (!callbackUrl) {
-    return "/";
-  }
-
-  if (callbackUrl.startsWith("/") && !callbackUrl.startsWith("//")) {
-    return callbackUrl;
-  }
-
-  try {
-    const appOrigin = new URL(getBaseUrl()).origin;
-
-    const parsed = new URL(callbackUrl, appOrigin);
-
-    if (parsed.origin !== appOrigin) {
-      return "/";
-    }
-
-    const relative = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-
-    return relative.startsWith("/") ? relative : "/";
-  } catch {
-    return "/";
-  }
-}
-
 function getGoogleAuthErrorKey(error?: string) {
   switch (error) {
     case "AccountUnavailable":
@@ -76,7 +51,7 @@ function getGoogleAuthErrorKey(error?: string) {
 export default async function SigninPage({ searchParams }: SigninPageProps) {
   const params = await searchParams;
 
-  const callbackUrl = getSafeCallbackUrl(params?.callbackUrl);
+  const callbackUrl = safeAuthCallback(params?.callbackUrl, "/", getBaseUrl());
 
   const initialErrorKey = getGoogleAuthErrorKey(params?.error);
 
