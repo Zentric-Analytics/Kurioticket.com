@@ -366,6 +366,16 @@ for (const device of ["Desktop Chrome", "iPhone 13", "Pixel 7"] as const) {
       assert.equal(pending.user.assuranceLevel, "PRIMARY");
       assert.equal((await context.request.get("/api/identity/account-consent")).status(), 401);
 
+      if (device === "Desktop Chrome") {
+        const publicTab = await context.newPage();
+        const browserSession = publicTab.waitForResponse(response => new URL(response.url()).pathname === "/api/auth/session");
+        await publicTab.goto("/");
+        assert.equal((await (await browserSession).json()).user.twoFactorVerified, false);
+        await expect(publicTab.getByRole("link", { name: "Log in", exact: true }).first()).toBeVisible();
+        await expect(publicTab.getByRole("button", { name: "Open account menu", exact: true })).toHaveCount(0);
+        await publicTab.close();
+      }
+
       if (device === "Pixel 7") {
         await page.getByRole("button", { name: "Back / sign out", exact: true }).click();
         await page.waitForURL("**/auth/signin");
