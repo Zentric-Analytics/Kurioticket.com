@@ -10,6 +10,7 @@ export class SavedRepository {
   private value: SavedSnapshot = { destinationIds: new Set(), flights: new Map(), cars: new Map(), pendingFlightKeys: new Set(), items: [], loading: true, error: "" };
   private listeners = new Set<Listener>();
   private revision = 0;
+  private needsReconciliation = false;
   private refreshing?: { revision: number; task: Promise<void> };
   private changes = new Set<() => void>();
   private active = true;
@@ -60,7 +61,9 @@ export class SavedRepository {
         : pending.task.then(() => this.refresh(options));
     }
     const revision = ++this.revision;
-    const task = Promise.resolve().then(() => this.refreshCurrent(revision, options)).finally(() => {
+    const refreshOptions = this.needsReconciliation ? { hydrateFromCache: false } : options;
+    const task = Promise.resolve().then(() => this.refreshCurrent(revision, refreshOptions)).finally(() => {
+      if (revision === this.revision) this.needsReconciliation = false;
       this.refreshing = undefined;
     });
     this.refreshing = { revision, task };
@@ -101,7 +104,10 @@ export class SavedRepository {
     }
   }
   async remove(type: MobileSavedItem["type"], id: string) {
-    return this.mutate(`remove:${id}`, this.confirmed.find(item => item.id === id), undefined, type, id);
+    // Optimistic rows have no server identity until their create is acknowledged.
+    if ([...this.mutations.values()].some(mutation => mutation.add?.id === id)) return false;
+    const existing = this.confirmed.find(item => item.id === id);
+    return this.mutate(existing ? savedSignature(existing) : `remove:${id}`, existing, undefined, type, id);
   }
   async toggleDestination(id: string) { const payload = mapDestinationToSaved(id); if (payload) return this.toggle(payload, item => item.type === "search" && (item.query as Record<string, unknown> | undefined)?.destinationId === id); }
   async toggleHotel(hotel: import("../api/travelApi").HotelResult, params: Record<string, unknown>) { if(hasDisplayOnlyInventory(hotel))return; const payload = mapHotelToSaved(hotel, params); if (payload) return this.toggle(payload, item => item.type === "hotel" && ((item.payload as Record<string, unknown> | undefined)?.result as { id?: string } | undefined)?.id === hotel.id); }
@@ -114,8 +120,16 @@ export class SavedRepository {
     finally { this.pendingFlightKeys.delete(key); if (this.active) this.publish(); }
   }
   private async toggle(payload: CreateMobileSavedItem, match: (item: MobileSavedItem) => boolean) {
-    return this.mutate(savedSignature(payload), this.confirmed.find(match), payload);
+    if ([...this.mutations.values()].some(mutation => mutation.add && match(mutation.add))) return false;
+    const existing = this.confirmed.find(match);
+    return this.mutate(savedSignature(existing ?? payload), existing, payload);
   }
+  private reconcileAfterMutations() {
+    if (this.active && this.needsReconciliation && !this.mutations.size) {
+      void this.refresh({ hydrateFromCache: false }).catch(() => undefined);
+    }
+  }
+
   private async mutate(key: string, existing?: MobileSavedItem, payload?: CreateMobileSavedItem, removeType?: MobileSavedItem["type"], removeId?: string) {
     if (!this.active) throw new Error("Account changed. Refresh before trying again.");
     if (this.mutations.has(key)) return false;
@@ -136,14 +150,22 @@ export class SavedRepository {
       }
     } catch (error) {
       this.mutations.delete(key);
-      if (this.active) { this.publish({ error: id ? "Unable to remove saved item. The previous state was restored." : "Unable to update saved items. Your previous saved state was restored." }); await this.persist().catch(() => undefined); }
+      if (this.active) {
+        this.publish({ error: id ? "Unable to remove saved item. The previous state was restored." : "Unable to update saved items. Your previous state was restored." });
+        void this.persist().catch(() => undefined);
+        this.reconcileAfterMutations();
+      }
       throw error;
     }
     this.mutations.delete(key);
     if (!this.active) return false;
+    // Acknowledgment completes the action. Cache writes stay ordered, and the
+    // existing refresh queue drains any invalidated read before reconciling.
+    this.hydrated = true;
+    this.needsReconciliation = true;
     if (!id) this.publish({ loading: false });
-    await this.persist().catch(() => undefined);
-    if (!this.mutations.size) await this.refresh({ hydrateFromCache: false });
+    void this.persist().catch(() => undefined);
+    this.reconcileAfterMutations();
     return this.active;
   }
 }

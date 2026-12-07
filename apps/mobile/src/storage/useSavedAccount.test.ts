@@ -98,3 +98,90 @@ test("only focused screens refresh Saved while scrolling and unrelated changes s
     }
   }
 });
+
+test("Saved receipts follow server acknowledgments once and respect withdrawal and account loss", async () => {
+  let context: number | null = 1;
+  const receipts: string[] = [];
+  const identity = { trackingContext: () => context };
+  const tracker = load<typeof import("../features/privacy/nativeSavedTracking")>("../features/privacy/nativeSavedTracking", {
+    "expo-crypto": { randomUUID: () => "413c59f9-27bc-4d1b-b552-11277307ddc3" },
+    "./visitorIdentity": { visitorIdentity: identity },
+    "./nativeInteractionDelivery": { deliverNativeInteraction: (event: { action: string }) => receipts.push(event.action) },
+  });
+  type Write = { item: MobileSavedItem };
+  type List = { items: MobileSavedItem[]; summary: Record<string, number> };
+  let acknowledge!: (value: Write) => void;
+  let read!: (value: List) => void;
+  let remote: MobileSavedItem[] = [];
+  let stored: MobileSavedItem[] = [];
+  let getCalls = 0;
+  let writes = 0;
+  const oldRead = new Promise<List>(resolve => { read = resolve; });
+  const owner = new SavedRepository("first", {
+    readCache: async () => [],
+    writeCache: async (_owner, items) => { stored = items; },
+    list: async () => {
+      if (++getCalls === 2) return oldRead;
+      if (getCalls === 3) throw new Error("Offline after write");
+      return { items: remote, summary: {} };
+    },
+    create: () => {
+      writes++;
+      return new Promise<Write>(resolve => { acknowledge = result => { remote = [result.item]; resolve(result); }; });
+    },
+    remove: async () => { writes++; remote = []; },
+    readDestinations: async () => [], writeDestinations: async () => undefined,
+    readFlights: async () => [], writeFlights: async () => undefined,
+  });
+  const actions = load<typeof import("./useCanonicalSaved")>("useCanonicalSaved", {
+    "./useSavedAccount": { useSavedAccount: () => owner },
+    "./favoriteAccess": { favoriteAction: () => "toggle" },
+    "./savedMapping": { mapHotelToSaved: () => true },
+    "../features/privacy/visitorIdentity": { visitorIdentity: identity },
+    "../features/privacy/nativeSavedTracking": tracker,
+  }).useSavedActions();
+  const hotel = { id: "hotel-receipt", name: "Example Hotel", provider: "KAYAK", totalPrice: 100, currency: "USD" } as import("../api/travelApi").HotelResult;
+  const params = { destination: "Paris", checkIn: "2030-01-01", checkOut: "2030-01-03" };
+  const item = { id: "confirmed", type: "hotel", hotelName: hotel.name, provider: hotel.provider, checkIn: params.checkIn, checkOut: params.checkOut, payload: { result: hotel }, createdAt: "2030-01-01" } as MobileSavedItem;
+  const toggle = () => actions.toggleHotel(hotel, params, "413c59f9-27bc-4d1b-b552-11277307ddc3");
+  const turn = () => new Promise<void>(resolve => setImmediate(resolve));
+  await owner.refresh();
+  const pendingRead = owner.refresh();
+  await Promise.resolve();
+  const save = toggle();
+  await toggle();
+  assert.equal(writes, 1);
+  assert.deepEqual(receipts, []);
+  acknowledge({ item });
+  await turn();
+  assert.deepEqual(receipts, ["saved_item_confirmed"], "the read is still held");
+  await save;
+  const reconciliation = owner.refresh();
+  read({ items: [], summary: {} });
+  await Promise.all([pendingRead, reconciliation]);
+  assert.equal(owner.snapshot().items[0]?.id, item.id);
+  assert.equal(stored[0]?.id, item.id);
+  assert.match(owner.snapshot().error, /saved changes remain available/);
+  await toggle();
+  assert.deepEqual(receipts, ["saved_item_confirmed", "saved_item_removed"]);
+
+  const consentPending = toggle();
+  context = null;
+  acknowledge({ item });
+  await consentPending;
+  assert.equal(owner.snapshot().items[0]?.id, item.id);
+  assert.equal(receipts.length, 2);
+  await toggle(); // Saving and removing still work after withdrawal.
+  assert.equal(owner.snapshot().items.length, 0);
+
+  context = 2;
+  const formerOwnerPending = toggle();
+  owner.deactivate(); // Both sign-out and replacement deactivate the former repository.
+  context = 3;
+  acknowledge({ item });
+  await formerOwnerPending;
+  await turn();
+  assert.equal(owner.snapshot().items.length, 0);
+  assert.deepEqual(stored, []);
+  assert.equal(receipts.length, 2);
+});
