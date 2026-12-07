@@ -143,10 +143,9 @@ test("Cars summary compacts the displayed city without mutating its canonical va
 
 test("Cars render the full filtered result set without pagination", () => {
   assert.match(cars, /carResultCountLabel\(filtered\.length\)/);
-  assert.match(cars, /const listData=status==="ready"&&!carResultsApplying\?filtered:\[\]/);
+  assert.match(cars, /const listData=status==="ready"\?filtered:\[\]/);
   assert.match(cars, /data=\{listData\}/);
-  assert.match(cars, /renderItem=\{\(\{item,index\}\)=>/);
-  assert.match(cars, /rank=\{index\}/);
+  assert.match(cars, /renderItem=\{\(\{item\}\)=>/);
   assert.doesNotMatch(cars, /const \[page|pageSize|totalPages|filtered\.slice|Page \{page\}|label="Previous"|label="Next"/);
 });
 
@@ -160,9 +159,7 @@ test("Cars keep a modest outer gutter while preserving result-card spacing with 
   const slot = cars.match(/carResultCardSlot:\{([^}]*)\}/)?.[1] ?? "";
   assert.doesNotMatch(slot, /(?:minW|w|W)idth|position|absolute|transform|margin(?:Horizontal)?:-|Dimensions|window|screen/);
   assert.doesNotMatch(cars, /carResultCardSlot:\{[^}]*width:"100%"|carResultCardSlot:\{[^}]*Dimensions/);
-  assert.match(cars, /renderItem=\{\(\{item,index\}\)=><View style=\{r\.carResultCardSlot\}><CarResultCard result=\{item\} rank=\{index\} badge=\{carBadges\.get\(item\.id\)\} imageUri=\{resolveNativeCarImageUri\(item\.imageUrl\)\} searchParams=\{payload\} resultBackgroundColor=\{carCanvasColor\} plan=\{plan\.plan\} priceAlertsAvailable=\{availability\.priceAlerts\} journeyRequestId=\{resultsRequestId\}\/><\/View>\}/);
-  assert.match(cars, /style=\{\[r\.skeleton,r\.carResultCardSlot,\{backgroundColor:/);
-  assert.match(cars, /skeleton:\{height:216/);
+  assert.match(cars, /renderItem=\{\(\{item\}\)=><View style=\{r\.carResultCardSlot\}><CarResultCard result=\{item\} displayCurrency=\{displayCurrency\} rates=\{rates\} badge=\{carBadges\.get\(item\.id\)\} imageUri=\{resolveNativeCarImageUri\(item\.imageUrl\)\} searchParams=\{payload\} resultBackgroundColor=\{carCanvasColor\} plan=\{plan\.plan\} priceAlertsAvailable=\{availability\.priceAlerts\} journeyRequestId=\{resultsRequestId\}\/><\/View>\}/);
   assert.doesNotMatch(cars, /<NativeCarPriceAlert[^>]*carResultCardSlot|<View accessibilityLabel="Car results summary"[^>]*carResultCardSlot/);
 });
 
@@ -247,7 +244,7 @@ test("Cars Results gives handled child taps to its primary vertical scroll owner
   const listHeaderEnd = cars.indexOf("const listEmpty=", listHeaderStart);
   const listHeader = cars.slice(listHeaderStart, listHeaderEnd);
   assert.doesNotMatch(listHeader, /<NativeCarPriceAlert/);
-  assert.match(resultsScrollOpeningTag, /renderItem=\{\(\{item,index\}\)=>[\s\S]*?<CarResultCard/);
+  assert.match(resultsScrollOpeningTag, /renderItem=\{\(\{item\}\)=>[\s\S]*?<CarResultCard/);
 });
 
 test("Cars Price Alert keeps focus reconciliation silent while mutation progress stays non-visual", () => {

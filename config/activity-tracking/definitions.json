@@ -363,6 +363,9 @@
     "customer.navigation-proposed": "Deferred account, legal, packages or in-page navigation gap. Collection requires approval."
   },
   "reviews": {
+    "src/app/auth/complete-signin/route.ts#f3613149b17d14ec": { "exclusion": "Server-side sign-in completion redirects after account assurance checks. The security redirect records no optional activity." },
+    "src/components/auth/SigninForm.tsx#cd63639c86015ac1": { "exclusion": "Starts the existing Google authentication flow. The completion callback belongs to the security workflow and records no optional interaction." },
+    "src/components/auth/SignupForm.tsx#4964c52efdd1d892": { "exclusion": "Starts the existing Google authentication flow before onboarding. Any eligible onboarding observation belongs to the destination." },
     "src/components/results/DealsResultsClient.tsx#5a6f11a77963b5f3": { "exclusion": "Navigates to staged results for the new submission. Existing page observation handles the destination." },
     "src/components/results/DealsResultsClient.tsx#0c25fb257c19c9f0": { "exclusion": "Navigates to results for the new submission. Existing page observation handles the destination." },
     "src/components/results/deals/DealsJourneyShell.tsx#92832a0bc971046c": { "exclusion": "Navigates to the first stage after search submission. The submission activity is already recorded." },
@@ -443,6 +446,13 @@
     "apps/mobile/src/features/flow/PackageOfferPicker.tsx#98327577f765d6bd": { "exclusion": "Displays the local package planning review without emitting activity." },
     "apps/mobile/src/features/search/ApprovedCarResultsScreen.tsx#c71fd9262669c6b3": { "definition": "customer.search-decision" },
     "apps/mobile/src/features/search/ApprovedCarResultsScreen.tsx#d79972d52e842b94": { "definition": "customer.search-decision" },
+    "apps/mobile/src/features/search/ApprovedCarResultsScreen.tsx#6bd5224c3d91695b": { "definition": "customer.search-decision" },
+    "apps/mobile/src/features/search/ApprovedCarResultsScreen.tsx#2bbba6c4811063ba": { "definition": "customer.search-decision" },
+    "apps/mobile/src/features/search/ApprovedResultsScreen.tsx#9a9ac25975882cf5": { "definition": "customer.account-action" },
+    "apps/mobile/src/features/search/CarFilterSheet.tsx#4e0796bb5d79df6b": { "exclusion": "Closes the sheet. The results screen separately records a committed filter change when selections changed." },
+    "apps/mobile/src/features/search/CarFilterSheet.tsx#e6657eee9379ffcf": { "exclusion": "Resets filter selections inside the sheet before the results screen records a committed change." },
+    "apps/mobile/src/features/search/CarResultsQuickFilterSheet.tsx#95a801ad340a516d": { "exclusion": "Selects a local sort draft. The results screen records only effective Apply actions." },
+    "apps/mobile/src/features/search/CarResultsQuickFilterSheet.tsx#7e9c01d3d8080219": { "exclusion": "Changes a local quick-filter draft before Apply." },
     "apps/mobile/src/features/search/ApprovedResultsScreen.tsx#5f3a8182ac51131b": { "definition": "customer.search-decision" },
     "apps/mobile/src/features/search/ApprovedResultsScreen.tsx#2722b241bd52a87e": { "definition": "customer.search-decision" },
     "apps/mobile/src/features/search/NativeCarResultOfferPicker.tsx#5ceba42ab401504b": { "definition": "customer.search-decision" },

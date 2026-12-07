@@ -174,7 +174,8 @@ export function AppHeader({
 }: AppHeaderProps = {}) {
   const { data: session } = useSession();
 
-  const isSignedIn = session?.user?.status === "ACTIVE";
+  const user = session?.user;
+  const isSignedIn = user?.status === "ACTIVE" && (!user.twoFactorEnabled || user.twoFactorVerified);
   const resultsDesktopSticky =
     hotelResultsDesktopSticky || flightResultsDesktopSticky || carsResultsDesktopSticky;
   const fullscreenHotelMobileMenu = Boolean(hotelResultsDesktopSticky && mobileResultsSearch);

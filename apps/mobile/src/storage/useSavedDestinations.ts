@@ -1,5 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
-import { useAccountRefresh } from "./useAccountRefresh";
-import { readSession } from "./sessionStorage"; import { favoriteAction } from "./favoriteAccess"; import { savedRepositoryFor } from "./savedRepository";
+import { useCallback } from "react";
 import { showFavoriteSignInPrompt } from "./favoriteSignInPrompt";
-export function useSavedDestinations(){const[userId,setUserId]=useState<string|null>(null);const[authResolved,setAuthResolved]=useState(false);const[savedIds,setSavedIds]=useState(new Set<string>());const refresh=useCallback(()=>{void readSession().then(s=>{const id=s?.user.id??null;setUserId(id);if(id)void savedRepositoryFor(id).refresh();}).catch(()=>setUserId(null)).finally(()=>setAuthResolved(true));},[]);useAccountRefresh(refresh,()=>{setUserId(null);setSavedIds(new Set());});useEffect(()=>{if(!userId){setSavedIds(new Set());return;}const repo=savedRepositoryFor(userId);setSavedIds(repo.snapshot().destinationIds);const unsubscribe=repo.subscribe(v=>setSavedIds(v.destinationIds));void repo.refresh();return unsubscribe;},[userId]);const toggle=useCallback((id:string)=>{if(favoriteAction(userId) === "sign-in"||!userId){showFavoriteSignInPrompt("/saved");return;}void savedRepositoryFor(userId).toggleDestination(id).catch(()=>undefined);},[userId]);return{savedIds,toggle,refresh,isAuthenticated:!!userId,authResolved};}
+import { useSavedSelection } from "./useCanonicalSaved";
+import { resolveSavedAccount, useSavedAccount, useSavedAccountRefresh } from "./useSavedAccount";
+
+export function useSavedDestinations(refreshOnFocus = true) {
+  useSavedAccountRefresh(refreshOnFocus);
+  const account = useSavedAccount();
+  const savedIds = useSavedSelection(value => value.destinationIds);
+  const refresh = useCallback(() => resolveSavedAccount().then(repository => repository?.refresh()), []);
+  const toggle = useCallback((id: string) => {
+    if (!account) {
+      showFavoriteSignInPrompt("/saved");
+      return;
+    }
+    void account.toggleDestination(id).catch(() => undefined);
+  }, [account]);
+  return { savedIds, toggle, refresh, isAuthenticated: !!account, authResolved: account !== undefined };
+}

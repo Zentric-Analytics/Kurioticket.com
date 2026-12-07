@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
+import { signInCompletionUrl } from "@/lib/auth-callback";
 
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -46,6 +47,7 @@ export function SigninForm({
   initialErrorKey = "",
   initialMessageKey = "",
 }: SigninFormProps) {
+  const completionUrl = signInCompletionUrl(callbackUrl);
   const [step, setStep] = useState<LoginStep>("credentials");
   const [emailForCode, setEmailForCode] = useState("");
   const [code, setCode] = useState("");
@@ -160,7 +162,7 @@ export function SigninForm({
         redirect: false,
         email,
         loginCode,
-        callbackUrl,
+        callbackUrl: completionUrl,
       });
 
       if (!result?.ok) {
@@ -175,7 +177,7 @@ export function SigninForm({
       credentialsRef.current = null;
       setMessage({ key: "loginVerifiedRedirecting" });
       startTransition(() => {
-        window.location.href = result.url || callbackUrl;
+        window.location.href = result.url || completionUrl;
       });
     } catch (error) {
       console.error("[signin:verify-login]", error);
@@ -255,8 +257,8 @@ export function SigninForm({
       const verifyData = await verifyResponse.json().catch(() => ({}));
       if (!verifyResponse.ok || !verifyData.loginToken) return;
 
-      const result = await signIn("credentials", { redirect: false, passkeyLoginToken: verifyData.loginToken, callbackUrl });
-      if (result?.ok) window.location.href = verifyData.redirectTo || result.url || callbackUrl;
+      const result = await signIn("credentials", { redirect: false, passkeyLoginToken: verifyData.loginToken, callbackUrl: completionUrl });
+      if (result?.ok) window.location.href = result.url || completionUrl;
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
     } finally {
@@ -442,7 +444,7 @@ export function SigninForm({
             onClick={() =>
               signIn(
                 "google",
-                { callbackUrl: callbackUrl || "/" },
+                { callbackUrl: completionUrl },
                 { prompt: "select_account" },
               )
             }

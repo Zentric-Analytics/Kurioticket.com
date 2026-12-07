@@ -28,7 +28,7 @@ test("native Cars consumes the canonical reactive app language instead of owning
 
 test("native Cars display pricing consumes canonical currency across results and both detail surfaces", () => {
   assert.match(currencyHook, /const \{ currency \} = useMobileLocalization\(\)/);
-  assert.match(card, /useCarDisplayCurrency\(\)/);
+  assert.match(results, /useCarDisplayCurrency\(\)/);
   assert.match(card, /<NativeCarResultOfferPicker result=\{result\} displayCurrency=\{displayCurrency\} rates=\{rates\}/);
   for (const source of [detail, kayakDetail]) {
     assert.match(source, /useCarDisplayCurrency\(\)/);
@@ -64,7 +64,7 @@ test("language and currency presentation changes cannot restart or rewrite the c
 });
 
 test("currency propagation feeds the full-width provider picker", () => {
-  assert.match(card, /useCarDisplayCurrency\(\)/);
+  assert.match(results, /useCarDisplayCurrency\(\)/);
   assert.match(card, /<NativeCarResultOfferPicker result=\{result\} displayCurrency=\{displayCurrency\} rates=\{rates\}/);
   assert.doesNotMatch(card, /commerceColumn|primaryBookingUrl/);
 });

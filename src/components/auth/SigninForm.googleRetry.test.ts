@@ -5,7 +5,8 @@ import test from "node:test";
 
 test("web Google sign-in passes select_account as an OAuth authorization parameter", () => {
   const source = readFileSync(resolve(process.cwd(), "src/components/auth/SigninForm.tsx"), "utf8");
-  assert.match(source, /signIn\(\s*"google",\s*\{ callbackUrl: callbackUrl \|\| "\/" \},\s*\{ prompt: "select_account" \}/);
+  assert.match(source, /const completionUrl = signInCompletionUrl\(callbackUrl\)/);
+  assert.match(source, /signIn\(\s*"google",\s*\{ callbackUrl: completionUrl \},\s*\{ prompt: "select_account" \}/);
 });
 
 test("web Google sign-in renders a decorative multicolor Google logo before its label", () => {

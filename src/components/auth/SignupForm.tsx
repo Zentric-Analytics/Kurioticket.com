@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
+import { signInCompletionUrl } from "@/lib/auth-callback";
 
 import { Button } from "@/components/ui/Button";
 import { MessageBanner } from "@/components/ui/MessageBanner";
@@ -120,7 +121,7 @@ export function SignupForm({ googleEnabled = false }: SignupFormProps) {
       </form>
 
       {googleEnabled ? (
-        <Button variant="secondary" className="mt-3 w-full" onClick={() => signIn("google", { callbackUrl: "/onboarding" })}>
+        <Button variant="secondary" className="mt-3 w-full" onClick={() => signIn("google", { callbackUrl: signInCompletionUrl("/onboarding") })}>
           {t.signupGoogle}
         </Button>
       ) : null}

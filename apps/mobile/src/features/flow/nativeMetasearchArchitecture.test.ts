@@ -28,7 +28,7 @@ test("native keeps provider classification while result cards omit redundant san
   assert.match(flightDetails, /source: offer\.provider === "KAYAK sandbox" \? "kayak-sandbox" : "duffel"/);
   assert.match(flightDetails, /bookable: offer\.provider === "KAYAK sandbox" \? false : choice\.handoff\.available/);
   assert.match(results, /filterHotels\(results as HotelResult\[\], hotelFilters/);
-  assert.match(cars, /filterCarResults\(results,filters,pricePerDay\)/);
+  assert.match(cars, /filterCarResults\(results, filters, pricePerDay\)/);
   assert.match(carCard, /const sandbox = isKayakSandboxCar\(result\)/);
   assert.doesNotMatch(carCard, /KAYAK sandbox · Simulated · Not bookable/);
   assert.match(carProviderPresentation, /result\.searchPolicy\.source === "kayak-sandbox"/);

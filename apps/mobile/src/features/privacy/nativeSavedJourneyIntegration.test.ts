@@ -43,7 +43,7 @@ test("all native product save controls retain the provider result and request co
   const carState = read("src/features/search/carSavedState.ts");
   assert.match(flight, /savedFlights\.toggle\(savedOffer,.*journeyRequestId\)/);
   assert.match(hotel, /canonical\.toggleHotel\(result, params, journeyRequestId\)/);
-  assert.match(results, /canonical\.toggleHotel\(result, params, requestId\)/);
+  assert.match(results, /toggleHotel\(result, params, requestId\)/);
   assert.match(car, /useSavedCar\(result, searchParams, journeyRequestId\)/);
-  assert.match(carState, /savedState\.toggleCar\(result, searchParams, journeyRequestId/);
+  assert.match(carState, /toggleCar\(result, searchParams, journeyRequestId/);
 });

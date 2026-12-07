@@ -2,16 +2,11 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { signOut, useSession } from "next-auth/react";
+import { safeAuthCallback, signInCompletionUrl } from "@/lib/auth-callback";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale } from "@/components/layout/LocaleProvider";
 import { Button } from "@/components/ui/Button";
 import { MessageBanner } from "@/components/ui/MessageBanner";
-
-function safeCallback(value: string | null) {
-  return value && value.startsWith("/") && !value.startsWith("//")
-    ? value
-    : "/dashboard";
-}
 
 export function TwoFactorChallengeFallback() {
   const { t } = useLocale();
@@ -29,7 +24,7 @@ export function TwoFactorChallengeForm() {
   const router = useRouter();
   const params = useSearchParams();
   const callbackUrl = useMemo(
-    () => safeCallback(params.get("callbackUrl")),
+    () => safeAuthCallback(params.get("callbackUrl"), "/dashboard"),
     [params],
   );
   const [code, setCode] = useState("");
@@ -46,9 +41,8 @@ export function TwoFactorChallengeForm() {
       status === "authenticated" &&
       (!session.user.twoFactorEnabled || session.user.twoFactorVerified)
     )
-      router.replace(callbackUrl);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+      window.location.href = signInCompletionUrl(callbackUrl);
+  }, [status, session, router, callbackUrl]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,12 +61,10 @@ export function TwoFactorChallengeForm() {
         setError(data.error || t.twoFactorInvalidCode);
         return;
       }
-      await update({ twoFactorVerified: true });
-      router.replace(
-        session?.user.status === "PENDING_DELETION"
-          ? "/account/pending-deletion"
-          : callbackUrl,
-      );
+      const verified = await update({ twoFactorVerified: true });
+      if (!verified?.user.twoFactorVerified) setError(t.tryAgain);
+    } catch {
+      setError(t.tryAgain);
     } finally {
       setBusy(false);
     }
@@ -111,7 +103,7 @@ export function TwoFactorChallengeForm() {
           <p className="text-sm text-slate-600">{t.twoFactorHelperText}</p>
         ) : null}
         {error ? <MessageBanner tone="error">{error}</MessageBanner> : null}
-        <Button className="w-full" disabled={busy || code.length < 6}>
+        <Button className="w-full" disabled={status !== "authenticated" || busy || code.length < 6}>
           {busy ? t.twoFactorVerifying : t.twoFactorSubmit}
         </Button>
       </form>
