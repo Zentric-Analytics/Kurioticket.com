@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { expect } from "@playwright/test";
+import tailwindcss from "@tailwindcss/postcss";
+import postcss from "postcss";
 import { componentBundle, withComponentBrowser } from "../../test-support/componentBrowser";
 import { decodeActivityJourneyReturn } from "../../lib/adminActivityJourneyNavigation";
 
 const bundle = () => componentBundle({ list: "src/components/admin/AdminUnifiedActivityList.tsx" });
+const styles = postcss([tailwindcss()]).process(
+  '@import "tailwindcss" source(none);\n@source "./AdminUnifiedActivityList.tsx";',
+  { from: "src/components/admin/AdminUnifiedActivityList.css" },
+);
 const setup = `
   const React=require('react'),{createRoot}=require('react-dom/client'),{AdminUnifiedActivityList}=require('list');
   const root=createRoot(document.getElementById('root'));
@@ -27,6 +33,7 @@ const setup = `
 
 for (const width of [390, 1280]) test(`activity details open by keyboard, retain identity and stay open across inserted records at ${width}px`, async () => {
   await withComponentBrowser(bundle(), setup, async page => {
+    await page.addStyleTag({ content: (await styles).css });
     const guest = page.locator('[data-activity-id="s-guest-search"]');
     const saved = page.locator('[data-activity-id="e-saved"]');
     await expect(guest.locator("summary")).toContainText("Search failed");
@@ -42,6 +49,8 @@ for (const width of [390, 1280]) test(`activity details open by keyboard, retain
     await expect(visit.getByTestId("activity-event-details").getByText("Guest", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "View pages visited" })).toHaveCount(0);
     const unlabelled = page.locator('[data-activity-id="e-unlabelled"]');
+    await expect(unlabelled.locator("summary")).toHaveCSS("display", "grid");
+    await expect(unlabelled.locator("summary").getByText(/LongRecordedSearchDescription/)).toHaveCSS("overflow-wrap", "anywhere");
     await expect(unlabelled.locator("summary")).not.toContainText("guest");
     await expect(unlabelled.locator("summary")).not.toContainText("Search failed");
     await unlabelled.locator("summary").focus();
