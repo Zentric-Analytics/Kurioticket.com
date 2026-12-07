@@ -200,3 +200,60 @@ test("successful delete never republishes a stale saved cache during canonical r
   assert.equal(afterOptimisticRemoval.every(saved => !saved), true);
   assert.equal(h.repository.snapshot().flights.size, 0);
 });
+
+test("concurrent refreshes share one request through hydration and migration", async () => {
+  const response = deferred<{ items: MobileSavedItem[]; summary: Record<string, number> }>();
+  let cacheReads = 0;
+  let listRequests = 0;
+  const repository = new SavedRepository("owner", {
+    readCache: async () => { cacheReads++; return []; },
+    list: () => { listRequests++; return response.promise; },
+    writeCache: async () => undefined,
+    create: async () => assert.fail("Unexpected migration"),
+    remove: async () => undefined,
+    readDestinations: async () => [],
+    writeDestinations: async () => undefined,
+    readFlights: async () => [],
+    writeFlights: async () => undefined,
+  });
+  const refreshes = Array.from({ length: 20 }, () => repository.refresh());
+  assert.equal(new Set(refreshes).size, 1);
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(cacheReads, 1);
+  assert.equal(listRequests, 1);
+  response.resolve({ items: [], summary: {} });
+  await Promise.all(refreshes);
+  await repository.refresh();
+  assert.equal(listRequests, 2, "a later focus or explicit refresh is still allowed");
+});
+
+test("account switch during a shared list request cannot publish or cache the old owner's response", async () => {
+  const response = deferred<{ items: MobileSavedItem[]; summary: Record<string, number> }>();
+  const started = deferred<void>();
+  const writes: Array<[string, string[]]> = [];
+  const dependencies: SavedRepositoryDependencies = {
+    readCache: async () => [],
+    list: () => { started.resolve(); return response.promise; },
+    writeCache: async (owner, items) => { writes.push([owner, items.map(item => item.id)]); },
+    create: async () => assert.fail("Unexpected migration"),
+    remove: async () => undefined,
+    readDestinations: async () => [],
+    writeDestinations: async () => undefined,
+    readFlights: async () => [],
+    writeFlights: async () => undefined,
+  };
+  const old = new SavedRepository("old-owner", dependencies);
+  const refresh = old.refresh();
+  await started.promise;
+  assert.equal(old.refresh(), refresh);
+  old.deactivate();
+  const replacement = new SavedRepository("new-owner", { ...dependencies, list: async () => ({ items: [], summary: {} }) });
+  await replacement.refresh();
+  response.resolve({ items: [serverItem(flight())], summary: {} });
+  await refresh;
+  assert.deepEqual(old.readSnapshot().items, []);
+  assert.deepEqual(replacement.readSnapshot().items, []);
+  assert.ok(writes.every(([, ids]) => ids.length === 0));
+});

@@ -44,7 +44,7 @@ test("native Car search receives the visitor identity and keeps its original res
 
 test("native Car results only record real displayed inventory, without tying display to a retry or account change", () => {
   assert.match(carResults, /setResultsRequestId\(undefined\);\s*setStatus\("loading"\)/);
-  assert.match(carResults, /const listData=status==="ready"&&!carResultsApplying\?filtered:\[\]/);
+  assert.match(carResults, /const listData=status==="ready"\?filtered:\[\]/);
   assert.match(carResults, /if \(AppState\.currentState !== "active" \|\| displayPending \|\| displayUnavailable\) return;/);
   assert.match(carResults, /if \(status === "ready"\) journeyEvents\.resultsViewed\(resultsRequestId, "\/car-results", listData\.length\)/);
   assert.match(coordinator, /resultsViewed\([^\n]+displayedCount: number\) \{\s*if \(displayedCount <= 0\) return;/);

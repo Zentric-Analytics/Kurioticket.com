@@ -120,7 +120,8 @@ import {
 import { type HotelDisplayPriceSnapshot } from "./hotelDetailCurrency";
 import { hotelVisiblePrices } from "./hotelVisiblePrices";
 import { formatCabinClass, summarizeBaggage, summarizeFareRules } from "./flightCardSummaries";
-import { useCanonicalSaved } from "../../storage/useCanonicalSaved";
+import { isSavedHotel, useSavedActions, useSavedSelection } from "../../storage/useCanonicalSaved";
+import { useSavedAccountRefresh } from "../../storage/useSavedAccount";
 import { AirlineLogo } from "./AirlineLogo";
 import { useFlightResultsTheme as useAppTheme, useFlightResultsUi, FlightResultsPresentationProvider } from "./FlightResultsPresentationContext";
 import { flightResultsColors } from "./flightResultsPresentation";
@@ -264,6 +265,7 @@ const nativeHotelShortcutPrice = (
   }
 };
 export function ApprovedResultsScreen({ product }: { product: Product }) {
+  useSavedAccountRefresh(product === "hotel");
   return product === "flight" ? <FlightResultsPresentationProvider><ResultsScreen product={product} /></FlightResultsPresentationProvider> : <ResultsScreen product={product} />;
 }
 function ResultsScreen({ product }: { product: Product }) {
@@ -1987,8 +1989,8 @@ const HotelCard = memo(function HotelCard({
   displayCurrencyContext?: DisplayCurrencyResolution;
 }) {
   const { theme } = useAppTheme();
-  const canonical = useCanonicalSaved();
-  const saved = canonical.items.some(item => item.type === "hotel" && ((item.payload as Record<string, unknown> | undefined)?.result as { id?: string } | undefined)?.id === result.id);
+  const { toggleHotel } = useSavedActions();
+  const saved = useSavedSelection(value => isSavedHotel(value, result.id));
   const { width: viewportWidth } = useWindowDimensions();
   const compact = viewportWidth < 430;
   const compactCardMinHeight = Math.round((viewportWidth - 32) * 0.7);
@@ -2091,7 +2093,7 @@ const HotelCard = memo(function HotelCard({
             accessibilityLabel={saved ? `Remove ${result.name} from saved` : `Save ${result.name}`}
             accessibilityState={{ selected: saved }}
             disabled={hasDisplayOnlyInventory(result) || (!hasPrice && !saved)}
-            onPress={(event) => { event.stopPropagation(); void canonical.toggleHotel(result, params, requestId); }}
+            onPress={(event) => { event.stopPropagation(); void toggleHotel(result, params, requestId); }}
             style={[s0.hotelAction, s0.hotelSaveAction]}
           >
             <Heart

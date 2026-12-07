@@ -12,6 +12,7 @@ import { useAppTheme } from "../../theme/AppTheme";
 import { formatMarketCurrency } from "../currency/displayCurrency";
 import { buildSearchPlan, safeCanonicalCarResult } from "../flow/travelSearchModel";
 import { Button, money } from "./SearchUi";
+import { useSavedAccountRefresh } from "../../storage/useSavedAccount";
 import { useSavedCar } from "./carSavedState";
 import { shareNativeResult } from "../privacy/nativeShareTracking";
 import { useNativeSectionTracking } from "../privacy/useNativePageViews";
@@ -99,6 +100,7 @@ function KayakCarDetailContent({ result, params }: { result: CarResult; params: 
   const heroMediaHeight = heroControlSafeZoneHeight + heroVehicleStageHeight;
   const { protectedHeight: carHeaderProtectedHeight, activationThreshold: carHeaderProtectionActivationThreshold, deactivationThreshold: carHeaderProtectionDeactivationThreshold } = carDetailHeaderProtectionGeometry(inset.top, heroMediaHeight);
   const carStickyTabsTop = inset.top + 72;
+  useSavedAccountRefresh();
   const saved = useSavedCar(result, params);
   const { displayCurrency, rates } = useCarDisplayCurrency();
   const [activeTab, setActiveTab] = useState<CarDetailTab>("compare");

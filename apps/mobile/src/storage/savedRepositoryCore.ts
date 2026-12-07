@@ -10,6 +10,8 @@ export class SavedRepository {
   private value: SavedSnapshot = { destinationIds: new Set(), flights: new Map(), cars: new Map(), pendingFlightKeys: new Set(), items: [], loading: true, error: "" };
   private listeners = new Set<Listener>();
   private revision = 0;
+  private refreshing?: { revision: number; task: Promise<void> };
+  private changes = new Set<() => void>();
   private active = true;
   private hydrated = false;
   private confirmed: MobileSavedItem[] = [];
@@ -17,8 +19,15 @@ export class SavedRepository {
   private mutations = new Map<string, { remove?: string; add?: MobileSavedItem }>();
   private cacheWrites: Promise<void> = Promise.resolve();
   constructor(private userId: string, private dependencies: SavedRepositoryDependencies) {}
+  get ownerId() { return this.userId; }
   snapshot() { return { ...this.value, destinationIds: new Set(this.value.destinationIds), flights: new Map(this.value.flights), cars: new Map(this.value.cars), pendingFlightKeys: new Set(this.value.pendingFlightKeys) }; }
   subscribe(listener: Listener) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  // Store selectors read the current snapshot by reference. Callers must treat it as immutable.
+  readSnapshot = (): Readonly<SavedSnapshot> => this.value;
+  subscribeChanges = (listener: () => void) => {
+    this.changes.add(listener);
+    return () => { this.changes.delete(listener); };
+  };
   private publish(patch: Partial<SavedSnapshot> = {}) {
     let items = [...this.confirmed];
     for (const mutation of this.mutations.values()) {
@@ -28,6 +37,7 @@ export class SavedRepository {
     items = canonicalItemsNewestFirst(items);
     this.value = { ...this.value, ...project(items), items, pendingFlightKeys: new Set(this.pendingFlightKeys), ...patch };
     this.listeners.forEach(listener => listener(this.snapshot()));
+    this.changes.forEach(listener => listener());
   }
   private persist() {
     const items = [...this.confirmed];
@@ -40,10 +50,26 @@ export class SavedRepository {
     this.cacheWrites = this.cacheWrites.catch(() => undefined).then(async () => { if (shouldClearCache()) await this.dependencies.writeCache(this.userId, []); });
     void this.cacheWrites.catch(() => undefined);
   }
-  async refresh(options: { hydrateFromCache?: boolean } = {}) {
-    if (!this.active || this.mutations.size) return;
-    const requested = ++this.revision;
+  refresh(options: { hydrateFromCache?: boolean } = {}): Promise<void> {
+    if (!this.active || this.mutations.size) return Promise.resolve();
+    const pending = this.refreshing;
+    if (pending) {
+      // A mutation invalidated this read. Let it drain before reconciling the
+      // new state, and let all reconciliation callers share the replacement.
+      return pending.revision === this.revision ? pending.task
+        : pending.task.then(() => this.refresh(options));
+    }
+    const revision = ++this.revision;
+    const task = Promise.resolve().then(() => this.refreshCurrent(revision, options)).finally(() => {
+      this.refreshing = undefined;
+    });
+    this.refreshing = { revision, task };
+    return task;
+  }
+
+  private async refreshCurrent(requested: number, options: { hydrateFromCache?: boolean }) {
     const current = () => this.active && requested === this.revision;
+    if (!current()) return;
     const hydrate = (options.hydrateFromCache ?? true) && !this.hydrated;
     if (hydrate) {
       const cached = await this.dependencies.readCache(this.userId).catch(() => []);
@@ -92,7 +118,7 @@ export class SavedRepository {
   }
   private async mutate(key: string, existing?: MobileSavedItem, payload?: CreateMobileSavedItem, removeType?: MobileSavedItem["type"], removeId?: string) {
     if (!this.active) throw new Error("Account changed. Refresh before trying again.");
-    if (this.mutations.has(key)) return;
+    if (this.mutations.has(key)) return false;
     this.revision++;
     const id = existing?.id ?? removeId;
     this.mutations.set(key, id ? { remove: id } : { add: { ...payload, id: `optimistic-${key}`, createdAt: new Date().toISOString() } as MobileSavedItem });
@@ -101,11 +127,11 @@ export class SavedRepository {
       if (id) {
         try { await this.dependencies.remove(existing?.type ?? removeType!, id); }
         catch (error) { if ((error as { status?: number }).status !== 404) throw error; }
-        if (!this.active) return;
+        if (!this.active) return false;
         this.confirmed = this.confirmed.filter(item => item.id !== id);
       } else {
         const created = await this.dependencies.create(payload!);
-        if (!this.active) return;
+        if (!this.active) return false;
         this.confirmed = canonicalItemsNewestFirst([...this.confirmed, { ...payload, ...created.item, type: payload!.type } as MobileSavedItem]);
       }
     } catch (error) {
@@ -114,9 +140,10 @@ export class SavedRepository {
       throw error;
     }
     this.mutations.delete(key);
-    if (!this.active) return;
+    if (!this.active) return false;
     if (!id) this.publish({ loading: false });
     await this.persist().catch(() => undefined);
     if (!this.mutations.size) await this.refresh({ hydrateFromCache: false });
+    return this.active;
   }
 }

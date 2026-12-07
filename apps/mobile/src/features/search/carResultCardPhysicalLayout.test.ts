@@ -119,7 +119,7 @@ test("native Cars footer uses full-width provider offers without duplicated comm
   assert.match(lower, /<NativeCarResultOfferPicker result=\{result\} displayCurrency=\{displayCurrency\} rates=\{rates\}/);
   assert.doesNotMatch(lower, /commerceColumn|priceColumn|primaryBookingUrl/);
   assert.doesNotMatch(styles, /commerceColumn:|dailyPrice:|perDayLabel:/);
-  assert.match(source, /useCarDisplayCurrency\(\)/);
+  assert.doesNotMatch(source, /useCarDisplayCurrency\(\)/);
   assert.match(source, /getPrimaryCarOffer\(result\)/);
 });
 test("location stays above while obsolete benefit contracts remain absent", () => {

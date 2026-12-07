@@ -1,5 +1,5 @@
 import { hasDisplayOnlyInventory } from "../../../../../src/shared/presentation/sandboxInventory";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { Award, BriefcaseBusiness, CarFront, DoorOpen, MapPin, Share2, ShieldCheck, Star, Tag, Users } from "lucide-react-native";
 import type { CarResult } from "../../api/travelApi";
@@ -16,20 +16,20 @@ import { isCuratedCarResultImage } from "../../../../../src/lib/cars/carResultIm
 import { androidFavoriteColors } from "../home/AndroidFavoriteButton";
 import { nativeCarResultIdentity } from "./nativeCarResultIdentity";
 import { isKayakSandboxCar, nativeCarPrimarySpecLabels } from "./nativeCarProviderPresentation";
-import { useCarDisplayCurrency } from "./useCarDisplayCurrency";
+import type { ExchangeRates } from "../currency/displayCurrency";
 import type { CarResultBadge } from "../../../../../src/lib/cars/carResults";
 
 const carBadgeIcons = { "Best value": Award, Cheapest: Tag, "Top rated": Star } as const;
 
-export function CarResultCard({ result, rank, badge, imageUri, searchParams, resultBackgroundColor, plan, priceAlertsAvailable, journeyRequestId }: {
-  result: CarResult; rank: number; badge?: CarResultBadge; imageUri?: string;
+export const CarResultCard = memo(function CarResultCard({ result, displayCurrency, rates, badge, imageUri, searchParams, resultBackgroundColor, plan, priceAlertsAvailable, journeyRequestId }: {
+  result: CarResult; displayCurrency: string; rates: ExchangeRates; badge?: CarResultBadge; imageUri?: string;
   searchParams: Record<string, unknown>; resultBackgroundColor: string;
   plan?: SearchPlan; priceAlertsAvailable: boolean; journeyRequestId?: string | null;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [imageUri]);
+  const imageSource = useMemo(() => imageUri ? { uri: imageUri } : undefined, [imageUri]);
   const savedState = useSavedCar(result, searchParams, journeyRequestId);
-  const { displayCurrency, rates } = useCarDisplayCurrency();
   const offer = getPrimaryCarOffer(result);
   const BadgeIcon = badge ? carBadgeIcons[badge] : null;
   const { theme } = useAppTheme();
@@ -52,7 +52,7 @@ export function CarResultCard({ result, rank, badge, imageUri, searchParams, res
   const share = () => void shareNativeResult({share:()=>Share.share({ message: result.modelName, title: result.modelName }),product:"CAR",resultId:result.id,requestId:journeyRequestId}).catch(() => undefined);
   return <View style={[c.card,{backgroundColor:carInformationSurface,borderColor:theme.dark?theme.border:"#D8E1EC",shadowColor:theme.dark?"#000000":"#18305B"}]}>
     <View style={c.topSection}>
-      <View style={[c.visualColumn,{backgroundColor:theme.surface}]}><View style={c.visual}>{imageUri && !imageFailed ? <Image source={{ uri: imageUri }} resizeMode={imageResizeMode} style={[c.image,curatedImage&&c.curatedImage]} accessibilityLabel={result.imageAlt} onError={() => setImageFailed(true)} /> : <View accessibilityLabel={`${result.modelName} vehicle image unavailable`} style={c.imageFallback}><FlowIcon name="car" size={48} color="#315A7D" /><Text style={c.fallbackText}>Vehicle image unavailable</Text></View>}</View></View>
+      <View style={[c.visualColumn,{backgroundColor:theme.surface}]}><View style={c.visual}>{imageUri && !imageFailed ? <Image source={imageSource} resizeMode={imageResizeMode} style={[c.image,curatedImage&&c.curatedImage]} accessibilityLabel={result.imageAlt} onError={() => setImageFailed(true)} /> : <View accessibilityLabel={`${result.modelName} vehicle image unavailable`} style={c.imageFallback}><FlowIcon name="car" size={48} color="#315A7D" /><Text style={c.fallbackText}>Vehicle image unavailable</Text></View>}</View></View>
       <View style={[c.identityZone,{backgroundColor:carInformationSurface}]}>
         {badge && BadgeIcon ? <View style={c.bestValueRow}><View style={c.badge}><BadgeIcon size={11} color="#15803D" /><Text style={c.badgeText}>{badge}</Text></View></View> : null}
         <View style={c.headerRow}>
@@ -91,7 +91,7 @@ export function CarResultCard({ result, rank, badge, imageUri, searchParams, res
       </View>
     </View>
   </View>;
-}
+});
 function Spec({ icon, label }: { icon: ReactNode; label: string }) { const { theme } = useAppTheme(); return <View style={c.spec}>{icon}<Text numberOfLines={2} style={[c.specText,{color:theme.textSecondary}]}>{label}</Text></View>; }
 const c = StyleSheet.create({
   card:{borderWidth:1,borderRadius:13,overflow:"hidden",shadowOpacity:0.08,shadowRadius:10,shadowOffset:{width:0,height:2},elevation:2},topSection:{minHeight:156,flexDirection:"row",alignItems:"stretch"},visualColumn:{width:"40%",minHeight:156,padding:6},visual:{flex:1,overflow:"hidden",borderRadius:10},image:{...StyleSheet.absoluteFillObject},curatedImage:{transform:[{scale:1.08}]},imageFallback:{flex:1,alignItems:"center",justifyContent:"center",gap:7,padding:8},fallbackText:{fontSize:10,fontWeight:"600",fontFamily:appFonts.semibold,color:"#315A7D",textAlign:"center"},

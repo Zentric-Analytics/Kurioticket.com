@@ -1,42 +1,48 @@
-import { useCallback, useEffect, useState } from "react";
-import { useAccountRefresh } from "./useAccountRefresh";
-import { readSession } from "./sessionStorage";
-import { savedRepositoryFor, type SavedSnapshot } from "./savedRepository";
+import { useSyncExternalStore } from "react";
+import type { SavedSnapshot } from "./savedRepository";
+import { useSavedAccount, useSavedAccountRefresh } from "./useSavedAccount";
 import { favoriteAction } from "./favoriteAccess";
 import { showFavoriteSignInPrompt } from "./favoriteSignInPrompt";
 import { carSavedSignature, mapHotelToSaved } from "./savedMapping";
 import { recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
 import { visitorIdentity } from "../features/privacy/visitorIdentity";
 
-const emptySnapshot = (): SavedSnapshot => ({ destinationIds: new Set(), flights: new Map(), cars: new Map(), pendingFlightKeys: new Set(), items: [], loading: true, error: "" });
+const emptySnapshot: SavedSnapshot = { destinationIds: new Set(), flights: new Map(), cars: new Map(), pendingFlightKeys: new Set(), items: [], loading: true, error: "" };
+const subscribeEmpty = () => () => undefined;
+const selectSnapshot = (snapshot: Readonly<SavedSnapshot>) => snapshot;
+
+export function useSavedSelection<T>(select: (snapshot: Readonly<SavedSnapshot>) => T): T {
+  const repository = useSavedAccount();
+  return useSyncExternalStore(
+    repository?.subscribeChanges ?? subscribeEmpty,
+    () => select(repository?.readSnapshot() ?? emptySnapshot),
+    () => select(emptySnapshot),
+  );
+}
 
 export function useCanonicalSaved() {
-  const [userId, setUserId] = useState<string | null>(null);
-  const [owned, setOwned] = useState<{ userId: string | null; value: SavedSnapshot }>({ userId: null, value: emptySnapshot() });
-  const auth = useCallback(() => { void readSession().then((session) => { const id = session?.user.id ?? null; setUserId(id); if (id) void savedRepositoryFor(id).refresh(); }).catch(() => setUserId(null)); }, []);
-  useAccountRefresh(auth, () => { setUserId(null); setOwned({ userId: null, value: emptySnapshot() }); });
-  useEffect(() => {
-    if (!userId) { setOwned({ userId: null, value: emptySnapshot() }); return; }
-    const repo = savedRepositoryFor(userId);
-    setOwned({ userId, value: repo.snapshot() });
-    const unsubscribe = repo.subscribe((value) => setOwned({ userId, value }));
-    void repo.refresh();
-    return unsubscribe;
-  }, [userId]);
-  const value = owned.userId === userId ? owned.value : emptySnapshot();
+  useSavedAccountRefresh();
+  const value = useSavedSelection(selectSnapshot);
+  return { ...value, ...useSavedActions() };
+}
+
+export function isSavedHotel(snapshot: Readonly<SavedSnapshot>, id: string) {
+  return snapshot.items.some(item => item.type === "hotel"
+    && ((item.payload as Record<string, unknown> | undefined)?.result as { id?: string } | undefined)?.id === id);
+}
+
+export function useSavedActions() {
+  const repository = useSavedAccount();
   return {
-    ...value,
     toggleHotel: async (hotel: import("../api/travelApi").HotelResult, params: Record<string, unknown>, journeyRequestId?: string | null) => {
       const context = visitorIdentity.trackingContext();
-      if (favoriteAction(userId) === "sign-in" || !userId) {
+      if (favoriteAction(repository?.ownerId ?? null) === "sign-in" || !repository) {
         showFavoriteSignInPrompt("/saved");
         return;
       }
       if (!mapHotelToSaved(hotel, params)) return;
-      const repository = savedRepositoryFor(userId);
-      const wasSaved = repository.snapshot().items.some(item => item.type === "hotel" &&
-        ((item.payload as Record<string, unknown> | undefined)?.result as { id?: string } | undefined)?.id === hotel.id);
-      await repository.toggleHotel(hotel, params);
+      const wasSaved = isSavedHotel(repository.readSnapshot(), hotel.id);
+      if (!(await repository.toggleHotel(hotel, params))) return;
       void recordNativeSavedInteraction({ action: wasSaved ? "saved_item_removed" : "saved_item_confirmed",
         product: "HOTEL", resultId: hotel.id, requestId: journeyRequestId,
         observedResult: typeof hotel.currency === "string" ? { label: hotel.name, provider: hotel.provider,
@@ -44,22 +50,21 @@ export function useCanonicalSaved() {
     },
     toggleCar: async (car: import("../api/travelApi").CarResult, params: Record<string, unknown>, journeyRequestId?: string | null) => {
       const context = visitorIdentity.trackingContext();
-      if (favoriteAction(userId) === "sign-in" || !userId) {
+      if (favoriteAction(repository?.ownerId ?? null) === "sign-in" || !repository) {
         showFavoriteSignInPrompt("/saved");
         return;
       }
       const signature = carSavedSignature(car, params);
       if (!signature) return;
-      const repository = savedRepositoryFor(userId);
-      const wasSaved = repository.snapshot().cars.has(signature);
-      await repository.toggleCar(car, params);
+      const wasSaved = repository.readSnapshot().cars.has(signature);
+      if (!(await repository.toggleCar(car, params))) return;
       void recordNativeSavedInteraction({ action: wasSaved ? "saved_item_removed" : "saved_item_confirmed",
         product: "CAR", resultId: car.id, requestId: journeyRequestId,
         observedResult: car.offers[0] ? { label: car.modelName,
           provider: car.offers[0].bookingProviderName || car.offers[0].rentalCompanyName || car.rentalCompanyName || "",
           amount: car.offers[0].totalPrice, currency: car.offers[0].currency, priceBasis: "total" } : undefined }, context);
     },
-    remove: async (type: "flight" | "hotel" | "car" | "search", id: string) => { if (userId) await savedRepositoryFor(userId).remove(type, id); },
-    refresh: async () => { if (userId) await savedRepositoryFor(userId).refresh(); },
+    remove: async (type: "flight" | "hotel" | "car" | "search", id: string) => { await repository?.remove(type, id); },
+    refresh: async () => { await repository?.refresh(); },
   };
 }

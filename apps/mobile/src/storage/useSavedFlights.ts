@@ -1,56 +1,38 @@
-import { useCallback, useEffect, useState } from "react";
-import { useAccountRefresh } from "./useAccountRefresh";
-import { TravelApiError, type FlightResult } from "../api/travelApi";
+import { useCallback } from "react";
+import { resolveSavedAccount, useSavedAccount, useSavedAccountRefresh } from "./useSavedAccount";
+import { useSavedSelection } from "./useCanonicalSaved";
+import { TravelApiError } from "../api/travelApi";
 import { favoriteAction } from "./favoriteAccess";
 import { showFavoriteSignInPrompt } from "./favoriteSignInPrompt";
+import { getSessionRevision } from "./sessionEvents";
 import { clearSession, readSession } from "./sessionStorage";
 import { flightSavedSignature, type SavableFlight } from "./savedMapping";
 import { recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
 import { visitorIdentity } from "../features/privacy/visitorIdentity";
-import { savedRepositoryFor, type SavedSnapshot } from "./savedRepository";
 
 export function useSavedFlights() {
-  const [userId, setUserId] = useState<string | null | undefined>(undefined);
-  const [savedFlights, setSavedFlights] = useState(new Map<string, FlightResult>());
-  const [pendingFlightKeys, setPendingFlightKeys] = useState(new Set<string>());
-  const refresh = useCallback(() => {
-    void readSession().then((session) => { const id = session?.user.id ?? null; setUserId(id); if (id) void savedRepositoryFor(id).refresh(); }).catch(() => setUserId(null));
-  }, []);
-  useAccountRefresh(refresh, () => { setUserId(null); setSavedFlights(new Map()); setPendingFlightKeys(new Set()); });
-  useEffect(() => {
-    if (!userId) {
-      setSavedFlights(new Map());
-      setPendingFlightKeys(new Set());
-      return;
-    }
-    const repository = savedRepositoryFor(userId);
-    const update = (value: SavedSnapshot) => {
-      setSavedFlights(value.flights);
-      setPendingFlightKeys(value.pendingFlightKeys);
-    };
-    update(repository.snapshot());
-    const unsubscribe = repository.subscribe(update);
-    void repository.refresh();
-    return unsubscribe;
-  }, [userId]);
+  useSavedAccountRefresh();
+  const account = useSavedAccount();
+  const savedFlights = useSavedSelection(value => value.flights);
+  const pendingFlightKeys = useSavedSelection(value => value.pendingFlightKeys);
+  const refresh = useCallback(() => resolveSavedAccount().then(repository => repository?.refresh()), []);
   const toggle = useCallback(async (flight: SavableFlight, searchParams?: Record<string, unknown>, journeyRequestId?: string | null) => {
     const context = visitorIdentity.trackingContext();
-    let resolvedUserId = userId;
-    if (resolvedUserId === undefined) {
-      const session = await readSession();
-      resolvedUserId = session?.user.id ?? null;
-      setUserId(resolvedUserId);
-    }
-    if (favoriteAction(resolvedUserId) === "sign-in" || !resolvedUserId) {
+    const revision = getSessionRevision();
+    const repository = account === undefined ? await resolveSavedAccount() : account;
+    if (revision !== getSessionRevision()) return;
+    const resolvedUserId = repository?.ownerId ?? null;
+    if (favoriteAction(resolvedUserId) === "sign-in" || !repository) {
       showFavoriteSignInPrompt("/saved");
       return;
     }
-    const repository = savedRepositoryFor(resolvedUserId);
+    const session = await readSession().catch(() => null);
+    if (!session || session.user.id !== resolvedUserId || revision !== getSessionRevision()) return;
     const key = flightSavedSignature(flight);
-    if (repository.snapshot().pendingFlightKeys.has(key)) return;
-    const operation = repository.snapshot().flights.has(key) ? "remove" : "save";
+    if (repository.readSnapshot().pendingFlightKeys.has(key)) return;
+    const operation = repository.readSnapshot().flights.has(key) ? "remove" : "save";
     try {
-      await repository.toggleFlight(flight, searchParams);
+      if (!(await repository.toggleFlight(flight, searchParams))) return;
       void recordNativeSavedInteraction({
         action: operation === "remove" ? "saved_item_removed" : "saved_item_confirmed",
         product: "FLIGHT", resultId: flight.id, requestId: journeyRequestId,
@@ -59,8 +41,7 @@ export function useSavedFlights() {
       }, context);
     } catch (error) {
       if (error instanceof TravelApiError && error.status === 401) {
-        await clearSession();
-        setUserId(null);
+        await clearSession(session.token);
         showFavoriteSignInPrompt("/saved");
         return;
       }
@@ -76,6 +57,6 @@ export function useSavedFlights() {
       }
       throw error;
     }
-  }, [userId]);
+  }, [account]);
   return { savedFlights, pendingFlightKeys, toggle, refresh };
 }

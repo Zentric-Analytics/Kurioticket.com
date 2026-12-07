@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { Alert, Image, LayoutAnimation, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CarFront, ChevronRight, IdCard, Info, MapPin, ShieldCheck, Wallet, X } from "lucide-react-native";
 import { journeyEvents } from "../privacy/journeyEvents";
@@ -62,7 +62,7 @@ function RateSectionHeading({
 // Keep the complete View deal label and 12pt chevron visible at compact native card widths.
 const MIN_VIEW_DEAL_ACTION_WIDTH = 88;
 const INITIAL_VISIBLE_OFFER_COUNT = 3;
-export function NativeCarResultOfferPicker({
+export const NativeCarResultOfferPicker = memo(function NativeCarResultOfferPicker({
   result, displayCurrency, rates, plan, priceAlertsAvailable, journeyRequestId,
 }: {
   result: CarResult;
@@ -108,7 +108,7 @@ export function NativeCarResultOfferPicker({
     }).catch(() => undefined);
     void openProviderInApp(url);
   };
-  const choices = nativeCarResultDealChoices(result);
+  const choices = useMemo(() => nativeCarResultDealChoices(result), [result]);
   const visibleChoices = expanded ? choices : choices.slice(0, INITIAL_VISIBLE_OFFER_COUNT);
   const hasMoreOffers = choices.length > INITIAL_VISIBLE_OFFER_COUNT;
   const stackVeryNarrow = rowWidth > 0 && rowWidth < 260;
@@ -154,7 +154,7 @@ export function NativeCarResultOfferPicker({
                 ratePreviewContext.current = journeyEvents.captureContext();
                 setSelectedKey(key);
               }}
-              style={styles.infoAction}
+              style={({ pressed }) => [styles.infoAction, pressed && styles.pressed]}
               hitSlop={{ top: 4, bottom: 4, left: 6, right: 6 }}
             >
               <Info accessible={false} size={18} strokeWidth={1.9} color={theme.textSecondary} />
@@ -269,9 +269,10 @@ export function NativeCarResultOfferPicker({
       </SafeAreaProvider>
     </Modal>
   </View>;
-}
+});
 
 const styles = StyleSheet.create({
+  pressed: { opacity: 0.65 },
   providers: { minWidth: 0, gap: 0, paddingTop: 0, paddingBottom: 0 },
   offerRows: { minWidth: 0 },
   offerRowsPreview: { minHeight: 108 },
