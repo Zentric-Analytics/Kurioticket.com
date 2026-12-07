@@ -192,11 +192,10 @@ async function AdminIdentityJourneyHistoryPage({ params, searchParams }: PagePro
           : "Each row represents one search with verified journey activity in the selected period."}
       </p>
       {summary ? (
-        <section aria-label="Selected visitor journey summary" className="mt-4 grid min-w-0 grid-cols-2 border-t border-[#E7ECF5] pt-2 sm:grid-cols-3 lg:grid-cols-5">
+        <section aria-label="Selected visitor journey summary" className="mt-4 grid min-w-0 grid-cols-2 border-t border-[#E7ECF5] pt-2 sm:grid-cols-4">
           {[
             ["Tracked searches", summary.searches],
             ["Results viewed", summary.resultsViewed],
-            ["Offers selected", summary.offersSelected],
             ["Provider handoffs", summary.providerHandoffs],
             ["Recorded events", summary.events],
           ].map(([label, value]) => metric(String(label), Number(value)))}

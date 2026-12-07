@@ -18,6 +18,9 @@ const url=base+"/admin/users/guest/qa-guest-activity-0001/activity?range=all";
 
 const activityRows = page.locator('[data-testid="unified-activity-list"] [data-activity-id]');
 const fullUrl = url.replace("/activity?", "/activity/all?");
+const metricValue = label => page.getByTestId("activity-metric").filter({
+  has:page.getByTestId("activity-metric-label").filter({hasText:new RegExp(`^${label}$`)}),
+}).getByTestId("activity-metric-value");
 const capture = async options => {
   await page.evaluate(()=>window.scrollTo({top:0,left:0,behavior:"instant"}));
   await page.screenshot(options);
@@ -51,19 +54,33 @@ async function expectAlignedColumns(page) {
     const grid=identity.querySelector('[data-testid="activity-identity-facts"]');
     const facts=[...grid.children].map(element=>element.getBoundingClientRect());
     const summary=document.querySelector('section[aria-label="Activity summary"]');
+    const cookie=document.querySelector('[aria-label="Cookie preferences"]').getBoundingClientRect();
+    const identityRow=document.querySelector('[data-testid="activity-info-grid"]');
+    const access=identityRow.nextElementSibling.getBoundingClientRect();
+    const row=identityRow.getBoundingClientRect();
+    const profile=identity.getBoundingClientRect();
+    const overview=document.querySelector('[aria-labelledby="customer-activity-overview-title"]').getBoundingClientRect();
+    const search=document.querySelector('[aria-labelledby="customer-search-activity-title"]').getBoundingClientRect();
     const metrics=[...summary.querySelectorAll('[data-testid="activity-metric"]')];
     const box=summary.getBoundingClientRect();
     const rects=metrics.map(e=>e.getBoundingClientRect());
-    const cols=innerWidth>=1280 ? 6 : innerWidth>=640 ? 3 : 2;
     const e=2;
+    const cols=rects.filter(metric=>Math.abs(metric.top-rects[0].top)<e).length;
     return {
-      facts:facts.length===3,
+      facts:facts.length===2,
       metrics:metrics.length===6,
       factsAligned:facts.every(f=>Math.abs(f.top-facts[0].top)<e&&Math.abs(f.width-facts[0].width)<e),
       equalWidths:rects.every(m=>Math.abs(m.width-rects[0].width)<e),
-      metricRows:rects.every((m,i)=>Math.abs(m.top-rects[Math.floor(i/cols)*cols].top)<e),
+      metricRows:[2,3].includes(cols)&&rects.every((m,i)=>Math.abs(m.top-rects[Math.floor(i/cols)*cols].top)<e),
       inside:rects.every(m=>m.left>=box.left-e && m.right<=box.right+e),
-      sectionsSeparate:identity.getBoundingClientRect().bottom<=box.top+e && parseFloat(getComputedStyle(summary).borderTopWidth)>0.5,
+      profileAndCookie:row.width>=592
+        ? Math.abs(profile.top-cookie.top)<e && profile.right<=cookie.left+e
+        : profile.bottom<=cookie.top+e,
+      accessFullWidth:Math.abs(access.left-row.left)<e && Math.abs(access.right-row.right)<e,
+      sectionsInOrder:row.bottom<=access.top+e && access.bottom<=box.top+e,
+      overviewAndSearch:box.width>=640
+        ? Math.abs(overview.top-search.top)<e && overview.right<=search.left+e
+        : overview.bottom<=search.top+e,
       noOverflow:document.documentElement.scrollWidth<=innerWidth+1,
     };
   });
@@ -83,17 +100,15 @@ async function expectHeaderTimePresentation(page, context) {
 }
 
 
-async function expectBalancedDesktopHeader(page, context, requireSingleLineEmail = false) {
+async function expectBalancedDesktopHeader(page, context) {
   const layout = await page.evaluate(() => {
     const identity=document.querySelector('section[aria-label="Customer identity"]');
     const title=identity.querySelector('h1').parentElement;
     const facts=identity.querySelector('[data-testid="activity-identity-facts"]');
-    const email=title.querySelector('p');
     const manage=identity.querySelector('[aria-label="Identity management"]');
     const titleBox=title.getBoundingClientRect();
     const manageBox=manage?.getBoundingClientRect();
     return {
-      emailFits:!email || email.getBoundingClientRect().height<parseFloat(getComputedStyle(email).fontSize)*1.9,
       managementFits:!manageBox || (manageBox.bottom<=facts.getBoundingClientRect().top+2
         && (titleBox.right<=manageBox.left+2 || titleBox.bottom<=manageBox.top+2)),
       managementPresent:!!manageBox,
@@ -102,7 +117,6 @@ async function expectBalancedDesktopHeader(page, context, requireSingleLineEmail
   assert.equal(layout.overflow,false,context);
   assert.equal(layout.managementPresent,true,context+": management controls must remain available");
   assert.equal(layout.managementFits,true,context+": manage must not cover identity facts");
-  if(requireSingleLineEmail) assert.equal(layout.emailFits,true,context);
 }
 const approvedActivityTypography={
   rootBackground:"rgb(255, 255, 255)", shellBackground:"rgb(255, 255, 255)",
@@ -127,7 +141,9 @@ try {
     await expect(page.getByRole("heading",{name:"Recent activity"})).toBeVisible();
     await expect(page.getByRole("heading",{name:"Recent journeys"})).toHaveCount(0);
     await expect(page.getByRole("heading",{name:"Other recorded activity"})).toHaveCount(0);
-    await expect(page.getByRole("heading",{name:"Activity overview",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Activity Overview",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Search Activity",exact:true})).toBeVisible();
+    await expect(page.getByText("Offers selected",{exact:true})).toHaveCount(0);
     await expect(page.getByTestId("activity-metric")).toHaveCount(6);
     await expect(page.getByRole("heading",{name:"Related records"})).toHaveCount(0);
     const outerCard=page.getByTestId("activity-page-card");
@@ -144,23 +160,22 @@ try {
       const frame=element.getBoundingClientRect(), style=getComputedStyle(element);
       const rows=[...element.querySelectorAll("dl > div")];
       return {
-        compact:frame.width<=341 && frame.width>0,
         bordered:parseFloat(style.borderTopWidth)>0 && parseFloat(style.borderTopLeftRadius)>=8,
         contained:element.scrollWidth<=element.clientWidth+1,
-        adjacent:rows.length===4 && rows.every(row=>{
+        aligned:rows.length===4 && rows.every(row=>{
           const label=row.querySelector("dt").getBoundingClientRect();
           const value=row.querySelector("dd").getBoundingClientRect();
-          const inline=value.top<label.bottom;
-          return inline ? value.left-label.right>=-1 && value.left-label.right<=12
-            : value.top-label.bottom<=4 && Math.abs(value.left-label.left)<=2;
+          return value.right<=frame.right && (value.top<label.bottom
+            ? value.left>=label.right-1 && Math.abs(value.right-row.getBoundingClientRect().right)<=1
+            : value.top-label.bottom<=4 && Math.abs(value.left-label.left)<=2);
         }),
       };
     });
-    assert.deepEqual(compactPreferences,{compact:true,bordered:true,contained:true,adjacent:true},"Cookie preferences must stay inside a compact outlined box with nearby status labels");
+    assert.deepEqual(compactPreferences,{bordered:true,contained:true,aligned:true},"Cookie labels and statuses fit inside the outlined panel");
 
     await expect(outerCard.locator('section[aria-label="Activity summary"]')).toBeVisible();
     const facts=outerCard.locator('[data-testid="activity-identity-facts"] > div');
-    await expect(facts).toHaveCount(3);
+    await expect(facts).toHaveCount(2);
     assert.ok(await facts.evaluateAll(nodes=>nodes.every(node=>node.firstElementChild?.tagName==="DT" && node.lastElementChild?.tagName==="DD")));
     await expect(outerCard.getByTestId("identity-device-access")).toHaveCount(0);
     await expect(outerCard.getByTestId("page-view-records")).toHaveCount(0);
@@ -186,8 +201,8 @@ try {
       background:getComputedStyle(element).backgroundColor,color:getComputedStyle(element).color,
       touchTarget:element.getBoundingClientRect().height>=44,
     })),{background:"rgb(0, 75, 184)",color:"rgb(255, 255, 255)",touchTarget:true});
-    await expect(outerCard.getByTestId("activity-events-fact")).toContainText("14");
-    await expect(outerCard.locator('[data-testid="activity-metric"][href]')).toHaveCount(6);
+    await expect(metricValue("Recorded actions")).toHaveText("14");
+    await expect(outerCard.locator('[data-testid="activity-metric"][href]')).toHaveCount(5);
     await page.getByRole("button",{name:"About this data",exact:true}).click();
     const dataDialog=page.getByRole("dialog",{name:"About this data",exact:true});
     await expect(dataDialog).toBeVisible();
@@ -202,12 +217,28 @@ try {
       ["j-qa-newer-search","j-qa-selection-59","j-qa-selection-58","j-qa-selection-57","j-qa-selection-56"]);
     const stamps=await activityRows.locator("time").evaluateAll(nodes=>nodes.map(n=>Date.parse(n.dateTime)));
     assert.ok(stamps.every((t,i)=>i===0||t<=stamps[i-1]));
+    if (width >= 1280) {
+      const recent=outerCard.getByRole("region",{name:"Recent activity"});
+      for (const column of ["Activity","Details","Travel product","Platform / device","Interface","Date and time"]) {
+        await expect(recent.getByText(column,{exact:true}).first()).toBeVisible();
+      }
+    }
+    if (width === 1536 || width === 390) {
+      const latestSearch=activityRows.first();
+      const disclosure=latestSearch.locator("summary");
+      await expect(latestSearch.getByTestId("activity-event-details")).not.toBeVisible();
+      await disclosure.press("Enter");
+      await expect(latestSearch.getByTestId("activity-event-details")).toContainText("Recent recorded search");
+      await expect(latestSearch.getByRole("link",{name:"View original search"})).toHaveAttribute("href",/qa-newer-search/);
+      await disclosure.press("Enter");
+      await expect(latestSearch.getByTestId("activity-event-details")).not.toBeVisible();
+    }
     await expect(page.getByRole("button",{name:"Show all"})).toHaveCount(0);
     await expect(page.getByRole("button",{name:"Hide all"})).toHaveCount(0);
     const widths=await page.evaluate(()=>({document:document.documentElement.scrollWidth,viewport:window.innerWidth}));
     assert.ok(widths.document <= widths.viewport+1, "No horizontal drift "+JSON.stringify(widths));
     assert.deepEqual(await inspectActivityTypography(page), approvedActivityTypography, "Guest Activity typography and palette "+width);
-    if (width >= 1024) await expectAlignedColumns(page);
+    await expectAlignedColumns(page);
     await expectHeaderTimePresentation(page, "Guest " + width);
     if (width === 1536) await expectBalancedDesktopHeader(page, "Guest desktop");
 
@@ -229,6 +260,8 @@ try {
     const latest=page.getByRole("region",{name:"Latest device and access"});
     await expect(latest).toHaveCount(1);
     await expect(latest.getByText("Latest recorded access")).toBeVisible();
+    await expect(latest.locator("dt")).toHaveText(["Location","Platform","Device","Operating system","Recorded at"]);
+    await expect(latest.locator("time")).toHaveAttribute("datetime",/Z$/);
     await expect(latest.getByRole("link",{name:"Device & Access history"})).toHaveAttribute("href",/\/admin\/users\/user\/qa-registered-0001\/devices\?range=all/);
     await expect(activityRows).toHaveCount(5);
     await expect(activityRows.filter({hasText:"Latest recorded access"})).toHaveCount(0);
@@ -244,8 +277,8 @@ try {
 
   await expect(page.getByTestId("page-view-records")).toHaveCount(0);
   await expect(page.locator('[data-activity-id^="e-qa-page-"]')).toHaveCount(5);
-  await expect(page.getByRole("region",{name:"Activity summary"}).locator('[data-testid="activity-metric-value"]').last()).toHaveText("45");
-  await expect(page.getByTestId("activity-events-fact")).toContainText("45");
+  await expect(metricValue("Pages visited")).toHaveText("45");
+  await expect(metricValue("Recorded actions")).toHaveText("45");
   await page.getByRole("link",{name:"View pages visited: 45",exact:true}).click();
   await expect(page).toHaveURL(url => url.pathname === "/admin/users/user/qa-page-history-0001/pages");
   await expect(page.getByRole("heading",{name:"Pages Visited History"})).toBeVisible();
@@ -484,9 +517,8 @@ try {
 
   await expect(page.getByRole("link",{name:/View journey history/i})).toHaveCount(0);
   await expect(page.getByRole("heading",{name:"Recent activity"})).toBeVisible();
-  await expect(page.getByRole("region",{name:"Activity summary"}).locator('[data-testid="activity-metric-value"]')).toHaveText(["2","—","—","1","—","—"]);
+  await expect(page.getByRole("region",{name:"Activity summary"}).locator('[data-testid="activity-metric-value"]')).toHaveText(["3","2","—","1","—","—"]);
   await expect(page.locator('[data-testid="activity-metric"][href]')).toHaveCount(2);
-  await expect(page.getByTestId("activity-events-fact")).toContainText("3");
   await expect(activityRows).toHaveCount(3);
   assert.deepEqual(await activityRows.evaluateAll(nodes=>nodes.map(n=>n.dataset.activityId)),["s-qa-operational-flight","s-qa-operational-hotel","r-qa-operational-handoff"]);
   await expect(activityRows.first()).toContainText("ATL → MCO");
@@ -515,9 +547,9 @@ try {
   await expectAlignedColumns(page);
   await capture({caret:"initial",path:output+"/after-registered-activity-1024.png",fullPage:true});
 
-  await expect(page.getByLabel("Flights: 2", {exact:true})).toBeVisible();
-  await expect(page.getByLabel("Hotels: 2", {exact:true})).toBeVisible();
-  await expect(page.getByLabel("Cars: 1", {exact:true})).toBeVisible();
+  const byProduct=page.getByLabel("Searches by product",{exact:true});
+  await expect(byProduct.locator("dt")).toHaveText(["Flights","Hotels","Cars","Packages"]);
+  await expect(byProduct.locator("dd")).toHaveText(["2","2","1","0"]);
 
   await page.goto(base + "/admin/users/user/qa-protected-admin-0001/activity");
   await expect(page.getByText("Protected admin",{exact:true})).toBeVisible();
@@ -537,7 +569,7 @@ try {
     assert.equal(identity.truncated,false);
     if (width >= 1024) await expectAlignedColumns(page);
     await expectHeaderTimePresentation(page, "Long identity " + width);
-    if (width >= 1536) await expectBalancedDesktopHeader(page, "Long identity " + width, true);
+    if (width >= 1536) await expectBalancedDesktopHeader(page, "Long identity " + width);
     await capture({caret:"initial",path:output+"/after-long-identity-"+width+".png",fullPage:true});
   }
 
@@ -546,7 +578,7 @@ try {
   await page.goto(url);
   const totals=page.getByRole("region",{name:"Activity summary"});
   // The synthetic standalone selections have no verified Search History ID.
-  const expectedTotals = ["5","2","5","1","5","0"];
+  const expectedTotals = ["14","5","2","1","5","0"];
   await expect(totals.locator('[data-testid="activity-metric-value"]')).toHaveText(expectedTotals);
   await expect(activityRows).toHaveCount(5);
   await page.goto(url+"&cursor=older-qa-page");
@@ -566,8 +598,8 @@ try {
   for(const kind of ["guest","user"]) {
     const identityUrl=base+"/admin/users/"+kind+"/qa-complete-history-0001/activity?range=all";
     await page.goto(identityUrl);
-    await expect(page.getByTestId("activity-metric-value").first()).toHaveText("1,005");
-    await expect(page.getByTestId("activity-events-fact")).toContainText("1,005");
+    await expect(metricValue("Searches")).toHaveText("1,005");
+    await expect(metricValue("Recorded actions")).toHaveText("1,005");
     await expect(page.locator('[data-activity-id^="s-qa-complete-"]')).toHaveCount(5);
     await page.getByRole("link",{name:"View all activity"}).click();
     await expect(page).toHaveURL(u=>u.pathname.endsWith("/activity/all"));

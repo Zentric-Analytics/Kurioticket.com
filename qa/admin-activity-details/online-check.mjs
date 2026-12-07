@@ -94,7 +94,7 @@ try {
     await expect(card.getByRole("link",{name:"Device & Access history",exact:true})).toHaveCount(0);
     const metrics=card.getByTestId("activity-metric-value");
     await expect(metrics).toHaveCount(0);
-    await expect(card.getByTestId("activity-events-fact")).toHaveCount(0);
+    await expect(card.getByRole("heading",{name:"Search Activity",exact:true})).toHaveCount(0);
     await expect(card.getByRole("status")).toHaveText("Recorded activity history is unavailable for this temporary guest session. Current access information is shown when it can be verified.");
     await expect(card.getByRole("link",{name:"View all activity",exact:true})).toHaveCount(0);
     const liveLayout=await layout();
@@ -138,10 +138,10 @@ try {
     // display through an explicit All time request instead of moving dates.
     await page.goto(view(registeredHref,false,{range:"all"}));
     await expect(card.getByTestId("activity-metric-value")).toHaveCount(6);
-    await expect(card.locator('[data-testid="activity-metric"][href]')).toHaveCount(6);
+    await expect(card.locator('[data-testid="activity-metric"][href]')).toHaveCount(5);
     const accountLayout=await layout();
     assert.equal(liveLayout.wrapper,accountLayout.wrapper,"temporary guests retain the same workspace frame");
-    assert.deepEqual(accountLayout.facts,["Joined","Last seen","Recorded actions in period"]);
+    assert.deepEqual(accountLayout.facts,["Joined","Last seen"]);
     assert.equal(accountLayout.labels.length,6,"recorded accounts retain measured activity metrics");
     await capture("registered-comparison-"+width);
     await card.getByRole("link",{name:"View all activity"}).click();
@@ -175,10 +175,10 @@ try {
       await expect(card.getByRole("region",{name:"Cookie preferences"})).toBeVisible();
       await expect(card.locator("[data-activity-id]")).toHaveCount(operational?3:5);
       // The consented fixture has five tracked searches and one session with only unassociated selections.
-      await expect(card.getByTestId("activity-metric-value")).toHaveText(operational?["2","—","—","1","—","—"]:["5","2","5","1","5","0"]);
+      await expect(card.getByTestId("activity-metric-value")).toHaveText(operational?["3","2","—","1","—","—"]:["14","5","2","1","5","0"]);
       const guestLayout=await layout();
       assert.equal(guestLayout.facts[0],operational?"First recorded activity":"Identity created");
-      assert.deepEqual({...guestLayout,facts:["Joined","Last seen","Recorded actions in period"]},accountLayout,"shared recorded-guest overview at "+width);
+      assert.deepEqual({...guestLayout,facts:["Joined","Last seen"]},accountLayout,"shared recorded-guest overview at "+width);
       await expect(card.getByRole("link",{name:"Device & Access history",exact:true})).toBeVisible();
       await capture("linked-guest-"+(operational?"operational":"visitor")+"-"+width);
       await card.getByRole("link",{name:"View all activity"}).click();

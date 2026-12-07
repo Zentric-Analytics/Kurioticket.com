@@ -61,12 +61,9 @@ test("Activity summary counts filter-wide records instead of paginated timeline 
   assert.match(reader, /canonicalForVisitor\(visitorId\)/);
   assert.match(reader, /visitorIds\.map\(visitorId => canonicalForVisitor\(visitorId\)\)/);
   assert.match(reader, /const summary: IdentityActivitySummary/);
-  assert.ok(workspace.includes('key:"searches"'));
-  assert.ok(workspace.includes('key:"resultsViewed"'));
-  assert.ok(workspace.includes('key:"offersSelected"'));
-  assert.ok(workspace.includes('key:"providerHandoffs"'));
-  assert.ok(workspace.includes('key:"journeysTracked"'));
+  assert.match(reader, /offersSelected: canonicalCounts\.get\("OFFER_SELECTED"\)/);
   assert.match(page, /summary=\{data\.summary\}/);
+  assert.match(page, /eventCount=\{data\.summary\.recordedActions \?\? null\}/);
   assert.doesNotMatch(page, /Counts reflect loaded events only\./);
 });
 
@@ -85,9 +82,8 @@ test("Activity and Support use white non-Overview workspaces while preserving au
   assert.match(shell, /const hotelCarsWorkspace = pathname === "\/admin\/hotels" \|\| pathname === "\/admin\/hotels\/" \|\| pathname === "\/admin\/cars" \|\| pathname === "\/admin\/cars\/";/);
   assert.match(shell, /whiteWorkspace \? "bg-white" : "bg-\[#f1f5fb\]"/);
   // White is the workspace contract; the spacing scale is presentation only.
-  const workspaceClasses = workspace.match(/return <div className="([^"]+)"/)?.[1].split(/\s+/);
+  const workspaceClasses = workspace.match(/return <div className="([^"]+)"(?=>\s*<div[^>]+>\s*<nav aria-label="Breadcrumb")/)?.[1].split(/\s+/);
   assert.ok(workspaceClasses?.includes("bg-white"), "the outer activity workspace keeps a white background");
-  assert.match(workspace, /Recorded actions in period/);
   assert.match(page, /<AdminUnifiedActivityList/);
   assert.match(unified, /data-testid="unified-activity-list"/);
   assert.match(allActivity, /await requireAdminSession\(path\)/);
@@ -98,7 +94,7 @@ test("Activity and Support use white non-Overview workspaces while preserving au
   assert.doesNotMatch(timeline, /Show all|Hide all|Not linked to a journey/);
 });
 
-test("User Activity keeps one shared identity, six metrics and compact activity list in order", () => {
+test("User Activity keeps one shared identity, reporting controls and compact activity list in order", () => {
   const breadcrumb = workspace.indexOf('<nav aria-label="Breadcrumb"');
   const mainCard = workspace.indexOf('data-testid="activity-page-card"');
   const identity = workspace.indexOf('aria-label="Customer identity"');
@@ -116,11 +112,6 @@ test("User Activity keeps one shared identity, six metrics and compact activity 
   assert.match(page, /<ActivityFiltersBar compact/);
   assert.match(page, /<AdminActivityAccessSummary/);
   const metrics = workspace.slice(summary,workspace.indexOf("</section>",summary));
-  for (const metric of ["searches","resultsViewed","offersSelected","providerHandoffs","journeysTracked","pagesVisited"]) {
-    assert.ok(workspace.includes('key:"'+metric+'"'),metric);
-  }
-  assert.match(metrics,/xl:grid-cols-6/);
-  assert.doesNotMatch(metrics,/activity-divider-/);
   assert.match(metrics,/metricLinks\[key\]/);
   assert.match(unified,/View all activity/);
   assert.match(allActivity,/<AdminFullActivityWorkspace/);

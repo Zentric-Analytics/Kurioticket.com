@@ -20,10 +20,10 @@ export function AdminCookiePreferences({ analytics = unknownAnalyticsPreference,
     { name: "Performance cookies", label: "Not available", Icon: MinusCircle, color: "text-[#64748B]" },
     { name: "Marketing cookies", label: "Not available", Icon: MinusCircle, color: "text-[#64748B]" },
   ];
-  return <section aria-label="Cookie preferences" data-testid="admin-cookie-preferences" className="w-full min-w-0 max-w-[340px] space-y-2 rounded-xl border border-[#A3B8EB] bg-white p-3">
-    <h2 className="text-center text-[14px] font-semibold text-[#0F172A]">Cookie preferences</h2>
-    <dl className="space-y-1.5">
-      {rows.map(({ name, label, Icon, color }) => <div key={name} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
+  return <section aria-label="Cookie preferences" data-testid="admin-cookie-preferences" className="w-full min-w-0 space-y-1.5 rounded-xl border border-[#A3B8EB] bg-white px-3 py-2.5">
+    <h2 className="text-[14px] font-semibold text-[#0F172A]">Cookie preferences</h2>
+    <dl className="space-y-1">
+      {rows.map(({ name, label, Icon, color }) => <div key={name} className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[13px]">
         <dt className="flex min-w-0 items-center gap-1.5 text-[#334155]"><Icon size={16} className={color + " shrink-0"} aria-hidden="true"/>{name}</dt>
         <dd className={color + " shrink-0 font-medium"}>{label}</dd>
       </div>)}
