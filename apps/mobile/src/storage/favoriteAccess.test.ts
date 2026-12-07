@@ -12,10 +12,12 @@ test("guest favorite attempts require sign-in and authenticated attempts toggle"
 
 test("flight favorites resolve an unknown session before choosing save or sign-in", () => {
   const hook = source("src/storage/useSavedFlights.ts");
-  assert.match(hook, /useState<string \| null \| undefined>\(undefined\)/);
-  assert.match(hook, /if \(resolvedUserId === undefined\) \{[\s\S]*?await readSession\(\)[\s\S]*?setUserId\(resolvedUserId\)/);
+  const account = source("src/storage/useSavedAccount.ts");
+  assert.match(account, /let account: SavedRepository \| null \| undefined/);
+  assert.match(account, /pending = readSession\(\)/);
+  assert.match(hook, /account === undefined \? await resolveSavedAccount\(\) : account/);
   assert.match(hook, /favoriteAction\(resolvedUserId\) === "sign-in"[\s\S]*?showFavoriteSignInPrompt\("\/saved"\)/);
-  assert.match(hook, /const repository = savedRepositoryFor\(resolvedUserId\)/);
+  assert.match(hook, /session\.user\.id !== resolvedUserId/);
   assert.match(hook, /await repository\.toggleFlight\(flight, searchParams\)/);
   assert.match(hook, /recordNativeSavedInteraction/);
   assert.doesNotMatch(hook, /toggleFlight\([\s\S]*?catch\(\(\) => undefined\)/);
@@ -24,7 +26,7 @@ test("flight favorites resolve an unknown session before choosing save or sign-i
 test("server-rejected favorite sessions are cleared and use sign-in recovery instead of the generic failure", () => {
   const hook = source("src/storage/useSavedFlights.ts");
   assert.match(hook, /error instanceof TravelApiError && error\.status === 401/);
-  assert.match(hook, /await clearSession\(\)[\s\S]*?setUserId\(null\)[\s\S]*?showFavoriteSignInPrompt\("\/saved"\)[\s\S]*?return/);
+  assert.match(hook, /await clearSession\(session\.token\)[\s\S]*?showFavoriteSignInPrompt\("\/saved"\)[\s\S]*?return/);
   assert.match(hook, /error\.status === 400[\s\S]*?operation[\s\S]*?status: error\.status[\s\S]*?code: error\.code/);
 });
 
@@ -34,7 +36,7 @@ test("favorite prompt offers dismissal and the existing sign-in flow", () => {
   assert.match(prompt, /Sign in to save favorites/);
   assert.match(prompt, /Not now/);
   assert.match(prompt, /router\.push\(signInHref\(returnTo\)\)/);
-  assert.match(hook, /favoriteAction\(userId\).*showFavoriteSignInPrompt\("\/saved"\).*return/s);
+  assert.match(hook, /if \(!account\).*showFavoriteSignInPrompt\("\/saved"\).*return/s);
 });
 
 test("every existing favorite-bearing section uses the protected shared hook", () => {
