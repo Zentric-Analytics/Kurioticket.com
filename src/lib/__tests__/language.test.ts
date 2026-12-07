@@ -10602,7 +10602,7 @@ test("Indonesian auth and global modal render paths use corrected i18n keys with
   assert.match(signinSource, /signIn\(\s*"google",\s*\{/);
   assert.match(signinSource, /callbackUrl/);
   assert.match(signupSource, /<Input name="name" autoComplete="name" required/);
-  assert.match(signupSource, /signIn\("google", \{ callbackUrl: "\/onboarding" \}\)/);
+  assert.match(signupSource, /signIn\("google", \{ callbackUrl: signInCompletionUrl\("\/onboarding"\) \}\)/);
   assert.match(verifyEmailSource, /fetch\("\/api\/auth\/verify-email"/);
   assert.match(verifyLoginSource, /signIn\("credentials", \{/);
   assert.match(countryCurrencySource, /setOpen\(true\)/);
@@ -10715,7 +10715,7 @@ test("Swedish global modal and auth render paths use i18n keys without active En
   assert.match(signupSource, /<Input name="email" type="email" autoComplete="email" required/);
   assert.match(signupSource, /<Input name="password" type="password" autoComplete="new-password" minLength=\{8\} required/);
   assert.match(signupSource, /fetch\("\/api\/auth\/signup", \{/);
-  assert.match(signupSource, /signIn\("google", \{ callbackUrl: "\/onboarding" \}\)/);
+  assert.match(signupSource, /signIn\("google", \{ callbackUrl: signInCompletionUrl\("\/onboarding"\) \}\)/);
   assert.match(signinPageSource, /<SigninForm/);
   assert.match(signinPageSource, /googleEnabled=\{googleEnabled\}/);
   assert.match(signinPageSource, /callbackUrl=\{callbackUrl\}/);
@@ -10987,7 +10987,7 @@ test("Polish signup render path keeps i18n keys and preserves auth behavior", ()
   assert.match(signupFormSource, /fetch\("\/api\/auth\/signup", \{/);
   assert.match(signupFormSource, /method: "POST"/);
   assert.match(signupFormSource, /router\.push\(`\/auth\/verify-email\?email=\$\{encodeURIComponent\(email\)\}`\)/);
-  assert.match(signupFormSource, /signIn\("google", \{ callbackUrl: "\/onboarding" \}\)/);
+  assert.match(signupFormSource, /signIn\("google", \{ callbackUrl: signInCompletionUrl\("\/onboarding"\) \}\)/);
   assert.match(signupFormSource, /href="\/legal\/terms-of-service"/);
   assert.match(signupFormSource, /href="\/legal\/privacy-policy"/);
   assert.match(signupFormSource, /href="\/auth\/signin"/);
@@ -14477,7 +14477,7 @@ test("Thai auth and country/currency render paths use i18n keys without active E
   assert.match(forgotSource, /fetch\("\/api\/auth\/forgot-password"/);
   assert.match(resetSource, /fetch\("\/api\/auth\/reset-password"/);
   assert.match(signupSource, /fetch\("\/api\/auth\/signup", \{/);
-  assert.match(signupSource, /signIn\("google", \{ callbackUrl: "\/onboarding" \}\)/);
+  assert.match(signupSource, /signIn\("google", \{ callbackUrl: signInCompletionUrl\("\/onboarding"\) \}\)/);
   assert.match(verifyLoginSource, /signIn\("credentials", \{/);
   assert.match(verifyLoginSource, /fetch\("\/api\/auth\/request-login-code"/);
   assert.match(verifyEmailSource, /fetch\("\/api\/auth\/verify-email"/);
