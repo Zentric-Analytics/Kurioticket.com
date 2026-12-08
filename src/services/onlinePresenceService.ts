@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@/generated/prisma/client";
 import { getOptionalPrisma, isDatabaseConfigured } from "@/lib/prisma";
 import { onlinePresenceWindowSeconds, type OnlinePresenceSnapshot } from "@/lib/onlinePresence";
 import { hasConsistentWebsitePresenceOrigin, presenceSigningSecret } from "@/lib/onlinePresenceCredential";
@@ -30,13 +31,17 @@ export function reportOnlinePresenceIngestionFailure(environment: PublicEnvironm
   failures[environment] = Date.now() + onlinePresenceWindowSeconds * 1000;
 }
 
-function missingLocationScopeColumn(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const failure = error as { code?: unknown; message?: unknown; meta?: { code?: unknown; message?: unknown } };
-  const undefinedColumn = failure.code === "42703" || (failure.code === "P2010" && failure.meta?.code === "42703");
-  const detail = failure.meta?.message ?? failure.message;
-  return undefinedColumn && typeof detail === "string" &&
-    /\bnetworkLocation(?:EpochStartedAt|HeartbeatAt|ObservedAt)?\b/u.test(detail);
+async function missingLocationScopeColumns(tx: Prisma.TransactionClient): Promise<boolean> {
+  // A legacy write is safe only before the optional migration. Hold the same
+  // table lock as an INSERT through the check and write so DDL cannot race it.
+  await tx.$executeRaw`LOCK TABLE "OnlinePresenceSession" IN ROW EXCLUSIVE MODE`;
+  const [schema] = await tx.$queryRaw<Array<{ missing: boolean }>>`
+    SELECT COUNT(*) < 4 AS "missing"
+    FROM pg_attribute
+    WHERE attrelid = to_regclass('"OnlinePresenceSession"') AND NOT attisdropped
+      AND attname IN ('networkLocation', 'networkLocationObservedAt', 'networkLocationEpochStartedAt', 'networkLocationHeartbeatAt')
+  `;
+  return schema?.missing === true;
 }
 
 async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
@@ -163,14 +168,13 @@ export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat): 
   let recordedGuestActivity: AcceptedOnlinePresence["guestActivity"] = null;
   if (heartbeat.environment === "staging") {
     const writeStaging = (withLocationScope: boolean) => db.$transaction(async tx => {
+      if (!withLocationScope && !(await missingLocationScopeColumns(tx))) return null;
       const guestActivity = heartbeat.accountSessionId === null
         ? await recheckGuestPresenceActivityIdentity(tx, heartbeat.guestActivity ?? null, heartbeat.now) : null;
       const count = await writeGuestPresenceDetails(tx, { ...heartbeat, guestActivity }, withLocationScope);
       return { count, guestActivity };
     });
-    const result = await writeStaging(true).catch(error =>
-      missingLocationScopeColumn(error) ? writeStaging(false).catch(() => null) : null,
-    );
+    const result = await writeStaging(true).catch(() => writeStaging(false).catch(() => null));
     if (result) {
       ({ count: accepted, guestActivity: recordedGuestActivity } = result);
     } else {
@@ -181,7 +185,11 @@ export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat): 
     }
   } else {
     accepted = await writeOnlinePresence(db, heartbeat, false, true)
-      .catch(error => writeOnlinePresence(db, heartbeat, !missingLocationScopeColumn(error)));
+      .catch(async () => {
+        const legacy = await db.$transaction(async tx => (await missingLocationScopeColumns(tx))
+          ? writeOnlinePresence(tx, heartbeat) : null).catch(() => null);
+        return legacy ?? writeOnlinePresence(db, heartbeat, true);
+      });
   }
   // Device context is an optional enhancement to an authenticated canonical
   // session. Guest ownership is separately verified above and never creates
