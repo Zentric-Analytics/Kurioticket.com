@@ -56,6 +56,7 @@ import {
 import { prepareNativeRelatedHotels, type NativeRelatedHotel } from "./nativeHotelRelatedHotelsModel";
 import { NativeHotelReviewsSection, nativeHotelReviewPresentation } from "./NativeHotelReviewsSection";
 import { hotelResultsDismissCount } from "./hotelDetailReturnNavigation";
+import { useHotelDetailsNavigation } from "./useHotelDetailsNavigation";
 import { HotelStayEditor } from "./HotelStayEditor";
 import { HotelPriceAlert } from "./HotelPriceAlert";
 import { NativeHotelBookingDetails } from "./NativeHotelBookingDetails";
@@ -131,6 +132,7 @@ function HotelDetail({
   params: Record<string, string | string[]>;
 }) {
   const navigation = useNavigation();
+  const openHotelDetails = useHotelDetailsNavigation();
   const journeyRequestId = Array.isArray(params.journeyRequestId) ? params.journeyRequestId[0] : params.journeyRequestId;
   const { theme } = useAppTheme();
   const { availability } = useFeatureAvailability();
@@ -433,32 +435,30 @@ function HotelDetail({
   });
 
   const viewRelatedHotel = (item: NativeRelatedHotel) => {
-    if (!hasDisplayOnlyInventory(item.result)) {
-      journeyEvents.workflowDecision("RESULT_DETAILS_OPENED", journeyRequestId, "/hotel-details", { offerId: item.result.id });
-    }
     const snapshot = item.displayPrices;
     const consistentContext =
       snapshot?.nightly?.currency &&
       snapshot.nightly.currency === snapshot.total?.currency &&
       snapshot.nightly.currency === passedDisplayCurrencyContext?.resolvedCurrency;
-    router.push({
-      pathname: "/hotel-details",
-      params: {
-        result: JSON.stringify(item.result),
-        destination: String(
-          params.destination || property?.city || result.location,
-        ),
-        checkIn,
-        checkOut,
-        guests: String(guestCount),
-        rooms: String(roomCount),
-        ...(journeyRequestId ? { journeyRequestId } : {}),
-        ...(hotelResultsStack ? { hotelResultsStack: "1" } : {}),
-        hotelDisplayPrices: snapshot ? JSON.stringify(snapshot) : "",
-        displayCurrencyContext: consistentContext
-          ? JSON.stringify(passedDisplayCurrencyContext)
-          : "",
-      },
+    openHotelDetails(() => ({
+      result: JSON.stringify(item.result),
+      destination: String(
+        params.destination || property?.city || result.location,
+      ),
+      checkIn,
+      checkOut,
+      guests: String(guestCount),
+      rooms: String(roomCount),
+      ...(journeyRequestId ? { journeyRequestId } : {}),
+      ...(hotelResultsStack ? { hotelResultsStack: "1" } : {}),
+      hotelDisplayPrices: snapshot ? JSON.stringify(snapshot) : "",
+      displayCurrencyContext: consistentContext
+        ? JSON.stringify(passedDisplayCurrencyContext)
+        : "",
+    }), hasDisplayOnlyInventory(item.result) ? undefined : {
+      requestId: journeyRequestId,
+      sourcePage: "/hotel-details",
+      offerId: item.result.id,
     });
   };
 
