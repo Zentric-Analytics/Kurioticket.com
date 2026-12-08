@@ -32,7 +32,7 @@ export function NativeCarPriceAlert({ plan, resultId, offer, available, journeyR
   const planRef = useRef(plan);
   planRef.current = plan;
   const planKey = plan?.key;
-  const scopeKey = planKey ? [planKey, scope.resultId, scope.offerId, scope.providerName].join("|") : undefined;
+  const scopeKey = planKey ? JSON.stringify([planKey, scope.resultId, scope.offerId, scope.providerName]) : undefined;
   const selectedOrigin = JSON.stringify([scopeKey, journeyRequestId]);
   const currentOrigin = useRef<string | null>(selectedOrigin);
   useLayoutEffect(() => {
