@@ -72,6 +72,7 @@ function journeyHandlers() {
     ...Object.fromEntries([
       "node:crypto", "@/lib/operationalGuestDeviceObservation", "@/lib/search/diagnosticResponse",
       "@/lib/search/diagnosticContext", "@/shared/search/diagnostics", "@/shared/cars/carSearchFeedback",
+      "@/shared/presentation/sandboxInventory",
       "@/lib/productionSandboxPolicy", "@/lib/searchNetworkObservation", "@/lib/application-source",
       "@/lib/operationalSearchSession", "@/lib/search-journey", "@/services/operationalActivityService",
       "@/lib/cars/carsSearchUtils", "@/lib/travel/searchContract", "@/lib/kayak-client-ip",
