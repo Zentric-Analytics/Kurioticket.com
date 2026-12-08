@@ -1,8 +1,9 @@
-/**
- * Exact search and alert identity checks. Product and request UUID alone are
- * not enough: a customer can run multiple searches before creating an alert.
- * Fail closed rather than attaching an alert to the wrong journey.
- */
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { canonicalCarPriceAlertQuerySchema } from "@/lib/price-alerts/carPriceAlerts";
+import { canonicalFlightPriceAlertQuerySchema } from "@/lib/price-alerts/flightPriceAlerts";
+import { hotelPriceAlertCriteriaFields } from "@/shared/hotelPriceAlertCriteria";
+
 type Search = {
   type: string;
   origin: string | null;
@@ -11,38 +12,120 @@ type Search = {
   checkOut: Date | null;
   query: unknown;
 };
-type Alert = {
-  type: string;
-  origin: string | null;
-  destination: string;
-  query: unknown;
-};
-const comparable = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+type Alert = Pick<Search, "type" | "origin" | "query"> & { destination: string };
+type Monetary = { toString(): string } | string | number | null;
+
+const typeSchema = z.enum(["FLIGHT", "HOTEL", "CAR"]);
+const moneySchema = z.string().regex(/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/);
+const identifier = z.string().min(1).max(600).regex(/^[^\s\p{Cc}]+$/u).refine(value => !value.includes("://"));
+const resultEvidenceSchema = z.object({
+  resultId: identifier,
+  offerId: identifier.optional(),
+  providerName: z.string().trim().min(1).max(240).regex(/^[^\p{Cc}<>]+$/u).optional(),
+}).strict();
+const snapshotSchema = z.object({
+  version: z.literal(1),
+  type: typeSchema,
+  criteriaDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  resultEvidence: resultEvidenceSchema.optional(),
+  mode: z.enum(["AUTOMATIC", "TARGET"]),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  targetPrice: moneySchema.nullable(),
+  baselinePrice: moneySchema.nullable(),
+}).strict();
+
+export type PriceAlertVerificationSnapshot = z.infer<typeof snapshotSchema>;
+const comparable = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const sameDate = (a: string | Date | null | undefined, b: unknown) =>
-  Boolean(a && comparable(a instanceof Date ? a.toISOString().slice(0, 10) : a) === comparable(b));
 
-export function priceAlertMatchesRecordedSearch(search: Search, alert: Alert): boolean {
-  if (search.type !== alert.type) return false;
-  if (!comparable(search.destination) || comparable(search.destination) !== comparable(alert.destination)) return false;
-  if (search.type !== "HOTEL" && (!comparable(search.origin) || comparable(search.origin) !== comparable(alert.origin))) return false;
-  const details = object(search.query);
-  const alertDetails = object(alert.query);
-  if (search.type === "HOTEL") {
-    return sameDate(search.checkIn, alertDetails.checkIn) && sameDate(search.checkOut, alertDetails.checkOut)
-      && ["guests", "rooms"].every(key => Boolean(comparable(details[key])) && comparable(details[key]) === comparable(alertDetails[key]));
+function matchFlightLegs(value: unknown, query: z.infer<typeof canonicalFlightPriceAlertQuerySchema>) {
+  if (value === undefined) return true;
+  const expected = [[query.origin, query.destination, query.departureDate]];
+  if (query.returnDate) expected.push([query.destination, query.origin, query.returnDate]);
+  return Array.isArray(value) && value.length === expected.length && value.every((leg, index) => {
+    const row = object(leg);
+    return typeof row.origin === "string" && row.origin.toUpperCase() === expected[index][0]
+      && typeof row.destination === "string" && row.destination.toUpperCase() === expected[index][1]
+      && row.departureDate === expected[index][2];
+  });
+}
+
+function criteriaDigest(input: Pick<Search, "type" | "origin" | "destination" | "query"> & Partial<Pick<Search, "checkIn" | "checkOut">>) {
+  const query = object(input.query);
+  const origin = comparable(input.origin);
+  const destination = comparable(input.destination);
+  if (!destination) return null;
+  let fields: readonly unknown[];
+
+  switch (input.type) {
+    case "FLIGHT": {
+      const flight = canonicalFlightPriceAlertQuerySchema.safeParse({ ...query,
+        origin: query.origin ?? input.origin, destination: query.destination ?? input.destination,
+        returnDate: query.returnDate === "" ? undefined : query.returnDate,
+        adults: query.adults ?? query.travelers, children: query.children ?? 0, infants: query.infants ?? 0,
+        cabinClass: query.cabinClass ?? "economy", currency: query.currency ?? "USD",
+      });
+      if (!flight.success || comparable(flight.data.origin) !== origin || comparable(flight.data.destination) !== destination
+        || !matchFlightLegs(query.legs, flight.data)) return null;
+      const f = flight.data;
+      fields = [f.tripType, origin, destination, f.departureDate, f.returnDate ?? null, f.cabinClass, f.adults, f.children, f.infants, f.travelers];
+      break;
+    }
+    case "HOTEL": {
+      const checkIn = input.checkIn?.toISOString().slice(0, 10);
+      const checkOut = input.checkOut?.toISOString().slice(0, 10);
+      if ((checkIn && query.checkIn !== undefined && query.checkIn !== checkIn)
+        || (checkOut && query.checkOut !== undefined && query.checkOut !== checkOut)) return null;
+      const hotel = hotelPriceAlertCriteriaFields({ ...query, destination: query.destination ?? input.destination,
+        checkIn: checkIn ?? query.checkIn, checkOut: checkOut ?? query.checkOut });
+      if (!hotel || destination !== hotel[0]) return null;
+      fields = hotel;
+      break;
+    }
+    case "CAR": {
+      const car = canonicalCarPriceAlertQuerySchema.safeParse({ ...query, pickupLocation: query.pickupLocation ?? input.origin,
+        dropoffLocation: query.dropoffLocation ?? input.destination,
+        driverAge: typeof query.driverAge === "number" ? String(query.driverAge) : query.driverAge,
+      });
+      if (!car.success || comparable(car.data.pickupLocation) !== origin || comparable(car.data.dropoffLocation) !== destination) return null;
+      const c = car.data;
+      fields = [origin, destination, c.pickupDate, c.pickupTime, c.dropoffDate, c.dropoffTime, c.driverAge];
+      break;
+    }
+    default: return null;
   }
-  if (search.type === "FLIGHT") {
-    // An opaque request ID anchors the source search, but alert settings must
-    // still identify the same itinerary: no time-only or route-only joins.
-    if (!comparable(details.departureDate) || !comparable(details.tripType)) return false;
-    return ["departureDate", "returnDate", "tripType", "cabinClass", "adults", "children", "infants"].every(key =>
-      comparable(details[key]) === comparable(alertDetails[key]));
-  }
-  if (search.type === "CAR") {
-    return ["pickupDate", "dropoffDate", "pickupTime", "dropoffTime", "driverAge"].every(key =>
-      Boolean(comparable(details[key]) && comparable(details[key]) === comparable(alertDetails[key])));
-  }
-  return false;
+  return createHash("sha256").update(JSON.stringify(["price-alert-search-criteria-v1", input.type, ...fields])).digest("hex");
+}
+
+export function priceAlertMatchesRecordedSearch(search: Search, alert: Alert) {
+  const digest = criteriaDigest(alert);
+  return digest !== null && search.type === alert.type && criteriaDigest(search) === digest;
+}
+
+function safeAmount(value: Monetary | undefined) {
+  const parsed = moneySchema.safeParse(value?.toString());
+  return parsed.success ? parsed.data : null;
+}
+
+/** Freeze criteria identity and display terms only for a scoped exact mutation.
+ * Dates, locations, query JSON and property labels are excluded from the copy. */
+export function priceAlertVerificationSnapshot(alert: Alert & { mode: string; currency: string; targetPrice?: Monetary; baselinePrice?: Monetary }): PriceAlertVerificationSnapshot | null {
+  const digest = criteriaDigest(alert);
+  if (!digest) return null;
+  const query = object(alert.query);
+  const resultEvidence = alert.type === "HOTEL" && query.hotelId !== undefined ? { resultId: query.hotelId }
+    : alert.type === "CAR" ? query.offer : undefined;
+  const parsed = snapshotSchema.safeParse({ version: 1, type: alert.type, criteriaDigest: digest, resultEvidence,
+    mode: alert.mode, currency: alert.currency, targetPrice: safeAmount(alert.targetPrice), baselinePrice: safeAmount(alert.baselinePrice) });
+  return parsed.success ? parsed.data : null;
+}
+
+export function readPriceAlertVerificationSnapshot(value: unknown) {
+  const parsed = snapshotSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+export function priceAlertSnapshotMatchesRecordedSearch(search: Search, snapshot: PriceAlertVerificationSnapshot) {
+  return search.type === snapshot.type && criteriaDigest(search) === snapshot.criteriaDigest;
 }

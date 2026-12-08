@@ -40,7 +40,13 @@ export function PriceAlertsScreen() {
     catch (e) { if (mounted.current && mutationOwner === ownerVersion.current) { setAlerts((value) => value.some(({ id }) => id === alert.id) ? value : [alert, ...value]); setError(e instanceof TravelApiError ? e.message : "Unable to delete alert."); } }
     finally { if (mounted.current && mutationOwner === ownerVersion.current) setPending((value) => ({ ...value, [alert.id]: false })); }
   };
-  const confirmDelete = (alert: MobilePriceAlert) => Alert.alert("Delete price alert?", `You will stop tracking ${routeLabel(alert)} for this alert.`, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void deleteAlert(alert) }]);
+  const confirmDelete = (alert: MobilePriceAlert) => {
+    const owner = ownerVersion.current;
+    Alert.alert("Delete price alert?", `You will stop tracking ${routeLabel(alert)} for this alert.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => { if (mounted.current && owner === ownerVersion.current) void deleteAlert(alert); } },
+    ]);
+  };
   const initialError = Boolean(error && !alerts.length);
   return <Shell title="Price alerts">{!availability.priceAlerts && alerts.length ? <View style={styles.feedback}><Text accessibilityRole="alert" style={styles.error}>New and reactivated price alerts are temporarily unavailable. Existing alerts remain available to pause or delete.</Text></View> : null}{loading && !alerts.length ? <PageContentState state="loading" pageName="price alerts" /> : null}{initialError ? <PageContentState state="error" pageName="price alerts" onRetry={() => void load()} /> : error ? <View style={styles.feedback}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()}><Text style={styles.link}>Try again</Text></Pressable></View> : null}{(!loading || alerts.length) && !initialError ? <ScrollView refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); }} />} style={!alerts.length ? { backgroundColor: theme.background } : undefined} contentContainerStyle={alerts.length ? flowStyles.scroll : styles.emptyContent}>{alerts.length ? alerts.map((alert) => {
   const route = routeLabel(alert);

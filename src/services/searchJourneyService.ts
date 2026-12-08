@@ -24,6 +24,7 @@ import {
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { drainPendingSavedInteractions } from "@/services/savedActivityCorrelationService";
+import { drainPendingPriceAlertActivity } from "@/services/priceAlertJourneyLinkService";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
 import { publicVisitorIp } from "@/lib/geo/ipinfo";
 import {
@@ -691,8 +692,10 @@ export function createSearchJourneyService(
         // A prior page's deferred callback may supply the missing membership
         // after the terminal callback has published the completed journey.
         if ((completed || published) && userId && history.visitorId && history.requestId && history.type !== "PACKAGE" && history.status !== "FAILED") {
-          await drainPendingSavedInteractions(db, { requestId: history.requestId, searchHistoryId: history.id,
-            userId, visitorId: history.visitorId, product: history.type }, now).catch(() => undefined);
+          const exactSearch = { requestId: history.requestId, searchHistoryId: history.id,
+            userId, visitorId: history.visitorId, product: history.type };
+          await drainPendingSavedInteractions(db, exactSearch, now).catch(() => undefined);
+          await drainPendingPriceAlertActivity(db, exactSearch, now).catch(() => undefined);
         }
         if (initial || searchLocationAccepted || acceptedStageLocation) {
           const platform = input.applicationSource === "WEB" ? input.searchNetworkWebPlatform : input.applicationSource;

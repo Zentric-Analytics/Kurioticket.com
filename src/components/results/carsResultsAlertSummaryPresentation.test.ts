@@ -156,9 +156,11 @@ test("Cars offer alert keeps the functional switch and accessible translated nam
   assert.equal(label, "Track car prices for Selected Seller offer");
   for (const tracking of [false, true]) {
     assert.equal(runInNewContext(expression("aria-checked"), { tracking }), tracking);
-    const toggles: boolean[] = [];
-    runInNewContext(`(${expression("onClick")})()`, { tracking, toggle: (next: boolean) => toggles.push(next) });
-    assert.deepEqual(toggles, [!tracking]);
+    const toggles: [boolean, string][] = [];
+    runInNewContext(`(${expression("onClick")})()`, {
+      tracking, beginAlert: () => "current scope", toggle: (next: boolean, intent: string) => toggles.push([next, intent]),
+    });
+    assert.deepEqual(toggles, [[!tracking, "current scope"]]);
   }
   assert.match(alert, /role="switch"/);
   assert.match(alert, /aria-checked=\{tracking\}/);
@@ -172,9 +174,9 @@ test("Hotel mobile and desktop tracking switches share authenticated alert behav
   assert.match(hotelAlert, /handleToggle\(!isTracking, "desktop"\)/);
   assert.match(hotelAlert, /fetch\("\/api\/price-alerts", \{\s*cache: "no-store"/);
   assert.match(hotelAlert, /method: "PATCH"/);
-  assert.match(hotelAlert, /updateStatus\(matchingAlert, "PAUSED"\)/);
-  assert.match(hotelAlert, /updateStatus\(samePausedTarget, "ACTIVE"\)/);
-  assert.match(hotelAlert, /body: JSON.stringify\(\{ status: nextStatus \}\)/);
+  assert.match(hotelAlert, /updateStatus\(matchingAlert, "PAUSED", intent\)/);
+  assert.match(hotelAlert, /updateStatus\(samePausedTarget, "ACTIVE", intent\)/);
+  assert.match(hotelAlert, /requestPriceAlertMutation\(\{ method: "PATCH", alertId: alert.id, status: nextStatus \}, accountSessionId, intent\)/);
   assert.match(hotelAlert, /sm:hidden/);
   assert.match(hotelAlert, /hidden rounded-2xl[^"]*sm:block/);
   assert.match(hotelAlert, /travel\.account\.hotelAlert\.title/);

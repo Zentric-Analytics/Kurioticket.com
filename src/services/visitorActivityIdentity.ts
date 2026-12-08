@@ -48,3 +48,31 @@ export async function lockConsentedVisitor(
     && (!options?.requireExclusiveLink || userId === null
       || (visitor.currentUserId === userId && visitor.identityLinks.length > 0)));
 }
+
+/** Read only after the account and Visitor locks. A later login, link or grant
+ * cannot authorize an optional observation for an older account mutation. */
+export async function readRegisteredActivityWitness(
+  tx: Prisma.TransactionClient, actor: { userId: string; visitorId: string; accountSessionId: string },
+  occurredAt: Date, clock: () => Date,
+) {
+  const sessions = await tx.$queryRaw<Array<{ client: "WEB" | "MOBILE"; expiresAt: Date; consentRevision: number }>>`
+    SELECT session."client"::text AS client, session."expiresAt", account."analyticsConsentRevision" AS "consentRevision"
+    FROM "AccountSession" AS session JOIN "User" AS account ON account."id" = session."userId"
+    WHERE session."id" = ${actor.accountSessionId} AND session."userId" = ${actor.userId}
+      AND session."revokedAt" IS NULL AND session."expiresAt" > clock_timestamp()
+      AND session."createdAt" <= ${occurredAt} AND session."sessionVersion" = account."sessionVersion"
+      AND (session."assuranceLevel" != 'PRIMARY' OR NOT EXISTS (
+        SELECT 1 FROM "UserSecuritySettings" AS security
+        WHERE security."userId" = session."userId" AND security."twoFactorEnabled"
+      ))
+    FOR SHARE OF session
+  `;
+  const session = sessions[0];
+  if (!session || session.expiresAt <= clock()) return null;
+  const link = await tx.visitorIdentityLink.findUnique({ where: { visitorId_userId: { visitorId: actor.visitorId, userId: actor.userId } }, select: { linkedAt: true } });
+  if (!link || link.linkedAt > occurredAt) return null;
+  const grant = await tx.visitorConsent.findFirst({ where: { visitorId: actor.visitorId, purpose: "ANALYTICS" },
+    orderBy: [{ recordedAt: "desc" }, { id: "desc" }], select: { id: true, status: true, recordedAt: true } });
+  if (!grant || grant.status !== "GRANTED" || grant.recordedAt > occurredAt) return null;
+  return { ...session, consentGrantId: grant.id };
+}

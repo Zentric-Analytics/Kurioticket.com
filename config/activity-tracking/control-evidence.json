@@ -399,17 +399,17 @@
     "platform": "Web and native server business sources",
     "status": "Implemented, runtime acceptance pending",
     "writer": "src/services/operationalAccountAuditService.ts \u2192 Activity History",
-    "authority": "Verified by the existing business service after its committed mutation.",
-    "evidence": "Account outcomes remain in their established business audit. Product-surface linkage needs exact optional consent and search evidence.",
+    "authority": "The business service commits the mutation and essential audit together.",
+    "evidence": "The verified session establishes the application source independently of Analytics. Older clients keep their existing mutation response without claiming search attribution.",
     "controls": [
       [
         "src/services/priceTrackingService.ts",
-        "name: \"price_alert_created\"",
+        "action: \"price_alert_created\"",
         "Confirmed Price Alert creation"
       ],
       [
         "src/services/priceTrackingService.ts",
-        "name: input.status === \"ACTIVE\" ? \"price_alert_reactivated\"",
+        "action: input.status === \"ACTIVE\" ? \"price_alert_reactivated\"",
         "Confirmed Price Alert reactivation"
       ],
       [
@@ -419,7 +419,7 @@
       ],
       [
         "src/services/priceTrackingService.ts",
-        "name: \"price_alert_deleted\"",
+        "action: \"price_alert_deleted\"",
         "Confirmed Price Alert removal"
       ],
       [
@@ -427,6 +427,18 @@
         "name: \"support_ticket_created\"",
         "Confirmed support ticket creation"
       ]
+    ]
+  },
+  {
+    "platform": "Desktop and mobile web, iOS and Android",
+    "status": "Implemented, runtime acceptance pending",
+    "writer": "src/services/priceAlertJourneyLinkService.ts \u2192 JourneyEvent \u2192 Search Activity",
+    "authority": "Exact committed price-alert receipt, original search scope, current consent on the original Visitor and session, and independently verified search publication.",
+    "evidence": "Eligible result-surface actions are observed after acknowledgment. Search completion can resolve a bounded pending claim. Independent account actions keep their account audit.",
+    "controls": [
+      ["src/components/results/usePriceAlertSearchIntent.ts", "usePriceAlertSearchIntent", "Capture original browser search context"],
+      ["apps/mobile/src/features/privacy/nativePriceAlertSearch.ts", "captureNativePriceAlertSearch", "Capture original native search context"],
+      ["src/app/api/activity/price-alerts/route.ts", "recordConfirmedPriceAlertActivity", "Verify an acknowledged action against its original search"]
     ]
   },
   {

@@ -19,6 +19,7 @@ type MobilePriceAlert = { id: string; type: "CAR" | "HOTEL"; mode: "AUTOMATIC" |
 const plan: SearchPlan = { key: "car:selected", summary: "Selected rental", payload: carQuery };
 const selectedOffer = { id: "offer-selected", bookingProviderName: " Selected Seller ", rentalCompanyName: "Rental Company", totalPrice: 486, currency: "USD" };
 const selectedScope = { resultId: "result-selected", offerId: selectedOffer.id, providerName: "Selected Seller" };
+const journeyRequestId = "9c50cb5d-d8cd-41fb-a02d-5bc0e9b9332f";
 const component = ts.createSourceFile("NativeCarPriceAlert.tsx", nativeCarAlert, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const nativeFunction = component.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "NativeCarPriceAlert");
 assert.ok(nativeFunction && ts.isFunctionDeclaration(nativeFunction) && nativeFunction.body);
@@ -78,6 +79,7 @@ function nativeFixture(options: NativeFixtureOptions = {}) {
   const adopted: Array<MobilePriceAlert | undefined> = [];
   const feedback: string[] = [];
   const reconciled: string[] = [];
+  const mutationScopes: Array<{ requestId: string; resultId: string }> = [];
   const navigation: Array<ReturnType<typeof signInHref>> = [];
   const dialogs: Array<{ title: string; message: string; buttons: Array<{ text: string; onPress?: () => void }> }> = [];
   let lists = 0;
@@ -88,10 +90,22 @@ function nativeFixture(options: NativeFixtureOptions = {}) {
   const scope = evaluateNative<typeof selectedScope>(`exports.value = ${nativeExpression("scope")};`, { ...hooks, resultId: selectedScope.resultId, offer });
   const baseline = evaluateNative<typeof selectedOffer>(`exports.value = ${nativeExpression("baseline")};`, { plan, offer });
   const scopeKey = evaluateNative<string>(`exports.value = ${nativeExpression("scopeKey")};`, { planKey: plan.key, scope });
+  const selectedOrigin = evaluateNative<string>(`exports.value = ${nativeExpression("selectedOrigin")};`, { scopeKey, journeyRequestId });
+  const captureAlertSearch = evaluateNative<() => { requestId: string; resultId: string }>(`exports.value = ${nativeExpression("captureAlertSearch")};`, {
+    journeyRequestId, resultId: selectedScope.resultId,
+    useNativePriceAlertSearch: (requestId: string, resultId: string) => () => ({ requestId, resultId }),
+  });
+  const currentOrigin = { current: selectedOrigin };
   const bindings = {
-    ...hooks, plan, baseline, scope, scopeKey, matchingAlert: options.matching,journeyRequestId:undefined,
+    ...hooks, plan, baseline, scope, scopeKey, matchingAlert: options.matching, journeyRequestId, resultId: selectedScope.resultId,
+    currentOrigin, selectedOrigin,
     pendingRef, reconciliationRef: { current: 0 }, alertKnown: options.alertKnown ?? true, available: options.available ?? true,
     buildAutomaticCarPriceAlertPayload, matchingCarPriceAlert, TravelApiError: NativeApiError, signInHref,
+    captureAlertSearch,
+    captureNativePriceAlertMutation: (intent: { requestId: string; resultId: string }) => {
+      mutationScopes.push(intent);
+      return { expectedAccountEpoch: 0, scope: intent };
+    },
     readSession: async () => options.session === false ? null : { fixture: true },
     Alert: { alert: (title: string, message: string, buttons: Array<{ text: string; onPress?: () => void }>) => dialogs.push({ title, message, buttons }) },
     router: { push: (href: ReturnType<typeof signInHref>) => navigation.push(href) },
@@ -125,7 +139,7 @@ function nativeFixture(options: NativeFixtureOptions = {}) {
     const toggle = ${nativeExpression("toggle")};
     return toggle;
   })();`, bindings);
-  return { toggle, payloads, updates, adopted, feedback, reconciled, navigation, dialogs, state, pendingRef, get lists() { return lists; } };
+  return { toggle, payloads, updates, adopted, feedback, reconciled, navigation, dialogs, state, pendingRef, mutationScopes, currentOrigin, get lists() { return lists; } };
 }
 
 function assertClean(fixture: ReturnType<typeof nativeFixture>) {
@@ -154,6 +168,17 @@ test("native Cars conflict reactivation network failure shows retry without fals
   assertClean(fixture);
 });
 
+test("native Cars retry retained by a replaced offer does not mutate or capture another alert", async () => {
+  const fixture = nativeFixture({ createError: new Error("Offline") });
+  await fixture.toggle(true);
+  fixture.currentOrigin.current = "replacement offer";
+  fixture.dialogs[0].buttons.find(({ text }) => text === "Try again")?.onPress?.();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(fixture.payloads.length, 1);
+  assert.equal(fixture.mutationScopes.length, 1);
+  assertClean(fixture);
+});
+
 test("native Cars conflict reactivation 401 uses established sign-in and clears pending state", async () => {
   const fixture = nativeFixture({ createError: new NativeApiError("Conflict", 409), listed: [fixtureAlert("PAUSED")], updateError: new NativeApiError("Expired session", 401) });
   await assert.doesNotReject(fixture.toggle(true));
@@ -169,7 +194,7 @@ test("native Cars conflict reactivation 401 uses established sign-in and clears 
 test("mobile price-alert creation accepts Cars through the shared validated service path", () => {
   assert.match(route, /\["FLIGHT", "HOTEL", "CAR"\]\.includes/);
   assert.match(route, /priceAlertSchema\.safeParse\(payload\)/);
-  assert.match(route, /createPriceAlert\(\{ userId: session\.user\.id, \.\.\.parsed\.data \}\)/);
+  assert.match(route, /createPriceAlertWithReceipt\(\{ userId: session\.user\.id, \.\.\.parsed\.data \}/);
   assert.match(validation, /const carPriceAlertSchema = z\.object/);
   assert.match(validation, /priceAlertSchema = z\.discriminatedUnion\("type", \[[\s\S]*carPriceAlertSchema/);
   assert.match(service, /type: "FLIGHT" \| "HOTEL" \| "CAR"/);
@@ -192,6 +217,7 @@ test("native Cars price-alert success path creates automatic tracking and can pa
   assert.deepEqual(JSON.parse(JSON.stringify(created.payloads)), [{
     type: "CAR", origin: "Everett", destination: "Everett", mode: "AUTOMATIC", baselinePrice: 486, currency: "USD", query: { ...carQuery, offer: selectedScope },
   }]);
+  assert.deepEqual(created.mutationScopes, [{ requestId: journeyRequestId, resultId: selectedScope.resultId }]);
   assert.deepEqual(created.adopted.map((alert) => [alert?.id, alert?.status]), [["created-selected", "ACTIVE"]]);
   assert.deepEqual(created.feedback, ["active"]);
   assert.equal(created.dialogs.length, 0);

@@ -113,6 +113,18 @@ test("related hotel detail links preserve validated stay context", () => {
   );
 });
 
+test("Hotel Details return and related links retain the exact room and pet selections", () => {
+  const roomComposition = [{ adults: 1, children: 1 }, { adults: 2, children: 0 }];
+  const context = { destination: "London", checkIn: "2026-09-09", checkOut: "2026-09-12", guests: "4", adults: "3", children: "1", rooms: "2", petFriendly: false, roomComposition };
+  for (const href of [buildHotelDetailsResultsHref(context), buildHotelDetailsHref("hotel-1", context)]) {
+    const query = new URL(href, "http://fixture.local").searchParams;
+    assert.equal(query.get("petFriendly"), "false");
+    assert.equal(query.get("adults"), "3");
+    assert.equal(query.get("children"), "1");
+    assert.equal(query.get("roomComposition"), JSON.stringify(roomComposition));
+  }
+});
+
 test("hotel details location parts remove duplicate and contained text", () => {
   assert.deepEqual(getDistinctHotelDetailsLocationParts(hotel({ location: " Paris Center ", neighbourhood: "Center" }), "1 km from center"), ["Paris Center", "1 km from center"]);
   assert.deepEqual(getDistinctHotelDetailsLocationParts(hotel({ location: "Paris", neighbourhood: "Paris" }), ""), ["Paris"]);

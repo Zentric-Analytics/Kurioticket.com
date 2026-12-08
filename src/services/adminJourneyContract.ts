@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { adminReportingWindowExceedsLimit } from "@/lib/adminReportingRanges";
 import { activityJourneyStages } from "@/lib/adminIdentityActivity";
+import type { PriceAlertActionPlatform } from "@/lib/adminPriceAlertActivity";
 import type { JourneySearchEditField } from "@/lib/search-journey";
 import type { NetworkLocationObservation } from "@/lib/networkLocationObservation";
 import type { RecordedSearchGeography } from "@/lib/searchNetworkObservation";
@@ -8,8 +9,7 @@ import type { RecordedSearchGeography } from "@/lib/searchNetworkObservation";
 export const adminJourneyStages = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED"] as const;
 export const adminJourneyProducts = ["FLIGHT", "HOTEL", "CAR", "PACKAGE"] as const;
 export type AdminJourneyStage = (typeof adminJourneyStages)[number];
-export type AdminJourneyEventType = AdminJourneyStage | "RESULT_SAVED" | "RESULT_UNSAVED" | "RESULT_SHARED" | "PRICE_ALERT_CREATED"
-  | "SEARCH_EDIT_APPLIED" | "SEARCH_FILTER_APPLIED" | "SEARCH_SORT_CHANGED" | "RESULT_DETAILS_OPENED" | "RATE_DETAILS_OPENED" | "PAGE_VIEW";
+export type AdminJourneyEventType = (typeof activityJourneyStages)[number] | "PAGE_VIEW";
 export type AdminJourneyProduct = (typeof adminJourneyProducts)[number];
 export type AdminJourneyEnvironment = "staging" | "production";
 export type AdminJourneyIdentity = { kind: "guest" | "registered"; visitorId: string; userId: string | null };
@@ -83,6 +83,7 @@ export type AdminJourneyEvent = {
   sortChoice?: string | null;
   editFields?: JourneySearchEditField[];
   alertDetails?: { mode: "TARGET" | "AUTOMATIC"; currency: string; targetPrice: string | null; baselinePrice: string | null } | null;
+  alertActionPlatform?: PriceAlertActionPlatform;
   flightDetailsRouteOpened?: true;
   /** Optional result card information observed on the customer device, not server-confirmed. */
   observedResult?: {

@@ -20,11 +20,17 @@ import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { visitorIdentity } from "../features/privacy/visitorIdentity";
 import type { JourneyEvent, JourneyEventResponse } from "../features/privacy/journeyEventCoordinator";
 import { rememberJourneyResponseContext } from "../features/privacy/journeyResponseContext";
+import { createNativeActivityDelivery } from "../features/privacy/nativeActivityDelivery";
 import { reconcileOrdinarySession } from "../features/auth/authApi";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import { correctedSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader,
-  savedMutationCommandHeader, savedMutationCommandKey, savedMutationSearchHeader } from "../../../../src/shared/savedMutationProtocol";
+  savedMutationCommandHeader, savedMutationCommandKey, savedMutationSearchHeader,
+  savedMutationSearchReference } from "../../../../src/shared/savedMutationProtocol";
+import { correctedPriceAlertMutationCommandKey, isPriceAlertMutationReceipt, priceAlertMutationCapability, priceAlertMutationCapabilityHeader,
+  priceAlertMutationClockHeader, priceAlertMutationCommandHeader, priceAlertMutationCommandKey, priceAlertMutationResultHeader,
+  priceAlertMutationResultReference, priceAlertMutationSearchHeader, priceAlertMutationSearchReference,
+  type PriceAlertAction, type PriceAlertMutationScope } from "../../../../src/shared/priceAlertMutationProtocol";
 import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader,
   packageContinuityHeader, packageContinuityPattern, readResultHandoffAuthorization, resultHandoffAuthorizationHeader,
   resultHandoffProtocol, resultHandoffProtocolHeader, type NativePackageStagingHandoff } from "../../../../src/lib/resultHandoffAuthorizationWire";
@@ -82,6 +88,8 @@ export type MobilePriceAlert = { id: string; type: "FLIGHT" | "HOTEL" | "CAR"; o
 export type CreateFlightPriceAlert = { type: "FLIGHT"; origin: string; destination: string; currency: string; query: Record<string, unknown> } & ({ mode: "AUTOMATIC"; baselinePrice: number } | { mode?: "TARGET"; targetPrice: number });
 export type CreateHotelPriceAlert = { type: "HOTEL"; destination: string; targetPrice: number; mode: "TARGET"; currency: string; query: Record<string, unknown> };
 export type CreateCarPriceAlert = { type: "CAR"; origin: string; destination: string; currency: string; query: Record<string, unknown> } & ({ mode: "AUTOMATIC"; baselinePrice: number } | { mode: "TARGET"; targetPrice: number });
+export type NativePriceAlertSearchIntent = NativeSavedSearchIntent & { readResultId?: () => string | undefined };
+type NativePriceAlertMutation = { expectedAccountEpoch: number; scope?: NativePriceAlertSearchIntent };
 export type CurrencyRates = { base: string; rates: Record<string, number>; fetchedAt: string; source: string; stale?: boolean; cacheExpiresAt?: string };
 export type MobileLocation = { source: "ipinfo-lite" | "fallback"; countryCode: string | null; country: string | null; continentCode: string | null; continent: string | null; ipDetected: boolean };
 export type MobileNotificationType = "PRICE_ALERT" | "SUPPORT_UPDATE" | "ACCOUNT_UPDATE" | "SECURITY_UPDATE" | "SYSTEM" | "TRAVEL_INSIGHT";
@@ -349,31 +357,66 @@ export function captureNativeAccountActivity(): NativeAccountActivityIntent | un
   catch { return; }
 }
 
+/** Keep Price Alerts confirmed from a control on the same signed-in session. */
+export function captureNativePriceAlertMutation(scope?: NativePriceAlertSearchIntent): NativePriceAlertMutation {
+  return { expectedAccountEpoch: accountEpoch, scope };
+}
+
 type HandoffTransport = { body: unknown; searchCredential?: string | null; serverClockOffsetMs?: number };
 type HandoffIdentity = { current: boolean; registered: boolean };
 const mobileSavedPath = "/api/mobile/v1/saved";
-type SavedRequestBinding = {
+const mobilePriceAlertsPath = "/api/mobile/v1/price-alerts";
+type AccountMutationProtocol = {
+  path: string;
+  commandHeader: string;
+  searchHeader: string;
+  resultHeader?: string;
+  capabilityHeader: string;
+  clockHeader: string;
+  capability: string;
+  commandKey: (uuid: string) => string;
+  correctedCommandKey: (key: string, hint: string | null) => string | null;
+  searchReference: (value: unknown) => string | undefined;
+};
+
+const savedMutationProtocol: AccountMutationProtocol = {
+  path: mobileSavedPath, commandHeader: savedMutationCommandHeader, searchHeader: savedMutationSearchHeader,
+  capability: savedMutationCapability, capabilityHeader: savedMutationCapabilityHeader, clockHeader: savedMutationClockHeader,
+  commandKey: savedMutationCommandKey, correctedCommandKey: correctedSavedMutationCommandKey, searchReference: savedMutationSearchReference,
+};
+const priceAlertMutationProtocol: AccountMutationProtocol = {
+  path: mobilePriceAlertsPath, commandHeader: priceAlertMutationCommandHeader, searchHeader: priceAlertMutationSearchHeader,
+  resultHeader: priceAlertMutationResultHeader, capability: priceAlertMutationCapability,
+  capabilityHeader: priceAlertMutationCapabilityHeader, clockHeader: priceAlertMutationClockHeader,
+  commandKey: priceAlertMutationCommandKey, correctedCommandKey: correctedPriceAlertMutationCommandKey,
+  searchReference: priceAlertMutationSearchReference,
+};
+
+type AccountMutationBinding = {
+  protocol: AccountMutationProtocol;
   owner?: { userId: string; epoch: number };
   canReplay?: boolean;
   clockHint?: string | null;
-  searchIntent?: NativeSavedSearchIntent;
-  submittedSearch?: string | null;
+  searchIntent?: NativePriceAlertSearchIntent;
+  submittedScope?: PriceAlertMutationScope | null;
 };
 
-function bindSavedMutationSearch(binding: SavedRequestBinding) {
+function bindMutationScope(binding: AccountMutationBinding) {
   const intent = binding.searchIntent;
-  const current = intent && visitorIdentity.trackingContext() === intent.context && operationalRequestPattern.test(intent.requestId)
-    ? intent.requestId.toLowerCase() : null;
-  if (binding.submittedSearch === undefined) binding.submittedSearch = current;
-  if (binding.submittedSearch && binding.submittedSearch !== current) {
+  const requestId = intent && visitorIdentity.trackingContext() === intent.context
+    ? binding.protocol.searchReference(intent.requestId) : undefined;
+  const resultId = requestId && intent?.readResultId ? priceAlertMutationResultReference(intent.readResultId()) : undefined;
+  const current = requestId && (!intent?.readResultId || resultId) ? { requestId, ...(resultId ? { resultId } : {}) } : null;
+  if (binding.submittedScope === undefined) binding.submittedScope = current;
+  if (binding.submittedScope && (binding.submittedScope.requestId !== current?.requestId || binding.submittedScope.resultId !== current?.resultId)) {
     // Changing the scope of an already submitted command would replace its
     // original intent. A stale consent generation cannot replay that command.
     throw new TravelApiError("Request cancelled.", 0, "cancelled");
   }
-  return binding.submittedSearch;
+  return binding.submittedScope;
 }
 
-async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; handoff?: (identity: HandoffIdentity) => HandoffTransport; continuationRequestId?: string | null; expectedUserId?: string; session?: StoredSession; flightDetailsResultId?: string; nativePackageStage?: boolean; nativePackageStaging?: boolean; savedBinding?: SavedRequestBinding } = {}) {
+async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; handoff?: (identity: HandoffIdentity) => HandoffTransport; continuationRequestId?: string | null; expectedUserId?: string; expectedAccountEpoch?: number; session?: StoredSession; flightDetailsResultId?: string; nativePackageStage?: boolean; nativePackageStaging?: boolean; mutationBinding?: AccountMutationBinding } = {}) {
   const requestStartedAt = Date.now();
   const product = path === "/api/flights/search" ? "flight" : path === "/api/cars/search" ? "car" : "hotel";
   const searchProduct = operationalSearchProducts.get(path);
@@ -387,6 +430,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const base = getApiBaseUrl(Platform.OS, __DEV__);
   if (!base.ok) { trace("terminal", { category: "configuration" }); throw new TravelApiError(base.message, 0, "configuration"); }
   const startingEpoch = accountEpoch;
+  if (options.expectedAccountEpoch !== undefined && options.expectedAccountEpoch !== startingEpoch) throw new TravelApiError("Account changed. Discarding the previous request.", 0, "cancelled");
   const preparationSignal = searchProduct || packageSearch ? options.signal : undefined;
   let preparationCancellation: TravelApiError | undefined;
   const cancelledPreparation = () => {
@@ -414,14 +458,18 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   if (!options.session && restoredSession !== undefined && startingEpoch === accountEpoch) observeTravelSession(ordinarySession);
   const epoch = accountEpoch;
   const accountOwned = accountPath.test(path);
+  if (options.expectedAccountEpoch !== undefined && options.expectedAccountEpoch !== epoch) {
+    if (!actor && restoredSession === null) throw new TravelApiError("Authentication required.", 401, "http");
+    throw new TravelApiError("Account changed. Discarding the previous request.", 0, "cancelled");
+  }
   if (options.expectedUserId && actor !== options.expectedUserId) throw new TravelApiError("Account changed. Refresh before trying again.", 0, "cancelled");
   if (options.visitorContext !== undefined && (startingEpoch !== epoch || (ordinarySession?.token ?? null) !== observedSessionToken)) {
     throw new TravelApiError("Account changed. Discarding the previous activity.", 0, "cancelled");
   }
   const currentIdentity = () => restoredSession !== undefined && epoch === accountEpoch
     && (ordinarySession?.token ?? null) === observedSessionToken;
-  const savedBinding = options.savedBinding;
-  if (savedBinding?.owner && (savedBinding.owner.userId !== actor || savedBinding.owner.epoch !== epoch || !currentIdentity())) {
+  const mutationBinding = options.mutationBinding;
+  if (mutationBinding?.owner && (mutationBinding.owner.userId !== actor || mutationBinding.owner.epoch !== epoch || !currentIdentity())) {
     throw new TravelApiError("Account changed. Discarding the previous request.", 0, "cancelled");
   }
   if (currentIdentity() && operationalSearchActor !== actor) {
@@ -492,9 +540,9 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       ? choice.choice === "declined" ? "declined" : choice.choice === "unknown" ? "undecided" : null
       : null;
     detailsObservation?.mark("fetch-start", "hotel-details");
-    if (savedBinding && actor && currentIdentity()) savedBinding.owner ??= { userId: actor, epoch };
-    const savedSearch = savedBinding?.owner && (init.method === "POST" || init.method === "DELETE") && currentIdentity()
-      ? bindSavedMutationSearch(savedBinding) : null;
+    if (mutationBinding && actor && currentIdentity()) mutationBinding.owner ??= { userId: actor, epoch };
+    const mutationMethod = init.method === "POST" || init.method === "PATCH" || init.method === "DELETE";
+    const mutationScope = mutationBinding?.owner && mutationMethod && currentIdentity() ? bindMutationScope(mutationBinding) : null;
     const response = await fetch(`${base.baseUrl}${path}`, {
       ...init,
       ...(handoff ? { body: JSON.stringify(handoff.body) } : {}),
@@ -520,13 +568,14 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...(sentOperationalCredential ? { "X-Kt-Search-Session": sentOperationalCredential } : {}),
         ...(observedChoice ? { "X-Kt-Analytics-Choice": observedChoice } : {}),
         ...(options.requestId ? { "X-Search-Request-Id": options.requestId } : {}),
-        ...(savedSearch ? { [savedMutationSearchHeader]: savedSearch } : {}),
+        ...(mutationScope && mutationBinding ? { [mutationBinding.protocol.searchHeader]: mutationScope.requestId } : {}),
+        ...(mutationScope?.resultId && mutationBinding?.protocol.resultHeader ? { [mutationBinding.protocol.resultHeader]: mutationScope.resultId } : {}),
         ...init.headers,
       },
     });
-    if (savedBinding?.owner && currentIdentity()) {
-      if (response.ok) savedBinding.canReplay = response.headers.get(savedMutationCapabilityHeader) === savedMutationCapability;
-      if (response.status === 400) savedBinding.clockHint = response.headers.get(savedMutationClockHeader);
+    if (mutationBinding?.owner && currentIdentity()) {
+      if (response.ok) mutationBinding.canReplay = response.headers.get(mutationBinding.protocol.capabilityHeader) === mutationBinding.protocol.capability;
+      if (response.status === 400) mutationBinding.clockHint = response.headers.get(mutationBinding.protocol.clockHeader);
     }
     detailsObservation?.mark("response-received", "hotel-details");
     trace("response-received", { status: response.status, bytes: Number(response.headers.get("content-length")) || undefined });
@@ -654,40 +703,71 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   } finally { detailsObservation?.dispose(); clearTimeout(timeout); options.signal?.removeEventListener("abort", onAbort); trace("timer-stop", { durationMs: performance.now() - timerStartedAt }); }
 }
 
-async function requestSavedMutation<T>(method: "POST" | "DELETE", payload: CreateMobileSavedItem,
-  expectedUserId?: string, searchIntent?: NativeSavedSearchIntent) {
+function requestAccountMutation<T>(protocol: AccountMutationProtocol, path: string, method: "POST" | "PATCH" | "DELETE", payload: unknown,
+  expectedUserId?: string, searchIntent?: NativePriceAlertSearchIntent, expectedAccountEpoch?: number) {
   let key: string | undefined;
   if (Platform.OS === "ios" || Platform.OS === "android") {
-    try { key = savedMutationCommandKey(randomUUID()) || undefined; }
+    try { key = protocol.commandKey(randomUUID()) || undefined; }
     catch { /* A command key is optional on a working legacy mutation. */ }
   }
-  const savedBinding: SavedRequestBinding | undefined = key ? { searchIntent: payload.type === "search" ? undefined : searchIntent } : undefined;
+  const mutationBinding: AccountMutationBinding | undefined = key ? { protocol, searchIntent } : undefined;
   const body = JSON.stringify(payload);
-  const attempt = (command?: string) => request<T>(mobileSavedPath, {
-    method, body, ...(command ? { headers: { [savedMutationCommandHeader]: command } } : {}),
-  }, { expectedUserId, savedBinding });
-  try { return await attempt(key); }
-  catch (error) {
-    const owner = savedBinding?.owner;
-    if (!key || !savedBinding || !owner || owner.epoch !== accountEpoch || !(error instanceof TravelApiError)) throw error;
+  const attempt = (command?: string) => request<T>(path, {
+    method, body, ...(command ? { headers: { [protocol.commandHeader]: command } } : {}),
+  }, { expectedUserId, expectedAccountEpoch, mutationBinding });
+  const response = (async () => {
+    try { return await attempt(key); }
+    catch (error) {
+      const owner = mutationBinding?.owner;
+      if (!key || !mutationBinding || !owner || owner.epoch !== accountEpoch || !(error instanceof TravelApiError)) throw error;
 
-    // The server only supplies this hint on a definitive rejection before any
-    // mutation. Never replace a key after an ambiguous loss or a repeat attempt.
-    if (error.status === 400 && error.code === "validation" && savedBinding.clockHint) {
-      const corrected = correctedSavedMutationCommandKey(key, savedBinding.clockHint);
-      if (corrected) return attempt(corrected);
-    }
-    if (error.code !== "network" && error.code !== "timeout") throw error;
+      // The server only supplies this hint on a definitive rejection before any
+      // mutation. Never replace a key after an ambiguous loss or a repeat attempt.
+      if (error.status === 400 && error.code === "validation" && mutationBinding.clockHint) {
+        const corrected = protocol.correctedCommandKey(key, mutationBinding.clockHint);
+        if (corrected) return attempt(corrected);
+      }
+      if (error.code !== "network" && error.code !== "timeout") throw error;
 
-    // Only replay on a server that understands this command key. An ambiguous
-    // loss may occur before headers, so verify with a bounded, same-session read.
-    if (!savedBinding.canReplay) {
-      try { await request(mobileSavedPath, { cache: "no-store" }, { expectedUserId: owner.userId, savedBinding, timeoutMs: 4000 }); }
-      catch { throw error; }
+      // Only replay on a server that understands this command key. An ambiguous
+      // loss may occur before headers, so verify with a bounded, same-session read.
+      if (!mutationBinding.canReplay) {
+        try { await request(protocol.path, { cache: "no-store" }, { expectedUserId: owner.userId, expectedAccountEpoch, mutationBinding, timeoutMs: 4000 }); }
+        catch { throw error; }
+      }
+      if (!mutationBinding.canReplay || owner.epoch !== accountEpoch) throw error;
+      return attempt(key);
     }
-    if (!savedBinding.canReplay || owner.epoch !== accountEpoch) throw error;
-    return attempt(key);
+  })();
+  return { response, submittedScope: () => mutationBinding?.submittedScope };
+}
+
+function requestSavedMutation<T>(method: "POST" | "DELETE", payload: CreateMobileSavedItem,
+  expectedUserId?: string, searchIntent?: NativeSavedSearchIntent) {
+  return requestAccountMutation<T>(savedMutationProtocol, mobileSavedPath, method, payload, expectedUserId,
+    payload.type === "search" ? undefined : searchIntent).response;
+}
+
+type NativePriceAlertEvent = PriceAlertMutationScope & { eventId: string; mutationReceipt: string; action: PriceAlertAction };
+const priceAlertActivity = createNativeActivityDelivery<NativePriceAlertEvent>({
+  context: visitorIdentity.trackingContext,
+  send: (event, visitorContext, signal) => request<{ accepted: boolean; retryable?: boolean }>("/api/activity/price-alerts", {
+    method: "POST", body: JSON.stringify(event),
+  }, { visitorContext, signal, timeoutMs: 4000 }),
+});
+visitorIdentity.subscribe?.(priceAlertActivity.contextChanged);
+
+async function requestPriceAlertMutation<T>(path: string, method: "POST" | "PATCH" | "DELETE", payload: unknown,
+  action: PriceAlertAction, options?: NativePriceAlertMutation) {
+  const operation = requestAccountMutation<T & { mutationReceipt?: string }>(priceAlertMutationProtocol, path, method, payload,
+    undefined, options?.scope, options?.expectedAccountEpoch);
+  const response = await operation.response;
+  const scope = operation.submittedScope();
+  if (scope && options?.scope && isPriceAlertMutationReceipt(response.mutationReceipt)) {
+    try { priceAlertActivity.deliver({ ...scope, eventId: randomUUID(), action, mutationReceipt: response.mutationReceipt }, options.scope.context); }
+    catch { /* The acknowledged alert remains independent of optional activity. */ }
   }
+  return response;
 }
 
 type RedirectOptions = { signal?: AbortSignal; sourcePage?: string; handoff?: ProviderHandoffMetadataReader; operationalRequestId?: string; nativePackageStaging?: boolean };
@@ -893,10 +973,15 @@ export const travelApi = {
   createRecentSearch: (input: CreateMobileRecentSearch) => request<{ item: MobileRecentSearch }>("/api/mobile/v1/recent-searches", { method: "POST", body: JSON.stringify(input) }),
   deleteRecentSearch: (id: string) => request<{ success: true }>("/api/mobile/v1/recent-searches", { method: "DELETE", body: JSON.stringify({ id }) }),
   clearRecentSearches: () => request<{ success: true }>("/api/mobile/v1/recent-searches?clear=all", { method: "DELETE" }),
-  priceAlerts: () => request<{ alerts: MobilePriceAlert[] }>("/api/mobile/v1/price-alerts"),
-  createPriceAlert: (body: CreateFlightPriceAlert | CreateHotelPriceAlert | CreateCarPriceAlert, journeyRequestId?: string | null) => request<{ alert: MobilePriceAlert }>("/api/mobile/v1/price-alerts", { method: "POST", body: JSON.stringify({ ...body, ...(journeyRequestId ? { journeyRequestId } : {}) }) }),
-  updatePriceAlertStatus: (id: string, status: "ACTIVE" | "PAUSED") => request<{ alert: MobilePriceAlert }>(`/api/mobile/v1/price-alerts/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) }),
-  deletePriceAlert: (id: string) => request<{ deleted: true; id: string }>(`/api/mobile/v1/price-alerts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  priceAlerts: (options?: NativePriceAlertMutation) => request<{ alerts: MobilePriceAlert[] }>(mobilePriceAlertsPath, {},
+    { expectedAccountEpoch: options?.expectedAccountEpoch }),
+  createPriceAlert: (body: CreateFlightPriceAlert | CreateHotelPriceAlert | CreateCarPriceAlert, options?: NativePriceAlertMutation) =>
+    requestPriceAlertMutation<{ alert: MobilePriceAlert }>(mobilePriceAlertsPath, "POST", body, "price_alert_created", options),
+  updatePriceAlertStatus: (id: string, status: "ACTIVE" | "PAUSED", options?: NativePriceAlertMutation) =>
+    requestPriceAlertMutation<{ alert: MobilePriceAlert }>(`${mobilePriceAlertsPath}/${encodeURIComponent(id)}`, "PATCH", { status },
+      status === "ACTIVE" ? "price_alert_reactivated" : "price_alert_paused", options),
+  deletePriceAlert: (id: string) => requestPriceAlertMutation<{ deleted: true; id: string }>(
+    `${mobilePriceAlertsPath}/${encodeURIComponent(id)}`, "DELETE", undefined, "price_alert_deleted"),
   notifications: (cursor?: string) => request<MobileNotificationPage>(`/api/mobile/v1/notifications${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`),
   notificationUnreadCount: () => request<{ count: number }>("/api/mobile/v1/notifications/unread-count"),
   markNotificationRead: (id: string) => request<{ notification: MobileNotification; changed: boolean }>(`/api/mobile/v1/notifications/${encodeURIComponent(id)}`, { method: "PATCH" }, { accountActivity: captureNativeAccountActivity() }),

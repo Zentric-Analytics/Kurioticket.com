@@ -16,7 +16,7 @@ export type SavedResultPublication = {
   batchIndex?: number;
 };
 
-type Scope = {
+export type SavedSearchPublicationScope = {
   searchHistoryId: string;
   requestId: string;
   product: "FLIGHT" | "HOTEL" | "CAR";
@@ -32,7 +32,7 @@ function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function ownerKey(scope: Scope) {
+function ownerKey(scope: SavedSearchPublicationScope) {
   return digest(JSON.stringify([savedSearchResultPublicationVertical, scope.searchHistoryId, scope.requestId,
     scope.product, scope.environment, scope.userId, scope.visitorId]));
 }
@@ -50,7 +50,7 @@ function parsePublication(value: unknown, owner: string): Publication | null {
 /** Called under the exact history request lock with fresh registered consent.
  * This receives only the results admitted to a particular public response. */
 export async function writeSavedSearchResultPublication(
-  tx: Prisma.TransactionClient, scope: Scope, publication: SavedResultPublication,
+  tx: Prisma.TransactionClient, scope: SavedSearchPublicationScope, publication: SavedResultPublication,
   options: { initialize: boolean; completed: boolean; now: Date },
 ) {
   const publishedAt = publication.publishedAt.getTime();
@@ -106,7 +106,7 @@ export async function writeSavedSearchResultPublication(
 }
 
 export async function hasSavedSearchResultPublication(
-  tx: Prisma.TransactionClient, scope: Scope & { resultId: string; occurredAt: Date; now: Date },
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">, scope: SavedSearchPublicationScope & { resultId: string; occurredAt: Date; now: Date },
 ): Promise<boolean> {
   const [row] = await tx.$queryRaw<Array<{ publishedAt: number | null }>>`
     SELECT "normalizedResult"->'members'->${digest(scope.resultId)}::text AS "publishedAt"
@@ -117,10 +117,25 @@ export async function hasSavedSearchResultPublication(
   return typeof row?.publishedAt === "number" && row.publishedAt <= scope.occurredAt.getTime();
 }
 
+/** An itinerary-wide action needs evidence of displayed inventory without
+ * attributing the action to any one of the published results. */
+export async function hasSavedSearchPublication(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">, scope: SavedSearchPublicationScope & { occurredAt: Date; now: Date },
+): Promise<boolean> {
+  const [row] = await tx.$queryRaw<Array<{ published: boolean }>>`
+    SELECT jsonb_path_exists("normalizedResult", '$.members.* ? (@ <= $occurredAt)'::jsonpath,
+      jsonb_build_object('occurredAt', ${scope.occurredAt.getTime()}::bigint)) AS published
+    FROM "ProviderResultCache"
+    WHERE "cacheKey" = ${rowKey(scope.searchHistoryId)} AND "expiresAt" > ${scope.now}
+      AND "normalizedResult"->>'owner' = ${ownerKey(scope)}
+  `;
+  return row?.published === true;
+}
+
 /** A terminal progressive callback can commit before one of its earlier pages.
  * Only a mutation that preceded the terminal response can wait. */
 export async function hasUnfinishedSavedSearchResultPublication(
-  tx: Prisma.TransactionClient, scope: Scope & { occurredAt: Date; now: Date },
+  tx: Prisma.TransactionClient, scope: SavedSearchPublicationScope & { occurredAt: Date; now: Date },
 ): Promise<boolean> {
   if (scope.product !== "HOTEL") return false;
   const [row] = await tx.$queryRaw<Array<{ finalPublishedAt: number | null }>>`

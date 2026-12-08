@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MobilePriceAlert } from "../../api/travelApi";
 import { buildHotelPriceAlertPayload, hotelAlertPresentation, hotelPriceAlertMatchesPlan, matchingHotelPriceAlert } from "./hotelPriceAlertModel";
+import { hotelSearchOccupancyParams } from "./hotelSearchModel";
+import { buildSearchPlan } from "./travelSearchModel";
 
 const plan = { key: "hotel", summary: "Paris", payload: { destination: "Paris", checkIn: "2030-04-01", checkOut: "2030-04-03", guests: 2, rooms: 1 } };
 const hotel = { id: "hotel-42", name: "Hotel Paris" };
@@ -50,6 +52,48 @@ test("Hotel details alert creation includes the selected property and current st
       query: { ...editedPlan.payload, hotelId: hotel.id, hotelName: hotel.name },
     },
   );
+});
+
+test("Hotel Details route retains party and room composition through the native alert payload", () => {
+  const composition = [{ adults: 2, children: 0 }, { adults: 1, children: 2 }];
+  const roomComposition = JSON.stringify(composition);
+  const occupancy = hotelSearchOccupancyParams({
+    adults: ["3", "9"], children: "2", petFriendly: "false", roomComposition, ignored: "not a stay criterion",
+  });
+  assert.deepEqual(occupancy, { adults: "3", children: "2", petFriendly: "false", roomComposition });
+  const { plan: familyPlan } = buildSearchPlan("hotel", {
+    destination: ["Paris"], checkIn: "2030-04-01", checkOut: "2030-04-03", guests: "5", rooms: "2", ...occupancy,
+  }, new Date("2029-12-05T12:00:00Z"));
+  assert.ok(familyPlan);
+  assert.deepEqual(buildHotelPriceAlertPayload(familyPlan, 700, "USD", hotel).query, {
+    ...plan.payload, guests: 5, rooms: 2, adults: 3, children: 2, petFriendly: false, roomComposition: composition,
+    hotelId: hotel.id, hotelName: hotel.name,
+  });
+  assert.deepEqual(hotelSearchOccupancyParams({ children: "0", petFriendly: "false", adults: "", roomComposition: [] }), {
+    children: "0", petFriendly: "false",
+  });
+});
+
+test("Hotel switches reconcile only the exact party, pets and ordered room distribution", () => {
+  const roomComposition = [{ adults: 2, children: 0 }, { adults: 1, children: 2 }];
+  const family = { ...plan.payload, adults: 3, children: 2, guests: 5, rooms: 2, petFriendly: true, roomComposition };
+  const searchPlan = { ...plan, payload: family };
+  const alert = propertyAlert({ status: "PAUSED", query: { ...family, hotelId: hotel.id, hotelName: hotel.name } });
+  assert.equal(matchingHotelPriceAlert([alert], searchPlan, hotel.id), alert);
+  const differentParties = [
+    { ...family, adults: 4, children: 1, roomComposition: [{ adults: 2, children: 0 }, { adults: 2, children: 1 }] },
+    { ...family, petFriendly: false },
+    { ...family, roomComposition: [{ adults: 1, children: 1 }, { adults: 2, children: 1 }] },
+    { ...family, roomComposition: [...roomComposition].reverse() },
+    { ...family, roomComposition: undefined },
+  ];
+  for (const payload of differentParties) {
+    assert.equal(matchingHotelPriceAlert([alert], { ...searchPlan, payload }, hotel.id), undefined, JSON.stringify(payload));
+  }
+  const legacy = propertyAlert();
+  assert.equal(matchingHotelPriceAlert([legacy], { ...plan, payload: {
+    ...plan.payload, adults: 2, children: 0, petFriendly: false, roomComposition: [{ adults: 2, children: 0 }],
+  } }, hotel.id), legacy);
 });
 
 test("Hotel details reconciliation isolates properties sharing the same search", () => {

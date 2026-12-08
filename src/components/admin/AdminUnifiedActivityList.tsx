@@ -6,6 +6,7 @@ import { adminActivitySearchHref } from "@/lib/adminUsersNavigation";
 import { completeJourneyDetailHref } from "@/lib/adminActivityOverview";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { recordedDevicePlatformLabels } from "@/lib/adminDevicePlatform";
+import { isPriceAlertJourneyStage } from "@/lib/adminPriceAlertActivity";
 
 export type AccessPreview = { at: Date; detail: string; href?: string; label?: string };
 type ListRow = { id: string; at: Date; label: string; detail: string; event?: ActivityRow; href?: string; access?: boolean };
@@ -91,7 +92,7 @@ function appearance(row: ListRow) {
   if (stage === "PROVIDER_HANDOFF_STARTED") return { Icon: ExternalLink, color: "bg-[#EDF7F2] text-[#38775E]" };
   if (stage === "RESULT_SAVED" || stage === "RESULT_UNSAVED") return { Icon: Bookmark, color: "bg-[#F4F0FC] text-[#7A659D]" };
   if (stage === "RESULT_SHARED") return { Icon: Share2, color: "bg-[#F4F0FC] text-[#7A659D]" };
-  if (stage === "PRICE_ALERT_CREATED") return { Icon: Bell, color: "bg-[#FFF7E9] text-[#96702F]" };
+  if (isPriceAlertJourneyStage(stage)) return { Icon: Bell, color: "bg-[#FFF7E9] text-[#96702F]" };
   if (stage === "OFFER_SELECTED" || stage === "PROVIDER_DEAL_SELECTED") return { Icon: MousePointerClick, color: "bg-[#F4F0FC] text-[#7A659D]" };
   if (stage === "SEARCH_EDIT_APPLIED" || stage === "SEARCH_FILTER_APPLIED" || stage === "SEARCH_SORT_CHANGED") return { Icon: SlidersHorizontal, color: "bg-[#EFF5FF] text-[#54749B]" };
   return { Icon: CircleDot, color: "bg-[#F1F5F9] text-[#64748B]" };

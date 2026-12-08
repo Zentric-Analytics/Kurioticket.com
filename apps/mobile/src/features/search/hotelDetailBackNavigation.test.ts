@@ -66,6 +66,14 @@ test("related Details inherit Results-stack provenance only when present", () =>
   assert.match(relatedHotelPush, /\.\.\.\(hotelResultsStack \? \{ hotelResultsStack: "1" \} : \{\}\)/);
 });
 
+test("Hotel Details, related properties, and direct fallback retain original alert occupancy", () => {
+  assert.match(details, /const alertOccupancy = hotelSearchOccupancyParams\(params\)/);
+  assert.match(details, /const hotelAlertPlan = buildSearchPlan\("hotel", \{[^}]+\.\.\.alertOccupancy/);
+  assert.match(details, /<HotelPriceAlert\s+plan=\{hotelAlertPlan\}/);
+  assert.match(relatedHotelPush, /\.\.\.alertOccupancy/);
+  assert.match(returnToHotelResults, /\.\.\.alertOccupancy/);
+});
+
 test("opening related hotel details records a details view with the original search reference", () => {
   assert.match(relatedHotelPush, /requestId: journeyRequestId,\s*sourcePage: "\/hotel-details",\s*offerId: item\.result\.id/);
   assert.match(openDetails, /navigation\.open\(buildParams, \(\) => \{\s*journeyEvents\.workflowDecision\("RESULT_DETAILS_OPENED", requestId, activity\.sourcePage/);

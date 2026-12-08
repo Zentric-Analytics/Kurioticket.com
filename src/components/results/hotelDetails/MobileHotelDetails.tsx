@@ -22,6 +22,7 @@ import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSect
 import type { HotelDetailsProviderOffer } from "./hotelDetailsPresentation";
 import { MobileProviderOffer } from "./HotelPriceComparisonSection";
 import { acquireMobileResultsScrollLock } from "@/lib/search/mobileResultsScrollLock";
+import { writeHotelStayOccupancy } from "@/lib/hotels/hotelSearchRouteCriteria";
 import styles from "./HotelDetailsMobile.module.css";
 
 type Tab = "rates" | "overview" | "reviews";
@@ -152,12 +153,14 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
     const url = new URL(window.location.href);
     const previous = new URLSearchParams(url.search);
     url.searchParams.set("hotelStayEditor", "1");
-    for (const [key, value] of Object.entries(next)) url.searchParams.set(key, String(value));
+    url.searchParams.set("checkIn", next.checkIn);
+    url.searchParams.set("checkOut", next.checkOut);
+    writeHotelStayOccupancy(url.searchParams, next.guests, next.rooms);
     const editFields = changedJourneySearchFields("HOTEL", previous, url.searchParams);
     if (editFields.length) {
       rateDisclosure.closeRateInfo();
       journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
-      journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
+      journeyEvents.forgetDetailsContext("hotel", props.rateDisclosureContext?.selectionId ?? props.hotelResultId);
     }
     router.replace(`${url.pathname}${url.search}`, { scroll: false });
   }
@@ -257,7 +260,7 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
       </section> : null}
       {tab === "overview" ? <>
         <button type="button" className={styles.stay} onClick={openStay} aria-label="Edit stay dates, rooms and guests"><CalendarDays size={22} /><span><strong>{stay.dates}</strong><span>{stay.occupancy}</span></span></button>
-        {props.priceAlert ? <HotelPriceAlertControl search={props.priceAlert.search} hotel={props.priceAlert.hotel} /> : null}
+        {props.priceAlert ? <HotelPriceAlertControl search={props.priceAlert.search} hotel={props.priceAlert.hotel} selectionId={props.priceAlert.selectionId} /> : null}
         <section className={styles.section}><h2>About this hotel</h2><p>{mobileHotelAbout(props.hotelName, property, props.starRating)}</p></section>
         <section className={styles.section}><h2>Location</h2>
           {location ? <><div className={styles.address}><span><MapPin size={18} strokeWidth={1.3} /></span><div><strong>{location.streetAddress}</strong><p>{secondaryAddress}</p></div></div>

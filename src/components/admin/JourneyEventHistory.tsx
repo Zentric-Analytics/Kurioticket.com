@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { AdminJourneyEnvironment, AdminJourneyEvent } from "@/services/adminJourneyContract";
 
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
+import { isPriceAlertJourneyStage, priceAlertJourneyLabels } from "@/lib/adminPriceAlertActivity";
 import { journeySearchEditFieldLabels } from "@/lib/search-journey";
 import { AdminNetworkLocationValue } from "./AdminNetworkLocationValue";
 const readable = (value: string) => value.toLowerCase().replaceAll("_", " ").replace(/^./, c => c.toUpperCase());
@@ -77,7 +78,7 @@ export function JourneyEventHistory({ events, environment, timeZone = "UTC", sho
                 <span className="block text-[11px] font-semibold tabular-nums text-[#64748B]">Step {index + 1}</span>
                 <span className="mt-1 inline-flex rounded-md border border-[#D8E1EC] bg-white px-2 py-1 text-[11px] font-medium text-[#475569]">{event.type === "PAGE_VIEW" ? event.pageView?.label ?? "Page visited" : event.type === "RESULTS_VIEWED" ? "Results page viewed" : event.type === "RESULT_SHARED"
                   ? event.action === "share_link_copied" ? "Result link copied" : event.action === "share_sheet_completed" ? "Share sheet completed" : event.action === "share_sheet_requested" ? "Share sheet requested" : "Result shared"
-                   : event.type === "PRICE_ALERT_CREATED" ? "Price alert created"
+                   : isPriceAlertJourneyStage(event.type) ? priceAlertJourneyLabels[event.type]
                   : event.type === "RESULT_SAVED"
                     ? event.action === "local_saved" ? "Saved locally" : event.action === "saved_item_confirmed" ? "Saved to account" : "Result saved"
                     : event.type === "RESULT_UNSAVED"
@@ -129,6 +130,7 @@ export function JourneyEventHistory({ events, environment, timeZone = "UTC", sho
                   <p>Selected target: {event.alertDetails.targetPrice ? `${event.alertDetails.currency} ${event.alertDetails.targetPrice}` : "Not set"}</p>
                   <p>Recorded baseline: {event.alertDetails.baselinePrice ? `${event.alertDetails.currency} ${event.alertDetails.baselinePrice}` : "Not recorded"}</p>
                 </div> : null}
+                {event.alertActionPlatform ? <p className="mt-1.5 text-xs text-[#475569]">Platform · {event.alertActionPlatform}</p> : null}
                 {event.resultReference ? <p className="mt-1.5 break-all text-[11px] leading-4 text-[#64748B]">
                   Recorded result reference: {event.resultReference}
                 </p> : null}

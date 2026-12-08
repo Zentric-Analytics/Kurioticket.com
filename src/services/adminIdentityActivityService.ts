@@ -26,6 +26,7 @@ import { safeObservedResult } from "@/lib/adminObservedResult";
 import { adminBehavioralHistoryWhere, toAdminBehavioralHistoryRow, type AdminBehavioralHistoryScope } from "@/lib/adminBehavioralHistory";
 import { customerAccountActionLabels, isCustomerAccountAction } from "@/lib/customerAccountActivity";
 import { customerPageOwnerHistorySql } from "@/lib/adminCustomerPageHistorySql";
+import { isPriceAlertJourneyStage, priceAlertActionPlatform, priceAlertJourneyStage } from "@/lib/adminPriceAlertActivity";
 import { isSavedMutationReceipt } from "@/shared/savedMutationProtocol";
 
 const journeySelect = {
@@ -70,6 +71,11 @@ function safeReportedActionPlatform(value: unknown): ActivityRow["reportedAction
     || platform === "iOS app (reported)" || platform === "Android app (reported)") return platform;
 }
 
+function reportedPriceAlertWebPlatform(value: unknown): ActivityRow["reportedActionPlatform"] {
+  const platform = priceAlertActionPlatform(value);
+  if (platform === "Desktop web (reported)" || platform === "Mobile web (reported)") return platform;
+}
+
 function safeActivityMetadata(value: unknown): { product: string | null; detail: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { product: null, detail: "Recorded account activity" };
   const item = value as Record<string, unknown>;
@@ -103,26 +109,29 @@ function essentialAuditLink(event: AnalyticsActivityRecord, kind: IdentityKind, 
     || !event.metadata || typeof event.metadata !== "object" || Array.isArray(event.metadata)) return null;
   const metadata = event.metadata as Record<string, unknown>;
   if (metadata.recordPurpose !== essentialAccountAuditPurpose || metadata.outcome !== "confirmed") return null;
+  const alertStage = event.type === "ALERT_CREATED" ? priceAlertJourneyStage(event.name) : undefined;
   const type = event.type === "SAVE" && event.name === "saved_item_confirmed" ? "RESULT_SAVED"
     : event.type === "SAVE" && event.name === "saved_item_removed" ? "RESULT_UNSAVED"
-      : event.type === "ALERT_CREATED" && event.name === "price_alert_created" ? "PRICE_ALERT_CREATED" : null;
+      : alertStage;
   if (!type) return null;
-  const eventKey = (type === "PRICE_ALERT_CREATED" ? "price-alert:" : "saved-audit:") + event.id;
-  if (typeof metadata.linkedJourneyId === "string" && typeof metadata.linkedSearchHistoryId === "string") {
+  const eventKey = (alertStage ? "price-alert:" : "saved-audit:") + event.id;
+  if ((!alertStage || alertStage === "PRICE_ALERT_CREATED")
+    && typeof metadata.linkedJourneyId === "string" && typeof metadata.linkedSearchHistoryId === "string") {
     return { kind: "legacy", type, eventKey, journeyId: metadata.linkedJourneyId, searchHistoryId: metadata.linkedSearchHistoryId } as const;
   }
-  // Updated save writers keep the Essential row unchanged. Its exact key
+  // Current writers keep the Essential row unchanged. Its exact key
   // can replace the audit only when the optional event matches the mutation.
-  const { product, savedType, resultId } = metadata;
-  if (type === "PRICE_ALERT_CREATED" || !isSavedMutationReceipt(event.id)
-    || metadata.linkedJourneyId !== undefined || metadata.linkedSearchHistoryId !== undefined
-    || metadata.environment !== environment
-    || (product !== "FLIGHT" && product !== "HOTEL" && product !== "CAR") || savedType !== product.toLowerCase()
-    || typeof resultId !== "string" || !/^[a-zA-Z0-9._:-]{1,128}$/.test(resultId)) return null;
-  return { kind: "immutable", type, eventKey, auditEventId: event.id, product, resultId, action: event.name, createdAt: event.createdAt } as const;
+  const { product, savedType } = metadata;
+  const referenceField = alertStage ? "alertId" : "resultId";
+  const reference = metadata[referenceField];
+  if (!isSavedMutationReceipt(event.id) || metadata.linkedJourneyId !== undefined || metadata.linkedSearchHistoryId !== undefined
+    || metadata.environment !== environment || (product !== "FLIGHT" && product !== "HOTEL" && product !== "CAR")
+    || (!alertStage && savedType !== product.toLowerCase()) || typeof reference !== "string" || !/^[a-zA-Z0-9._:-]{1,128}$/.test(reference)) return null;
+  return { kind: "immutable", type, eventKey, auditEventId: event.id, product, referenceField, reference,
+    action: event.name, createdAt: event.createdAt, userId: id, alertPlatform: alertStage ? priceAlertActionPlatform(metadata) : undefined } as const;
 }
 
-function matchesImmutableSavedAudit(
+function matchesImmutableAccountAudit(
   event: JourneyEventRecord,
   audit: Extract<NonNullable<ReturnType<typeof essentialAuditLink>>, { kind: "immutable" }>,
   environment: PublicEnvironment,
@@ -131,8 +140,10 @@ function matchesImmutableSavedAudit(
     || event.redirectLogId !== null || event.createdAt.getTime() !== audit.createdAt.getTime()) return false;
   const metadata = event.metadata as Record<string, unknown> | null;
   return metadata?.recordPurpose === optionalAnalyticsPurpose && metadata.environment === environment
-    && metadata.auditEventId === audit.auditEventId && metadata.action === audit.action && metadata.resultId === audit.resultId
-    && Boolean(event.searchHistory.requestId) && metadata.requestId === event.searchHistory.requestId;
+    && metadata.auditEventId === audit.auditEventId && metadata.action === audit.action && metadata[audit.referenceField] === audit.reference
+    && Boolean(event.searchHistory.requestId) && metadata.requestId === event.searchHistory.requestId
+    && (audit.referenceField !== "alertId" || (event.searchHistory.userId === audit.userId && metadata.originalIdentity === "registered"
+      && priceAlertActionPlatform(metadata) === audit.alertPlatform));
 }
 
 /** One projection is shared by page filling, exact counts and final output. */
@@ -161,7 +172,7 @@ function analyticsActivityRow(event: AnalyticsActivityRecord, environment: Publi
   if (!baseLabel) return null;
   const safe = safeActivityMetadata(event.metadata);
   const observedResult = meta?.observedSource === "customer_display" ? safeObservedResult(meta.observedResult) : null;
-  const reportedActionPlatform = safeReportedActionPlatform(meta);
+  const reportedActionPlatform = event.type === "ALERT_CREATED" ? reportedPriceAlertWebPlatform(meta) : safeReportedActionPlatform(meta);
   return {
     id: "e-" + event.id, stage: isPackageSubmission ? "PACKAGE_SEARCH_SUBMITTED" : "ACCOUNT_ACTIVITY",
     label: safeInteractionNames[event.name] ?? baseLabel,
@@ -724,7 +735,7 @@ export async function loadAdminIdentityActivity(
           for (const event of replacements) {
             const link = candidates.get(event.eventKey);
             if (!link || event.type !== link.type || !toAdminJourneyActivity(event, kind, id)) continue;
-            const exact = link.kind === "immutable" ? matchesImmutableSavedAudit(event, link, environment)
+            const exact = link.kind === "immutable" ? matchesImmutableAccountAudit(event, link, environment)
               : event.journey.id === link.journeyId && event.searchHistoryId === link.searchHistoryId;
             if (exact) {
               eligible.add(event.eventKey);
@@ -846,15 +857,17 @@ export async function loadAdminIdentityActivity(
       const handoffPlatform = safeSearchPlatform(handoffMetadata);
       const handoffWebPlatform = recordedOperationalWebPlatform(handoffMetadata);
       const actionPlatform = handoffPlatform ?? safeSearchPlatform(event.metadata);
-      const searchPlatform = isHandoff ? null : safeSearchPlatform(search?.query);
+      const isPriceAlert = isPriceAlertJourneyStage(event.type);
+      const exactPriceAlert = isPriceAlert && (event.metadata as Record<string, unknown> | null)?.recordPurpose === optionalAnalyticsPurpose;
+      const searchPlatform = isHandoff || exactPriceAlert ? null : safeSearchPlatform(search?.query);
       const reportedActionPlatform = handoffWebPlatform || handoffPlatform === "IOS" || handoffPlatform === "ANDROID"
-        ? undefined : safeReportedActionPlatform(event.metadata);
+        ? undefined : isPriceAlert ? reportedPriceAlertWebPlatform(event.metadata) : safeReportedActionPlatform(event.metadata);
       return row ? [{
         ...row,
         ...(isHandoff && !event.searchHistoryId ? { searchHistoryId: verifiedHandoffLink } : {}),
         platform: actionPlatform ?? searchPlatform,
         webPlatform: handoffWebPlatform ?? recordedOperationalWebPlatform(actionPlatform ? event.metadata : isHandoff ? null : search?.query),
-        ...(actionPlatform || (!isHandoff && search) ? { platformSource: actionPlatform ? "action" as const : "search" as const } : {}),
+        ...(actionPlatform || (!isHandoff && !exactPriceAlert && search) ? { platformSource: actionPlatform ? "action" as const : "search" as const } : {}),
         ...(reportedActionPlatform ? { reportedActionPlatform } : {}),
         resultCount: search?.resultCount ?? null,
         hotelPropertyCount: recordedHotelPropertyCount(search?.type, search?.query, search?.resultCount),

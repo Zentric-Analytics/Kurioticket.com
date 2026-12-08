@@ -70,18 +70,23 @@ test("journey history renders search and handoff locations with independent obse
   assert.doesNotMatch(render([{ ...handoff, type: "RESULTS_VIEWED", handoff: null }]), /Lagos, Nigeria/);
 });
 
-test("a verified alert creation is one recorded step in its exact journey history", () => {
+test("each verified alert transition is one recorded step in its exact journey history", () => {
   const events = [
     { ...event, id: "search-1", type: "SEARCH_COMPLETED" as const },
     { ...event, id: "alert-1", type: "PRICE_ALERT_CREATED" as const },
+    { ...event, id: "alert-2", type: "PRICE_ALERT_PAUSED" as const, alertActionPlatform: "Android app" as const },
+    { ...event, id: "alert-3", type: "PRICE_ALERT_REACTIVATED" as const, alertActionPlatform: "Mobile web (reported)" as const },
+    { ...event, id: "alert-4", type: "PRICE_ALERT_DELETED" as const },
     { ...event, id: "handoff-1", type: "PROVIDER_HANDOFF_STARTED" as const },
   ];
   const html = render(events);
-  assert.equal((html.match(/data-journey-event=/g) || []).length, 3);
-  assert.match(html, /Price alert created/);
+  assert.equal((html.match(/data-journey-event=/g) || []).length, events.length);
+  for (const label of ["Price alert created", "Price alert paused", "Price alert resumed", "Price alert deleted", "Android app", "Mobile web (reported)"]) {
+    assert.ok(html.includes(label), label);
+  }
   assert.match(html, /Step 2/);
   assert.ok(html.indexOf('data-journey-event="search-1"') < html.indexOf('data-journey-event="alert-1"'));
-  assert.ok(html.indexOf('data-journey-event="alert-1"') < html.indexOf('data-journey-event="handoff-1"'));
+  assert.ok(html.indexOf('data-journey-event="alert-4"') < html.indexOf('data-journey-event="handoff-1"'));
 });
 
 test("verified result actions appear as individual chronological steps without invented shares", () => {

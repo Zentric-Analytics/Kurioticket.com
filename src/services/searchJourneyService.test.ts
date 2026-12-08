@@ -35,6 +35,7 @@ function fixture(locationLookup?: typeof resolveNetworkLocation, diagnose?: Acti
   const journeys: Journey[] = [];
   const events: Event[] = [];
   const pendingChecks: Array<{ visitorLocked: boolean; searchCompleted: boolean }> = [];
+  const priceAlertPendingChecks: Array<{ visitorLocked: boolean; searchCompleted: boolean }> = [];
   const tails = new Map<string, Promise<void>>();
   let currentTime = new Date("2026-10-22T10:00:00Z");
   let onLock = () => {};
@@ -96,6 +97,14 @@ function fixture(locationLookup?: typeof resolveNetworkLocation, diagnose?: Acti
           return null;
         },
       },
+      priceAlertActivityPending: {
+        async findFirst({ where }: { where: { visitorId: string; requestId: string } }) {
+          const history = histories.find(row => row.requestId === where.requestId);
+          priceAlertPendingChecks.push({ visitorLocked: lockedVisitors.has(where.visitorId),
+            searchCompleted: events.some(row => row.eventKey === `search:${history?.id}`) });
+          return null;
+        },
+      },
       searchJourney: {
         async findFirst({ where }: { where: { visitorId: string; lastActivityAt: { gte: Date } } }) {
           return journeys.filter(row => row.visitorId === where.visitorId && row.lastActivityAt >= where.lastActivityAt.gte)
@@ -146,7 +155,7 @@ function fixture(locationLookup?: typeof resolveNetworkLocation, diagnose?: Acti
     return row;
   }
   return { service: createSearchJourneyService(() => db as unknown as SearchJourneyDatabase, () => currentTime, locationLookup, diagnose),
-    visitor, search, visitors, histories, journeys, events, pendingChecks,
+    visitor, search, visitors, histories, journeys, events, pendingChecks, priceAlertPendingChecks,
     setTime: (value: Date) => { currentTime = value; }, onLock: (value: () => void) => { onLock = value; } };
 }
 function client(visitorId: string, requestId: string) {
@@ -160,6 +169,7 @@ test("registered search completion checks for pending saves without locking an e
     type: "HOTEL", query: {}, resultCount: 1, latencyMs: 1, status: "SUCCESS" });
   assert.ok(history);
   assert.deepEqual(f.pendingChecks, [{ visitorLocked: false, searchCompleted: true }]);
+  assert.deepEqual(f.priceAlertPendingChecks, [{ visitorLocked: false, searchCompleted: true }]);
 });
 
 test("journey persistence distinguishes pending history, rejected ownership, commit and replay", async () => {

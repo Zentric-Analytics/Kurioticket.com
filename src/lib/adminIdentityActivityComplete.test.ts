@@ -560,7 +560,8 @@ test("registered account with 150 eligible links checks only 6 event-bearing vis
   });
   assert.deepEqual(scenario.candidateQueries[0].AND[1].journeys.some.events.some.type.in, [
     "SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED",
-    "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED", "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED", "SEARCH_SORT_CHANGED",
+    "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED", "PRICE_ALERT_PAUSED", "PRICE_ALERT_REACTIVATED", "PRICE_ALERT_DELETED",
+    "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED", "SEARCH_SORT_CHANGED",
     "RESULT_DETAILS_OPENED", "RATE_DETAILS_OPENED",
   ]);
 });
@@ -1078,6 +1079,7 @@ async function essentialWriterLinkerScenario() {
   const saved: Row[] = [];
   const alerts: Row[] = [];
   const commands: Row[] = [];
+  const alertCommands: Row[] = [];
   const publications: Row[] = [];
   const account = { id: userId, email: "synthetic@example.test", role: "USER", status: "ACTIVE", emailVerified: now };
   const mutationDelegate = (rows: Row[], prefix: string) => ({
@@ -1123,6 +1125,10 @@ async function essentialWriterLinkerScenario() {
       async findUnique({ where }: Row) { return commands.find(row => matches(row, where.userId_environment_key ?? where)) ?? null; },
       async create({ data }: Row) { commands.push(data); return data; },
     },
+    priceAlertMutationCommand: {
+      async findUnique({ where }: Row) { return alertCommands.find(row => matches(row, where.userId_environment_key ?? where)) ?? null; },
+      async create({ data }: Row) { alertCommands.push(data); return data; },
+    },
     providerResultCache: {
       async findUnique({ where }: Row) { return publications.find(row => matches(row, where)) ?? null; },
       async create({ data }: Row) { publications.push(data); return data; },
@@ -1164,7 +1170,7 @@ async function essentialWriterLinkerScenario() {
   const overrides = {
     "server-only": {}, "node:crypto": crypto, "node:async_hooks": runtimeRequire("node:async_hooks"),
     "node:util": runtimeRequire("node:util"),
-    zod: runtimeRequire("zod"),
+    zod: runtimeRequire("zod"), "next/server": runtimeRequire("next/server"),
     "@/lib/prisma": { getOptionalPrisma: () => db, getPrisma: () => db },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging",
       withEnvironmentMetadata: (metadata: Row) => ({ ...metadata, environment: "staging" }) },
@@ -1197,24 +1203,24 @@ async function essentialWriterLinkerScenario() {
     assert.equal(await recordConfirmedSavedInteraction(db, actor, event), true);
   }
   const alertService = loadProduction("src/services/priceTrackingService.ts", overrides);
-  const alert = await alertService.createPriceAlert({ userId, type: "FLIGHT", origin: "LOS", destination: "LHR",
-    targetPrice: 90, baselinePrice: 100, currency: "USD", mode: "TARGET", query });
-  await loadProduction("src/services/priceAlertJourneyLinkService.ts", overrides).linkCreatedPriceAlertToJourney({
-    alertId: alert.id, userId, visitorId: visitor.id, requestId,
-  });
+  const { mutationReceipt } = await alertService.createPriceAlertWithReceipt({
+    userId, type: "FLIGHT", origin: "LOS", destination: "LHR", targetPrice: 90, baselinePrice: 100, currency: "USD", mode: "TARGET", query,
+  }, { applicationSource: "ANDROID", platform: "Android app" }, { key: crypto.randomUUID(), expiresAt, accountSessionId });
   assert.equal(scenario.audits.length, 3);
+  assert.equal(mutationReceipt, scenario.audits[2].id);
+  assert.equal(scenario.audits[2].metadata.applicationSource, "ANDROID");
   for (const [index, audit] of scenario.audits.entries()) {
     assert.equal(audit.visitorId, null);
     assert.equal(audit.metadata.recordPurpose, "essential_account_audit");
     assert.equal(audit.metadata.outcome, "confirmed");
-    assert.equal(audit.metadata.linkedJourneyId, index === 2 ? searchEvent.journey.id : undefined);
-    assert.equal(audit.metadata.linkedSearchHistoryId, index === 2 ? search.id : undefined);
-    assert.ok(scenario.records.journeys.some(row => row.eventKey === essentialActions[index].key + audit.id));
+    assert.equal(audit.metadata.linkedJourneyId, undefined);
+    assert.equal(audit.metadata.linkedSearchHistoryId, undefined);
+    assert.equal(scenario.records.journeys.some(row => row.eventKey === essentialActions[index].key + audit.id), index !== 2);
   }
   return scenario;
 }
 
-test("essential audit from the real save/remove/alert writers and linkers survives withdrawal exactly once", async t => {
+test("real save, remove and independent alert audits survive withdrawal exactly once", async t => {
   const originalSecret = process.env.AUTH_SECRET;
   process.env.AUTH_SECRET = "synthetic-admin-activity-saved-scope-test-key";
   t.after(() => {
@@ -1229,8 +1235,10 @@ test("essential audit from the real save/remove/alert writers and linkers surviv
       assert.equal(result.status, "ok");
       assert.equal(result.data.summary.recordedActions, 4, mode + " withdrawn=" + withdrawn);
       assert.equal(result.data.events.length, 4);
-      for (const audit of scenario.audits) assert.equal(result.data.events.some((row: Row) => row.id === "e-" + audit.id), withdrawn);
-      assert.equal(result.data.events.filter((row: Row) => essentialActions.some(action => action.stage === row.stage)).length, withdrawn ? 0 : 3);
+      for (const [index, audit] of scenario.audits.entries()) {
+        assert.equal(result.data.events.some((row: Row) => row.id === "e-" + audit.id), withdrawn || index === 2);
+      }
+      assert.equal(result.data.events.filter((row: Row) => essentialActions.some(action => action.stage === row.stage)).length, withdrawn ? 0 : 2);
     }
   }
 });
@@ -1330,6 +1338,81 @@ test("immutable save audits require a matching result, action, request and occur
     assert.equal(result.status, "ok");
     assert.ok(result.data.events.some((row: Row) => row.id === "e-" + scenario.audits[0].id));
     assert.ok(!result.data.events.some((row: Row) => row.id === "e-" + scenario.audits[1].id));
+  }
+});
+
+function immutablePriceAlertAuditScenario() {
+  const scenario = essentialAuditScenario(0);
+  const requestId = "05c5ef2a-1605-4f22-8622-7c75434db114";
+  const registered = "qa-complete-account";
+  scenario.search.requestId = requestId;
+  const actions = [
+    ["created", "PRICE_ALERT_CREATED", "ANDROID", "Android app"],
+    ["paused", "PRICE_ALERT_PAUSED", "IOS", "iOS app"],
+    ["reactivated", "PRICE_ALERT_REACTIVATED", "WEB", "Desktop web (reported)"],
+    ["deleted", "PRICE_ALERT_DELETED", "WEB", "Mobile web (reported)"],
+  ] as const;
+  const alertId = "exact-price-alert-fixture";
+  const canonical = actions.map(([verb, type, applicationSource, platform], index) => {
+    const id = "b31f0a6e-1d8c-4d8a-ae78-aeb18b868fa" + index;
+    const name = "price_alert_" + verb;
+    const createdAt = new Date(+baseTime + index * 1000);
+    const metadata = { environment: "staging", alertId, applicationSource, platform };
+    scenario.audits.push({ id, userId: registered, visitorId: null, type: "ALERT_CREATED", name, createdAt,
+      metadata: { ...metadata, product: "FLIGHT", mode: "TARGET", outcome: "confirmed", recordPurpose: "essential_account_audit" } });
+    const event: Row = { ...scenario.records.journeys[0], id: "price-alert-journey-" + index,
+      eventKey: "price-alert:" + id, type, createdAt,
+      metadata: { ...metadata, auditEventId: id, requestId, action: name, originalIdentity: "registered", recordPurpose: "optional_analytics" } };
+    scenario.records.journeys.push(event);
+    return event;
+  });
+  return { ...scenario, canonical, actions };
+}
+
+test("four exact price alert activities appear once with their own device across registered Admin reads", async () => {
+  const scenario = immutablePriceAlertAuditScenario();
+  const filters = { ...allFilters, tab: "interactions" };
+  const originalAudits = structuredClone(scenario.audits);
+  for (const withdrawn of [false, true]) {
+    if (withdrawn) Object.assign(scenario.visitor, { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date() });
+    for (const mode of ["all", "page", "summary"] as const) {
+      const result = await scenario.load(filters, undefined, mode);
+      assert.equal(result.status, "ok");
+      assert.equal(result.data.summary.recordedActions, 4);
+      assert.equal(result.data.events.length, 4);
+      for (const [index, [, type, platform, device]] of scenario.actions.entries()) {
+        const event = withdrawn
+          ? result.data.events.find((row: Row) => row.id === "e-" + scenario.audits[index].id)
+          : result.data.events.find((row: Row) => row.stage === type);
+        assert.ok(event);
+        assert.equal(event.platformSource, "action");
+        assert.equal(event.platform, platform);
+        assert.equal(event.reportedActionPlatform, platform === "WEB" ? device : undefined);
+        assert.equal(event.searchHistoryId, withdrawn ? undefined : scenario.search.id);
+      }
+    }
+  }
+  assert.deepEqual(scenario.audits, originalAudits);
+});
+
+test("price alert audit replacement requires both the exact mutation and directly owned search", async () => {
+  const mismatches = [
+    (event: Row) => { event.metadata.alertId = "different-price-alert"; },
+    (event: Row) => { event.metadata.action = "price_alert_reactivated"; },
+    (event: Row) => { event.metadata.auditEventId = "another-audit"; },
+    (event: Row) => { event.metadata.originalIdentity = "guest"; },
+    (event: Row) => { event.metadata.applicationSource = "ANDROID"; },
+    (event: Row) => { event.metadata.requestId = "different-request"; },
+    (event: Row) => { event.searchHistory = { ...event.searchHistory, userId: null }; },
+    (event: Row) => { event.createdAt = new Date(+event.createdAt + 1000); },
+  ];
+  for (const mutate of mismatches) {
+    const scenario = immutablePriceAlertAuditScenario();
+    mutate(scenario.canonical[1]);
+    const result = await scenario.load({ ...allFilters, tab: "interactions" });
+    assert.equal(result.status, "ok");
+    assert.ok(result.data.events.some((row: Row) => row.id === "e-" + scenario.audits[1].id));
+    assert.ok(!result.data.events.some((row: Row) => row.id === "e-" + scenario.audits[0].id));
   }
 });
 

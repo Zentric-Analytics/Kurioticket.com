@@ -73,7 +73,7 @@ test("hotel result price alert preserves only paused targets represented by the 
   assert.match(component, /alertTarget = preservedPausedTarget\?\.currency === alertCurrency[\s\S]*?preservedPausedTarget\.target/);
   assert.match(component, /hotelAlertDropPercentForTarget\(providerCurrentTotal, existingTarget\)/);
   assert.match(component, /onChange=\{\(range\) => \{[\s\S]*?setPreservedPausedTarget\(null\);[\s\S]*?setDropPercent/);
-  assert.match(component, /preservedPausedAlert[\s\S]*?updatePriceAlertStatus\(samePausedTarget\.id, "ACTIVE"\)/);
+  assert.match(component, /preservedPausedAlert[\s\S]*?updatePriceAlertStatus\(samePausedTarget\.id, "ACTIVE", mutation\)/);
 });
 
 test("hotel result price alert sheet is safe-area aware and scrollable for large text", () => {

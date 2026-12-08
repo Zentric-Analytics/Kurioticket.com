@@ -177,6 +177,25 @@ test("verified save and share details retain exact event order and redact unsafe
   assert.doesNotMatch(JSON.stringify(result), /private@provider|sensitive|tokenHash/);
 });
 
+test("Journey History shows all recorded price alert transitions and only their own platform", async () => {
+  const stages = ["PRICE_ALERT_CREATED", "PRICE_ALERT_PAUSED", "PRICE_ALERT_REACTIVATED", "PRICE_ALERT_DELETED"];
+  const sources = ["WEB", "ANDROID", "IOS", "UNKNOWN"];
+  const recorded = stages.map((type, index) => ({
+    ...event("alert-" + index), type, redirectLogId: null, sourcePage: null,
+    alertMode: "TARGET", alertCurrency: "USD", alertTargetPrice: "350.00",
+    alertApplicationSource: sources[index],
+    alertPlatform: index === 0 ? "Mobile web (reported)" : "Desktop web (reported)",
+  }));
+  const f = fixture([[journey()], recorded]);
+  const result = await f.service.detail("journey-002");
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.deepEqual(result.data.events.map(row => row.type), stages);
+  assert.deepEqual(result.data.events.map(row => row.alertActionPlatform), ["Mobile web (reported)", "Android app", "iOS app", undefined]);
+  assert.equal(result.data.events[2].alertDetails?.targetPrice, "350.00");
+  for (const stage of stages) assert.ok(f.queries[1].sql.includes(stage));
+});
+
 test("historical journey filter detail exposes only exact approved selection sets", async () => {
   const valid = [{ group: "facilities", option: "wifi" }];
   const filter = { ...event(), type: "SEARCH_FILTER_APPLIED", product: "HOTEL", filterGroup: "facilities" };

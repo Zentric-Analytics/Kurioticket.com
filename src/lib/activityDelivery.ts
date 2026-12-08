@@ -18,8 +18,8 @@ export function createActivityDelivery<Endpoint extends string>(dependencies: Ac
   const cancel = dependencies.cancel ?? clearTimeout;
   let pending = 0;
 
-  return <Payload extends { eventId: string }>(endpoint: Endpoint, payload: Payload, context: AbortSignal): boolean => {
-    const eligible = () => !context.aborted && dependencies.currentContext() === context;
+  return <Payload extends { eventId: string }>(endpoint: Endpoint, payload: Payload, context: AbortSignal, isCurrentScope?: () => boolean): boolean => {
+    const eligible = () => !context.aborted && dependencies.currentContext() === context && (!isCurrentScope || isCurrentScope());
     if (!eligible() || pending >= maxPending) return false;
     const contextHeaders = dependencies.contextHeaders?.(context);
     if (contextHeaders === null) return false;

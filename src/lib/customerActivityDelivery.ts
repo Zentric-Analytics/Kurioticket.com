@@ -2,7 +2,7 @@ import { createActivityDelivery, type ActivityDeliveryDependencies } from "./act
 import { getConfirmedBrowserAnalyticsProof, getConfirmedBrowserAnalyticsSignal } from "./analyticsConsentClient";
 import { analyticsConfirmationHeader } from "./visitor-consent-constants";
 
-type Endpoint = "/api/activity/page-views" | "/api/activity/interactions";
+type Endpoint = "/api/activity/page-views" | "/api/activity/interactions" | "/api/activity/price-alerts";
 type Dependencies = Omit<ActivityDeliveryDependencies<Endpoint>, "currentContext" | "contextHeaders"> & {
   currentConsent: () => AbortSignal | null;
   confirmationProof?: (consent: AbortSignal) => string | null;

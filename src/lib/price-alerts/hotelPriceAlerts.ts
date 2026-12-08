@@ -3,6 +3,7 @@ import type { ExchangeRates } from "@/lib/currency/exchangeRates";
 import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
 import { supportedCurrencies } from "@/lib/region/supportedRegions";
 import type { HotelSearchParams, PublicHotelResult } from "@/lib/types";
+import { copyHotelPriceAlertCriteria, hotelPriceAlertCriteriaKey } from "@/shared/hotelPriceAlertCriteria";
 
 export const HOTEL_ALERT_MIN_DROP_PERCENT = 1;
 export const HOTEL_ALERT_MAX_DROP_PERCENT = 15;
@@ -47,22 +48,11 @@ export function hotelPriceAlertDuplicateKey(input: {
     : {};
   const target = input.targetPrice == null ? Number.NaN : Number(input.targetPrice.toString());
   if (!Number.isFinite(target) || target <= 0) return null;
-  const guests = Number(query.guests);
-  const rooms = Number(query.rooms);
-  if (
-    !canonical(input.destination)
-    || !/^\d{4}-\d{2}-\d{2}$/.test(String(query.checkIn ?? ""))
-    || !/^\d{4}-\d{2}-\d{2}$/.test(String(query.checkOut ?? ""))
-    || !Number.isInteger(guests)
-    || !Number.isInteger(rooms)
-  ) return null;
+  const stayCriteria = hotelPriceAlertCriteriaKey({ ...query, destination: input.destination });
+  if (stayCriteria === null) return null;
   return JSON.stringify([
-    canonical(input.destination),
+    stayCriteria,
     canonical(query.hotelId),
-    query.checkIn,
-    query.checkOut,
-    guests,
-    rooms,
     input.currency.trim().toUpperCase(),
     target,
   ]);
@@ -81,11 +71,7 @@ export function buildHotelPriceAlertPayload(
     mode: "TARGET" as const,
     currency: currency.trim().toUpperCase(),
     query: {
-      destination: search.destination.trim(),
-      checkIn: search.checkIn,
-      checkOut: search.checkOut,
-      guests: search.guests,
-      rooms: search.rooms,
+      ...copyHotelPriceAlertCriteria(search),
       ...(hotel ? { hotelId: hotel.id.trim(), hotelName: hotel.name.trim() } : {}),
     },
   };
@@ -98,13 +84,10 @@ export function hotelPriceAlertMatchesSearch(
 ) {
   if (alert.type !== "HOTEL") return false;
   const query = alert.query ?? {};
-  const destination = canonical(query.destination || alert.destination);
-  return destination === canonical(search.destination)
-    && canonical(query.hotelId) === canonical(hotelId)
-    && String(query.checkIn ?? "") === search.checkIn
-    && String(query.checkOut ?? "") === search.checkOut
-    && Number(query.guests) === Number(search.guests)
-    && Number(query.rooms) === Number(search.rooms);
+  const stayCriteria = hotelPriceAlertCriteriaKey(search);
+  return stayCriteria !== null
+    && stayCriteria === hotelPriceAlertCriteriaKey({ ...query, destination: query.destination || alert.destination })
+    && canonical(query.hotelId) === canonical(hotelId);
 }
 
 export function matchingHotelPriceAlert(

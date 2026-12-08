@@ -153,7 +153,7 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     if (!editFields.length) return;
     rateDisclosure.closeRateInfo();
     journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
-    journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
+    journeyEvents.forgetDetailsContext("hotel", props.rateDisclosureContext?.selectionId ?? props.hotelResultId);
   }
 
   async function sharePage() {
@@ -226,7 +226,7 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
         {sections.map(section => <a key={section.id} href={`#${section.id}`} aria-current={activeSection === section.id ? "location" : undefined} onClick={event => { event.preventDefault(); goToSection(section.id, true); }}>{section.label}</a>)}
       </nav>
       <div className={styles.sectionActions}>
-        {props.priceAlert ? <HotelPriceAlertControl compactDesktop search={props.priceAlert.search} hotel={props.priceAlert.hotel} /> : null}
+        {props.priceAlert ? <HotelPriceAlertControl compactDesktop search={props.priceAlert.search} hotel={props.priceAlert.hotel} selectionId={props.priceAlert.selectionId} /> : null}
         {utilityActions("tabs")}
       </div>
     </div>

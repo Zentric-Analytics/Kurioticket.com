@@ -148,6 +148,8 @@ export function HotelDetailsClient({
   const requestRooms = effectiveRequestContext.rooms;
   const requestAdults = searchContext?.adults;
   const requestChildren = searchContext?.children;
+  const validAlertOccupancy = (requestAdults === undefined || parseHotelDetailsSearchCount(requestAdults, 1, 12) !== null)
+    && (requestChildren === undefined || parseHotelDetailsSearchCount(requestChildren, 0, 11) !== null);
   const detailContext = JSON.stringify([requestId, requestCheckIn, requestCheckOut, requestGuests, requestRooms, requestAdults, requestChildren, mode]);
 
   useEffect(() => {
@@ -939,10 +941,13 @@ export function HotelDetailsClient({
                   children: requestChildren,
                   destinationLocation: searchContext?.destinationLocation,
                   rooms: requestRooms,
+                  petFriendly: searchContext?.petFriendly,
+                  roomComposition: searchContext?.roomComposition,
                   provider: searchContext?.provider,
                 }}
                 priceAlert={staySummary && hasValidPrice && searchContext?.destination?.trim() ? {
                   hotel,
+                  selectionId: openedHotel && validAlertOccupancy && searchContext.petFriendly !== null && searchContext.roomComposition !== null ? id : undefined,
                   search: {
                     destination: searchContext.destination.trim(),
                     checkIn: requestCheckIn,
@@ -951,6 +956,8 @@ export function HotelDetailsClient({
                     adults: requestAdults === undefined ? undefined : Number(requestAdults),
                     children: requestChildren === undefined ? undefined : Number(requestChildren),
                     rooms: Number(requestRooms),
+                    petFriendly: searchContext.petFriendly ?? undefined,
+                    roomComposition: searchContext.roomComposition ?? undefined,
                   },
                 } : undefined}
                 amenityItems={amenityItems}

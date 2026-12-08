@@ -3,6 +3,7 @@ import { componentBundle, withComponentBrowser } from "./componentBrowser";
 
 export async function verifyCarCommerce() {
   const bundle = componentBundle({ card: "src/components/results/CarResultCard.tsx" }, {
+    "next-auth/react": "exports.useSession=()=>({status:'unauthenticated',data:null});",
     "@/components/region/RegionProvider": "exports.useRegion=()=>({selectedOption:{currency:'USD'}});",
     "@/components/currency/CurrencyRatesProvider": "exports.useCurrencyRates=()=>({rates:{USD:1},isFallback:false});",
     "@/components/layout/LocaleProvider": "exports.useLocale=()=>({t:{}});",

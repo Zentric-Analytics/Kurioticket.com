@@ -11,6 +11,8 @@ import { customerAccountActivityHeader } from "../../../../../src/lib/customerAc
 import * as resultHandoffWire from "../../../../../src/lib/resultHandoffAuthorizationWire";
 import { createNativeHotelPerformance } from "../../../../../src/shared/search/nativeHotelPerformance";
 import * as savedMutationWire from "../../../../../src/shared/savedMutationProtocol";
+import * as priceAlertMutationWire from "../../../../../src/shared/priceAlertMutationProtocol";
+import { createNativeActivityDelivery } from "../../features/privacy/nativeActivityDelivery";
 type VisitorFixture = {
   headers: (path: string) => Promise<Record<string, string>>;
   trackingContext: () => number | null;
@@ -60,6 +62,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     "./exploreCatalogueContract": { parseMobileExploreCatalogue: () => null },
     "../features/search/flightSearchDiagnostics": { logFlightSearchCheckpoint: () => {} },
     "../features/privacy/visitorIdentity": { visitorIdentity },
+    "../features/privacy/nativeActivityDelivery": { createNativeActivityDelivery },
     "../features/privacy/journeyResponseContext": { rememberJourneyResponseContext: (data:unknown, context: number | null) => {
       journeyResponses.push(data);
       journeyContexts.push(context);
@@ -69,13 +72,14 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
     "../../../../src/shared/savedMutationProtocol": savedMutationWire,
+    "../../../../src/shared/priceAlertMutationProtocol": priceAlertMutationWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("../travelApi.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exported: any = {};
   runInNewContext(compiled, { exports: exported, require: (name: string) => { assert.ok(name in dependencies, name); return dependencies[name]; }, __DEV__: false, AbortController: options.abortController ?? AbortController, setTimeout, clearTimeout, Date, performance, URLSearchParams, console,
     fetch: async (url: string, init: RequestInit) => { calls.push({ url, init }); return respond ? respond(url,init) : Response.json({ results: [], status: "empty" },{headers:options.signedSearchCredential?{"X-Kt-Search-Session":options.signedSearchCredential}:{}}); },
   });
-  return { api: exported.travelApi, captureAccountActivity: exported.captureNativeAccountActivity, headers: exported.carSearchClientHeaders as (platform: string, version?: string) => Record<string,string>, calls,journeyResponses,journeyContexts,diagnostics,
+  return { api: exported.travelApi, captureAccountActivity: exported.captureNativeAccountActivity, capturePriceAlertMutation: exported.captureNativePriceAlertMutation, headers: exported.carSearchClientHeaders as (platform: string, version?: string) => Record<string,string>, calls,journeyResponses,journeyContexts,diagnostics,
     existingOperationalCredential: exported.readExistingGuestOperationalSearchCredential as () => string | null,
     existingConsentCredential: exported.readExistingGuestConsentCredential as () => string | null,
     subscribeOperationalCredential: exported.subscribeOperationalSearchCredential as (listener: () => void) => () => void,

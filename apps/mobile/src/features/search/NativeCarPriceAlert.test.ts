@@ -8,15 +8,22 @@ const themeSource = readFileSync("src/theme/AppTheme.tsx", "utf8");
 test("Cars toggle creates automatic tracking without a target-price sheet", () => {
   assert.match(source, /buildAutomaticCarPriceAlertPayload\(plan, baseline\.totalPrice, baseline\.currency, scope\)/);
   assert.doesNotMatch(source, /Target rental total|TextInput|Modal|Create alert/);
-  assert.match(source, /matchingAlert\?\.status === "PAUSED"[\s\S]*updatePriceAlertStatus\(matchingAlert\.id, "ACTIVE"\)/);
+  assert.match(source, /matchingAlert\?\.status === "PAUSED"[\s\S]*updatePriceAlertStatus\(matchingAlert\.id, "ACTIVE", mutation\)/);
 });
 
 test("Cars toggle confirms server activation and pause before changing state", () => {
   assert.match(source, /saved = \(await travelApi\.createPriceAlert/);
-  assert.match(source, /saved = \(await travelApi\.updatePriceAlertStatus\(matchingAlert!\.id, "PAUSED"\)\)\.alert/);
+  assert.match(source, /saved = \(await travelApi\.updatePriceAlertStatus\(matchingAlert!\.id, "PAUSED", mutation\)\)\.alert/);
   assert.match(source, /setCurrentMatchingAlert\(saved\);[\s\S]*showFeedback\(next \? "active" : "paused"\)/);
   assert.match(source, /pendingRef\.current/);
   assert.match(source, /accessibilityState=\{\{ checked: tracking, disabled, busy: pending \}\}/);
+});
+
+test("Cars captures the selected search and its result before awaiting and retains them in duplicate recovery", () => {
+  assert.match(source, /useNativePriceAlertSearch\(journeyRequestId, resultId\)/);
+  assert.match(source, /captureNativePriceAlertMutation\(captureAlertSearch\(\)\)[\s\S]*await readSession/);
+  assert.match(source, /currentOrigin\.current !== selectedOrigin/);
+  assert.match(source, /canonical\.status === "PAUSED" \? \(await travelApi\.updatePriceAlertStatus\(canonical\.id, "ACTIVE", mutation\)\)\.alert : canonical/);
 });
 
 test("Cars toggle has no visible submission loading UI", () => {

@@ -22,7 +22,7 @@ import { appFonts } from "../../theme/typography";
 import { readCurrencyPreference } from "../../storage/preferenceStorage";
 import { useCanonicalSaved } from "../../storage/useCanonicalSaved";
 import { FlowIcon } from "../flow/FlowIcon";
-import { HOTEL_LIMITS } from "../flow/hotelSearchModel";
+import { HOTEL_LIMITS, hotelSearchOccupancyParams } from "../flow/hotelSearchModel";
 import { hotelAlertPresentation } from "../flow/hotelPriceAlertModel";
 import { buildSearchPlan } from "../flow/travelSearchModel";
 import { useFeatureAvailability } from "../availability/FeatureAvailability";
@@ -205,12 +205,14 @@ function HotelDetail({
   const destination = String(params.destination || result.location);
   const checkIn = String(params.checkIn || "");
   const checkOut = String(params.checkOut || "");
+  const alertOccupancy = hotelSearchOccupancyParams(params);
   const hotelAlertPlan = buildSearchPlan("hotel", {
     destination,
     checkIn,
     checkOut,
     guests: String(guestCount),
     rooms: String(roomCount),
+    ...alertOccupancy,
   }).plan;
   const showHotelPriceAlert = hotelAlertPresentation("hotel", hotelAlertPlan, [result]).enabled;
   const enrichmentKey = `${result.id}\u0000${destination}\u0000${checkIn}\u0000${checkOut}\u0000${guestCount}\u0000${roomCount}`;
@@ -449,6 +451,7 @@ function HotelDetail({
       checkOut,
       guests: String(guestCount),
       rooms: String(roomCount),
+      ...alertOccupancy,
       ...(journeyRequestId ? { journeyRequestId } : {}),
       ...(hotelResultsStack ? { hotelResultsStack: "1" } : {}),
       hotelDisplayPrices: snapshot ? JSON.stringify(snapshot) : "",
@@ -528,6 +531,7 @@ function HotelDetail({
         checkOut,
         guests: String(guestCount),
         rooms: String(roomCount),
+        ...alertOccupancy,
       },
     });
   };

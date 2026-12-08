@@ -4,6 +4,8 @@ import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../../src/lib/resultHandoffAuthorizationWire";
 import * as savedMutationWire from "../../../../../src/shared/savedMutationProtocol";
+import * as priceAlertMutationWire from "../../../../../src/shared/priceAlertMutationProtocol";
+import { createNativeActivityDelivery } from "../privacy/nativeActivityDelivery";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../../api/travelTransportFailure";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -86,11 +88,13 @@ function native(
       visitorIdentity: { headers: async () => ({}), trackingContext: () => null, snapshot: () => ({ loaded: false, choice: "unknown", tracking: false }) },
     },
     "../features/privacy/journeyResponseContext": {},
+    "../features/privacy/nativeActivityDelivery": { createNativeActivityDelivery },
     "../features/auth/authApi": auth,
     "../../../../src/lib/providerHandoffClient": {},
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
     "../../../../src/shared/savedMutationProtocol": savedMutationWire,
+    "../../../../src/shared/priceAlertMutationProtocol": priceAlertMutationWire,
   });
   return { storage, auth, travelApi };
 }

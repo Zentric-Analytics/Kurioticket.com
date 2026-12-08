@@ -68,6 +68,19 @@ test("an explicit identity rejection is terminal even when the transport returns
   assert.equal(f.timers.size, 0);
 });
 
+test("a price alert observation cannot retry after its original search is no longer current", async () => {
+  let isCurrent = true;
+  const f = fixture(async () => new Response(null, { status: 503 }));
+  const alert = { eventId: payload.eventId, action: "price_alert_paused", requestId: payload.eventId, mutationReceipt: payload.eventId };
+  assert.equal(f.deliver("/api/activity/price-alerts", alert, f.grant.signal, () => isCurrent), true);
+  await tick();
+  isCurrent = false;
+  assert.equal(await f.runTimer(), 250);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.grant.signal.aborted, false);
+  assert.equal(f.timers.size, 0);
+});
+
 test("withdrawal aborts an in-flight request and account changes cancel the previous retry", async () => {
   let complete!: (response: Response) => void;
   const f = fixture(async () => new Promise<Response>(resolve => { complete = resolve; }));
