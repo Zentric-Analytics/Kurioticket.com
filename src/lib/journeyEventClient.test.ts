@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createJourneyEventSender, displayedJourneyRequest, forgetJourneySelections, journeyRequestId, journeySourcePath, readJourneySelection, rememberJourneySelection } from "./journeyEventClient";
+import { createDetailsJourneyOpenings, createJourneyEventSender, displayedJourneyRequest, forgetJourneySelections, journeyRequestId, journeySourcePath } from "./journeyEventClient";
 import { analyticsConsentAccountKey, createVisitorConsentSynchronizer } from "./analyticsConsentClient";
 import { readFlightResultsSessionSnapshot, writeFlightResultsSessionSnapshot } from "./flights/flightResultsSessionCache";
 import { readHotelReturnSnapshot, rememberHotelReturnSnapshot } from "./hotels/hotelReturnSnapshot";
@@ -61,7 +61,7 @@ test("an explicit grant holds and deduplicates observations until canonical conf
   assert.equal(f.timers.size, 0);
 });
 
-test("real selection and detail context survive navigation while the consent bridge confirms", async () => {
+test("explicit journey events keep their source when the sender awaits canonical confirmation", async () => {
   let confirm!: (response: Response) => void;
   const f = fixture(); f.sender.setContext("guest");
   const bridge = createVisitorConsentSynchronizer({
@@ -71,21 +71,14 @@ test("real selection and detail context survive navigation while the consent bri
   });
   const sync = bridge.sync({ choice: "granted", accountKey: "guest" });
   await tick();
-  const values = new Map<string, string>();
-  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
   f.sender.send(viewed);
-  if (f.sender.send({ ...viewed, type: "OFFER_SELECTED", provider: "Duffel" })) {
-    rememberJourneySelection("flight", "offer-1", requestId, "guest", storage);
-  }
-  const detailRequest = readJourneySelection("flight", "offer-1", "guest", storage);
-  assert.equal(detailRequest, requestId);
-  assert.equal(f.sender.send({ type: "OFFER_SELECTED", requestId: detailRequest!, provider: "Duffel", sourcePage: "/flights/details/offer-1" }), true);
+  assert.equal(f.sender.send({ type: "OFFER_SELECTED", requestId, provider: "Duffel", sourcePage: "/flights/details/offer-1" }), true);
   assert.equal(f.calls.length, 0);
   confirm(Response.json({ analyticsTracking: "enabled" }));
   await sync; await tick();
-  assert.deepEqual(f.calls.map(call => call.body.type), ["RESULTS_VIEWED", "OFFER_SELECTED", "OFFER_SELECTED"]);
+  assert.deepEqual(f.calls.map(call => call.body.type), ["RESULTS_VIEWED", "OFFER_SELECTED"]);
   assert.ok(f.calls.every(call => call.body.requestId === requestId));
-  assert.equal(f.calls[2].body.sourcePage, "/flights/details");
+  assert.equal(f.calls[1].body.sourcePage, "/flights/details");
   assert.equal(f.timers.size, 0);
 });
 
@@ -236,28 +229,82 @@ test("only a current, completed, nonempty results display supplies a journey req
   }
 });
 
-test("detail selection carries the real request ID only within the same actor and freshness window", () => {
-  const values = new Map<string, string>();
-  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
-  rememberJourneySelection("hotel", "hotel-1", requestId, "account-a", storage, 1000);
-  assert.equal(readJourneySelection("hotel", "hotel-1", "account-a", storage, 2000), requestId);
-  assert.equal(readJourneySelection("hotel", "hotel-1", "account-b", storage, 2000), null);
-  assert.equal(readJourneySelection("flight", "hotel-1", "account-a", storage, 2000), null);
-  assert.equal(readJourneySelection("hotel", "hotel-1", "account-a", storage, 2_000_000), null);
+test("detail context requires the exact committed route, opaque result, consent and lifetime", () => {
+  const origin = "https://travel.example";
+  let url = new URL("/hotels/results", origin);
+  let state: object | null = null;
+  let time = 0;
+  const controller = new AbortController();
+  let signal: AbortSignal | null = null;
+  const openings = createDetailsJourneyOpenings({ location: () => url, now: () => time, consent: () => signal,
+    id: () => secondRequestId, history: () => ({ state, replaceState(next, _unused, href) {
+      state = next; url = new URL(href!, origin);
+    } }) });
+  const resultId = "opaque/ with%: " + "a".repeat(130);
+  const detail = `/hotels/details/${encodeURIComponent(resultId)}?checkIn=2027-01-01`;
+  assert.equal(openings.href("hotel", resultId, requestId, detail), detail);
+  signal = controller.signal;
+  const marked = openings.href("hotel", resultId, requestId, detail);
+  assert.notEqual(marked, detail);
+  url = new URL(marked, origin);
+  assert.equal(openings.requestId("hotel", resultId), null, "a navigation request is not a committed entry");
+  assert.equal(openings.commit("hotel", "other-result"), undefined);
+  assert.equal(openings.commit("hotel", resultId), true);
+  assert.equal(url.hash, "");
+  assert.equal(openings.requestId("flight", resultId), null);
+  assert.equal(openings.requestId("hotel", resultId), requestId);
+  const exactEntry = state;
+  url.search = "?checkIn=2027-01-02";
+  assert.equal(openings.requestId("hotel", resultId), null);
+  url = new URL(detail, origin);
+  state = null;
+  assert.equal(openings.requestId("hotel", resultId), null, "unmarked route to same result and criteria");
+  state = exactEntry;
+  assert.equal(openings.requestId("hotel", resultId), requestId);
+  time = 30 * 60_000;
+  assert.equal(openings.requestId("hotel", resultId), null);
+  time = 0;
+  controller.abort();
+  signal = new AbortController().signal;
+  assert.equal(openings.requestId("hotel", resultId), null);
+});
+
+test("Package details bind the opening to the exact submission and clean a withdrawn pending navigation", () => {
+  const scope = `package:${secondRequestId}`;
+  const source = `/packages/journey/hotel-results?submissionId=${secondRequestId}`;
+  const target = `/packages/journey/hotel-details?submissionId=${secondRequestId}&hotelId=property`;
+  const origin = "https://travel.example";
+  let url = new URL(source, origin);
+  let state: object | null = null;
+  const controller = new AbortController();
+  const openings = createDetailsJourneyOpenings({ location: () => url, consent: () => controller.signal,
+    id: () => "3d68eb62-e43a-48ed-af68-c3fee6affc88", history: () => ({ state, replaceState(next, _unused, href) {
+      state = next; url = new URL(href!, origin);
+    } }) });
+  assert.equal(openings.href("hotel", "property", requestId, target), target);
+  url.searchParams.set("submissionId", requestId);
+  assert.equal(openings.href("hotel", "property", requestId, target, scope), target);
+  url = new URL(source, origin);
+  const marked = openings.href("hotel", "property", requestId, target, scope);
+  assert.notEqual(marked, target);
+  url = new URL(marked, origin);
+  assert.equal(openings.commit("hotel", "property", `package:${requestId}`), undefined);
+  controller.abort();
+  openings.clear();
+  assert.equal(openings.commit("hotel", "property", scope), true, "new-page scroll still happens after withdrawal");
+  assert.equal(url.hash, "");
+  assert.equal(openings.requestId("hotel", "property", scope), null);
+  assert.equal(openings.commit("hotel", "property", scope), undefined, "an unmarked entry never resets scroll");
 });
 
 test("revocation forgets only journey detail context and preserves unrelated session state", () => {
-  const values = new Map<string, string>([["unrelated", "keep"]]);
+  const values = new Map<string, string>([["unrelated", "keep"], ["kurioticket:journey-selection:hotel:hotel-1", requestId],
+    ["kurioticket:journey-selection:flight:flight-1", secondRequestId]]);
   const storage = {
     get length() { return values.size; }, key: (index: number) => [...values.keys()][index] ?? null,
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, value); },
     removeItem: (key: string) => { values.delete(key); },
   };
-  rememberJourneySelection("hotel", "hotel-1", requestId, "guest", storage);
-  rememberJourneySelection("flight", "flight-1", requestId, "guest", storage);
   forgetJourneySelections(storage);
-  assert.equal(readJourneySelection("hotel", "hotel-1", "guest", storage), null);
   assert.deepEqual([...values], [["unrelated", "keep"]]);
 });
 

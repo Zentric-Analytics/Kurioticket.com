@@ -150,7 +150,7 @@ function fixture(locationLookup?: typeof resolveNetworkLocation, diagnose?: Acti
     return row;
   }
   function search(visitorId: string | null, requestId: string = randomUUID(), userId: string | null = null) {
-    const row: History = { id: `history-${histories.length + 1}`, visitorId, userId, requestId, type: "FLIGHT", resultCount: 5, latencyMs: 1, status: "SUCCESS", query: { environment: getPublicEnvironment() } };
+    const row: History = { id: `history-${histories.length + 1}`, visitorId, userId, requestId, type: "FLIGHT", countAsSearch: true, resultCount: 5, latencyMs: 1, status: "SUCCESS", query: { environment: getPublicEnvironment() } };
     histories.push(row);
     return row;
   }

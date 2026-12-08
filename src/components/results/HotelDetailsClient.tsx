@@ -90,6 +90,7 @@ type HotelDetailsClientProps = {
   mode?: "standalone" | "guided";
   requestContext?: DealsHotelDetailsRequestContext;
   guidedSearch?: DealsSearch;
+  guidedDetailsScope?: string;
   confirming?: boolean;
   confirmationError?: string;
   onGuidedSelection?: (selection: DealsTripPlanHotel, requestId?: string | null) => void;
@@ -101,6 +102,7 @@ export function HotelDetailsClient({
   mode = "standalone",
   requestContext,
   guidedSearch,
+  guidedDetailsScope,
   confirming = false,
   confirmationError = "",
   onGuidedSelection,
@@ -269,7 +271,7 @@ export function HotelDetailsClient({
         observedResult: { label: openedHotel.name, provider: openedHotel.provider,
           amount: openedHotel.pricePerNight, currency: openedHotel.currency, priceBasis: "per_night" },
       } : {}),
-  } : null);
+  } : null, undefined, mode === "guided" ? guidedDetailsScope ?? false : undefined);
 
   async function runProviderRedirect(targetWindow?: Window | null, offerId = id) {
     if (!hotel || redirecting || !canUseHotelDetailsProviderLink(hotel)) return;
@@ -400,7 +402,8 @@ export function HotelDetailsClient({
     hotelId: savedHotelId,
     getSnapshot: getHotelDetailsSnapshot,
     selectionKey: JSON.stringify([detailContext, savedHotelId]),
-    searchRequestId: openedHotel ? () => journeyEvents.interactionRequestId("hotel", id) : null,
+    searchRequestId: openedHotel && mode === "standalone" ? () => journeyEvents.interactionRequestId("hotel", id) : null,
+    captureSearchReference: openedHotel && mode === "standalone" ? () => journeyEvents.captureDetailsRequest("hotel", id) : undefined,
   });
 
   const resultsHref = buildHotelDetailsResultsHref(searchContext);
@@ -912,7 +915,6 @@ export function HotelDetailsClient({
             <div>
               <StandaloneHotelDetails
                 hotelResultId={hotel.id}
-                searchRequestId={journeyEvents.interactionRequestId("hotel", id)}
                 rateDisclosureContext={openedHotel ? { key: detailContext, selectionId: id } : null}
                 locationIsSimulated={hotel.provider === "KAYAK sandbox"}
                 hotelName={hotel.name}
@@ -1200,7 +1202,8 @@ export function HotelDetailsClient({
                       error: confirmationError,
                       onActivate: () => {
                         if (guidedSelection)
-                          onGuidedSelection?.(guidedSelection, journeyEvents.interactionRequestId("hotel", id));
+                          onGuidedSelection?.(guidedSelection, guidedDetailsScope && openedHotel
+                            ? journeyEvents.interactionRequestId("hotel", id, undefined, guidedDetailsScope) : null);
                       },
                     }
                   : undefined

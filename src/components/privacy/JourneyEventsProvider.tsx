@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { createPageViewCapture, isCustomerPackageStagePath, isRestrictedWebSignIn } from "@/lib/pageViewCatalog";
 import { analyticsConsentAccountKey, analyticsConsentChangedEvent, browserAllowsAnalytics, getConfirmedBrowserAnalyticsProof, getConfirmedBrowserAnalyticsSignal, isAnalyticsConsentStorageEvent, setBrowserAnalyticsAccount, setBrowserAnalyticsConfirmation } from "@/lib/analyticsConsentClient";
 import { deliverCustomerActivity } from "@/lib/customerActivityDelivery";
-import { createJourneyEventSender, forgetJourneySelection, forgetJourneySelections, isJourneyResultReference, journeyRequestId, readJourneySelection, rememberJourneySelection } from "@/lib/journeyEventClient";
+import { createDetailsJourneyOpenings, createJourneyEventSender, forgetJourneySelections, isJourneyResultReference, journeyRequestId } from "@/lib/journeyEventClient";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "@/lib/providerHandoffClient";
 import type { ClientJourneyDecisionType, JourneyFilterGroup, JourneySortMode, JourneySortChoice, JourneyFilterSelection, JourneyObservedResult, JourneySearchEditField } from "@/lib/search-journey";
 
@@ -15,17 +15,20 @@ type Recorder = {
   observeCommittedPackageStage: (stage: string, pageInstance: string | null) => void;
   offerSelected: (product: "flight" | "hotel" | "car", resultId: string, provider?: string, requestId?: string | null, offerId?: string) => void;
   providerDealSelected: (requestId: string | null, offerId: string, provider: string) => void;
-  rememberDetailsContext: (product: "flight" | "hotel", resultId: string, requestId: string | null) => void;
+  detailsOpeningHref: (product: "flight" | "hotel", resultId: string, requestId: string | null, href: string, scope?: string) => string;
+  commitDetailsOpening: (product: "flight" | "hotel", resultId: string, scope?: string) => void;
+  observeDetailsOpening: (product: "flight" | "hotel", resultId: string, detail: { offerId: string; observedResult?: JourneyObservedResult }, scope?: string) => void;
+  captureDetailsRequest: (product: "flight" | "hotel", resultId: string, scope?: string) => () => string | null;
   forgetDetailsContext: (product: "flight" | "hotel" | "car", resultId: string) => void;
   prepareHandoff: (product: "flight" | "hotel", resultId: string) => ProviderHandoffMetadataReader;
-  interactionRequestId: (product: "flight" | "hotel" | "car", resultId: string, explicit?: string | null) => string | null;
+  interactionRequestId: (product: "flight" | "hotel" | "car", resultId: string, explicit?: string | null, detailsScope?: string) => string | null;
   workflowDecision: (type: ClientJourneyDecisionType, requestId: string | null | undefined, detail?: {
     sourcePage?: string; offerId?: string; filterGroup?: JourneyFilterGroup; sortMode?: JourneySortMode; sortChoice?: JourneySortChoice; filterSelections?: JourneyFilterSelection[]; observedResult?: JourneyObservedResult;
     editFields?: JourneySearchEditField[];
   }) => boolean;
 };
 const browserActionId = () => crypto.randomUUID();
-const quiet: Recorder = { resultsViewed: () => undefined, observeCommittedPackageStage: () => undefined, offerSelected: () => undefined, providerDealSelected: () => undefined, rememberDetailsContext: () => undefined, forgetDetailsContext: () => undefined, prepareHandoff: () => createProviderHandoffMetadata(() => null, browserActionId), interactionRequestId: () => null, workflowDecision: () => false };
+const quiet: Recorder = { resultsViewed: () => undefined, observeCommittedPackageStage: () => undefined, offerSelected: () => undefined, providerDealSelected: () => undefined, detailsOpeningHref: (_product, _resultId, _requestId, href) => href, commitDetailsOpening: () => undefined, observeDetailsOpening: () => undefined, captureDetailsRequest: () => () => null, forgetDetailsContext: () => undefined, prepareHandoff: () => createProviderHandoffMetadata(() => null, browserActionId), interactionRequestId: () => null, workflowDecision: () => false };
 const JourneyEventsContext = createContext<Recorder>(quiet);
 
 function subscribeVisibility(notify: () => void) {
@@ -39,6 +42,7 @@ const serverVisibility = () => false;
 export function JourneyEventsProvider({ children }: { children: ReactNode }) {
   const { data: session, status } = useSession();
   const actor = analyticsConsentAccountKey(status, session?.user);
+  const accountSession = actor && actor !== "guest" ? session?.user?.accountSessionId : undefined;
   const previousActor = useRef(actor);
   const [confirmation, setConfirmation] = useState<{ signal: AbortSignal | null; version: number }>({ signal: null, version: 0 });
   const [restoredVisit, setRestoredVisit] = useState(0);
@@ -51,6 +55,12 @@ export function JourneyEventsProvider({ children }: { children: ReactNode }) {
     allowed: () => getConfirmedBrowserAnalyticsSignal() !== null,
     confirmationProof: getConfirmedBrowserAnalyticsProof,
     eventId: () => typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "",
+  }));
+  const [detailsOpenings] = useState(() => createDetailsJourneyOpenings({
+    location: () => window.location,
+    history: () => window.history,
+    consent: getConfirmedBrowserAnalyticsSignal,
+    id: browserActionId,
   }));
 
   useLayoutEffect(() => {
@@ -67,6 +77,8 @@ export function JourneyEventsProvider({ children }: { children: ReactNode }) {
     };
   }, [actor, sender]);
 
+  useLayoutEffect(() => () => detailsOpenings.clear(), [actor, accountSession, detailsOpenings]);
+
   useEffect(() => {
     function setConsent(enabled: boolean, proof?: unknown) {
       if (!browserAllowsAnalytics()) {
@@ -75,7 +87,10 @@ export function JourneyEventsProvider({ children }: { children: ReactNode }) {
       const previousSignal = getConfirmedBrowserAnalyticsSignal();
       setBrowserAnalyticsConfirmation(actor, enabled, proof);
       const signal = getConfirmedBrowserAnalyticsSignal();
-      if (previousSignal && signal !== previousSignal) sender.setConsent(false);
+      if (!signal || (previousSignal && signal !== previousSignal)) {
+        detailsOpenings.clear();
+        if (previousSignal) sender.setConsent(false);
+      }
       sender.setConsent(signal !== null);
       setConfirmation(previous => previous.signal === signal ? previous : { signal, version: previous.version + 1 });
     }
@@ -96,7 +111,7 @@ export function JourneyEventsProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(analyticsConsentChangedEvent, changed);
       window.removeEventListener("storage", storage);
     };
-  }, [actor, sender]);
+  }, [actor, detailsOpenings, sender]);
 
   useEffect(() => {
     function restored(event: PageTransitionEvent) {
@@ -132,15 +147,22 @@ export function JourneyEventsProvider({ children }: { children: ReactNode }) {
       const event = observePage({ pathname: currentPath, transport: "web", context: pageContext, visible, pageInstance });
       if (event) deliverCustomerActivity("/api/activity/page-views", event, signal);
     },
-    interactionRequestId(product, resultId, explicit) {
+    interactionRequestId(product, resultId, explicit, detailsScope) {
       if (!getConfirmedBrowserAnalyticsSignal()) return null;
-      try { return journeyRequestId(explicit) ?? readJourneySelection(product, resultId, actor, window.sessionStorage); }
-      catch { return null; }
+      return explicit !== undefined ? journeyRequestId(explicit)
+        : product === "car" ? null : detailsOpenings.requestId(product, resultId, detailsScope);
+    },
+    captureDetailsRequest(product, resultId, scope) {
+      const context = sender.captureContext();
+      const openingId = detailsOpenings.openingId(product, resultId, scope);
+      let eligible = context !== null && openingId !== null;
+      return () => {
+        eligible = eligible && sender.captureContext() === context && openingId === detailsOpenings.openingId(product, resultId, scope);
+        return eligible ? detailsOpenings.requestId(product, resultId, scope) : null;
+      };
     },
     prepareHandoff(product, resultId) {
-      const context = sender.captureContext();
-      return createProviderHandoffMetadata(() => context !== null && sender.captureContext() === context
-        ? readJourneySelection(product, resultId, actor, window.sessionStorage) : null, browserActionId);
+      return createProviderHandoffMetadata(recorder.captureDetailsRequest(product, resultId), browserActionId);
     },
     resultsViewed(requestId) {
       const signal = getConfirmedBrowserAnalyticsSignal();
@@ -163,27 +185,25 @@ export function JourneyEventsProvider({ children }: { children: ReactNode }) {
         ...(detail?.editFields?.length ? { editFields: detail.editFields } : {}),
         ...(detail?.observedResult ? { observedResult: detail.observedResult } : {}) });
     },
-    rememberDetailsContext(product, resultId, requestId) {
-      if (!getConfirmedBrowserAnalyticsSignal()) return;
-      const valid = journeyRequestId(requestId);
-      if (!valid) return;
-      try { rememberJourneySelection(product, resultId, valid, actor, window.sessionStorage); }
-      catch { /* No analytics event is emitted while opening details. */ }
+    detailsOpeningHref(product, resultId, requestId, href, scope) {
+      return visible ? detailsOpenings.href(product, resultId, requestId, href, scope) : href;
+    },
+    commitDetailsOpening(product, resultId, scope) {
+      // The App Router treats a hash as a scroll target. This temporary hash
+      // has no element, so apply normal new-page scroll on its first cleanup.
+      if (detailsOpenings.commit(product, resultId, scope)) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    },
+    observeDetailsOpening(product, resultId, detail, scope) {
+      detailsOpenings.observe(product, resultId, scope, requestId => recorder.workflowDecision("RESULT_DETAILS_OPENED", requestId, detail));
     },
     forgetDetailsContext(product, resultId) {
-      try { forgetJourneySelection(product, resultId, window.sessionStorage); }
-      catch { /* Optional session storage can be unavailable. */ }
+      if (product !== "car") detailsOpenings.forget(product, resultId);
     },
     offerSelected(product, resultId, provider, explicitRequestId, offerId) {
       if (!visible || !getConfirmedBrowserAnalyticsSignal()) return;
-      try {
-        const requestId = journeyRequestId(explicitRequestId) ?? readJourneySelection(product, resultId, actor, window.sessionStorage);
-        if (!requestId || (offerId && !isJourneyResultReference(offerId))) return;
-        if (sender.send({ type: "OFFER_SELECTED", requestId, provider, ...(offerId ? { offerId } : {}), sourcePage: window.location.pathname })
-          && explicitRequestId && product !== "car") {
-          rememberJourneySelection(product, resultId, requestId, actor, window.sessionStorage);
-        }
-      } catch { /* Disabled storage or browser features must not block selecting an offer. */ }
+      const requestId = recorder.interactionRequestId(product, resultId, explicitRequestId);
+      if (!requestId || (offerId && !isJourneyResultReference(offerId))) return;
+      sender.send({ type: "OFFER_SELECTED", requestId, provider, ...(offerId ? { offerId } : {}), sourcePage: window.location.pathname });
     },
     providerDealSelected(requestId, offerId, provider) {
       if (!visible || !getConfirmedBrowserAnalyticsSignal() || !requestId || !isJourneyResultReference(offerId)) return;

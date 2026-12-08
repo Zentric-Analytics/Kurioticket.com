@@ -23,6 +23,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 type LinkButtonProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   href: string;
+  onNavigate?: (event: { preventDefault: () => void }) => void;
   variant?: keyof typeof variants;
   size?: keyof typeof sizes;
 };

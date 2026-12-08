@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Armchair, ChevronRight, FileText, Luggage, Plane, PlaneTakeoff } from "lucide-react";
 
 import { useCurrencyRates } from "@/components/currency/CurrencyRatesProvider";
@@ -24,6 +24,7 @@ export function MobileFlightCard({
   actionAriaLabel,
   onAction,
   onSelect,
+  onNavigate,
 }: {
   flight: PublicFlightResult;
   resultBadge?: ResultBadge;
@@ -33,8 +34,8 @@ export function MobileFlightCard({
   actionAriaLabel?: string;
   onAction?: (flight: PublicFlightResult) => void;
   onSelect?: () => void;
+  onNavigate?: (event: { preventDefault: () => void }) => void;
 }) {
-  const router = useRouter();
   const { t: dictionary, locale } = useLocale();
   const t = (key: string) => dictionary[key] ?? enTranslations[key] ?? "";
   const { selectedOption } = useRegion();
@@ -89,7 +90,7 @@ export function MobileFlightCard({
 
   const classes = "focus-ring block w-full rounded-2xl border border-[#D8E1EC] bg-white px-3 py-[9px] text-left shadow-[0_10px_28px_-24px_rgba(15,23,42,0.5)] transition-[opacity,transform] active:scale-[0.995] active:opacity-90 motion-reduce:transition-none sm:hidden";
   if (onAction) return <button type="button" data-mobile-flight-card aria-label={accessibleName} className={classes} onClick={() => { onSelect?.(); onAction(flight); }}>{content}</button>;
-  if (detailsHref) return <a data-mobile-flight-card aria-label={accessibleName} href={detailsHref} className={classes} onClick={(event) => { event.preventDefault(); onSelect?.(); router.push(detailsHref); }}>{content}</a>;
+  if (detailsHref) return <Link data-mobile-flight-card aria-label={accessibleName} href={detailsHref} className={classes} onClick={onSelect} onNavigate={onNavigate}>{content}</Link>;
   return <div data-mobile-flight-card aria-label={accessibleName} role="group" className={classes}>{content}</div>;
 }
 

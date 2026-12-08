@@ -4,13 +4,11 @@ import type { Page } from "playwright";
 import { componentBundle, withComponentBrowser } from "@/test-support/componentBrowser";
 
 const requestId = "3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b";
-const staleRequestId = "d425eef9-263a-4c89-9fe9-f61ae2f356a8";
 const confirmation = "a".repeat(64);
 const replacementConfirmation = "b".repeat(64);
 const detailsPath = "/hotels/details/fixture";
 const detailsFolder = "src/components/results/hotelDetails";
 const consentModule = "file:src/lib/analyticsConsentClient.ts";
-const contextModule = "file:src/lib/journeyEventClient.ts";
 const providerModule = "file:src/components/privacy/JourneyEventsProvider.tsx";
 
 type RecordedRate = { eventId: string; requestId: string; offerId: string; sourcePage: string; panels: { text: string; visible: boolean }[] };
@@ -27,7 +25,7 @@ type FixtureWindow = Window & { rateFixture: {
   confirm: (account: string, proof: string) => void;
   refuse: () => void;
   changeAccount: (account: string) => void;
-  rememberSearch: (account: string) => void;
+  openSearchResult: () => void;
   expireSearch: () => void;
 } };
 
@@ -37,7 +35,6 @@ function disclosureBundle() {
     details: `${detailsFolder}/StandaloneHotelDetails.tsx`,
     [providerModule]: providerModule.slice(5),
     [consentModule]: consentModule.slice(5),
-    [contextModule]: contextModule.slice(5),
   }, {
     "next/image": 'module.exports={__esModule:true,default:()=>null};',
     "next-auth/react": 'exports.useSession=()=>window.fixtureSession;',
@@ -60,8 +57,7 @@ async function withRateBrowser(width: number, run: (page: Page) => Promise<void>
     const {createRoot} = require('react-dom/client');
     const {flushSync} = require('react-dom');
     const {StandaloneHotelDetails} = require('details');
-    const {JourneyEventsProvider} = require(${JSON.stringify(providerModule)});
-    const {rememberJourneySelection} = require(${JSON.stringify(contextModule)});
+    const {JourneyEventsProvider, useJourneyEvents} = require(${JSON.stringify(providerModule)});
     const consent = require(${JSON.stringify(consentModule)});
     history.replaceState(null, '', ${JSON.stringify(detailsPath)});
     let fixtureId = 0;
@@ -95,17 +91,22 @@ async function withRateBrowser(width: number, run: (page: Page) => Promise<void>
       nightlyPrice:'$120', totalPrice:'$240', action:{kind:'provider-handoff', providerOfferId:'offer-' + id} });
     let offers = ['A','B'].map(makeOffer);
     let detailContext = {key:'hotel-1:stay', selectionId:'hotel-1'};
+    let journeyEvents;
     const root = createRoot(document.getElementById('root'));
-    function redraw() {
-      flushSync(() => root.render(React.createElement(JourneyEventsProvider, null, React.createElement(StandaloneHotelDetails, {
-        hotelResultId:'supplier-result-1', hotelName:'Fixture Hotel', rateDisclosureContext:detailContext, searchRequestId:${JSON.stringify(staleRequestId)},
+    function FixtureDetails() {
+      journeyEvents = useJourneyEvents();
+      return React.createElement(StandaloneHotelDetails, {
+        hotelResultId:'supplier-result-1', hotelName:'Fixture Hotel', rateDisclosureContext:detailContext,
         starRating:null, locationParts:[], propertyDetails:null, reviewScore:'', reviewCountText:'', relatedHotels:[], amenityItems:[],
         isSaved:false, savedHotelLabel:'Save', saveText:'Save', onSave:()=>undefined, resultsHref:'/hotels/results', staySummary:null,
         totalDisplayPrice:null, nightlyDisplayPrice:null, perNightText:'Per night', roomChoices:[],
         galleryProps:{usableIndices:[],activeIndex:0,displayCandidates:[],imageUnavailableText:'No photos'},
         providerOffers:offers, onProviderOfferHandoff:async()=>undefined,
         labels:{priceUnavailable:'Price unavailable',viewDeal:'View deal',continueBooking:'Continue',share:'Share',backToResults:'Back'},
-      }))));
+      });
+    }
+    function redraw() {
+      flushSync(() => root.render(React.createElement(JourneyEventsProvider, null, React.createElement(FixtureDetails))));
     }
     window.rateFixture = {
       events,
@@ -131,9 +132,11 @@ async function withRateBrowser(width: number, run: (page: Page) => Promise<void>
       },
       changeDetail() { detailContext = {...detailContext, key:detailContext.key + ':replaced'}; redraw(); },
       confirm(account, proof) {
-        if (account === 'guest') localStorage.setItem(consent.analyticsConsentStorageKey, 'granted');
-        else consent.setBrowserAccountAnalyticsChoice(account, 'granted');
-        window.dispatchEvent(new CustomEvent(consent.analyticsConsentChangedEvent, {detail:{confirmed:true, accountKey:account, proof}}));
+        flushSync(() => {
+          if (account === 'guest') localStorage.setItem(consent.analyticsConsentStorageKey, 'granted');
+          else consent.setBrowserAccountAnalyticsChoice(account, 'granted');
+          window.dispatchEvent(new CustomEvent(consent.analyticsConsentChangedEvent, {detail:{confirmed:true, accountKey:account, proof}}));
+        });
       },
       refuse() {
         localStorage.setItem(consent.analyticsConsentStorageKey, 'declined');
@@ -143,12 +146,22 @@ async function withRateBrowser(width: number, run: (page: Page) => Promise<void>
         window.fixtureSession = {status:'authenticated', data:{user:{id:account,status:'ACTIVE',emailVerified:true,accountSessionId:'fixture-session'}}};
         redraw();
       },
-      rememberSearch(account) { rememberJourneySelection('hotel','hotel-1',${JSON.stringify(requestId)},account,sessionStorage); },
+      openSearchResult() {
+        const id = detailContext.selectionId;
+        const expectedRequest = ${JSON.stringify(requestId)};
+        history.pushState(null, '', '/hotels/results');
+        const destination = journeyEvents.detailsOpeningHref('hotel', id, expectedRequest, ${JSON.stringify(detailsPath)});
+        history.pushState(null, '', destination);
+        journeyEvents.commitDetailsOpening('hotel', id);
+        if (journeyEvents.interactionRequestId('hotel', id) !== expectedRequest) {
+          throw new Error('The fixture could not commit its eligible Hotel result opening');
+        }
+      },
       expireSearch() { now += 30 * 60_000; },
     };
     redraw();
     window.rateFixture.confirm('guest', ${JSON.stringify(confirmation)});
-    window.rateFixture.rememberSearch('guest');
+    window.rateFixture.openSearchResult();
   `;
   await withComponentBrowser(disclosureBundle(), setup, async page => {
     page.setDefaultTimeout(8_000);
@@ -233,7 +246,7 @@ test("a pending disclosure is discarded on dismissal, hidden page, layout, ancho
     await rateDialog(page).waitFor({ state: "hidden" });
     await settlePresentation(page);
     assert.equal((await recorded(page)).length, 0);
-    await page.evaluate(path => window.history.replaceState(null, "", path), detailsPath);
+    await page.evaluate(() => (window as unknown as FixtureWindow).rateFixture.openSearchResult());
 
     await page.evaluate(() => {
       const fixture = (window as unknown as FixtureWindow).rateFixture;
@@ -314,7 +327,7 @@ test("a visible rate does not reuse an expired search or replay after refusal, r
       fixture.refuse();
       fixture.tap("A");
       fixture.confirm("guest", proof);
-      fixture.rememberSearch("guest");
+      fixture.openSearchResult();
       fixture.releasePresentation();
     }, confirmation);
     await rateDialog(page).waitFor();
@@ -324,7 +337,7 @@ test("a visible rate does not reuse an expired search or replay after refusal, r
 
     await page.evaluate(proof => {
       const fixture = (window as unknown as FixtureWindow).rateFixture;
-      fixture.rememberSearch("guest");
+      fixture.openSearchResult();
       fixture.pausePresentation();
       fixture.tap("A");
       fixture.refuse();
@@ -338,6 +351,7 @@ test("a visible rate does not reuse an expired search or replay after refusal, r
 
     await page.evaluate(() => {
       const fixture = (window as unknown as FixtureWindow).rateFixture;
+      fixture.openSearchResult();
       fixture.pausePresentation();
       fixture.tap("A");
       fixture.changeAccount("fixture-account");
@@ -345,7 +359,7 @@ test("a visible rate does not reuse an expired search or replay after refusal, r
     await page.evaluate(proof => {
       const fixture = (window as unknown as FixtureWindow).rateFixture;
       fixture.confirm("fixture-account", proof);
-      fixture.rememberSearch("fixture-account");
+      fixture.openSearchResult();
       fixture.releasePresentation();
     }, confirmation);
     await rateDialog(page).waitFor();

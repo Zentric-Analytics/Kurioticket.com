@@ -15,6 +15,7 @@ type UseSavedHotelOptions = {
   hotelId: string;
   getSnapshot: () => SavedHotelSnapshot;
   searchRequestId?: string | null | (() => string | null | undefined);
+  captureSearchReference?: () => () => string | null;
   selectionKey?: string;
 };
 
@@ -31,10 +32,10 @@ function getSavedHotelResultId(item: SavedHotelApiItem): string | null {
   return null;
 }
 
-export function useSavedHotel({ hotelId, getSnapshot, searchRequestId, selectionKey = hotelId }: UseSavedHotelOptions) {
+export function useSavedHotel({ hotelId, getSnapshot, searchRequestId, captureSearchReference, selectionKey = hotelId }: UseSavedHotelOptions) {
   const { data: session, status: sessionStatus } = useSession();
   const accountSessionId = sessionStatus === "authenticated" ? session?.user?.accountSessionId : undefined;
-  const beginSavedResult = useSavedResultActivity(selectionKey, searchRequestId, accountSessionId);
+  const beginSavedResult = useSavedResultActivity(selectionKey, searchRequestId, accountSessionId, captureSearchReference);
   const saving = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
 

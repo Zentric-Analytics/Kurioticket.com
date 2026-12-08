@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createProviderHandoffMetadata } from "./providerHandoffClient";
-import { createJourneyEventSender, readJourneySelection, rememberJourneySelection } from "./journeyEventClient";
+import { createJourneyEventSender } from "./journeyEventClient";
 
 const searchId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const actionId = "46080b3a-d572-400e-bd8a-7de5d07cb2a5";
@@ -29,22 +29,17 @@ test("withdrawal or replaced search context drops correlation permanently while 
   assert.deepEqual(metadata(), { handoffId: actionId }, "a retried old action cannot regain attribution");
 });
 
-test("web selection context is actor-scoped, expires, and cannot survive an account or consent generation change", () => {
-  const values = new Map<string, string>();
-  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+test("a prepared handoff cannot survive an account or consent generation change", () => {
   let allowed = true;
   const sender = createJourneyEventSender({ allowed: () => allowed, eventId: () => actionId, request: async () => Response.json({ accepted: true }) });
   sender.setContext("guest");
   sender.setConsent(true);
-  rememberJourneySelection("flight", "original-result", searchId, "guest", storage, 1000);
-  const prepare = (now = 1001, actor = "guest") => {
+  const prepare = () => {
     const context = sender.captureContext();
     return createProviderHandoffMetadata(() => context !== null && sender.captureContext() === context
-      ? readJourneySelection("flight", "original-result", actor, storage, now) : null, () => actionId);
+      ? searchId : null, () => actionId);
   };
   assert.equal(prepare()().requestId, searchId);
-  assert.equal(prepare(1000 + 30 * 60_000)().requestId, undefined);
-  assert.equal(prepare(1001, "user:other")().requestId, undefined);
   const pendingAction = prepare();
   sender.setContext("user:other"); sender.setConsent(true);
   assert.equal(pendingAction().requestId, undefined);

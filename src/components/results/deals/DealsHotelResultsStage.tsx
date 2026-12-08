@@ -1,6 +1,6 @@
 "use client";
 
-import { guidedPackageStage } from "@/lib/deals/guidedPackageSearchClient";
+import { guidedPackageDetailsScope, guidedPackageStage } from "@/lib/deals/guidedPackageSearchClient";
 import { useCallback, useMemo } from "react";
 import { HotelResultsExperience } from "@/components/results/HotelResultsClient";
 import type { DealsSearch } from "@/lib/deals/dealsSearchParams";
@@ -13,6 +13,7 @@ export function DealsHotelResultsStage({ search, onModifySearch }: { search: Dea
   return (
     <HotelResultsExperience
       guided
+      guidedDetailsScope={guidedPackageDetailsScope(search)}
       onModifySearch={onModifySearch}
       searchInput={searchInput}
       fetchSearch={fetchSearch}

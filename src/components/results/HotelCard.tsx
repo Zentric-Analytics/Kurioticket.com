@@ -8,6 +8,7 @@ import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvi
 import Image from "next/image";
 import styles from "./HotelResultsMobile.module.css";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Award,
@@ -138,6 +139,7 @@ type HotelCardProps = {
   allowSave?: boolean;
   stayNights?: number;
   searchRequestId?: string | null;
+  guidedDetailsScope?: string;
 };
 
 export function HotelCard({
@@ -152,13 +154,21 @@ export function HotelCard({
   allowExternalAttribution = true,
   allowSave = true,
   searchRequestId,
+  guidedDetailsScope,
 }: HotelCardProps) {
   const journeyEvents = useJourneyEvents();
   const operationalHandoff = useOperationalHandoff();
-  const rememberDetailsContext = () => {
+  const router = useRouter();
+  const rememberOperationalDetails = () => {
     if (resolvedDetailsHref) operationalHandoff.remember("hotel", hotel.id, searchRequestId ?? null);
-    journeyEvents.rememberDetailsContext("hotel", hotel.id, searchRequestId ?? null);
   };
+  function onDetailsNavigate(event: { preventDefault: () => void }) {
+    if (!resolvedDetailsHref) return;
+    const destination = journeyEvents.detailsOpeningHref("hotel", hotel.id, searchRequestId ?? null, resolvedDetailsHref, guidedDetailsScope);
+    if (destination === resolvedDetailsHref) return;
+    event.preventDefault();
+    router.push(destination);
+  }
   const { locale, t: dictionary } = useLocale();
   const { selectedOption } = useRegion();
   const currencyRates = useCurrencyRates();
@@ -513,7 +523,8 @@ export function HotelCard({
       {resolvedDetailsHref ? (
         <Link
           href={resolvedDetailsHref}
-          onClick={rememberDetailsContext}
+          onClick={rememberOperationalDetails}
+          onNavigate={onDetailsNavigate}
           aria-hidden="true"
           tabIndex={-1}
           className="absolute inset-0 z-10 cursor-pointer"
@@ -794,7 +805,8 @@ export function HotelCard({
                 ) : (
                   <LinkButton
                     href={resolvedDetailsHref}
-                    onClick={rememberDetailsContext}
+                    onClick={rememberOperationalDetails}
+                    onNavigate={onDetailsNavigate}
                     aria-label={actionAriaLabel}
                     variant="accent"
                     size="sm"

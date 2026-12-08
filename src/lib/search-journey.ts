@@ -25,7 +25,7 @@ export function safeJourneySearchEditFields(value: unknown, product: string | nu
 }
 
 export function journeyDecisionSourceProduct(path: string | undefined) {
-  const match = path?.match(/^\/(?:packages\/journey\/)?(flight|hotel|car)s?[-/](?:results|details)$/);
+  const match = path?.match(/^\/(?:(?:packages|deals)\/journey\/)?(flight|hotel|car)s?[-/](?:results|details)\/?$/);
   return match?.[1].toUpperCase() ?? null;
 }
 export const journeyFilterGroups = ["all", "price", "stops", "airlines", "airports", "duration", "baggage", "stars", "facilities", "roomTypes", "vehicle", "transmission", "other"] as const;

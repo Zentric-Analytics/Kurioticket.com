@@ -16,10 +16,11 @@ function locationKey() {
   return window.location.pathname + window.location.search;
 }
 
-export function usePriceAlertSearchIntent({ product, contextKey, searchReference, resultId, accountSessionId }: {
+export function usePriceAlertSearchIntent({ product, contextKey, searchReference, captureSearchReference, resultId, accountSessionId }: {
   product: PriceAlertSearchIntent["product"];
   contextKey: string;
   searchReference: Reference;
+  captureSearchReference?: () => () => string | null;
   resultId?: string;
   accountSessionId?: string;
 }) {
@@ -32,7 +33,8 @@ export function usePriceAlertSearchIntent({ product, contextKey, searchReference
   return (): PriceAlertSearchIntent | undefined => {
     const consent = getConfirmedBrowserAnalyticsSignal();
     if (!contextKey || !accountSessionId || !consent || document.visibilityState !== "visible") return;
-    const requestId = readReference(searchReference);
+    const captured = captureSearchReference?.();
+    const requestId = readReference(captured ?? searchReference);
     if (!requestId || (product !== "FLIGHT" && !resultId)) return;
     const location = locationKey();
     let invalidated = false;
@@ -41,7 +43,7 @@ export function usePriceAlertSearchIntent({ product, contextKey, searchReference
         const current = latest.current;
         invalidated = consent.aborted || getConfirmedBrowserAnalyticsSignal() !== consent || locationKey() !== location
           || current.accountSessionId !== accountSessionId || current.contextKey !== contextKey || current.resultId !== resultId
-          || readReference(current.searchReference) !== requestId;
+          || readReference(current.searchReference) !== requestId || (captured !== undefined && readReference(captured) !== requestId);
       }
       return !invalidated;
     };

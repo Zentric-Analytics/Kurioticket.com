@@ -4,6 +4,7 @@ import { savedFlightTimeFields, SavedFlightTimeError } from "@/shared/flights/sa
 import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
 import { browserActivityConfirmationHeaders } from "@/lib/analyticsConsentClient";
 import { shareProductLink } from "@/lib/shareProductLink";
+import { shareableDetailsUrl } from "@/lib/journeyEventClient";
 
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { useObservedResultDetails } from "@/components/privacy/useObservedResultDetails";
@@ -152,7 +153,8 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   const activeOffer = selectedDeal?.offer ?? selectedOffer;
   const savedFlightKey = selectedOffer?.id ?? id;
   const beginSavedResult = useSavedResultActivity(JSON.stringify([detailContext, savedFlightKey]),
-    openedFlight ? () => journeyEvents.interactionRequestId("flight", id) : null, accountSessionId);
+    openedFlight ? () => journeyEvents.interactionRequestId("flight", id) : null, accountSessionId,
+    openedFlight ? () => journeyEvents.captureDetailsRequest("flight", id) : undefined);
   const savedLookupKey = `${sessionStatus}:${savedFlightKey}`;
   const [previousSavedLookupKey, setPreviousSavedLookupKey] = useState(savedLookupKey);
   if (previousSavedLookupKey !== savedLookupKey) {
@@ -370,14 +372,15 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
 
   async function shareFlight() {
     const analyticsConsent = beginCustomerInteraction();
+    const readSearchRequest = journeyEvents.captureDetailsRequest("flight", id);
     const outcome = await shareProductLink({
-      title: route, text: `${route} · ${tripLine}`, url: window.location.href,
+      title: route, text: `${route} · ${tripLine}`, url: shareableDetailsUrl(window.location.href),
     });
     if (outcome === "shared" || outcome === "copied") {
       recordCustomerInteraction(analyticsConsent, {
         action: outcome === "shared" ? "share_sheet_completed" : "share_link_copied",
         product: "FLIGHT", resultId: savedFlightKey,
-        requestId: journeyEvents.interactionRequestId("flight", id),
+        requestId: readSearchRequest(),
       });
     }
     if (outcome === "cancelled") return;

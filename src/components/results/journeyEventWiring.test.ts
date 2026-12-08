@@ -18,20 +18,21 @@ test("opening flight or hotel details does not count as selecting an offer", () 
   const flight = source("./FlightCard.tsx");
   const mobile = source("./MobileFlightCard.tsx");
   const hotel = source("./HotelCard.tsx");
-  assert.match(flight, /router\.push\(resolvedDetailsHref\)/);
+  assert.match(flight, /router\.push\(detailsNavigationHref\(resolvedDetailsHref\)\)/);
   assert.match(flight, /detailsHref=\{resolvedDetailsHref\}/);
   assert.doesNotMatch(flight, /recordSelection|journeyEvents\.offerSelected|onSelect=\{recordSelection\}/);
   assert.doesNotMatch(hotel, /recordSelection|journeyEvents\.offerSelected/);
   assert.match(hotel, /href=\{resolvedDetailsHref\}/);
-  assert.match(mobile, /router\.push\(detailsHref\)/);
-  // The results cards no longer wire a selection callback to mobile or desktop navigation.
-  assert.match(flight, /onSelect=\{rememberDetailsContext\}/);
-  assert.match(flight, /journeyEvents\.rememberDetailsContext\("flight", flight\.id, searchRequestId \?\? null\)/);
-  assert.match(hotel, /journeyEvents\.rememberDetailsContext\("hotel", hotel\.id, searchRequestId \?\? null\)/);
-  assert.equal((hotel.match(/onClick=\{rememberDetailsContext\}/g) ?? []).length, 2);
+  assert.match(mobile, /href=\{detailsHref\}.*onNavigate=\{onNavigate\}/);
+  assert.match(flight, /onSelect=\{rememberOperationalDetails\}/);
+  assert.match(flight, /journeyEvents\.detailsOpeningHref\("flight", flight\.id, searchRequestId \?\? null, href\)/);
+  assert.match(hotel, /journeyEvents\.detailsOpeningHref\("hotel", hotel\.id, searchRequestId \?\? null, resolvedDetailsHref, guidedDetailsScope\)/);
+  assert.equal((hotel.match(/onClick=\{rememberOperationalDetails\}/g) ?? []).length, 2);
+  assert.equal((hotel.match(/onNavigate=\{onDetailsNavigate\}/g) ?? []).length, 2);
+  assert.equal((flight.match(/onNavigate=\{onDetailsNavigate\}/g) ?? []).length, 2);
   const recorder = readFileSync(new URL("../privacy/JourneyEventsProvider.tsx", import.meta.url), "utf8");
-  assert.match(recorder, /rememberDetailsContext\(product, resultId, requestId\)/);
-  assert.match(recorder, /rememberJourneySelection\(product, resultId, valid, actor, window\.sessionStorage\)/);
+  assert.match(recorder, /detailsOpenings\.commit\(product, resultId, scope\)/);
+  assert.doesNotMatch(recorder, /rememberJourneySelection|readJourneySelection/);
 });
 
 test("flight and hotel detail selection is observed independently of the provider handoff", () => {
@@ -58,7 +59,7 @@ test("flight and hotel detail selection is observed independently of the provide
     assert.ok(start >= 0 && end > start);
     const selection = details.slice(start, end);
     assert.match(selection, /offer\?\.action.kind === "provider-handoff"/);
-    assert.match(selection, /journeyEvents\.offerSelected\("hotel", props\.hotelResultId, offer\.providerName, props\.searchRequestId, offer\.action\.providerOfferId\)/);
+    assert.match(selection, /journeyEvents\.offerSelected\("hotel", selectionId, offer\.providerName, undefined, offer\.action\.providerOfferId\)/);
   }
   assert.match(hotel, /onSelect=\{\(\) => setSelectedRoomId\(option.id\)\}/, "room planning precedes a confirmed plan selection");
   const legacy = source("./FlightDetailsClient.tsx");

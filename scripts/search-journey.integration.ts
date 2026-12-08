@@ -1216,6 +1216,140 @@ test("package accounting persists one parent and a consented exact-search journe
   assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: registeredRow.id } }), 0);
 });
 
+test("Package component activity requires verified child history in every combination", async t => {
+  for (const [index, mode] of dealsPackageModes.entries()) for (const transport of ["web", "native"] as const) {
+    await t.test(`${mode} ${transport}`, async () => {
+      const visitorRecord = await visitor();
+      const registered = (transport === "web") === (index < 2);
+      const owner = registered ? await account() : null;
+      if (owner) {
+        assert.equal((await preferences.setAccountAnalyticsPreference(owner.id, 0, "granted")).status, "ok");
+        await identity.mergeAnalyticsVisitor({ token: visitorRecord.token, userId: owner.id, source: "SIGN_IN" });
+      }
+      const actor = { userId: owner?.id ?? null, visitorId: visitorRecord.id };
+      const applicationSource = transport === "web" ? "WEB" : index % 2 === 0 ? "IOS" : "ANDROID";
+      const products = getGuidedDealsProductOrder(mode);
+      const parentRequestId = randomUUID();
+      const operationalSessionId = randomUUID();
+      const parts = products.map(product => ({ product, requestId: randomUUID() }));
+      const searchInput = { ...actor, applicationSource, resultCount: 1, latencyMs: 1, status: "SUCCESS" as const };
+      const parent = await journey.recordSearchHistory({
+        ...searchInput, requestId: parentRequestId, type: "PACKAGE", resultCount: parts.length,
+        query: { mode, packageScope: "staged", operationalSessionId,
+          packageComponents: Object.fromEntries(parts.map(({ product, requestId }) => [product, {
+            outcome: "success", resultCount: 1, requestId, observedAtMs: Date.now(),
+          }])) },
+      });
+      assert.ok(parent);
+
+      const observedActor = { ...actor, applicationSource, sourceTransport: transport };
+      const selection = {
+        ...observedActor, type: "OFFER_SELECTED" as const, provider: "Fixture supplier",
+        ...(transport === "web" ? { offerId: "displayed-package-offer" } : {}),
+      };
+      const packageResultsPage = transport === "web" ? "/deals/results" : "/package-results";
+      const parentCases = [undefined, packageResultsPage, ...(transport === "web" ? [`/packages/journey/${products[0]}-details`] : [])];
+      for (const sourcePage of parentCases) {
+        const eventId = randomUUID();
+        assert.deepEqual(await journey.recordClientJourneyEvent({
+          ...selection, eventId, requestId: parentRequestId, sourcePage,
+        }), { accepted: false }, "a component selection cannot fall back to the Package parent");
+        assert.equal(await db.journeyEvent.count({ where: { eventKey: `client:${actor.visitorId}:${eventId}` } }), 0);
+      }
+      const packageViewId = randomUUID();
+      assert.deepEqual(await journey.recordClientJourneyEvent({
+        ...observedActor, type: "RESULTS_VIEWED", eventId: packageViewId, requestId: parentRequestId, sourcePage: packageResultsPage,
+      }), { accepted: true });
+      const parentEvent = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: `client:${actor.visitorId}:${packageViewId}` } });
+      assert.equal(parentEvent.searchHistoryId, parent.id);
+      assert.equal(parentEvent.product, "PACKAGE");
+      assert.equal((parentEvent.metadata as Record<string, unknown>).sourcePage,
+        transport === "web" ? "/packages/results" : packageResultsPage);
+      assert.deepEqual(await journey.recordClientJourneyEvent({
+        ...observedActor, type: "RESULTS_VIEWED", eventId: randomUUID(), requestId: parentRequestId,
+      }), { accepted: false }, "a parent results view needs a genuine Package results source");
+
+      for (const { product, requestId } of parts) {
+        const type = product.toUpperCase() as SavedProduct;
+        const child = await journey.recordSearchHistory({
+          ...searchInput, requestId, type, countAsSearch: false,
+          query: { operationalSessionId, handoffBindingId: randomUUID() },
+          packageComponent: { parentRequestId, parentSearchHistoryId: parent.id, stage: product },
+        });
+        assert.ok(child);
+        const childRow = await db.searchHistory.findUniqueOrThrow({ where: { id: child.id } });
+        assert.deepEqual((childRow.query as Record<string, unknown>).packageComponent,
+          { parentRequestId, parentSearchHistoryId: parent.id, stage: product });
+        const sourcePage = transport === "web" ? `/deals/journey/${product}-details` : packageResultsPage;
+        const expectedSourcePage = transport === "web" ? `/packages/journey/${product}-details` : packageResultsPage;
+        const eventId = randomUUID();
+        const exact = { ...selection, eventId, requestId, sourcePage };
+        assert.deepEqual(await journey.recordClientJourneyEvent(exact), { accepted: true });
+        assert.deepEqual(await journey.recordClientJourneyEvent(exact), { accepted: true });
+        const events = await db.journeyEvent.findMany({ where: { searchHistoryId: child.id, type: "OFFER_SELECTED" } });
+        assert.equal(events.length, 1, "delivery replay keeps the original event");
+        assert.equal(events[0].product, type);
+        assert.equal((events[0].metadata as Record<string, unknown>).sourcePage, expectedSourcePage);
+        assert.equal((events[0].metadata as Record<string, unknown>).resultId, selection.offerId);
+
+        if (transport === "web") {
+          const resultsSource = `/packages/journey/${product}-results`;
+          const view = { ...observedActor, type: "RESULTS_VIEWED" as const, sourcePage: resultsSource };
+          assert.deepEqual(await journey.recordClientJourneyEvent({ ...view, eventId: randomUUID(), requestId }), { accepted: true });
+          assert.deepEqual(await journey.recordClientJourneyEvent({ ...view, eventId: randomUUID(), requestId: parentRequestId }), { accepted: false });
+          const wrongProduct = products.find(candidate => candidate !== product);
+          assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(),
+            sourcePage: `/packages/journey/${wrongProduct}-details` }), { accepted: false });
+        }
+
+        if (product !== products[0]) continue;
+        const standaloneSource = transport === "web" ? `/${product}s/results` : `/${product}-results`;
+        for (const sourcePage of [undefined, standaloneSource]) {
+          assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), sourcePage }),
+            { accepted: false }, "a Package child needs its Package source");
+        }
+        const wrongTransportSource = transport === "web" ? "/package-results" : `/deals/journey/${product}-details`;
+        assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), sourcePage: wrongTransportSource }),
+          { accepted: false }, "a Package path for the other transport cannot be treated as a generic selection");
+        assert.deepEqual(await journey.recordClientJourneyEvent({
+          ...exact, eventId: randomUUID(), sourcePage: wrongTransportSource,
+          sourceTransport: transport === "web" ? "native" : "web",
+          applicationSource: transport === "web" ? "ANDROID" : "WEB",
+        }), { accepted: false }, "a verified child cannot be reused across Package transports");
+        for (const countAsSearch of [false, undefined] as const) {
+          const unrelatedRequestId = randomUUID();
+          const unrelated = await journey.recordSearchHistory({
+            ...searchInput, requestId: unrelatedRequestId, type, countAsSearch, query: {},
+          });
+          assert.ok(unrelated);
+          assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), requestId: unrelatedRequestId }), { accepted: false });
+          if (countAsSearch === undefined) {
+            assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), requestId: unrelatedRequestId,
+              sourcePage: wrongTransportSource }), { accepted: false });
+            assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), requestId: unrelatedRequestId,
+              sourcePage: standaloneSource,
+            }), { accepted: true }, "the same selection works on its standalone product surface");
+          }
+        }
+
+        const foreignVisitor = await visitor();
+        assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), userId: null,
+          visitorId: foreignVisitor.id }), { accepted: false });
+        assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), visitorId: null }), { accepted: false });
+        if (owner) {
+          const otherOwner = await account();
+          assert.deepEqual(await journey.recordClientJourneyEvent({ ...exact, eventId: randomUUID(), userId: otherOwner.id }), { accepted: false });
+        }
+      }
+
+      await identity.withdrawAnalyticsConsent(visitorRecord.token);
+      assert.deepEqual(await journey.recordClientJourneyEvent({ ...selection, eventId: randomUUID(), requestId: parts[0].requestId,
+        sourcePage: transport === "web" ? `/packages/journey/${parts[0].product}-details` : packageResultsPage }), { accepted: false });
+      assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: parent.id, type: "OFFER_SELECTED" } }), 0);
+    });
+  }
+});
+
 test("package component handoff evidence does not count as a separate search", async () => {
   const guest = await visitor();
   const requestId = randomUUID();

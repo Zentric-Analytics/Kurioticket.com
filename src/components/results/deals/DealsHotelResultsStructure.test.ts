@@ -22,6 +22,8 @@ test("guided Hotel results adapt the shared results experience and HotelCard", a
   ]);
   assert.match(stage, /<HotelResultsExperience/);
   assert.match(stage, /buildDealsHotelDetailsJourneyUrl/);
+  assert.match(stage, /guidedDetailsScope=\{guidedPackageDetailsScope\(search\)\}/);
+  assert.match(shared, /guidedDetailsScope=\{guidedDetailsScope\}/);
   for (const forbidden of [
     "HotelSearchBar",
     "<main",
@@ -46,6 +48,11 @@ test("guided Hotel results adapt the shared results experience and HotelCard", a
   assert.match(card, /hotelResults\.pricePerNight/);
   assert.doesNotMatch(card, /package total/i);
   assert.match(card, /resolvedDetailsHref === null/);
+});
+
+test("guided Hotel results do not populate the standalone return snapshot", async () => {
+  const shared = await readFile(new URL("../HotelResultsClient.tsx", import.meta.url), "utf8");
+  assert.match(shared, /if \(!guided && !snapshot\) rememberHotelReturnSnapshot\(bodySearchKey, data.results/);
 });
 
 test("guided Hotel Retry has a shared loading and completion focus lifecycle", async () => {

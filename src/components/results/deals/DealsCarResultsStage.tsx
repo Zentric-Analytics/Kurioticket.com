@@ -19,7 +19,8 @@ import {
   buildDealsCarRequestIdentity,
 } from "@/lib/deals/dealsCarResults";
 
-type GuidedCarResponse = TravelSearchResponse<NormalizedCarResult> & {
+type GuidedCarResponse = Omit<TravelSearchResponse<NormalizedCarResult>, "requestId"> & {
+  requestId: string | null;
   warningCategory?: "unsupported_search";
   correlationProof?: string;
   correlationProofExpiresAt?: number;

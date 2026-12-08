@@ -278,7 +278,14 @@ export function HotelResultsClient() {
 
   return <HotelResultsExperience searchInput={searchInput} />;
 }
-export function HotelResultsExperience({ searchInput, guided = false, buildDetailsHref, fetchSearch, onModifySearch }: { onModifySearch?: () => void; searchInput: HotelResultsSearchInput; guided?: boolean; fetchSearch?: (retry: boolean) => Promise<Response>; buildDetailsHref?: (hotelId: string) => string | null }) {
+export function HotelResultsExperience({ searchInput, guided = false, guidedDetailsScope, buildDetailsHref, fetchSearch, onModifySearch }: {
+  onModifySearch?: () => void;
+  searchInput: HotelResultsSearchInput;
+  guided?: boolean;
+  guidedDetailsScope?: string;
+  fetchSearch?: (retry: boolean) => Promise<Response>;
+  buildDetailsHref?: (hotelId: string) => string | null;
+}) {
   const journeyEvents = useJourneyEvents();
   const { captureProof } = useOperationalHandoff();
   const [journeyResponse, setJourneyResponse] = useState<{ searchKey: string; requestId: string | null } | null>(null);
@@ -644,7 +651,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       });
     request.then((data) => {
         if (!active) return;
-        if (!snapshot) rememberHotelReturnSnapshot(bodySearchKey, data.results, undefined, journeyRequestId(data.requestId) ?? undefined);
+        if (!guided && !snapshot) rememberHotelReturnSnapshot(bodySearchKey, data.results, undefined, journeyRequestId(data.requestId) ?? undefined);
         setJourneyResponse({ searchKey: bodySearchKey, requestId: journeyRequestId(data.requestId) });
         setError("");
         setResults(data.results);
@@ -1858,7 +1865,19 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
                       <VirtualResultsList items={sortedVisibleHotels} itemKey={resultIdKey} label="Hotel results" rowClassName="pb-2 sm:pb-4 lg:pb-3" estimateHeight={360} renderItem={(hotel, index) => {
                         const internalHref = guided ? (buildDetailsHref?.(hotel.id) ?? null) : `/hotels/details/${encodeURIComponent(hotel.id)}?${hotelDetailsSearchParams}`;
                         return <section key={hotel.id} aria-label={hotel.name}>
-                          <HotelCard hotel={hotel} searchRequestId={visibleJourneyRequestId} detailsHref={resultActionHref(hotel, internalHref)} actionLabel={guided ? t("deals.guided.hotelResults.viewRooms") : undefined} actionAriaLabel={guided ? t("deals.guided.hotelResults.viewRoomsFor").replace("{{hotelName}}", hotel.name) : undefined} unavailableActionLabel={guided ? t("deals.guided.hotelResults.roomsUnavailable") : undefined} unavailableActionAriaLabel={guided ? t("deals.guided.hotelResults.roomsUnavailableFor").replace("{{hotelName}}", hotel.name) : undefined} allowExternalAttribution={!guided} allowSave={!guided} stayNights={stayNights} sortBadge={index === 0 ? hotelSummarySortMode : undefined} />
+                          <HotelCard hotel={hotel}
+                            searchRequestId={visibleJourneyRequestId}
+                            guidedDetailsScope={guidedDetailsScope}
+                            detailsHref={resultActionHref(hotel, internalHref)}
+                            actionLabel={guided ? t("deals.guided.hotelResults.viewRooms") : undefined}
+                            actionAriaLabel={guided ? t("deals.guided.hotelResults.viewRoomsFor").replace("{{hotelName}}", hotel.name) : undefined}
+                            unavailableActionLabel={guided ? t("deals.guided.hotelResults.roomsUnavailable") : undefined}
+                            unavailableActionAriaLabel={guided ? t("deals.guided.hotelResults.roomsUnavailableFor").replace("{{hotelName}}", hotel.name) : undefined}
+                            allowExternalAttribution={!guided}
+                            allowSave={!guided}
+                            stayNights={stayNights}
+                            sortBadge={index === 0 ? hotelSummarySortMode : undefined}
+                          />
                         </section>;
                       }} />
                     ) : (

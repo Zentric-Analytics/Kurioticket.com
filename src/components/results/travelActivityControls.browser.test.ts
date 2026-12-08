@@ -3,7 +3,7 @@ import test from "node:test";
 import { expect } from "@playwright/test";
 import { componentBundle, withComponentBrowser } from "@/test-support/componentBrowser";
 
-test("loaded detail observations wait for an eligible recorder and deduplicate fare and price rerenders", async () => {
+test("explicit Car detail observations wait for an eligible recorder and deduplicate offer rerenders", async () => {
   const bundle = componentBundle({ observer: "src/components/privacy/useObservedResultDetails.ts" }, {
     "./JourneyEventsProvider": `
       exports.useJourneyEvents = () => ({
@@ -22,7 +22,7 @@ test("loaded detail observations wait for an eligible recorder and deduplicate f
     const {useObservedResultDetails} = require("observer");
     window.fixtureEvents = [];
     function Detail({destinationId, resultId}) {
-      useObservedResultDetails("flight", destinationId, resultId ? {resultId} : null);
+      useObservedResultDetails("car", destinationId, resultId ? {resultId} : null, "server-reference");
       return React.createElement("output", null, resultId || "loading");
     }
     window.renderDetail = (destinationId, resultId, eligible) => {

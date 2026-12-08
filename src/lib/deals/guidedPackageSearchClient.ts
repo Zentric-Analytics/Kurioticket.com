@@ -2,8 +2,9 @@
 
 import { createSubmissionResults } from "@/shared/search/submissionResults";
 import type { CanonicalPackageSearchResponse } from "@/services/travel/packageOrchestrator";
+import { journeyRequestId } from "@/lib/journeyEventClient";
 import { resolveSearchRequestId } from "@/lib/search-journey";
-import { packageContinuityHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { packageContinuityHeader, readResultHandoffAuthorization, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { buildDealsSearchFingerprint } from "./dealsTripPlan";
 import type { DealsProduct, DealsSearch } from "./dealsSearchParams";
 import { activePackageContinuity, packageContinuityGeneration } from "./packageContinuityClient";
@@ -54,8 +55,19 @@ export function guidedPackageStage(search: DealsSearch, product: DealsProduct, r
   return loadPackageSearch(search, product, retry).then(data => {
     const component = data.components[product];
     const ok = component && component.status !== "unavailable";
-    return Response.json({ ...component, requestId: component?.correlationProof || component?.resultHandoffAuthorization ? component.requestId : data.requestId }, { status: ok ? 200 : 503 });
+    const componentId = journeyRequestId(component?.requestId);
+    const parentId = journeyRequestId(data.requestId);
+    const hasProof = typeof component?.correlationProof === "string" && component.correlationProof.length > 0
+      || readResultHandoffAuthorization(component) !== undefined;
+    // The parent accounts for the Package search. Shared results surfaces use
+    // this response only for activities belonging to the exact component.
+    const requestId = ok && hasProof && parentId && componentId !== parentId ? componentId : null;
+    return Response.json({ ...component, requestId }, { status: ok ? 200 : 503 });
   });
+}
+
+export function guidedPackageDetailsScope(search: DealsSearch) {
+  return `package:${journeyRequestId(search.submissionId) ?? "direct"}`;
 }
 
 export function transferPackageHandoff(product: DealsProduct, id: string, href: string, authorization: string) {

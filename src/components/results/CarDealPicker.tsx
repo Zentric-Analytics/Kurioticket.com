@@ -13,7 +13,9 @@ import {
 } from "@/lib/cars/carResults";
 import type { CarOffer, CarSearchParams, NormalizedCarResult } from "@/lib/cars/types";
 import { CarPriceAlertControl } from "@/components/results/CarPriceAlertControl";
+import { beginCustomerInteraction } from "@/lib/customerInteractionClient";
 import { formatDisplayPrice } from "@/lib/currency/formatCurrency";
+import { isJourneyResultReference, journeyRequestId } from "@/lib/journeyEventClient";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { recordCarHandoffClick } from "@/lib/cars/carHandoffTracking";
 import { getCarRateDisclosureSections, getCarRatePaymentLabel, type CarRateDisclosureSection } from "@/lib/cars/carRateDisclosure";
@@ -29,6 +31,27 @@ type Props = {
   compact?: boolean;
   desktopPanelTarget?: HTMLElement | null;
 };
+
+type RateOpening = {
+  groupKey: string;
+  observation: {
+    anchor: HTMLButtonElement;
+    consent: AbortSignal;
+    location: string;
+    rate: string;
+    requestId: string;
+  } | null;
+};
+
+function rateLocation() {
+  return window.location.pathname + window.location.search;
+}
+
+function rateIdentity(car: NormalizedCarResult, offer: CarOffer) {
+  return JSON.stringify([car.id, car.modelName, car.inventorySource, offer.id, offer.bookingProviderName,
+    offer.currency, offer.pricePerDay, offer.totalPrice, offer.payAtPickup,
+    offer.suppliedFacts?.map(({ label, value }) => [label, value])]);
+}
 
 // Keep every Cars surface at three visible offer rows by default.
 // Never discard the remaining provider offers: the disclosure expands the full list.
@@ -119,21 +142,54 @@ export function CarDealPicker({
   const groups = useMemo(() => getCarDealPickerGroups(car), [car]);
   // Only overflow cards reserve a three-row preview and a disclosure control.
   const hasMoreOffers = groups.length > INITIAL_VISIBLE_OFFER_COUNT;
-  const [detailsKey, setDetailsKey] = useState<string | null>(null);
+  const [opening, setOpening] = useState<RateOpening | null>(null);
+  const pendingOpening = useRef<RateOpening | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const dialogHeadingRef = useRef<HTMLHeadingElement>(null);
-  const selectedGroup = groups.find(group => group.key === detailsKey);
+  const selectedGroup = groups.find(group => group.key === opening?.groupKey);
   const selectedOffer = selectedGroup?.primaryOffer;
   const selectedRateBookingHref = selectedOffer ? approvedProviderBookingUrl(car, selectedOffer) : null;
   const disclosureSections = selectedOffer ? getCarRateDisclosureSections(selectedOffer) : [];
   const paymentFacts = disclosureSections.find(section => section.id === "payment")?.facts ?? [];
 
+  function openRateDetails(group: CarProviderOfferGroup, anchor: HTMLButtonElement) {
+    if (dialogRef.current?.open || pendingOpening.current?.groupKey === group.key) return;
+    const consent = beginCustomerInteraction();
+    const searchRequestId = journeyRequestId(requestId);
+    const offer = group.primaryOffer;
+    const observation = consent && searchRequestId && anchor.isConnected && document.visibilityState === "visible"
+      && isJourneyResultReference(offer.id)
+      ? { anchor, consent, location: rateLocation(), rate: rateIdentity(car, offer), requestId: searchRequestId }
+      : null;
+    const next = { groupKey: group.key, observation };
+    pendingOpening.current = next;
+    setOpening(next);
+  }
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (selectedOffer && !dialog.open) {
-      dialog.showModal();
-      journeyEvents.workflowDecision("RATE_DETAILS_OPENED", requestId, {
+    const pending = pendingOpening.current;
+    if (!selectedOffer) {
+      if (pending === opening) pendingOpening.current = null;
+      if (dialog.open) dialog.close();
+      return;
+    }
+    if (!pending || pending !== opening) return;
+    // This presentation consumes the tap even if the opening is no longer eligible.
+    pendingOpening.current = null;
+    if (dialog.open || !dialog.isConnected) return;
+    dialog.showModal();
+    // A heading focus avoids Safari's first-button focus ring and keeps the dialog announced.
+    dialogHeadingRef.current?.focus({ preventScroll: true });
+
+    const observation = pending.observation;
+    if (observation && dialog.open && dialog.getClientRects().length > 0
+      && window.getComputedStyle(dialog).visibility === "visible" && document.visibilityState === "visible"
+      && observation.anchor.isConnected && observation.location === rateLocation()
+      && observation.requestId === journeyRequestId(requestId) && observation.rate === rateIdentity(car, selectedOffer)
+      && !observation.consent.aborted && beginCustomerInteraction() === observation.consent) {
+      journeyEvents.workflowDecision("RATE_DETAILS_OPENED", observation.requestId, {
         offerId: selectedOffer.id,
         ...(Number.isFinite(selectedOffer.pricePerDay) && selectedOffer.pricePerDay > 0
           && /^[A-Z]{3}$/.test(selectedOffer.currency) ? {
@@ -141,13 +197,8 @@ export function CarDealPicker({
               amount: selectedOffer.pricePerDay, currency: selectedOffer.currency, priceBasis: "per_day" },
           } : {}),
       });
-      // Prevent Safari from auto-focusing the first button (X) and drawing a
-      // persistent focus circle on a touch-opened sheet. Announce the heading
-      // instead; keyboard Tab still reaches the close button normally.
-      dialogHeadingRef.current?.focus({ preventScroll: true });
     }
-    if (!selectedOffer && dialog.open) dialog.close();
-  }, [car.modelName, journeyEvents, requestId, selectedOffer]);
+  }, [car, journeyEvents, opening, requestId, selectedOffer]);
 
   const formatOfferPrice = (offer: CarOffer) =>
     formatDisplayPrice({
@@ -221,7 +272,7 @@ export function CarDealPicker({
                     data-car-rate-info
                     className={["inline-flex shrink-0 items-center justify-center rounded-full text-[#64748B] hover:text-[#334155] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/40", compact ? "h-9 w-8 place-self-center" : "h-6 w-7"].join(" ")}
                     aria-label={"Rate information for " + group.providerName + ", " + formatOfferPrice(offer) + " per day"}
-                    onClick={event => { event.stopPropagation(); setDetailsKey(group.key); }}
+                    onClick={event => { event.stopPropagation(); openRateDetails(group, event.currentTarget); }}
                   >
                     <Info size={compact ? 18 : 16} strokeWidth={1.9} aria-hidden="true" />
                   </button>
@@ -289,7 +340,7 @@ export function CarDealPicker({
         ref={dialogRef}
         data-car-rate-dialog
         aria-label="Rental rate details"
-        onClose={() => setDetailsKey(null)}
+        onClose={event => { if (!event.currentTarget.open && !pendingOpening.current) setOpening(null); }}
         onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) event.currentTarget.close(); }}
         className="fixed inset-0 m-0 h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col overflow-hidden rounded-none border-0 bg-white p-0 text-[#07133B] shadow-none focus:outline-none backdrop:bg-[#07133B]/55 open:flex md:inset-0 md:m-auto md:h-auto md:max-h-[80dvh] md:w-[540px] md:max-w-[calc(100%_-_2rem)] md:rounded-2xl md:border md:border-[#D8E1EC] md:shadow-2xl"
       >

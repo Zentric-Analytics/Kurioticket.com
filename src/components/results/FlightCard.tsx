@@ -70,9 +70,8 @@ export function FlightCard({
 }) {
   const journeyEvents = useJourneyEvents();
   const operationalHandoff = useOperationalHandoff();
-  const rememberDetailsContext = () => {
+  const rememberOperationalDetails = () => {
     if (resolvedDetailsHref && !onAction) operationalHandoff.remember("flight", flight.id, searchRequestId ?? null);
-    if (resolvedDetailsHref && !onAction) journeyEvents.rememberDetailsContext("flight", flight.id, searchRequestId ?? null);
     if (typeof window !== "undefined" && window.location.pathname === "/flights/results" &&
       (resolvedDetailsHref?.startsWith("/flights/details/") || resolvedDetailsHref?.startsWith("/sandbox/kayak/details"))) {
       rememberResultsScroll("flight", window.scrollY);
@@ -118,6 +117,14 @@ export function FlightCard({
     detailsHref === undefined
       ? `/flights/details/${encodeURIComponent(flight.id)}`
       : detailsHref;
+  const detailsNavigationHref = (href: string) => journeyEvents.detailsOpeningHref("flight", flight.id, searchRequestId ?? null, href);
+  function onDetailsNavigate(event: { preventDefault: () => void }) {
+    if (!resolvedDetailsHref) return;
+    const destination = detailsNavigationHref(resolvedDetailsHref);
+    if (destination === resolvedDetailsHref) return;
+    event.preventDefault();
+    router.push(destination);
+  }
   const resolvedActionLabel = actionLabel ?? t("viewDeal");
   const { isSaved, pending: savedFlightPending, toggleSavedFlight, savedFlightError } = useSavedFlightResult(
     flight,
@@ -195,7 +202,8 @@ export function FlightCard({
         actionLabel={actionLabel}
         actionAriaLabel={actionAriaLabel}
         onAction={onAction}
-        onSelect={rememberDetailsContext}
+        onSelect={rememberOperationalDetails}
+        onNavigate={onDetailsNavigate}
       />
     <Card onClickCapture={event=>sandboxCardAction(flight,event)} onAuxClickCapture={event=>sandboxCardAction(flight,event)} onKeyDownCapture={event=>sandboxCardAction(flight,event)}
       data-flight-result-card
@@ -211,13 +219,13 @@ export function FlightCard({
           return;
         }
         if (onAction) {
-          rememberDetailsContext();
+          rememberOperationalDetails();
           onAction(flight);
           return;
         }
         if (resolvedDetailsHref) {
-          rememberDetailsContext();
-          router.push(resolvedDetailsHref);
+          rememberOperationalDetails();
+          router.push(detailsNavigationHref(resolvedDetailsHref));
         }
       }}
     >
@@ -282,7 +290,8 @@ export function FlightCard({
               viewFlightLabel={resolvedActionLabel}
               viewFlightAriaLabel={actionAriaLabel}
               onAction={onAction ? () => onAction(flight) : undefined}
-              onSelect={rememberDetailsContext}
+              onSelect={rememberOperationalDetails}
+              onNavigate={onDetailsNavigate}
               actions={renderFlightUtilityActions("lg:hidden")}
             />
           </div>
@@ -487,6 +496,7 @@ function FlightFareAction({
   viewFlightAriaLabel,
   onAction,
   onSelect,
+  onNavigate,
   actions,
   className,
 }: {
@@ -499,6 +509,7 @@ function FlightFareAction({
   viewFlightAriaLabel?: string;
   onAction?: () => void;
   onSelect?: () => void;
+  onNavigate?: (event: { preventDefault: () => void }) => void;
   actions?: ReactNode;
   className?: string;
 }) {
@@ -551,6 +562,7 @@ function FlightFareAction({
           <Link
             href={detailsHref}
             onClick={onSelect}
+            onNavigate={onNavigate}
             aria-label={viewFlightAriaLabel}
             className="flight-card-view-button mt-2 inline-flex min-h-9 shrink-0 items-center justify-end gap-1 whitespace-nowrap text-sm font-semibold text-[#004BB8] transition hover:text-[#064CF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004BB8]/30"
           >

@@ -43,7 +43,7 @@ test("preserves guided stay selection behavior and truthful accessible labeling"
     'kind: "guided-room"',
     "label: guidedActionLabel",
     "accessibleLabel: `${guidedActionLabel}:",
-    "onGuidedSelection?.(guidedSelection, journeyEvents.interactionRequestId",
+    "onGuidedSelection?.(guidedSelection, guidedDetailsScope && openedHotel",
   ])
     assert.ok(clientSource.includes(contract), contract);
 

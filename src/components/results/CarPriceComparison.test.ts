@@ -380,7 +380,7 @@ test("Cars inline offer rows place info after provider branding and before price
   assert.match(offers, /grid-cols-\[minmax\(0,1fr\)_32px_66px\]/);
   assert.match(offers, /grid-cols-\[minmax\(0,1fr\)_28px_66px\]/);
   assert.match(offers, /aria-label=\{"Rate information for " \+ group\.providerName/);
-  assert.match(offers, /setDetailsKey\(group\.key\)/);
+  assert.match(offers, /openRateDetails\(group, event\.currentTarget\)/);
   assert.match(offers, /grid-cols-\[minmax\(0,calc\(68%_\+_20px\)\)_minmax\(0,1fr\)\]/);
   assert.doesNotMatch(offers.slice(offers.indexOf('data-car-deal-provider-action-slot')), /<Info/);
 });
@@ -393,7 +393,7 @@ test("Cars provider expansion is parent-controlled and keeps supplier clickout a
   assert.match(picker, /responsiveVisibility = expanded \|\| index < INITIAL_VISIBLE_OFFER_COUNT/);
   assert.match(picker, /compact \|\| expanded \? "justify-end pr-2" : "justify-start lg:justify-end lg:pr-2"/);
   assert.match(picker, /href=\{bookingHref\}/);
-  assert.match(picker, /setDetailsKey\(group\.key\)/);
+  assert.match(picker, /openRateDetails\(group, event\.currentTarget\)/);
 });
 
 test("desktop rows stay compact while full-width mobile provider rows keep their touch targets", () => {

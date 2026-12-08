@@ -108,7 +108,8 @@ export function HotelPriceAlertControl({
   const stayCriteria = hotelPriceAlertCriteriaKey(search);
   const lookupKey = JSON.stringify([accountSessionId, hotel.id, selectionId, stayCriteria]);
   const beginAlert = usePriceAlertSearchIntent({ product: "HOTEL", contextKey: lookupKey, resultId: hotel.id, accountSessionId,
-    searchReference: selectionId && stayCriteria !== null ? () => journeyEvents.interactionRequestId("hotel", selectionId) : null });
+    searchReference: selectionId && stayCriteria !== null ? () => journeyEvents.interactionRequestId("hotel", selectionId) : null,
+    captureSearchReference: selectionId && stayCriteria !== null ? () => journeyEvents.captureDetailsRequest("hotel", selectionId) : undefined });
   const liveLookup = useRef(lookupKey);
   useLayoutEffect(() => {
     liveLookup.current = lookupKey;

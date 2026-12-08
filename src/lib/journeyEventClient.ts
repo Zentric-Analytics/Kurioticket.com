@@ -1,4 +1,4 @@
-import { customerJourneySourcePath } from "./pageViewCatalog";
+import { customerJourneySourcePath, isCustomerPackageStagePath } from "./pageViewCatalog";
 import { analyticsConfirmationHeader } from "./visitor-consent-constants";
 import type { ClientJourneyEventType, JourneyFilterGroup, JourneySortMode, JourneySortChoice, JourneyFilterSelection, JourneyObservedResult, JourneySearchEditField } from "./search-journey";
 
@@ -179,10 +179,147 @@ export function displayedJourneyRequest(input: {
     && input.response?.searchKey === input.currentSearchKey ? input.response.requestId : null;
 }
 
-type SelectedContext = { requestId: string; actor: string; expiresAt: number };
-const selectedContextPrefix = "kurioticket:journey-selection:";
-const selectedContextKey = (product: "flight" | "hotel" | "car", id: string) => `${selectedContextPrefix}${product}:${id}`;
+type DetailsProduct = "flight" | "hotel";
+const detailsOpeningFragment = "#kt-opening-";
+const detailsOpeningHistoryKey = "kurioticketDetailsOpening";
+const detailsOpeningLifetime = 30 * 60_000;
+const maximumDetailsOpenings = 64;
 
+export function shareableDetailsUrl(href: string) {
+  const url = new URL(href);
+  if (url.hash.startsWith(detailsOpeningFragment) && journeyRequestId(url.hash.slice(detailsOpeningFragment.length))) url.hash = "";
+  return url.href;
+}
+
+type DetailsOpening = {
+  requestId: string;
+  product: DetailsProduct;
+  resultId: string;
+  scope?: string;
+  destination: string;
+  consent: AbortSignal;
+  expiresAt: number;
+  committed: boolean;
+  observed: boolean;
+};
+
+/** Keep an optional receipt in this document for each actual detail entry. The
+ * temporary fragment identifies the exact navigation without sending Analytics
+ * data to Next or the address reached by sharing a committed detail. */
+export function createDetailsJourneyOpenings({
+  location, history, consent, id, now = Date.now,
+}: {
+  location: () => Pick<Location, "href" | "pathname" | "search" | "hash">;
+  history: () => Pick<History, "state" | "replaceState">;
+  consent: () => AbortSignal | null;
+  id: () => string;
+  now?: () => number;
+}) {
+  const openings = new Map<string, DetailsOpening>();
+  const destinationOf = (url: Pick<URL, "pathname" | "search">) => url.pathname + url.search;
+  const usable = (opening: DetailsOpening | undefined): opening is DetailsOpening => Boolean(
+    opening && opening.expiresAt > now() && opening.consent === consent() && !opening.consent.aborted,
+  );
+  const matches = (opening: DetailsOpening, product: DetailsProduct, resultId: string, scope?: string) =>
+    opening.product === product && opening.resultId === resultId && opening.scope === scope
+    && opening.destination === destinationOf(location());
+
+  function active(product: DetailsProduct, resultId: string, scope?: string) {
+    const openingId: unknown = history().state?.[detailsOpeningHistoryKey];
+    if (typeof openingId !== "string" || location().hash.startsWith(detailsOpeningFragment)) return null;
+    const opening = openings.get(openingId);
+    return usable(opening) && opening.committed && matches(opening, product, resultId, scope)
+      ? { openingId, opening } : null;
+  }
+
+  return {
+    clear() { openings.clear(); },
+    href(product: DetailsProduct, resultId: string, requestId: string | null, href: string, scope?: string) {
+      const reference = journeyRequestId(requestId);
+      const signal = consent();
+      if (!reference || !signal || signal.aborted || !resultId || resultId.length > 4096 || /[\u0000-\u001f\u007f]/.test(resultId)) return href;
+      try {
+        const from = location();
+        const target = new URL(href, from.href);
+        if (target.origin !== new URL(from.href).origin || target.hash) return href;
+        if (scope === undefined) {
+          const prefix = `/${product}s`;
+          if (from.pathname !== `${prefix}/results` || !target.pathname.startsWith(`${prefix}/details/`)) return href;
+        } else {
+          const sourceSubmission = new URL(from.href).searchParams.get("submissionId");
+          const destinationSubmission = target.searchParams.get("submissionId");
+          const expected = scope.startsWith("package:") && journeyRequestId(scope.slice("package:".length));
+          if (!isCustomerPackageStagePath(from.pathname, `${product}-results`)
+            || !isCustomerPackageStagePath(target.pathname, `${product}-details`)
+            || (scope === "package:direct" ? sourceSubmission !== null || destinationSubmission !== null
+              : !expected || journeyRequestId(sourceSubmission) !== expected || journeyRequestId(destinationSubmission) !== expected)) return href;
+        }
+        const openingId = journeyRequestId(id());
+        if (!openingId || openings.has(openingId)) return href;
+        for (const [key, opening] of openings) if (!usable(opening)) openings.delete(key);
+        if (openings.size >= maximumDetailsOpenings) {
+          const oldest = openings.keys().next().value;
+          if (oldest) openings.delete(oldest);
+        }
+        const destination = destinationOf(target);
+        openings.set(openingId, { requestId: reference, product, resultId, scope, destination, consent: signal,
+          expiresAt: now() + detailsOpeningLifetime, committed: false, observed: false });
+        return destination + detailsOpeningFragment + openingId;
+      } catch {
+        return href;
+      }
+    },
+    commit(product: DetailsProduct, resultId: string, scope?: string) {
+      const current = location();
+      if (!current.hash.startsWith(detailsOpeningFragment)) return;
+      const openingId = journeyRequestId(current.hash.slice(detailsOpeningFragment.length));
+      if (!openingId) return;
+      const opening = openings.get(openingId);
+      if (usable(opening) && !opening.committed && !matches(opening, product, resultId, scope)) return;
+      try {
+        const entry = history();
+        const alreadyCommittedHere = entry.state?.[detailsOpeningHistoryKey] === openingId;
+        const state = { ...entry.state };
+        // Let the App Router's History API integration synchronize the clean
+        // URL and carry its own current router state into the replaced entry.
+        delete state.__NA;
+        delete state._N;
+        delete state.__PRIVATE_NEXTJS_INTERNALS_TREE;
+        delete state[detailsOpeningHistoryKey];
+        if (usable(opening) && !opening.committed) {
+          entry.replaceState({ ...state, [detailsOpeningHistoryKey]: openingId }, "", destinationOf(current));
+          opening.committed = true;
+          return true;
+        } else if (alreadyCommittedHere && usable(opening) && opening.committed
+          && matches(opening, product, resultId, scope)) {
+          // The router may repeat its own canonical URL after the same commit.
+          entry.replaceState({ ...state, [detailsOpeningHistoryKey]: openingId }, "", destinationOf(current));
+        } else {
+          entry.replaceState(state, "", destinationOf(current));
+          return !alreadyCommittedHere;
+        }
+      } catch { /* An optional history receipt must not obstruct details. */ }
+    },
+    requestId(product: DetailsProduct, resultId: string, scope?: string) {
+      return active(product, resultId, scope)?.opening.requestId ?? null;
+    },
+    openingId(product: DetailsProduct, resultId: string, scope?: string) {
+      return active(product, resultId, scope)?.openingId ?? null;
+    },
+    observe(product: DetailsProduct, resultId: string, scope: string | undefined, send: (requestId: string) => boolean) {
+      const opened = active(product, resultId, scope)?.opening;
+      if (opened && !opened.observed && send(opened.requestId)) opened.observed = true;
+    },
+    forget(product: DetailsProduct, resultId: string, scope?: string) {
+      const opened = active(product, resultId, scope);
+      if (opened) openings.delete(opened.openingId);
+    },
+  };
+}
+
+const selectedContextPrefix = "kurioticket:journey-selection:";
+
+/** Remove historical per-result context left by an earlier web bundle. */
 export function forgetJourneySelections(storage: Pick<Storage, "length" | "key" | "removeItem">) {
   try {
     for (let index = storage.length - 1; index >= 0; index -= 1) {
@@ -190,20 +327,4 @@ export function forgetJourneySelections(storage: Pick<Storage, "length" | "key" 
       if (key?.startsWith(selectedContextPrefix)) storage.removeItem(key);
     }
   } catch { /* Unavailable optional storage cannot affect account or consent changes. */ }
-}
-
-export function forgetJourneySelection(product: "flight" | "hotel" | "car", id: string, storage: Pick<Storage, "removeItem">) {
-  try { storage.removeItem(selectedContextKey(product, id)); }
-  catch { /* Invalidating optional context must not block travel. */ }
-}
-
-export function rememberJourneySelection(product: "flight" | "hotel", id: string, requestId: string, actor: string, storage: Pick<Storage, "setItem">, now = Date.now()) {
-  try { storage.setItem(selectedContextKey(product, id), JSON.stringify({ requestId, actor, expiresAt: now + 30 * 60_000 })); } catch { /* Optional context must not block navigation. */ }
-}
-
-export function readJourneySelection(product: "flight" | "hotel" | "car", id: string, actor: string, storage: Pick<Storage, "getItem">, now = Date.now()) {
-  try {
-    const saved = JSON.parse(storage.getItem(selectedContextKey(product, id)) ?? "null") as SelectedContext | null;
-    return saved?.actor === actor && saved.expiresAt > now ? journeyRequestId(saved.requestId) : null;
-  } catch { return null; }
 }

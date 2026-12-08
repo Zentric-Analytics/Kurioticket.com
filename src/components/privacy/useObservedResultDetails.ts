@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useJourneyEvents } from "./JourneyEventsProvider";
 import type { JourneyObservedResult } from "@/lib/search-journey";
 
@@ -16,10 +16,20 @@ export function useObservedResultDetails(
   destinationId: string,
   available: AvailableDetail | null,
   explicitRequestId?: string | null,
+  detailsScope?: string | false,
 ) {
   const journeyEvents = useJourneyEvents();
   const observedDestination = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (product !== "car" && detailsScope !== false) journeyEvents.commitDetailsOpening(product, destinationId, detailsScope);
+  });
   useEffect(() => {
+    if (product !== "car") {
+      if (available && detailsScope !== false) journeyEvents.observeDetailsOpening(product, destinationId, {
+        offerId: available.resultId, observedResult: available.observedResult,
+      }, detailsScope);
+      return;
+    }
     if (observedDestination.current && observedDestination.current !== destinationId) observedDestination.current = null;
     if (!available || observedDestination.current === destinationId) return;
     const requestId = journeyEvents.interactionRequestId(product, destinationId, explicitRequestId);
@@ -27,5 +37,5 @@ export function useObservedResultDetails(
       offerId: available.resultId,
       observedResult: available.observedResult,
     })) observedDestination.current = destinationId;
-  }, [available, destinationId, explicitRequestId, journeyEvents, product]);
+  }, [available, destinationId, detailsScope, explicitRequestId, journeyEvents, product]);
 }

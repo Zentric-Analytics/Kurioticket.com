@@ -35,7 +35,7 @@ import { resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/netw
 import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { customerPageProvenance, optionalAnalyticsPurpose, type customerObservedPlatform } from "@/lib/activityTrackingContract";
-import { customerJourneySourcePath } from "@/lib/pageViewCatalog";
+import { customerJourneySourcePath, type PageViewTransport } from "@/lib/pageViewCatalog";
 import { createActivityDiagnostics, type ActivityDiagnostic } from "@/shared/activityDiagnostics";
 import { writeSavedSearchResultPublication, type SavedResultPublication } from "@/services/savedSearchResultPublication";
 
@@ -63,6 +63,7 @@ export type ClientJourneyEventInput = ApplicationAttribution & {
   requestId: string;
   provider?: string;
   sourcePage?: string;
+  sourceTransport?: PageViewTransport;
   /** A committed Flight route. Any observed quote came from its results card. */
   flightDetailsRouteOpened?: true;
   platform?: ReturnType<typeof customerObservedPlatform>;
@@ -173,6 +174,29 @@ async function verifiedPackageComponent(tx: Prisma.TransactionClient, input: Sea
   // The parent's latest component request may advance on retry. Each accepted
   // child retains its own parent and stage without rewriting earlier children.
   return { parentRequestId: component.parentRequestId, parentSearchHistoryId: component.parentSearchHistoryId, stage: component.stage };
+}
+
+function matchesPackageActivitySource(
+  search: Pick<SearchHistory, "type" | "countAsSearch">,
+  query: Prisma.JsonObject,
+  sourcePage: string | undefined,
+  type: ClientJourneyEventType,
+) {
+  const nativeResults = sourcePage === "/package-results";
+  const webResults = sourcePage === "/packages/results";
+  if (search.type === "PACKAGE") return search.countAsSearch && type === "RESULTS_VIEWED" && (nativeResults || webResults);
+
+  const guided = sourcePage?.startsWith("/packages/journey/");
+  if (!guided && !nativeResults) return search.countAsSearch && !webResults;
+  if (guided && (journeyDecisionSourceProduct(sourcePage) !== search.type || query.applicationSource !== "WEB")) return false;
+  if (nativeResults && (type !== "OFFER_SELECTED" || (query.applicationSource !== "IOS" && query.applicationSource !== "ANDROID"))) return false;
+
+  // Only the verified child writer supplies this durable lineage. The current
+  // Package stage pointer may advance when another search of that stage runs.
+  const component = query.packageComponent;
+  return !search.countAsSearch && component !== null && typeof component === "object" && !Array.isArray(component)
+    && component.stage === search.type.toLowerCase()
+    && typeof component.parentRequestId === "string" && typeof component.parentSearchHistoryId === "string";
 }
 
 /** The observation can only complete the exact accepted search or stage. */
@@ -457,7 +481,7 @@ export function createSearchJourneyService(
         if (!(await lockConsentedVisitor(tx, visitorId, input.userId ?? null, { requireExclusiveLink: true }))) return "identity_unavailable";
         const search = await tx.searchHistory.findUnique({
           where: { requestId: input.requestId },
-          select: { id: true, type: true, visitorId: true, userId: true, query: true },
+          select: { id: true, type: true, countAsSearch: true, visitorId: true, userId: true, query: true },
         });
         // Search responses are deliberately sent before optional history writes.
         // Retry this race, but never retry an already-known ownership mismatch.
@@ -465,9 +489,15 @@ export function createSearchJourneyService(
         if (!ownsActivity(search, visitorId, input.userId ?? null)) return "ownership_mismatch";
         const query = search.query;
         if (!query || typeof query !== "object" || Array.isArray(query) || query.environment !== getPublicEnvironment()) return "environment_mismatch";
-        const sourcePage = input.sourcePage
-          ? customerJourneySourcePath(input.sourcePage, "web") ?? customerJourneySourcePath(input.sourcePage, "native")
-          : undefined;
+        const sourcePage = input.sourcePage && (input.sourceTransport
+          ? customerJourneySourcePath(input.sourcePage, input.sourceTransport)
+          : customerJourneySourcePath(input.sourcePage, "web") ?? customerJourneySourcePath(input.sourcePage, "native"));
+        if (!sourcePage && input.sourcePage && input.sourceTransport) {
+          const otherTransport = input.sourceTransport === "web" ? "native" : "web";
+          const otherSource = customerJourneySourcePath(input.sourcePage, otherTransport);
+          if (otherSource === "/package-results" || otherSource?.startsWith("/packages/")) return "product_mismatch";
+        }
+        if (!matchesPackageActivitySource(search, query, sourcePage, input.type)) return "product_mismatch";
         const flightDetailsRouteOpened = isFlightDetailsRouteOpening(input.type, sourcePage, input.flightDetailsRouteOpened);
         if (input.flightDetailsRouteOpened !== undefined && !flightDetailsRouteOpened) return "invalid_request";
         if ((clientJourneyDecisionTypes as readonly string[]).includes(input.type)

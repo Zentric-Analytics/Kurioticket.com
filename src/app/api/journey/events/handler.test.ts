@@ -104,6 +104,7 @@ test("browser journey events use the configured public origin behind an internal
       { type: "RESULTS_VIEWED", userId: "verified-account", visitorId: "web-visitor" },
       { type: "OFFER_SELECTED", userId: "verified-account", visitorId: "web-visitor" },
     ]);
+    assert.ok(f.records.every(record => record.sourceTransport === "web"));
   });
 });
 
@@ -213,6 +214,7 @@ test("headerless-origin iOS and Android journey events remain valid while explic
       assert.deepEqual(await response.json(), { accepted: true });
       assert.equal(f.records[0].visitorId, "native-visitor");
       assert.equal(f.records[0].userId, "native-account");
+      assert.equal(f.records[0].sourceTransport, "native");
       const denied = await f.handler(new Request("http://127.0.0.1:10000/api/journey/events", {
         method: "POST", headers: { ...headers, origin: "https://attacker.example" }, body: JSON.stringify(event),
       }));

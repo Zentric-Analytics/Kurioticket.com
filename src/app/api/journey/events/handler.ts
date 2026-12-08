@@ -103,6 +103,7 @@ export function createJourneyEventHandler(dependencies: Dependencies = defaults)
     }
 
     const native = isNativeVisitorRequest(request);
+    const sourceTransport = native ? "native" : "web";
     const parsed = clientEventSchema.safeParse(await readBoundedJsonBody(request, 2048).catch(() => null));
     if (!parsed.success || (parsed.data.flightDetailsRouteOpened && !native)) {
       diagnose?.("rejected", "invalid_request");
@@ -115,7 +116,7 @@ export function createJourneyEventHandler(dependencies: Dependencies = defaults)
         return response({ accepted: false });
       }
       const platform = customerObservedPlatform(request, native, identity.applicationSource);
-      let receipt = await dependencies.record({ ...parsed.data, ...identity, platform });
+      let receipt = await dependencies.record({ ...parsed.data, ...identity, platform, sourceTransport });
       if (receipt.retryable) {
         diagnose?.("retry", "retryable_response");
         // Bridge the usual after()-history race here without delaying a travel
@@ -127,7 +128,7 @@ export function createJourneyEventHandler(dependencies: Dependencies = defaults)
           diagnose?.("rejected", "identity_changed");
           return response({ accepted: false });
         }
-        receipt = await dependencies.record({ ...parsed.data, ...currentIdentity, platform: customerObservedPlatform(request, native, currentIdentity.applicationSource) });
+        receipt = await dependencies.record({ ...parsed.data, ...currentIdentity, platform: customerObservedPlatform(request, native, currentIdentity.applicationSource), sourceTransport });
       }
       return response(receipt);
     } catch {

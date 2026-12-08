@@ -26,7 +26,13 @@ const bundle = () => browserBundle ??= componentBundle({
   "@/components/layout/LocaleProvider": "const t={};exports.useLocale=()=>({t,locale:'en'});",
   "@/components/region/RegionProvider": "const selectedOption={currency:'USD'};exports.useRegion=()=>({selectedOption});",
   "@/components/currency/CurrencyRatesProvider": "const rates={USD:1};exports.useCurrencyRates=()=>({rates,isFallback:false});",
-  "@/components/privacy/JourneyEventsProvider": "exports.useJourneyEvents=()=>({interactionRequestId:(_product,id)=>id==='hotel-output'?window.fixtureReference:null});",
+  "@/components/privacy/JourneyEventsProvider": `exports.useJourneyEvents=()=>({
+    interactionRequestId:(_product,id)=>id==='hotel-output'?window.fixtureReference:null,
+    captureDetailsRequest:(_product,id)=>{
+      const requestId=id==='hotel-output'?window.fixtureReference:null;
+      return ()=>window.fixtureReference===requestId?requestId:null;
+    },
+  });`,
   "@/components/privacy/useObservedResultDetails": "exports.useObservedResultDetails=()=>undefined;",
   "@/components/auth/OperationalHandoffProvider": "exports.useOperationalHandoff=()=>({});",
   "@/components/results/useSavedHotel": "exports.useSavedHotel=()=>({isSaved:false,toggleSavedHotel:()=>undefined});",

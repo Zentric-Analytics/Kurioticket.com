@@ -32,7 +32,6 @@ type GalleryProps = Parameters<typeof HotelDetailsGallery>[0];
 
 export type StandaloneHotelDetailsProps = {
   hotelResultId: string;
-  searchRequestId?: string | null;
   rateDisclosureContext: HotelRateDisclosureContext | null;
   locationIsSimulated?: boolean;
   hotelName: string;

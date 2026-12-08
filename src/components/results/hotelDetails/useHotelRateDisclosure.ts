@@ -11,7 +11,7 @@ type Opening = {
   location: string;
   offer: HotelDetailsProviderOffer;
   anchor: HTMLButtonElement;
-  observation: { consent: AbortSignal; requestId: string; offerId: string } | null;
+  observation: { consent: AbortSignal; requestId: string; readSearchRequest: () => string | null; offerId: string } | null;
 };
 
 function detailLocation() {
@@ -72,8 +72,9 @@ export function useHotelRateDisclosure({ context, offers }: {
     let observation: Opening["observation"] = null;
     if (offer.action.kind === "provider-handoff" && document.visibilityState === "visible") {
       const consent = beginCustomerInteraction();
-      const requestId = consent && journeyEvents.interactionRequestId("hotel", context.selectionId);
-      if (consent && requestId) observation = { consent, requestId, offerId: offer.action.providerOfferId };
+      const readSearchRequest = journeyEvents.captureDetailsRequest("hotel", context.selectionId);
+      const requestId = readSearchRequest();
+      if (consent && requestId) observation = { consent, requestId, readSearchRequest, offerId: offer.action.providerOfferId };
     }
     const next = { id: ++nextId.current, context, location, offer, anchor, observation };
     current.current = { opening: next, presented: false };
@@ -87,7 +88,7 @@ export function useHotelRateDisclosure({ context, offers }: {
     attempt.presented = true;
     const observation = presented.observation;
     if (!visible || !observation || observation.consent.aborted || beginCustomerInteraction() !== observation.consent
-      || journeyEvents.interactionRequestId("hotel", presented.context.selectionId) !== observation.requestId) return;
+      || observation.readSearchRequest() !== observation.requestId) return;
     journeyEvents.workflowDecision("RATE_DETAILS_OPENED", observation.requestId, { offerId: observation.offerId });
   }
 

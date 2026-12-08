@@ -17,6 +17,7 @@ import { HotelPriceAlertControl } from "../HotelPriceAlertControl";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
 import { shareProductLink } from "@/lib/shareProductLink";
+import { shareableDetailsUrl } from "@/lib/journeyEventClient";
 import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
 import { buildHotelAddress } from "@/lib/hotels/hotelMap";
 import { buildKurioticketHotelDetailsProviderOffer, isActionableExternalHotelProviderOffer, resolveHotelBookingContinuation, resolveSelectedHotelProviderOfferId } from "./hotelBookingContinuation";
@@ -143,7 +144,8 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
   function selectProviderOffer(offerId: string) {
     const offer = offers.find(candidate => candidate.id === offerId);
     if (offer?.action.kind === "provider-handoff" && selectedId !== offerId) {
-      journeyEvents.offerSelected("hotel", props.hotelResultId, offer.providerName, props.searchRequestId, offer.action.providerOfferId);
+      const selectionId = props.rateDisclosureContext?.selectionId;
+      if (selectionId) journeyEvents.offerSelected("hotel", selectionId, offer.providerName, undefined, offer.action.providerOfferId);
     }
     setSelectedOfferId(offerId);
   }
@@ -152,17 +154,22 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     const editFields = changedJourneySearchFields("HOTEL", new URLSearchParams(window.location.search), nextParams);
     if (!editFields.length) return;
     rateDisclosure.closeRateInfo();
-    journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
-    journeyEvents.forgetDetailsContext("hotel", props.rateDisclosureContext?.selectionId ?? props.hotelResultId);
+    const selectionId = props.rateDisclosureContext?.selectionId;
+    if (selectionId) {
+      journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", journeyEvents.interactionRequestId("hotel", selectionId), { editFields });
+      journeyEvents.forgetDetailsContext("hotel", selectionId);
+    }
   }
 
   async function sharePage() {
     const analyticsConsent = beginCustomerInteraction();
-    const outcome = await shareProductLink({ title: props.hotelName, url: window.location.href });
+    const selectionId = props.rateDisclosureContext?.selectionId;
+    const readSearchRequest = selectionId ? journeyEvents.captureDetailsRequest("hotel", selectionId) : null;
+    const outcome = await shareProductLink({ title: props.hotelName, url: shareableDetailsUrl(window.location.href) });
     if (outcome === "shared" || outcome === "copied") {
       recordCustomerInteraction(analyticsConsent, {
         action: outcome === "shared" ? "share_sheet_completed" : "share_link_copied",
-        product: "HOTEL", resultId: props.hotelResultId, requestId: props.searchRequestId,
+        product: "HOTEL", resultId: props.hotelResultId, requestId: readSearchRequest?.(),
       });
     }
     if (outcome === "cancelled") return;
