@@ -6,6 +6,7 @@ import { journeyEventKey } from "@/lib/search-journey";
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { matchesInteractionSearch } from "@/lib/verifiedInteractionSearch";
 import { priceAlertReceiptMatchesSearch } from "@/services/priceAlertMutationScope";
+import { priceAlertOptionalActivityEnabled } from "@/services/priceAlertOptionalActivityMode";
 import { hasPriceAlertPublicationEvidence } from "@/services/priceAlertPublicationEvidence";
 import { hasUnfinishedSavedSearchResultPublication, savedSearchResultPublicationVertical } from "@/services/savedSearchResultPublication";
 import { lockConsentedVisitor, readRegisteredActivityWitness } from "@/services/visitorActivityIdentity";
@@ -164,6 +165,7 @@ async function existingLink(tx: Prisma.TransactionClient, actor: Actor, audit: A
 }
 
 export async function recordConfirmedPriceAlertActivity(db: Database, actor: Actor, input: Interaction, clock = () => new Date()) {
+  if (!priceAlertOptionalActivityEnabled()) return false;
   const environment = getPublicEnvironment();
   const { mutationReceipt, action, eventId, requestId, resultId } = input;
   return db.$transaction(async tx => {
@@ -206,6 +208,7 @@ export async function recordConfirmedPriceAlertActivity(db: Database, actor: Act
 
 /** Called after a canonical completion or a late final-generation publication. */
 export async function drainPendingPriceAlertActivity(db: Database, completion: CompletedSearch, clock = () => new Date()) {
+  if (!priceAlertOptionalActivityEnabled()) return;
   const { requestId, searchHistoryId, userId, visitorId, product } = completion;
   const environment = getPublicEnvironment();
   await db.$transaction(async tx => {
@@ -234,6 +237,7 @@ export async function drainPendingPriceAlertActivity(db: Database, completion: C
 }
 
 export async function drainReadyPriceAlertActivity(db: Database, now = new Date(), limit = 4) {
+  if (!priceAlertOptionalActivityEnabled()) return;
   const environment = getPublicEnvironment();
   const take = Number.isSafeInteger(limit) ? Math.max(1, Math.min(limit, pendingLimit)) : 4;
   const ready = await db.$transaction(tx => tx.$queryRaw<CompletedSearch[]>`

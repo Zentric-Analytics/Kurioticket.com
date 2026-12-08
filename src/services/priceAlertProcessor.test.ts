@@ -3,7 +3,7 @@ import test from "node:test";
 
 import type { NormalizedHotelResult } from "@/lib/types";
 import type { Notification, Prisma } from "@/generated/prisma/client";
-import { buildPriceAlertIdempotencyKey, CAR_AUTOMATIC_DROP_RATIO, isAuthorizedCronRequest, processDuePriceAlerts as processDuePriceAlertsWithControls, selectFlightPriceAlertResult, selectHotelPriceAlertResult, type ResolvedPrice } from "@/services/priceAlertProcessor";
+import { buildPriceAlertIdempotencyKey, CAR_AUTOMATIC_DROP_RATIO, isAuthorizedCronRequest, processDuePriceAlerts as processDuePriceAlertsWithControls, resolveAlertPrice, selectFlightPriceAlertResult, selectHotelPriceAlertResult, type ResolvedPrice } from "@/services/priceAlertProcessor";
 
 const processDuePriceAlerts: typeof processDuePriceAlertsWithControls = (options) => processDuePriceAlertsWithControls({ featureEnabled: async () => true, ...options });
 
@@ -451,6 +451,40 @@ test("hotel-specific alerts never use another property's cheaper price", () => {
   ];
   assert.equal(selectHotelPriceAlertResult(hotels, "USD", "selected-hotel")?.price, 500);
   assert.equal(selectHotelPriceAlertResult(hotels, "USD", "missing-hotel"), null);
+});
+
+test("Hotel monitoring replays exact stored room and pet criteria and retains legacy omissions", async () => {
+  const stay = { destination: "Paris", checkIn: "2099-04-01", checkOut: "2099-04-03", guests: 4, rooms: 2 };
+  const selected = "kayak-sandbox:recorded-snapshot:selected-hotel";
+  const kayak = { clientIp: "192.0.2.8" };
+  const query = {
+    ...stay, adults: 2, children: 2, petFriendly: true, roomComposition: [{ adults: 1, children: 2 }, { adults: 1, children: 0 }],
+  };
+  const seen: { search: unknown; kayak: unknown }[] = [];
+  const searchHotel: NonNullable<NonNullable<Parameters<typeof resolveAlertPrice>[1]>["searchHotel"]> = async (search, options) => {
+    seen.push({ search, kayak: options?.kayak });
+    return { results: [bookableHotel({ id: "other-property", totalPrice: 100 }), bookableHotel({ id: selected, totalPrice: 500 })],
+      providerStatuses: [], warnings: [], latencyMs: 1 };
+  };
+  const options = { now, kayak, searchHotel };
+  const ownerAlert = { type: "HOTEL" as const, destination: "Paris" };
+  assert.equal((await resolveAlertPrice(alert({ ...ownerAlert, query: { ...query, hotelId: selected, hotelName: "Selected" } }), options)).price, 500);
+  assert.equal((await resolveAlertPrice(alert({ ...ownerAlert, query: stay }), options)).price, 100);
+  assert.equal((await resolveAlertPrice(alert({ ...ownerAlert, query: { ...stay, hotelId: selected } }), options)).price, 500);
+  assert.deepEqual(seen, [{ search: query, kayak }, { search: stay, kayak: undefined }, { search: stay, kayak }]);
+});
+
+test("Hotel monitoring rejects malformed stored stay or property scope before calling providers", async () => {
+  const canonical = { destination: "Paris", checkIn: "2099-04-01", checkOut: "2099-04-03", guests: 2, rooms: 1 };
+  const incompleteRooms = { guests: 3, rooms: 2, roomComposition: [{ adults: 2, children: 1 }] };
+  const invalid = [null, { ...canonical, checkOut: "2099-04-31" }, { ...canonical, checkIn: "2020-04-01" },
+    { ...canonical, destination: "London" }, { ...canonical, children: null }, { ...canonical, ...incompleteRooms },
+    { ...canonical, hotelName: "Hotel without identity" }, { ...canonical, hotelId: 42 }, { ...canonical, hotelId: " " }];
+  for (const query of invalid) {
+    await assert.rejects(resolveAlertPrice(alert({ type: "HOTEL", destination: "Paris", query }), {
+      now, searchHotel: async () => assert.fail("invalid Hotel criteria must never reach provider search"),
+    }), /invalid_hotel_alert_criteria/);
+  }
 });
 
 test("cron route authorization fails closed", () => {

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
 import { getPrisma } from "@/lib/prisma";
-import type { FlightSearchParams, HotelSearchParams, NormalizedFlightResult, NormalizedHotelResult } from "@/lib/types";
+import type { FlightSearchParams, NormalizedFlightResult, NormalizedHotelResult } from "@/lib/types";
 import { searchFlights } from "@/services/travel/flightAggregator";
 import { searchHotels } from "@/services/travel/hotelAggregator";
 import type { KayakRequestContext } from "@/services/travel/kayakMetasearchProvider";
@@ -12,6 +12,7 @@ import { carPriceAlertOfferSchema, type CarPriceAlertOfferScope } from "@/lib/pr
 import { priceAlertEmail, sendOptionalEmail } from "@/services/emailService";
 import { persistCanonicalNotificationEvent, type NotificationPersistenceClient } from "@/services/notificationService";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
+import { readCurrentHotelPriceAlertContext } from "@/lib/validation";
 
 export const PRICE_ALERT_BATCH_SIZE = 50;
 const DEFAULT_RETRY_DELAY_MS = 1000 * 60 * 60;
@@ -134,7 +135,7 @@ export async function processDuePriceAlerts(options: {
   }
   const now = options.now ?? new Date();
   const db = options.db ?? (getPrisma() as unknown as PriceAlertDb);
-  const resolvePrice = options.resolvePrice ?? ((alert: PriceAlertRecord) => resolveAlertPrice(alert, { kayak: options.kayak }));
+  const resolvePrice = options.resolvePrice ?? ((alert: PriceAlertRecord) => resolveAlertPrice(alert, { kayak: options.kayak, now }));
   const sendEmail = options.sendEmail ?? sendOptionalEmail;
   const checkDelayMs = options.checkDelayMs ?? DEFAULT_CHECK_DELAY_MS;
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -230,7 +231,11 @@ export async function processDuePriceAlerts(options: {
   return counts;
 }
 
-export async function resolveAlertPrice(alert: PriceAlertRecord, options: { kayak?: KayakRequestContext } = {}): Promise<ResolvedPrice> {
+export async function resolveAlertPrice(alert: PriceAlertRecord, options: {
+  kayak?: KayakRequestContext;
+  now?: Date;
+  searchHotel?: typeof searchHotels;
+} = {}): Promise<ResolvedPrice> {
   if (alert.type === "FLIGHT") {
     const search = alert.query as Partial<FlightSearchParams>;
     const result = await searchFlights(search as FlightSearchParams);
@@ -248,13 +253,14 @@ export async function resolveAlertPrice(alert: PriceAlertRecord, options: { kaya
     if (!selected) throw new Error(scopedOffer ? "live_car_offer_unavailable" : "live_car_price_unavailable");
     return selected;
   }
-  const search = alert.query as Partial<HotelSearchParams> & { hotelId?: unknown };
-  const hotelId = typeof search.hotelId === "string" ? search.hotelId.trim() : "";
-  const result = await searchHotels(search as HotelSearchParams, {
-    kayak: hotelId.startsWith("kayak-sandbox:") ? options.kayak : undefined,
+  const hotel = readCurrentHotelPriceAlertContext(alert.query, alert.destination, options.now);
+  if (!hotel) throw new Error("invalid_hotel_alert_criteria");
+  const { hotelId } = hotel.property;
+  const result = await (options.searchHotel ?? searchHotels)(hotel.search, {
+    kayak: hotelId?.startsWith("kayak-sandbox:") ? options.kayak : undefined,
   });
   if (result.results.length === 0) throw new Error("live_hotel_price_unavailable");
-  const selected = selectHotelPriceAlertResult(result.results, alert.currency, hotelId || undefined);
+  const selected = selectHotelPriceAlertResult(result.results, alert.currency, hotelId);
   if (selected === null) throw new Error("live_hotel_price_unavailable");
   return selected;
 }

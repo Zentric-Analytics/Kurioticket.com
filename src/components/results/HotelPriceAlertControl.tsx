@@ -25,6 +25,7 @@ import {
   type HotelPriceAlertRecord,
 } from "@/lib/price-alerts/hotelPriceAlerts";
 import { requestPriceAlertMutation, type PriceAlertSearchIntent } from "@/lib/price-alerts/priceAlertMutationClient";
+import { hotelPriceAlertCriteriaKey } from "@/shared/hotelPriceAlertCriteria";
 import { translations as en } from "@/lib/i18n/en";
 import type { HotelSearchParams, PublicHotelResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -104,9 +105,10 @@ export function HotelPriceAlertControl({
     [alerts, search, hotel.id],
   );
   const isTracking = matchingAlert?.status === "ACTIVE";
-  const lookupKey = JSON.stringify([accountSessionId, hotel.id, search.checkIn, search.checkOut, search.destination, search.guests, search.adults, search.children, search.rooms]);
+  const stayCriteria = hotelPriceAlertCriteriaKey(search);
+  const lookupKey = JSON.stringify([accountSessionId, hotel.id, selectionId, stayCriteria]);
   const beginAlert = usePriceAlertSearchIntent({ product: "HOTEL", contextKey: lookupKey, resultId: hotel.id, accountSessionId,
-    searchReference: selectionId ? () => journeyEvents.interactionRequestId("hotel", selectionId) : null });
+    searchReference: selectionId && stayCriteria !== null ? () => journeyEvents.interactionRequestId("hotel", selectionId) : null });
   const liveLookup = useRef(lookupKey);
   useLayoutEffect(() => {
     liveLookup.current = lookupKey;

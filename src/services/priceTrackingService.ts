@@ -6,6 +6,7 @@ import { writeOperationalAccountAudit } from "@/services/operationalAccountAudit
 import { flightPriceAlertDuplicateKey } from "@/lib/price-alerts/flightPriceAlerts";
 import { hotelPriceAlertDuplicateKey } from "@/lib/price-alerts/hotelPriceAlerts";
 import { carPriceAlertDuplicateKey } from "@/lib/price-alerts/carPriceAlerts";
+import { readCurrentHotelPriceAlertContext } from "@/lib/validation";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
 import type { PriceAlertStatus, SearchType } from "@/generated/prisma/enums";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
@@ -13,6 +14,7 @@ import type { ApplicationAttribution } from "@/lib/application-source";
 import type { customerObservedPlatform } from "@/lib/activityTrackingContract";
 import { priceAlertVerificationSnapshot } from "@/lib/priceAlertJourneyCorrelation";
 import { lockPriceAlertMutationCommand, PriceAlertMutationConflictError, type PriceAlertMutationCommand } from "@/services/priceAlertMutationCommand";
+import { priceAlertOptionalActivityEnabled } from "@/services/priceAlertOptionalActivityMode";
 import { scopedPriceAlertReceipt } from "@/services/priceAlertMutationScope";
 import type { PriceAlertAction } from "@/shared/priceAlertMutationProtocol";
 
@@ -234,7 +236,7 @@ export function createPriceAlertMutationService(
 
       const { alert, action, previousStatus } = decision;
       const occurredAt = new Date();
-      const scope = command?.searchScopeAllowed === false ? undefined : command?.scope;
+      const scope = priceAlertOptionalActivityEnabled() && command?.searchScopeAllowed !== false ? command?.scope : undefined;
       const snapshot = locked && scope ? priceAlertVerificationSnapshot(alert) : null;
       const scopedReceipt = locked && scope && snapshot ? scopedPriceAlertReceipt(locked.data, scope.requestId, scope.resultId) : undefined;
       const auditId = locked ? scopedReceipt ?? randomUUID() : undefined;
@@ -267,9 +269,15 @@ export function createPriceAlertMutationService(
     }
   }
 
-  async function createPriceAlertWithReceipt(input: CreatePriceAlertInput, attribution: PriceAlertAttribution = {}, command?: PriceAlertMutationCommand) {
-    if (productionSandboxHost() && (productionSandboxInventory(input.query) || input.type !== "FLIGHT" || process.env.DUFFEL_API_KEY?.startsWith("duffel_test_"))) throw new PriceAlertUnavailableError();
+  async function createPriceAlertWithReceipt(requested: CreatePriceAlertInput, attribution: PriceAlertAttribution = {}, command?: PriceAlertMutationCommand) {
+    if (productionSandboxHost() && (productionSandboxInventory(requested.query) || requested.type !== "FLIGHT" || process.env.DUFFEL_API_KEY?.startsWith("duffel_test_"))) throw new PriceAlertUnavailableError();
     if (!(await enabled())) throw new PriceAlertUnavailableError();
+    let input = requested;
+    if (requested.type === "HOTEL") {
+      const hotel = readCurrentHotelPriceAlertContext(requested.query, requested.destination);
+      if (!hotel) throw new PriceAlertUnavailableError("Unable to create price alert.");
+      input = { ...requested, destination: hotel.search.destination, query: { ...hotel.search, ...hotel.property } };
+    }
     const mode = input.mode ?? "TARGET";
     if (mode === "TARGET" && input.targetPrice === undefined) throw new PriceAlertUnavailableError("Unable to create price alert.");
     return execute(() => commit<{ alert: AccountPriceAlert }>({

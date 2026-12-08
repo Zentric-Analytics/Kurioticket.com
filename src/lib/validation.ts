@@ -5,6 +5,7 @@ import { buildAutomaticCarPriceAlertPayload, buildCarPriceAlertPayload } from "@
 import { MULTI_CITY_MAX_LEGS, MULTI_CITY_MIN_LEGS, projectSearchLegs } from "@/lib/flights/flightSearchJourney";
 import { searchLocationSchema } from "@/lib/locations/searchTarget";
 import { validateLocationSelection } from "@/lib/locations/selectionAuthority";
+import { readHotelPriceAlertCriteria } from "@/shared/hotelPriceAlertCriteria";
 
 const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -290,6 +291,19 @@ export const newsletterSubscribeSchema = z.object({
   regionCode: z.string().trim().min(2).max(16).optional(),
 });
 
+const hotelPriceAlertPropertySchema = z.object({
+  hotelId: z.string().trim().min(1).max(240).optional(),
+  hotelName: z.string().trim().min(1).max(200).optional(),
+}).refine(({ hotelId, hotelName }) => hotelId !== undefined || hotelName === undefined);
+
+export function readCurrentHotelPriceAlertContext(query: unknown, destination: string, now = new Date()) {
+  const search = readHotelPriceAlertCriteria(query);
+  const property = hotelPriceAlertPropertySchema.safeParse(query);
+  if (!search || !property.success || !isHotelTodayOrFutureDate(search.checkIn, now) || !isHotelTodayOrFutureDate(search.checkOut, now)
+    || search.destination.toLowerCase() !== destination.trim().toLowerCase()) return null;
+  return { search, property: property.data };
+}
+
 const hotelPriceAlertSchema = z.object({
   type: z.literal("HOTEL"),
   origin: z.string().trim().max(80).optional(),
@@ -299,16 +313,14 @@ const hotelPriceAlertSchema = z.object({
   currency: z.string().trim().length(3).transform((value) => value.toUpperCase()).default("USD"),
   query: z.record(z.string(), z.unknown()),
 }).transform((value, context) => {
-  const search = hotelSearchSchema.safeParse(value.query);
-  const explicitOccupancy = Number.isInteger(value.query.guests) && Number.isInteger(value.query.rooms);
-  const hotelId = typeof value.query.hotelId === "string" ? value.query.hotelId.trim() : "";
-  const hotelName = typeof value.query.hotelName === "string" ? value.query.hotelName.trim() : "";
-  const validHotel = (!hotelId && !hotelName) || (Boolean(hotelId) && Boolean(hotelName) && hotelId.length <= 240 && hotelName.length <= 200);
-  if (!search.success || !explicitOccupancy || !validHotel || value.mode !== "TARGET" || value.targetPrice === undefined || search.data.destination.toLowerCase() !== value.destination.toLowerCase()) {
+  const hotel = readCurrentHotelPriceAlertContext(value.query, value.destination);
+  if (!hotel || (hotel.property.hotelId !== undefined && hotel.property.hotelName === undefined)
+    || value.mode !== "TARGET" || value.targetPrice === undefined) {
     context.addIssue({ code: "custom", path: ["query"], message: "A complete matching Hotel search and target price are required." });
     return z.NEVER;
   }
-  return buildHotelPriceAlertPayload(search.data, value.targetPrice, value.currency, hotelId ? { id: hotelId, name: hotelName } : undefined);
+  const { hotelId, hotelName } = hotel.property;
+  return buildHotelPriceAlertPayload(hotel.search, value.targetPrice, value.currency, hotelId && hotelName ? { id: hotelId, name: hotelName } : undefined);
 });
 
 const flightPriceAlertSchema = z.object({

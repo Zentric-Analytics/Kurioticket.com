@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addCalendarDays, changeGuests, changeRooms, countLabel, defaultHotelDates, HOTEL_LIMITS, hotelDestinationLocation, hotelSearchParams, initializeHotelForm, localDateFromIso, localIsoDate, validateHotelForm } from "./hotelSearchModel";
+import { addCalendarDays, changeGuests, changeRooms, countLabel, defaultHotelDates, editedHotelStayParams, HOTEL_LIMITS, hotelDestinationLocation, hotelFormPartyCounts, hotelSearchOccupancyRoutePatch, hotelSearchParams, hotelSearchRouteParamPatch, initializeHotelForm, localDateFromIso, localIsoDate, updateHotelFormOccupancy, validateHotelForm } from "./hotelSearchModel";
 import { buildSearchPlan } from "./travelSearchModel";
 
 const now = new Date(2028, 0, 10, 23, 30);
@@ -58,6 +58,46 @@ test("guest and room counters clamp independently to website limits", () => {
 test("labels pluralize and navigation serializes all current values", () => {
   assert.equal(countLabel(1, "room"), "1 room"); assert.equal(countLabel(2, "guest"), "2 guests");
   assert.deepEqual(hotelSearchParams({ destination: " Paris ", checkIn: "2028-02-01", checkOut: "2028-02-02", guests: 3, rooms: 2 }), { destination: "Paris", checkIn: "2028-02-01", checkOut: "2028-02-02", guests: "3", rooms: "2" });
+});
+
+test("date-only stay edits forward the original party and count edits clear the prior split on merged routes", () => {
+  const roomComposition = [{ adults: 2, children: 0 }, { adults: 1, children: 2 }];
+  const original = { adults: ["3"], children: "2", petFriendly: "false", roomComposition: JSON.stringify(roomComposition) };
+  const next = { destination: "Paris", checkIn: "2028-02-07", checkOut: "2028-02-10", guests: 5, rooms: 2 };
+  const datesOnly = editedHotelStayParams(next, { guests: 5, rooms: 2 }, original);
+  assert.deepEqual(buildSearchPlan("hotel", datesOnly, now).plan?.payload, { ...next, adults: 3, children: 2, petFriendly: false, roomComposition });
+  const changed = { ...next, guests: 6 };
+  const countsOnly = editedHotelStayParams(changed, { guests: 5, rooms: 2 }, original);
+  assert.deepEqual(buildSearchPlan("hotel", countsOnly, now).plan?.payload, { ...changed, petFriendly: false });
+  const mergedDetail = { ...original, ...countsOnly, ...hotelSearchOccupancyRoutePatch(countsOnly) };
+  assert.deepEqual(buildSearchPlan("hotel", mergedDetail, now).plan?.payload, { ...changed, petFriendly: false });
+  assert.deepEqual(buildSearchPlan("hotel", { ...original, ...hotelSearchRouteParamPatch(countsOnly) }, now).plan?.payload, { ...changed, petFriendly: false });
+});
+
+test("Hotel Results guest picker keeps only a compatible ordered allocation and preserves optional omission", () => {
+  const validRoute = { destination: "Paris", checkIn: "2028-02-07", checkOut: "2028-02-10", guests: "5", rooms: "2" };
+  const roomComposition = [{ adults: 2, children: 0 }, { adults: 1, children: 2 }];
+  const form = initializeHotelForm({ ...validRoute, roomComposition: JSON.stringify(roomComposition) }, now).form;
+  assert.deepEqual(hotelFormPartyCounts(form), { adults: 3, children: 2 });
+  const exact = updateHotelFormOccupancy(form, { adults: 3, children: 2, rooms: 2, petFriendly: false });
+  assert.equal(exact.roomComposition, form.roomComposition);
+  assert.deepEqual(hotelSearchParams(exact), { ...validRoute, roomComposition: JSON.stringify(roomComposition) });
+  const changed = updateHotelFormOccupancy(form, { adults: 4, children: 1, rooms: 2, petFriendly: true });
+  assert.equal(changed.roomComposition, undefined);
+  assert.equal(hotelSearchRouteParamPatch(hotelSearchParams(changed)).roomComposition, "");
+  assert.equal(updateHotelFormOccupancy(form, { adults: 3, children: 2, rooms: 3, petFriendly: false }).roomComposition, undefined);
+});
+
+test("Hotel parsing keeps independently specified numeric adults and children, including zero", () => {
+  const base = { destination: "Paris", checkIn: "2028-02-07", checkOut: "2028-02-10", guests: "5", rooms: "2" };
+  for (const party of [{ adults: "3" }, { children: "2" }, { children: "0" }, {}]) {
+    const route = { ...base, ...party };
+    assert.deepEqual(hotelSearchParams(initializeHotelForm(route, now).form), route);
+    const plan = buildSearchPlan("hotel", route, now).plan;
+    assert.ok(plan);
+    assert.equal(plan.payload.adults, party.adults === undefined ? undefined : Number(party.adults));
+    assert.equal(plan.payload.children, party.children === undefined ? undefined : Number(party.children));
+  }
 });
 test("selected provider destination survives native hotel navigation", () => {
   const destinationLocation = JSON.stringify({ id: "hotel:tempe", kind: "city", primaryLabel: "Tempe", supportingLabel: "Arizona, United States", submittedValue: "Tempe, Arizona, United States", providerBindings: [], verification: "catalogue-only", selectionToken: "opaque-server-selection-token-123456789" });

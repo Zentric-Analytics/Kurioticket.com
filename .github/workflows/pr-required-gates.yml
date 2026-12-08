@@ -64,7 +64,10 @@ jobs:
           src/lib/customerInteractionTracking.test.ts
           src/lib/saved-mutation-client.test.ts
           src/lib/price-alerts/priceAlertMutationClient.test.ts
+          src/lib/price-alerts/hotelPriceAlerts.test.ts
+          src/lib/hotels/hotelSearchRouteCriteria.test.ts
           src/lib/priceAlertJourneyCorrelation.test.ts
+          src/shared/hotelPriceAlertCriteria.test.ts
           src/shared/savedMutationProtocol.test.ts
           src/app/api/activity/interactions/route.test.ts
           src/app/api/activity/price-alerts/route.test.ts
@@ -73,6 +76,7 @@ jobs:
           src/services/savedActivityAudit.test.ts
           src/services/priceAlertMutationScope.test.ts
           src/services/priceAlertPublicationEvidence.test.ts
+          src/services/priceAlertProcessor.test.ts
           src/services/requestActivityIdentity.test.ts
           src/services/searchJourneyService.test.ts
           src/services/providerHandoffStore.test.ts
@@ -85,6 +89,7 @@ jobs:
           src/lib/operationalHandoffProofClient.test.ts
           src/components/results/savedResultActivity.browser.test.ts
           src/components/results/priceAlertMutation.browser.test.ts
+          src/components/results/hotelDetails/hotelDetailsPresentation.test.ts
           src/components/results/carsResultsDesktopSurfaceParity.test.ts
           src/components/results/useSavedFlightResult.storage.browser.test.ts
           src/components/results/webHandoffProof.browser.test.ts

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
 import { canonicalCarPriceAlertQuerySchema } from "@/lib/price-alerts/carPriceAlerts";
 import { canonicalFlightPriceAlertQuerySchema } from "@/lib/price-alerts/flightPriceAlerts";
+import { hotelPriceAlertCriteriaFields } from "@/shared/hotelPriceAlertCriteria";
 
 type Search = {
   type: string;
@@ -35,15 +35,6 @@ const snapshotSchema = z.object({
 }).strict();
 
 export type PriceAlertVerificationSnapshot = z.infer<typeof snapshotSchema>;
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const hotelQuery = z.object({
-  destination: z.string().trim().min(2).max(120), checkIn: isoDate, checkOut: isoDate,
-  guests: z.number().int().min(1).max(12), rooms: z.number().int().min(1).max(6),
-  adults: z.number().int().min(1).max(12).optional(), children: z.number().int().min(0).max(11).optional(),
-  petFriendly: z.boolean().optional(),
-  roomComposition: z.array(z.object({ adults: z.number().int().min(1).max(12), children: z.number().int().min(0).max(11) })).max(6).optional(),
-}).refine(details => details.checkOut > details.checkIn);
-
 const comparable = (value: string | null | undefined) => value?.trim().toLowerCase() ?? "";
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -65,7 +56,7 @@ function criteriaDigest(input: Pick<Search, "type" | "origin" | "destination" | 
   const origin = comparable(input.origin);
   const destination = comparable(input.destination);
   if (!destination) return null;
-  let fields: unknown[];
+  let fields: readonly unknown[];
 
   switch (input.type) {
     case "FLIGHT": {
@@ -86,17 +77,10 @@ function criteriaDigest(input: Pick<Search, "type" | "origin" | "destination" | 
       const checkOut = input.checkOut?.toISOString().slice(0, 10);
       if ((checkIn && query.checkIn !== undefined && query.checkIn !== checkIn)
         || (checkOut && query.checkOut !== undefined && query.checkOut !== checkOut)) return null;
-      const hotel = hotelQuery.safeParse({ ...query, destination: query.destination ?? input.destination,
+      const hotel = hotelPriceAlertCriteriaFields({ ...query, destination: query.destination ?? input.destination,
         checkIn: checkIn ?? query.checkIn, checkOut: checkOut ?? query.checkOut });
-      if (!hotel.success || destination !== comparable(hotel.data.destination)) return null;
-      const h = hotel.data;
-      const { adults, children } = hotelOccupancy(h);
-      if (adults < 1 || children < 0 || adults + children !== h.guests) return null;
-      const composition = h.roomComposition ?? (h.rooms === 1 ? [{ adults, children }] : undefined);
-      if (composition && (composition.length !== h.rooms || composition.reduce((sum, room) => sum + room.adults, 0) !== adults
-        || composition.reduce((sum, room) => sum + room.children, 0) !== children)) return null;
-      fields = [destination, h.checkIn, h.checkOut, adults, children, h.rooms, h.petFriendly ?? false,
-        composition?.map(room => [room.adults, room.children]) ?? null];
+      if (!hotel || destination !== hotel[0]) return null;
+      fields = hotel;
       break;
     }
     case "CAR": {

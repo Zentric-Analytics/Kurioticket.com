@@ -153,7 +153,7 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     if (!editFields.length) return;
     rateDisclosure.closeRateInfo();
     journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
-    journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
+    journeyEvents.forgetDetailsContext("hotel", props.rateDisclosureContext?.selectionId ?? props.hotelResultId);
   }
 
   async function sharePage() {

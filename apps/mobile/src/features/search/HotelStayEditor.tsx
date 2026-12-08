@@ -13,7 +13,8 @@ import { CalendarDays, ChevronRight, Minus, Plus, X } from "lucide-react-native"
 import { SafeAreaView } from "react-native-safe-area-context";
 import { travelApi, type HotelResult } from "../../api/travelApi";
 import { DateRangeSheet } from "../flow/DateRangeSheet";
-import { HOTEL_LIMITS, localIsoDate } from "../flow/hotelSearchModel";
+import { HOTEL_LIMITS, editedHotelStayParams, hotelSearchOccupancyParams, hotelSearchOccupancyRoutePatch, localIsoDate } from "../flow/hotelSearchModel";
+import { buildSearchPlan } from "../flow/travelSearchModel";
 import { useAppTheme } from "../../theme/AppTheme";
 import { colors } from "../../theme/tokens";
 import { appFonts } from "../../theme/typography";
@@ -71,19 +72,6 @@ export function HotelStayEditor({
     router.setParams({ hotelStayEditor: "" });
   }, [reopenEditorParam]);
 
-  const showUpdatedResults = (next: StayValues) => {
-    router.replace({
-      pathname: "/hotel-results",
-      params: {
-        destination,
-        checkIn: next.checkIn,
-        checkOut: next.checkOut,
-        guests: String(next.guests),
-        rooms: String(next.rooms),
-      },
-    });
-  };
-
   const applyStay = async (
     next: StayValues,
     reopenEditorAfterUpdate = false,
@@ -97,24 +85,16 @@ export function HotelStayEditor({
     ) return "unchanged";
     const originalReference = Array.isArray(routeParams.journeyRequestId) ? routeParams.journeyRequestId[0] : routeParams.journeyRequestId;
     const context = journeyEvents.captureContext();
-    const sharedStayParams = {
-      destination,
-      checkIn: next.checkIn,
-      checkOut: next.checkOut,
-      guests: String(next.guests),
-      rooms: String(next.rooms),
-    };
-    const editFields = nativeChangedJourneySearchFields("HOTEL", { destination, checkIn, checkOut, guests: String(guests), rooms: String(rooms) }, sharedStayParams);
+    const sharedStayParams = editedHotelStayParams({ destination, ...next }, { guests, rooms }, routeParams);
+    const editFields = nativeChangedJourneySearchFields("HOTEL", {
+      destination, checkIn, checkOut, guests: String(guests), rooms: String(rooms), ...hotelSearchOccupancyParams(routeParams),
+    }, sharedStayParams);
     if (editFields.length) journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", originalReference, "/hotel-details", { editFields });
     setUpdating(true);
     try {
-      const response = await travelApi.searchHotels({
-        destination,
-        checkIn: next.checkIn,
-        checkOut: next.checkOut,
-        guests: next.guests,
-        rooms: next.rooms,
-      });
+      const { plan } = buildSearchPlan("hotel", sharedStayParams);
+      if (!plan) throw new Error("Invalid hotel stay.");
+      const response = await travelApi.searchHotels(plan.payload);
       const refreshed = response.results.find((hotel) => hotel.id === result.id);
       if (!refreshed) {
         Alert.alert(
@@ -122,7 +102,7 @@ export function HotelStayEditor({
           "This hotel was not returned for the updated dates and occupancy.",
           [
             { text: "Keep current stay", style: "cancel" },
-            { text: "View updated results", onPress: () => showUpdatedResults(next) },
+            { text: "View updated results", onPress: () => router.replace({ pathname: "/hotel-results", params: sharedStayParams }) },
           ],
         );
         return "failed";
@@ -131,8 +111,9 @@ export function HotelStayEditor({
       const responseContext = journeyResponseContext(response);
       const journeyRequestId = context !== null && responseContext === context && journeyEvents.captureContext() === context ? response.requestId : undefined;
       journeyEvents.rememberSearch(journeyRequestId, context);
+      const stayRoutePatch = { ...sharedStayParams, ...hotelSearchOccupancyRoutePatch(sharedStayParams) };
       const detailParams = {
-        ...sharedStayParams,
+        ...stayRoutePatch,
         result: JSON.stringify(refreshed),
         journeyRequestId: journeyRequestId ?? "",
         hotelDisplayPrices: "",
@@ -141,7 +122,7 @@ export function HotelStayEditor({
       };
       const resetState = rebuildHotelStayNavigationState(
         navigation.getState(),
-        sharedStayParams,
+        stayRoutePatch,
         { ...detailParams, hotelResultsStack: "1" },
       );
 

@@ -74,6 +74,7 @@ export const mobileSharedRuntime = new Set([
   "src/shared/destinations/exploreDestinationRegions.ts",
   "src/shared/flights/savedFlightTime.ts",
   "src/shared/home/homeMerchandising.ts",
+  "src/shared/hotelPriceAlertCriteria.ts",
   "src/shared/locations/query.ts",
   "src/shared/marketplace/marketplaceContext.ts",
   "src/shared/presentation/resultsAvailabilityNotice.ts",

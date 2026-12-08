@@ -1,5 +1,6 @@
 "use client";
 import { readHotelDestinationSelection, writeHotelDestinationSelection } from "@/lib/hotels/destinationSelection";
+import { readHotelPetFriendlyParam, readHotelRoomCompositionParam } from "@/lib/hotels/hotelSearchRouteCriteria";
 
 import {
   type FormEvent,
@@ -853,8 +854,18 @@ export function HotelSearchBar({
       writeHotelDestinationSelection(params, selectedDestination, trimmedDestination);
     }
 
+    const previousPetFriendly = readHotelPetFriendlyParam(searchParams.get("petFriendly"));
     if (hotelPetFriendly) {
       params.set("petFriendly", "true");
+    } else if (previousPetFriendly !== undefined && previousPetFriendly !== null) {
+      params.set("petFriendly", "false");
+    }
+
+    const roomComposition = readHotelRoomCompositionParam(searchParams.get("roomComposition"));
+    if (roomComposition?.length === normalizedRooms
+      && roomComposition.reduce((total, room) => total + room.adults, 0) === hotelAdultCount
+      && roomComposition.reduce((total, room) => total + room.children, 0) === hotelChildCount) {
+      params.set("roomComposition", JSON.stringify(roomComposition));
     }
 
     if (initialSort) {

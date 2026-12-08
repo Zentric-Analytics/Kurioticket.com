@@ -22,6 +22,7 @@ import { beginCustomerInteraction, recordCustomerInteraction, recordCustomerSect
 import type { HotelDetailsProviderOffer } from "./hotelDetailsPresentation";
 import { MobileProviderOffer } from "./HotelPriceComparisonSection";
 import { acquireMobileResultsScrollLock } from "@/lib/search/mobileResultsScrollLock";
+import { writeHotelStayOccupancy } from "@/lib/hotels/hotelSearchRouteCriteria";
 import styles from "./HotelDetailsMobile.module.css";
 
 type Tab = "rates" | "overview" | "reviews";
@@ -152,12 +153,14 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
     const url = new URL(window.location.href);
     const previous = new URLSearchParams(url.search);
     url.searchParams.set("hotelStayEditor", "1");
-    for (const [key, value] of Object.entries(next)) url.searchParams.set(key, String(value));
+    url.searchParams.set("checkIn", next.checkIn);
+    url.searchParams.set("checkOut", next.checkOut);
+    writeHotelStayOccupancy(url.searchParams, next.guests, next.rooms);
     const editFields = changedJourneySearchFields("HOTEL", previous, url.searchParams);
     if (editFields.length) {
       rateDisclosure.closeRateInfo();
       journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
-      journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
+      journeyEvents.forgetDetailsContext("hotel", props.rateDisclosureContext?.selectionId ?? props.hotelResultId);
     }
     router.replace(`${url.pathname}${url.search}`, { scroll: false });
   }

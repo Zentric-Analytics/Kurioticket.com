@@ -99,6 +99,52 @@ test("Hotel price alert schema requires and preserves complete matching stay con
   if (native.success) assert.deepEqual(native.data.query, { destination: "Paris", checkIn: "2099-04-01", checkOut: "2099-04-03", guests: 2, rooms: 1 });
 });
 
+test("Hotel alert storage retains explicit occupancy, pet choice and ordered rooms without filling legacy fields", () => {
+  const base = { type: "HOTEL", destination: "Paris", targetPrice: 800, mode: "TARGET", currency: "USD" };
+  const stay = { destination: "Paris", checkIn: "2099-04-01", checkOut: "2099-04-03", guests: 4, rooms: 2 };
+  const roomComposition = [{ adults: 1, children: 2 }, { adults: 1, children: 0 }];
+  const modern = { ...stay, adults: 2, children: 2, petFriendly: false, roomComposition };
+  assert.deepEqual(priceAlertSchema.parse({ ...base, query: modern }).query, modern);
+  const compositionOnly = { ...stay, roomComposition, petFriendly: true };
+  assert.deepEqual(priceAlertSchema.parse({ ...base, query: compositionOnly }).query, compositionOnly);
+  assert.deepEqual(priceAlertSchema.parse({ ...base, query: stay }).query, stay);
+  assert.deepEqual(priceAlertSchema.parse({ ...base, query: { ...stay, adults: 4, children: 0 } }).query,
+    { ...stay, adults: 4, children: 0 });
+  for (const invalid of [
+    { adults: 3 }, { children: "2" }, { children: null }, { petFriendly: "false" }, { roomComposition: roomComposition.slice(0, 1) },
+    { hotelId: 123 }, { hotelId: null }, { checkOut: "2099-04-31" },
+  ]) {
+    assert.equal(priceAlertSchema.safeParse({ ...base, query: { ...modern, ...invalid } }).success, false, JSON.stringify(invalid));
+  }
+});
+
+test("Hotel alert mutation rejects inconsistent criteria before storage and writes only the canonical query", async () => {
+  const mutations: { query: unknown; baselinePrice?: number }[] = [];
+  const now = new Date();
+  const db = { $transaction: async <T>(execute: (tx: unknown) => Promise<T>) => execute({
+    $executeRaw: async () => 0,
+    priceAlert: {
+      findMany: async () => [],
+      create: async ({ data }: { data: { query: unknown; baselinePrice?: number } }) => {
+        mutations.push(data);
+        return { ...data, id: "hotel-alert-test", status: "ACTIVE", createdAt: now, updatedAt: now };
+      },
+    },
+    analyticsEvent: { create: async () => undefined },
+  }) };
+  const writer = tracking.createPriceAlertMutationService(() => db as never, async () => true);
+  const stay = { destination: "Paris", checkIn: "2099-04-01", checkOut: "2099-04-03", guests: 3, adults: 2, children: 1,
+    rooms: 2, roomComposition: [{ adults: 1, children: 1 }, { adults: 1, children: 0 }], petFriendly: false };
+  const input = { type: "HOTEL" as const, userId: "owner", destination: "Paris", targetPrice: 800, baselinePrice: 900, currency: "USD", query: stay };
+  await assert.rejects(writer.createPriceAlertWithReceipt({ ...input, query: { ...stay, adults: 3 } }), tracking.PriceAlertUnavailableError);
+  assert.equal(mutations.length, 0);
+  const selected = { ...stay, hotelId: "hotel-without-display-label" };
+  assert.equal(priceAlertSchema.safeParse({ ...input, query: selected }).success, false);
+  const result = await writer.createPriceAlertWithReceipt({ ...input, query: { ...selected, unknown: "ignored" } });
+  assert.deepEqual(mutations.map(({ query, baselinePrice }) => ({ query, baselinePrice })), [{ query: selected, baselinePrice: 900 }]);
+  assert.deepEqual(result.alert.query, selected);
+});
+
 
 test("web price alert status API supports authenticated pause and resume", () => {
   assert.match(statusRouteSource, /requireWebApiSession\(\)/);

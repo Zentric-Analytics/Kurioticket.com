@@ -10,6 +10,7 @@ import { getTranslations } from "@/lib/i18n";
 import { translations as enTranslations } from "@/lib/i18n/en";
 import { LOCALE_COOKIE_KEY } from "@/lib/preferences/preferences";
 import { decodeHotelRouteId } from "@/lib/hotels/hotelRouteId";
+import { readHotelPetFriendlyParam, readHotelRoomCompositionParam } from "@/lib/hotels/hotelSearchRouteCriteria";
 
 type HotelDetailsPageProps = {
   params: Promise<{ id: string }>;
@@ -48,6 +49,8 @@ export default async function HotelDetailsPage({
     children: getFirstSearchParam(query.children),
     destinationLocation: getFirstSearchParam(query.destinationLocation),
     rooms: getFirstSearchParam(query.rooms),
+    petFriendly: readHotelPetFriendlyParam(getFirstSearchParam(query.petFriendly)),
+    roomComposition: readHotelRoomCompositionParam(getFirstSearchParam(query.roomComposition)),
     provider:
       getFirstSearchParam(query.provider) === "kayak-sandbox"
         ? "kayak-sandbox"

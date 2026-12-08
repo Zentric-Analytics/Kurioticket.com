@@ -1,3 +1,4 @@
+import { hotelPriceAlertCriteriaKey, readHotelPriceAlertCriteria } from "../../../../../src/shared/hotelPriceAlertCriteria";
 import type { HotelResult, MobilePriceAlert } from "../../api/travelApi";
 import { supportedCurrencies } from "../../config/supportedCurrencies";
 import type { SearchPlan } from "./travelSearchModel";
@@ -14,21 +15,18 @@ export function hotelAlertPresentation(product: "flight" | "hotel" | "car", plan
 }
 
 export function buildHotelPriceAlertPayload(plan: SearchPlan, targetPrice: number, currency: string, hotel?: HotelAlertProperty) {
-  const query = plan.payload;
+  const query = readHotelPriceAlertCriteria(plan.payload);
+  if (!query) throw new Error("Invalid hotel stay for price alert.");
   const normalizedCurrency = currency.trim().toUpperCase();
   if (!supported.has(normalizedCurrency)) throw new Error("Unsupported alert currency.");
   return {
     type: "HOTEL" as const,
-    destination: String(query.destination),
+    destination: query.destination,
     targetPrice,
     mode: "TARGET" as const,
     currency: normalizedCurrency,
     query: {
-      destination: String(query.destination),
-      checkIn: String(query.checkIn),
-      checkOut: String(query.checkOut),
-      guests: Number(query.guests),
-      rooms: Number(query.rooms),
+      ...query,
       ...(hotel ? { hotelId: hotel.id.trim(), hotelName: hotel.name.trim() } : {}),
     },
   };
@@ -37,11 +35,8 @@ export function buildHotelPriceAlertPayload(plan: SearchPlan, targetPrice: numbe
 export function hotelPriceAlertMatchesPlan(alert: MobilePriceAlert, plan: SearchPlan, hotelId?: string) {
   if (alert.type !== "HOTEL") return false;
   if (text(alert.query.hotelId) !== text(hotelId)) return false;
-  const expected = buildHotelPriceAlertPayload(plan, 1, "USD").query;
-  const textFields = ["destination", "checkIn", "checkOut"] as const;
-  const countFields = ["guests", "rooms"] as const;
-  return textFields.every((field) => text(alert.query[field]) === text(expected[field]))
-    && countFields.every((field) => Number(alert.query[field]) === Number(expected[field]));
+  const expected = hotelPriceAlertCriteriaKey(plan.payload);
+  return expected !== null && hotelPriceAlertCriteriaKey(alert.query) === expected;
 }
 
 export function matchingHotelPriceAlert(alerts: MobilePriceAlert[], plan: SearchPlan, hotelId?: string) {

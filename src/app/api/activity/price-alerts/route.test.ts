@@ -16,11 +16,12 @@ const event = {
 };
 
 function fixture({ actor = { userId: "user-a", visitorId: "visitor-a", accountSessionId: "session-a" },
-  sameOrigin = true, rate = true, accepted = true, transient = false }: {
+  sameOrigin = true, rate = true, accepted = true, transient = false, activityEnabled = true }: {
   actor?: { userId?: string; visitorId?: string; accountSessionId?: string };
-  sameOrigin?: boolean; rate?: boolean; accepted?: boolean; transient?: boolean;
+  sameOrigin?: boolean; rate?: boolean; accepted?: boolean; transient?: boolean; activityEnabled?: boolean;
 } = {}) {
   const db = {};
+  let identityReads = 0;
   const calls: Array<{ identity: object; payload: Record<string, unknown> }> = [];
   const imports: Record<string, unknown> = {
     "next/server": { NextResponse: Response }, zod: { z },
@@ -28,6 +29,7 @@ function fixture({ actor = { userId: "user-a", visitorId: "visitor-a", accountSe
     "@/lib/prisma": { getOptionalPrisma: () => db },
     "@/lib/rate-limit": { checkRateLimit: () => ({ allowed: rate }), getClientIp: () => "fixture" },
     "@/lib/visitor-identity": { isSameOriginRequest: () => sameOrigin },
+    "@/services/priceAlertOptionalActivityMode": { priceAlertOptionalActivityEnabled: () => activityEnabled },
     "@/services/priceAlertJourneyLinkService": {
       recordConfirmedPriceAlertActivity: async (database: unknown, identity: object, payload: Record<string, unknown>) => {
         assert.equal(database, db);
@@ -39,6 +41,7 @@ function fixture({ actor = { userId: "user-a", visitorId: "visitor-a", accountSe
     "@/services/requestActivityIdentity": {
       resolveObservedActivityIdentity: async (_request: Request, _resolve: unknown, _before: unknown, options: { includeAccountSession: true }) => {
         assert.equal(options.includeAccountSession, true);
+        identityReads++;
         return actor;
       },
     },
@@ -48,7 +51,7 @@ function fixture({ actor = { userId: "user-a", visitorId: "visitor-a", accountSe
   runInNewContext(compiled, { exports: route, require(name: string) { assert.ok(name in imports, name); return imports[name]; } });
   assert.ok(route.POST);
   const handle = route.POST;
-  return { calls, post: (data: object) => handle(new Request("https://example.invalid/api/activity/price-alerts", {
+  return { calls, identityReads: () => identityReads, post: (data: object) => handle(new Request("https://example.invalid/api/activity/price-alerts", {
     method: "POST", body: JSON.stringify(data), headers: { "Content-Type": "application/json" },
   })) };
 }
@@ -66,6 +69,16 @@ test("all alert actions use the verified session and report only their exact rec
   assert.deepEqual(Object.assign({}, identity), { userId: "user-a", visitorId: "visitor-a", accountSessionId: "session-a" });
   assert.deepEqual(Object.assign({}, payload), { ...event, resultId: "car-rate-1", mutationReceipt: event.mutationReceipt.toLowerCase(),
     eventId: event.eventId.toLowerCase(), requestId: event.requestId.toLowerCase() });
+});
+
+test("rollback acknowledges a valid report without resolving or refreshing a Visitor", async () => {
+  const f = fixture({ activityEnabled: false });
+  const response = await f.post(event);
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { accepted: false });
+  assert.equal(f.identityReads(), 0);
+  assert.deepEqual(f.calls, []);
+  assert.equal((await f.post({ ...event, mutationReceipt: "invalid" })).status, 400);
 });
 
 test("Flight allows an absent result witness and a valid rejection does not pretend an alert failed", async () => {
