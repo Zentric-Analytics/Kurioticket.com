@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
+import { createPolicyRateLimiter, getClientIp } from "@/lib/rate-limit";
 import * as protocol from "@/shared/priceAlertMutationProtocol";
 
 const compiled = ts.transpileModule(readFileSync(new URL("./route.ts", import.meta.url), "utf8"), {
@@ -16,18 +17,19 @@ const event = {
 };
 
 function fixture({ actor = { userId: "user-a", visitorId: "visitor-a", accountSessionId: "session-a" },
-  sameOrigin = true, rate = true, accepted = true, transient = false, activityEnabled = true }: {
+  sameOrigin = true, accepted = true, transient = false, activityEnabled = true }: {
   actor?: { userId?: string; visitorId?: string; accountSessionId?: string };
-  sameOrigin?: boolean; rate?: boolean; accepted?: boolean; transient?: boolean; activityEnabled?: boolean;
+  sameOrigin?: boolean; accepted?: boolean; transient?: boolean; activityEnabled?: boolean;
 } = {}) {
   const db = {};
+  const limiter = createPolicyRateLimiter(undefined, () => 0);
   let identityReads = 0;
   const calls: Array<{ identity: object; payload: Record<string, unknown> }> = [];
   const imports: Record<string, unknown> = {
     "next/server": { NextResponse: Response }, zod: { z },
     "@/lib/bounded-json-body": { readBoundedJsonBody: (request: Request, limit: number) => { assert.equal(limit, 1024); return request.json(); } },
     "@/lib/prisma": { getOptionalPrisma: () => db },
-    "@/lib/rate-limit": { checkRateLimit: () => ({ allowed: rate }), getClientIp: () => "fixture" },
+    "@/lib/rate-limit": { checkRateLimit: limiter.check, getClientIp },
     "@/lib/visitor-identity": { isSameOriginRequest: () => sameOrigin },
     "@/services/priceAlertOptionalActivityMode": { priceAlertOptionalActivityEnabled: () => activityEnabled },
     "@/services/priceAlertJourneyLinkService": {
@@ -91,7 +93,7 @@ test("Flight allows an absent result witness and a valid rejection does not pret
 
 test("optional reports require same origin, a bounded body and a consented originating session", async () => {
   for (const [settings, payload, status] of [
-    [{ sameOrigin: false }, event, 403], [{ rate: false }, event, 429],
+    [{ sameOrigin: false }, event, 403],
     [{}, { ...event, platform: "Android app" }, 400], [{}, { ...event, resultId: "https://provider.invalid/" }, 400],
     [{ actor: { userId: "user-a", accountSessionId: "session-a" } }, event, 202],
     [{ actor: { userId: "user-a", visitorId: "visitor-a" } }, event, 202],
@@ -103,4 +105,12 @@ test("optional reports require same origin, a bounded body and a consented origi
   const failure = fixture({ transient: true });
   assert.equal((await failure.post(event)).status, 503);
   assert.equal(failure.calls.length, 1);
+});
+
+test("the registered price-alert namespace admits up to the existing per-IP quota", async () => {
+  const f = fixture();
+  for (let index = 0; index < 40; index++) assert.equal((await f.post(event)).status, 202);
+  assert.equal((await f.post(event)).status, 429);
+  assert.equal(f.identityReads(), 40);
+  assert.equal(f.calls.length, 40);
 });
