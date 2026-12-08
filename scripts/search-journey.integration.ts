@@ -1227,7 +1227,7 @@ test("Package component activity requires verified child history in every combin
         await identity.mergeAnalyticsVisitor({ token: visitorRecord.token, userId: owner.id, source: "SIGN_IN" });
       }
       const actor = { userId: owner?.id ?? null, visitorId: visitorRecord.id };
-      const applicationSource = transport === "web" ? "WEB" : index % 2 === 0 ? "IOS" : "ANDROID";
+      const applicationSource: "WEB" | "IOS" | "ANDROID" = transport === "web" ? "WEB" : index % 2 === 0 ? "IOS" : "ANDROID";
       const products = getGuidedDealsProductOrder(mode);
       const parentRequestId = randomUUID();
       const operationalSessionId = randomUUID();
