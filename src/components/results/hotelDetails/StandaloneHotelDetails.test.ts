@@ -93,8 +93,8 @@ test("mobile booking dock follows selection and hides when no rates exist", () =
 test("mobile Rate details uses the accessible anchored popover without replacing sticky tabs", () => {
   const popover = read("./HotelRatePopover.tsx");
   assert.match(mobile, /<div ref=\{tabsShell\} className=\{styles\.tabs\} data-pinned=\{tabsPinned\}/);
-  assert.match(mobile, /rateInfo && rateAnchor \? <HotelRatePopover/);
-  assert.match(mobile, /onInfo=\{anchor => showRateInfo\(offer, anchor\)\}/);
+  assert.match(mobile, /rateOpening && <HotelRatePopover/);
+  assert.match(mobile, /onInfo=\{anchor => rateDisclosure\.showRateInfo\(offer, anchor\)\}/);
   assert.match(popover, /role="dialog" aria-label="Rate details"/);
   assert.match(popover, /onClose\(\)/);
 });

@@ -26,8 +26,8 @@ function rateStyle(name: string, nextName?: string) {
 test("mobile web reference renders dedicated Hotel provider offers from shared offer data", () => {
   assert.match(webMobileDetails, /import \{ MobileProviderOffer \} from "\.\/HotelPriceComparisonSection"/);
   assert.match(webMobileDetails, /offers\.map\(offer => <MobileProviderOffer/);
-  assert.match(webMobileDetails, /onInfo=\{anchor => showRateInfo\(offer, anchor\)\}/);
-  assert.match(webMobileDetails, /function showRateInfo[\s\S]*?rateInfo\?\.id === offer\.id && rateAnchor === anchor \? null : offer;\s*setRateAnchor\(anchor\);\s*setRateInfo\(next\);/);
+  assert.match(webMobileDetails, /onInfo=\{anchor => rateDisclosure\.showRateInfo\(offer, anchor\)\}/);
+  assert.match(webMobileDetails, /onPresented=\{visible => rateDisclosure\.presentRateInfo\(rateOpening, visible\)\}/);
   assert.match(webMobileDetails, /perNightText=\{props\.perNightText\}/);
   assert.match(webMobileDetails, /totalPrice: total/);
   const rateListStart = webMobileDetails.indexOf('<div aria-label="Hotel rates" className={styles.rateList}>');
@@ -37,7 +37,7 @@ test("mobile web reference renders dedicated Hotel provider offers from shared o
   const providerCards = webMobileDetails.slice(rateListStart, rateListEnd);
   assert.match(providerCards, /offers\.map\(offer => <MobileProviderOffer/);
   assert.doesNotMatch(providerCards, />Stay total</, "the card list must not repeat the details-dialog total label");
-  assert.match(webMobileDetails, /rateInfo && rateAnchor \? <HotelRatePopover offer=\{rateInfo\} anchor=\{rateAnchor\} onClose=\{\(\) => setRateInfo\(null\)\}/);
+  assert.match(webMobileDetails, /rateOpening && <HotelRatePopover[\s\S]*?offer=\{rateOpening\.offer\} anchor=\{rateOpening\.anchor\}/);
   assert.match(webMobileDetails, /import \{ HotelRatePopover \} from "\.\/HotelRatePopover"/);
   assert.doesNotMatch(webMobileDetails, /<HotelRateInfoPopover/);
   assert.doesNotMatch(webMobileDetails, /className=\{styles\.rateAction\}/);

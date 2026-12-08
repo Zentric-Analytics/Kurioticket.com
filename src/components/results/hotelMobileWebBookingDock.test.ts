@@ -83,7 +83,7 @@ test("changing the selected Hotel rate clears stale provider handoff feedback", 
   );
   assert.match(mobileDetails, /onSelect=\{selectProviderOffer\}/);
   const start = mobileDetails.indexOf("function selectProviderOffer(");
-  const end = mobileDetails.indexOf("function showRateInfo(", start);
+  const end = mobileDetails.indexOf("\n  function ", start + 1);
   assert.ok(start >= 0 && end > start);
   const handler = mobileDetails.slice(start, end).replace("(offerId: string)", "(offerId)");
   const changes: unknown[] = [];

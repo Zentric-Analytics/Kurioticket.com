@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { HotelRatePopover } from "./HotelRatePopover";
-import type { HotelDetailsProviderOffer } from "./hotelDetailsPresentation";
+import { useHotelRateDisclosure } from "./useHotelRateDisclosure";
 import { ArrowLeft, Heart, MapPin, Share2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { StandaloneHotelDetailsProps } from "./StandaloneHotelDetails";
@@ -67,8 +67,6 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
   const [providerHandoffError, setProviderHandoffError] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState("");
   const [overlay, setOverlay] = useState<"rooms" | null>(null);
-  const [rateAnchor, setRateAnchor] = useState<HTMLButtonElement | null>(null);
-  const [rateInfo, setRateInfo] = useState<HotelDetailsProviderOffer | null>(null);
   const [allAmenities, setAllAmenities] = useState(false);
   const handoffPending = useRef(false);
   const property = props.propertyDetails;
@@ -83,6 +81,8 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
   };
   const externalOffers = props.onProviderOfferHandoff ? (props.providerOffers ?? []).filter(isActionableExternalHotelProviderOffer) : [];
   const offers = [...(internalRoomFlowAvailable ? [internalOffer] : []), ...externalOffers];
+  const rateDisclosure = useHotelRateDisclosure({ context: overlay ? null : props.rateDisclosureContext, offers });
+  const rateOpening = rateDisclosure.opening;
   const selectedId = resolveSelectedHotelProviderOfferId({ selectedOfferId, offers, internalRoomFlowAvailable });
   const reviewScore = desktopHotelReviewScore(props.reviewScore, props.mobileReviewScale);
   const context = props.relatedSearchContext;
@@ -148,18 +148,10 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
     setSelectedOfferId(offerId);
   }
 
-  function showRateInfo(offer: HotelDetailsProviderOffer, anchor: HTMLButtonElement) {
-    const next = rateInfo?.id === offer.id && rateAnchor === anchor ? null : offer;
-    setRateAnchor(anchor);
-    setRateInfo(next);
-    if (next?.action.kind === "provider-handoff") {
-      journeyEvents.workflowDecision("RATE_DETAILS_OPENED", props.searchRequestId, { offerId: next.action.providerOfferId });
-    }
-  }
-
   function recordStayEdit(nextParams: URLSearchParams) {
     const editFields = changedJourneySearchFields("HOTEL", new URLSearchParams(window.location.search), nextParams);
     if (!editFields.length) return;
+    rateDisclosure.closeRateInfo();
     journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
     journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
   }
@@ -244,7 +236,7 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
       stayContext={props.staySummary ? `${props.staySummary.dateText} · ${props.staySummary.occupancyText}` : undefined}
       perNightText={props.perNightText} offers={offers} selectedOfferId={selectedId}
       selectableOfferIds={new Set(offers.map(offer => offer.id))} providerHandoffError={providerHandoffError}
-      onSelectOffer={selectProviderOffer} onInfoOffer={showRateInfo} onContinueOffer={(id, trigger) => void continueOffer(id, trigger)}
+      onSelectOffer={selectProviderOffer} onInfoOffer={rateDisclosure.showRateInfo} onContinueOffer={(id, trigger) => void continueOffer(id, trigger)}
       pendingOfferId={pendingProviderOfferId} totalLabel="Stay total" continueLabel={props.labels.continueBooking} />
     </div>
 
@@ -282,7 +274,11 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
       <RelatedHotelsSection hotels={props.relatedHotels} city={relatedCity} searchContext={props.relatedSearchContext} desktopLimit={4} limit={4} labels={{ heading: props.labels.moreHotelsIn, viewHotel: props.labels.viewHotel, pricePerNight: props.labels.pricePerNight, estimatedStayTotal: props.labels.estimatedStayTotal, priceUnavailable: props.labels.priceUnavailable, imageUnavailable: props.labels.imageUnavailable, imageAlt: props.labels.imageAlt, nearLocation: props.labels.nearLocation, starHotelAria: props.labels.starHotelAria }} />
     </div> : null}
     </div>
-    {rateInfo && rateAnchor ? <HotelRatePopover closeOnOutsideScroll offer={rateInfo} anchor={rateAnchor} onClose={() => setRateInfo(null)} /> : null}
+    {rateOpening && <HotelRatePopover
+      key={rateOpening.id} closeOnOutsideScroll offer={rateOpening.offer} anchor={rateOpening.anchor}
+      onClose={() => rateDisclosure.closeRateInfo(rateOpening)}
+      onPresented={visible => rateDisclosure.presentRateInfo(rateOpening, visible)}
+    />}
     {overlay === "rooms" ? <DesktopDialog title={props.labels.roomTitle} close={() => setOverlay(null)}><p className={styles.dialogNote}>{props.planningPriceText}</p><div className={styles.roomOptions}>{props.roomChoices.map(room => <article key={room.id}><div><h3>{room.name}</h3><p>{room.details}</p><p>{room.cancellationInfo || props.labels.roomTerms}</p></div><div className={styles.roomPrice}><strong>{room.total}</strong><span>{room.nightly}</span></div></article>)}</div></DesktopDialog> : null}
   </div>;
 }

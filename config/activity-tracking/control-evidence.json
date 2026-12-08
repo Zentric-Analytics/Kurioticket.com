@@ -220,9 +220,9 @@
         "Select a hotel provider rate"
       ],
       [
-        "src/components/results/hotelDetails/DesktopHotelDetails.tsx",
+        "src/components/results/hotelDetails/useHotelRateDisclosure.ts",
         "workflowDecision(\"RATE_DETAILS_OPENED\"",
-        "Open a provider-backed rate detail"
+        "Present a provider-backed rate detail"
       ]
     ]
   },
@@ -239,9 +239,9 @@
         "Select a hotel provider rate"
       ],
       [
-        "src/components/results/hotelDetails/MobileHotelDetails.tsx",
+        "src/components/results/hotelDetails/useHotelRateDisclosure.ts",
         "workflowDecision(\"RATE_DETAILS_OPENED\"",
-        "Open a provider-backed rate detail"
+        "Present a provider-backed rate detail"
       ]
     ]
   },
