@@ -1,11 +1,16 @@
 import { isIsoCountryCode, normalizeCountryCode } from "@/lib/geo/context";
 import { publicVisitorIp } from "@/lib/geo/ipinfo";
-import { readNetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { readNetworkLocationObservation, type NetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { getNetworkLocationEvidence, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
 import { customerObservedPlatform } from "@/lib/activityTrackingContract";
 import type { DealsProduct } from "@/lib/deals/dealsSearchParams";
 
 export type SearchNetworkObservation = { ipAddress: string | null; countryCode: string | null };
+export type RecordedSearchGeography = {
+  observation: NetworkLocationObservation | null;
+  /** A legacy country may have no independently recorded observation time. */
+  countryCode: string | null;
+};
 export type PackageStageLocationCapture = { product: DealsProduct; captureId: string };
 
 /** Carry trusted search-time evidence privately to the history writer. */
@@ -32,12 +37,23 @@ function searchEvidenceLocation(evidence: NetworkLocationEvidence) {
 export function recordedSearchNetwork(query: unknown): SearchNetworkObservation {
   const value = record(record(query).searchNetwork);
   const ipAddress = typeof value.ipAddress === "string" ? publicVisitorIp(value.ipAddress) : null;
+  return { ipAddress, countryCode: recordedCountry(value) };
+}
+
+function recordedCountry(value: Record<string, unknown>) {
   const country = typeof value.countryCode === "string" ? normalizeCountryCode(value.countryCode) : undefined;
-  return { ipAddress, countryCode: country && isIsoCountryCode(country) ? country : null };
+  return country && isIsoCountryCode(country) ? country : null;
 }
 
 export function recordedSearchLocation(query: unknown) {
   return readNetworkLocationObservation(record(query).networkLocation);
+}
+
+/** Safe for an authorized record detail. The full address is never projected. */
+export function recordedSearchGeography(query: unknown): RecordedSearchGeography {
+  const stored = record(query);
+  const observation = recordedSearchLocation(stored);
+  return { observation, countryCode: observation?.countryCode ?? recordedCountry(record(stored.searchNetwork)) };
 }
 
 function packageStageLocationEntry(query: unknown, product: DealsProduct) {

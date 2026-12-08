@@ -13,6 +13,7 @@ import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
 import { countTrackedSearchJourneys, createAdminJourneyService } from "../src/services/adminJourneyCore";
 import { createAdminBehavioralPolicy } from "../src/services/adminBehavioralPolicy";
 import { historyDirectorySql } from "../src/lib/adminHistoryDirectorySql";
+import { createNetworkLocationObservation } from "../src/lib/networkLocationObservation";
 import { adminIdentityPageSql } from "../src/lib/adminIdentityDirectory";
 import { createAdminJourneyHttpHandlers } from "../src/services/adminJourneyHttp";
 import { createAdminOperationalReadService } from "../src/services/adminOperationalReadCore";
@@ -325,9 +326,12 @@ test("tracked search history counts repeated and mixed searches independently fr
   const v = await visitor(owner.id);
   const day = 11;
   const at = (minute: number) => time(day, minute);
+  const carLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", observedAt: at(71).toISOString(), source: "edge" });
+  const handoffLocation = createNetworkLocationObservation({ countryCode: "GB", city: "London", observedAt: at(98).toISOString(), source: "edge" });
   const { j, s: guestHotel } = await searchEvent(v.id, at(60), { origin: null, destination: "Dubai" });
   const registeredHotel = await search(v.id, at(66), { userId: owner.id, destination: "Dubai" });
-  const car = await search(v.id, at(72), { userId: owner.id, type: "CAR", origin: "PAE" });
+  const car = await search(v.id, at(72), { userId: owner.id, type: "CAR", origin: "PAE",
+    query: { environment: "staging", networkLocation: carLocation, searchNetwork: { ipAddress: "8.8.4.4", countryCode: "NG" } } });
   await event(j.id, at(66), "SEARCH_COMPLETED", { searchHistoryId: registeredHotel.id });
   await event(j.id, at(72), "SEARCH_COMPLETED", { searchHistoryId: car.id, product: "CAR" });
   await event(j.id, at(70), "SEARCH_COMPLETED", { searchHistoryId: registeredHotel.id });
@@ -356,7 +360,8 @@ test("tracked search history counts repeated and mixed searches independently fr
     [await search(null, at(82), { userId: owner.id }), 84, null],
     [await search(null, at(86), { userId: owner.id, type: "CAR" }), 88, null]] as const) {
     const handoff = await redirect(visitorId, at(minute), {
-      userId: owner.id, type: s.type as "HOTEL" | "CAR", metadata: { environment: "staging", requestId: s.requestId },
+      userId: owner.id, type: s.type as "HOTEL" | "CAR", metadata: { environment: "staging", requestId: s.requestId,
+        ...(s.id === car.id ? { networkLocation: handoffLocation } : {}) },
     });
     if (visitorId) await event(j.id, at(minute), "PROVIDER_HANDOFF_STARTED", {
       searchHistoryId: s.id === car.id ? null : s.id,
@@ -406,11 +411,16 @@ test("tracked search history counts repeated and mixed searches independently fr
   assert.deepEqual(detail.events.map(row => row.type), [
     "SEARCH_COMPLETED", "RESULTS_VIEWED", "PAGE_VIEW", "SEARCH_FILTER_APPLIED", "PROVIDER_HANDOFF_STARTED",
   ]);
+  assert.deepEqual(detail.location, { observation: carLocation, countryCode: "NG" });
+  assert.deepEqual(detail.events.find(row => row.handoff)?.handoff?.location, handoffLocation);
+  assert.deepEqual(detail.events.find(row => row.handoff)?.search?.location, detail.location);
+  assert.doesNotMatch(JSON.stringify(detail), /8\.8\.4\.4/);
   assert.ok(detail.events.every(row => row.search?.id === car.id && row.createdAt >= scope.from && row.createdAt < scope.to));
   const detailFirst = ok(await service.searchJourneyDetail(car.id, scope));
   assert.ok(detailFirst.nextCursor);
   const detailNext = ok(await service.searchJourneyDetail(car.id, { ...scope, cursor: detailFirst.nextCursor }));
   assert.equal(detailNext.events[0].type, "RESULTS_VIEWED");
+  assert.deepEqual(detailNext.location, detail.location);
   assert.equal((await service.searchJourneyDetail(guestHotel.id, { ...scope, cursor: detailFirst.nextCursor })).status, "invalid");
   // The Activity summary uses this same aggregate inside its snapshot.
   assert.equal(await countTrackedSearchJourneys(db, first.scope, activityJourneyStages, ""), first.summary.searches);

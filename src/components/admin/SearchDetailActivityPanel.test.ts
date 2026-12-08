@@ -29,7 +29,7 @@ test("Search Detail shows scoped activity separately from verified account navig
   assert.match(detailPage, /<SearchDetailActivityPanel/);
   assert.match(detailPage, /searchId=\{search\.id\}/);
   assert.match(detailPage, /<AdminRecordedIdentity identity=\{search\.identity\}/);
-  assert.match(detailPage, /label="Approximate IP-based location"[\s\S]*?observation=\{search\.network\?\.observation\}[\s\S]*?countryCode=\{search\.network\?\.countryCode\}/);
+  assert.match(detailPage, /label="Location"[\s\S]*?observation=\{search\.network\?\.observation\}[\s\S]*?countryCode=\{search\.network\?\.countryCode\}/);
   assert.match(detailPage, /canRevealIp \? <Field label="Recorded public IP" value=\{<AdminSearchIpReveal/);
   assert.doesNotMatch(detailPage, /search\.network\?*\.ipAddress/);
 });

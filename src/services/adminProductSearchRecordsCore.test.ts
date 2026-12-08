@@ -213,6 +213,18 @@ test("missing record and missing provider logs must not fabricate successful obs
   assert.equal(unlinked.calls.logs.length, 0);
 });
 
+test("product detail exposes only the exact search geography and retains legacy country without a fabricated timestamp", async () => {
+  const exact = record({ query: { environment: "staging", searchNetwork: { countryCode: "NG", ipAddress: "8.8.4.4" } } });
+  const { reader } = setup({ records: [exact], detail: exact });
+  const list = await reader.list(params("HOTEL", "ALL"));
+  const detail = await reader.detail("search_123456", params("HOTEL"));
+  assert.equal(detail.status, "ok");
+  if (detail.status !== "ok") return;
+  assert.deepEqual(detail.data.location, { countryCode: "NG", observation: null });
+  assert.doesNotMatch(JSON.stringify(detail), /8\.8\.4\.4|searchNetwork/);
+  assert.doesNotMatch(JSON.stringify(list), /"location"|8\.8\.4\.4/);
+});
+
 test("database outage returns unavailable, not an invented empty directory", async () => {
   const missing = setup({ missingDatabase: true });
   assert.equal((await missing.reader.list(params("CAR"))).status, "unavailable");

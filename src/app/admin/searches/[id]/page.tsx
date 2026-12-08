@@ -98,7 +98,7 @@ function SearchDetailContent({ search, timeZone, canRevealIp }: {
               {packageSearch
                 ? [packageSearch.combination ?? "Package",
                     search.origin && search.destination && search.origin !== search.destination
-                      ? search.origin + " → " + search.destination : search.destination || search.origin || "Location not recorded"].join(" · ")
+                      ? search.origin + " → " + search.destination : search.destination || search.origin || "Route or destination not recorded"].join(" · ")
                 : searchDetailHeadline(search)}
             </p>
             <p className="mt-1 text-[12px] font-medium text-[#6B7280]">
@@ -135,7 +135,7 @@ function SearchDetailContent({ search, timeZone, canRevealIp }: {
           ) : null}
           {search.market ? <Field label="Market" value={search.market} /> : null}
           {search.currency ? <Field label="Currency" value={search.currency} /> : null}
-          <Field label="Approximate IP-based location" value={<AdminNetworkLocationValue
+          <Field label="Location" value={<AdminNetworkLocationValue
             observation={search.network?.observation} countryCode={search.network?.countryCode} timeZone={timeZone} />} />
           {canRevealIp ? <Field label="Recorded public IP" value={<AdminSearchIpReveal key={search.id}
             searchId={search.id} environment={search.environment} />} /> : null}
@@ -169,11 +169,12 @@ function SearchDetailContent({ search, timeZone, canRevealIp }: {
                   <p className="font-semibold">{packageComponentName(part.product)} · {{
                     success: "Complete", partial: "Partial", empty: "Zero results", unavailable: "Unavailable", not_run: "Not run yet",
                   }[part.outcome]}{part.resultCount === null || part.outcome === "empty" ? "" : ` · ${part.resultCount.toLocaleString()} results`}</p>
-                  <p>{[...new Set([part.origin, part.destination].filter(Boolean))].join(" → ") || "Location not recorded"} · {part.start || part.end ? formatTravelDates(part.start, part.end) : "Dates not recorded"}</p>
+                  <p>{[...new Set([part.origin, part.destination].filter(Boolean))].join(" → ") || "Route or destination not recorded"} · {part.start || part.end ? formatTravelDates(part.start, part.end) : "Dates not recorded"}</p>
                   {packageSearch.staged && part.outcome !== "not_run" ? (
                     <div className="mt-1 min-w-0">
-                      <span className="block text-[11px] font-medium text-[#64748B]">Stage location (approximate, IP-based)</span>
-                      <AdminNetworkLocationValue observation={search.packageStageLocations?.[part.product]} timeZone={timeZone} />
+                      <span className="block text-[11px] font-medium text-[#64748B]">Stage location</span>
+                      <AdminNetworkLocationValue observation={search.packageStageLocations?.[part.product]?.observation}
+                        countryCode={search.packageStageLocations?.[part.product]?.countryCode} timeZone={timeZone} />
                     </div>
                   ) : null}
                   {recordId ? <Link className="text-[#004BB8] underline" href={`/admin/searches/${encodeURIComponent(recordId)}?environment=${search.environment}`}>

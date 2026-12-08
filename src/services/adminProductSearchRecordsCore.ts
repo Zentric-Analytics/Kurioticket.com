@@ -1,4 +1,5 @@
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
+import { recordedSearchGeography, type RecordedSearchGeography } from "@/lib/searchNetworkObservation";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { resolveAdminTimeZone, viewerTodayStart } from "@/lib/adminLocalTime";
@@ -41,6 +42,7 @@ export type ProductSearchPage = {
 };
 export type ProductSearchDetails = {
   search: ProductSearchRecord;
+  location?: RecordedSearchGeography;
   providers: ProductSearchProviderObservation[];
   providerEvidence: "exact" | "unavailable";
 };
@@ -265,6 +267,7 @@ export function createAdminProductSearchRecordsReader(deps: Dependencies) {
           : [];
         return { status: "ok", data: {
           search: toRecord(search),
+          location: recordedSearchGeography(search.query),
           providerEvidence: providerLogs.length ? "exact" : "unavailable",
           providers: providerLogs.map(log => ({
             id: log.id,

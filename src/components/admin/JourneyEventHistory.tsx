@@ -4,6 +4,7 @@ import type { AdminJourneyEnvironment, AdminJourneyEvent } from "@/services/admi
 
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { journeySearchEditFieldLabels } from "@/lib/search-journey";
+import { AdminNetworkLocationValue } from "./AdminNetworkLocationValue";
 const readable = (value: string) => value.toLowerCase().replaceAll("_", " ").replace(/^./, c => c.toUpperCase());
 const searchStatusLabel = (status: string, resultCount: number) =>
   status === "PARTIAL"
@@ -39,8 +40,8 @@ const searchCriteria = (search: NonNullable<AdminJourneyEvent["search"]>): strin
 };
 
 /** Presentation only: retain the reader's event order and every recorded row. */
-export function JourneyEventHistory({ events, environment, timeZone = "UTC" }: {
-  events: AdminJourneyEvent[]; environment?: AdminJourneyEnvironment; timeZone?: string;
+export function JourneyEventHistory({ events, environment, timeZone = "UTC", showSearchLocation = true }: {
+  events: AdminJourneyEvent[]; environment?: AdminJourneyEnvironment; timeZone?: string; showSearchLocation?: boolean;
 }) {
   const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone });
   const timeFormat = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone });
@@ -92,6 +93,13 @@ export function JourneyEventHistory({ events, environment, timeZone = "UTC" }: {
                 {event.search ? <>
                   {searchTitle ? <p className="font-medium text-[#020617]">{searchTitle}</p> : null}
                   <p className={searchTitle ? "mt-1 text-xs text-[#64748B]" : "text-xs text-[#64748B]"}>Search status: {searchStatusLabel(event.search.status, event.search.resultCount)} · {event.search.product === "HOTEL" ? hotelResultSummary(event.search.resultCount, event.search.hotelPropertyCount) : event.search.resultCount + " results"}</p>
+                  {showSearchLocation && canLinkSearch && (event.type === "SEARCH_COMPLETED" || event.handoff) ? (
+                    <div className="mt-1.5 text-xs text-[#475569]">
+                      <span className="block font-medium">{event.handoff ? "Associated search location" : "Location"}</span>
+                      <AdminNetworkLocationValue observation={event.search.location?.observation}
+                        countryCode={event.search.location?.countryCode} timeZone={timeZone} />
+                    </div>
+                  ) : null}
                   {canLinkSearch ? <Link prefetch={false} href={"/admin/searches/" + encodeURIComponent(event.search.id) + scope} className={detailLink}>
                     {event.type === "SEARCH_COMPLETED" ? "View search record" : "View associated search"}
                   </Link> : null}
@@ -134,6 +142,10 @@ export function JourneyEventHistory({ events, environment, timeZone = "UTC" }: {
                   <p className="font-medium text-[#020617]">Handoff → {event.handoff.provider}</p>
                   {event.handoff.destinationDomain ? <p className="mt-1 text-xs">{event.handoff.destinationDomain}</p> : null}
                   <p className="mt-1 text-xs text-[#64748B]">{event.handoff.searchCorrelation === "exact" ? "exact search link" : "search link unavailable"}</p>
+                  <div className="mt-1.5 text-xs text-[#475569]">
+                    <span className="block font-medium">Handoff location</span>
+                    <AdminNetworkLocationValue observation={event.handoff.location} timeZone={timeZone} />
+                  </div>
                   <Link prefetch={false} href={"/admin/redirects/" + encodeURIComponent(event.handoff.id) + scope} className={detailLink}>
                     View handoff record
                   </Link>

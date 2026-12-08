@@ -2,6 +2,8 @@ import { z } from "zod";
 import { adminReportingWindowExceedsLimit } from "@/lib/adminReportingRanges";
 import { activityJourneyStages } from "@/lib/adminIdentityActivity";
 import type { JourneySearchEditField } from "@/lib/search-journey";
+import type { NetworkLocationObservation } from "@/lib/networkLocationObservation";
+import type { RecordedSearchGeography } from "@/lib/searchNetworkObservation";
 
 export const adminJourneyStages = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED"] as const;
 export const adminJourneyProducts = ["FLIGHT", "HOTEL", "CAR", "PACKAGE"] as const;
@@ -66,6 +68,7 @@ export type AdminJourneySearch = {
   hotelPropertyCount?: number | null;
   latencyMs: number | null;
   details?: AdminJourneySearchDetails | null;
+  location?: RecordedSearchGeography;
 };
 
 export type AdminJourneyEvent = {
@@ -105,6 +108,7 @@ export type AdminJourneyEvent = {
     route: string | null;
     destinationDomain: string | null;
     searchCorrelation: "exact" | "unavailable";
+    location?: NetworkLocationObservation | null;
   } | null;
 };
 
@@ -141,6 +145,7 @@ export type AdminTrackedSearchJourneyList = {
 export type AdminTrackedSearchJourneyDetail = {
   scope: AdminJourneyScope;
   searchJourney: AdminTrackedSearchJourney;
+  location?: RecordedSearchGeography;
   events: AdminJourneyEvent[];
   nextCursor: string | null;
 };

@@ -1,4 +1,6 @@
 "use client";
+
+import { AdminNetworkLocationValue } from "./AdminNetworkLocationValue";
 import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObserver";
 import { hotelResultSummary } from "@/lib/hotels/hotelResultAccounting";
 
@@ -270,6 +272,8 @@ export function ProductSearchRecordsPanel({ product, environment, timeZone = "UT
                           <Field label="Search ID" value={detail.data.search.id} />
                           <Field label="Request ID" value={detail.data.search.requestId} />
                           <Field label="Recorded" value={formatViewerTimestamp(detail.data.search.createdAt, timeZone)} />
+                          <Field label="Location" value={<AdminNetworkLocationValue observation={detail.data.location?.observation}
+                            countryCode={detail.data.location?.countryCode} timeZone={timeZone} />} />
                           <Field label={product === "HOTEL" ? "Destination" : "Pick-up"} value={product === "HOTEL" ? detail.data.search.destination : detail.data.search.origin} />
                           <Field label={product === "HOTEL" ? "Stay dates" : "Drop-off"} value={product === "HOTEL" ? dateOnly(detail.data.search.checkIn) + " → " + dateOnly(detail.data.search.checkOut) : detail.data.search.destination} />
                           <Field label="Outcome" value={statusLabel(detail.data.search.outcome)} />
@@ -283,7 +287,7 @@ export function ProductSearchRecordsPanel({ product, environment, timeZone = "UT
                         <Link href={"/admin/searches/" + encodeURIComponent(detail.data.search.id)
                           + (environment ? "?" + new URLSearchParams({ environment }) : "")}
                           prefetch={false} className="focus-ring mt-3 inline-block break-words text-[12px] font-medium text-[#004BB8] hover:underline">
-                          View search record and network location
+                          View search record
                         </Link>
                         <div className="mt-4 border-t border-[#E7ECF5] pt-3">
                           <h4 className="text-[12px] font-semibold text-[#0F172A]">Provider observations</h4>
@@ -334,7 +338,7 @@ export function ProductSearchRecordsPanel({ product, environment, timeZone = "UT
   );
 }
 
-function Field({ label, value }: { label: string; value: string | null }) {
+function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return <div className="min-w-0">
     <dt className="text-[11px] font-medium text-[#64748B]">{label}</dt>
     <dd className="mt-1 break-all text-[12px] font-medium leading-5 text-[#334155]">{value || "—"}</dd>

@@ -80,10 +80,10 @@ async function AdminHandoffDetailPage({
                 ? result.data.currency + " " + result.data.price : "—"} />
               <div className="min-w-0 md:col-span-2"><Field label={result.data.product.toUpperCase() === "HOTEL" ? "Property" : "Route"} value={result.data.route || "—"} /></div>
               <Field label="Created" value={formatViewerTimestamp(result.data.createdAt, timeZone)} />
-              <Field label="Handoff location (approximate, IP-based)" value={<AdminNetworkLocationValue
+              <Field label="Handoff location" value={<AdminNetworkLocationValue
                 observation={result.data.location} timeZone={timeZone} />} />
               {result.data.searchCorrelation.kind === "exact" ? (
-                <Field label="Associated search location (approximate, IP-based)" value={<AdminNetworkLocationValue
+                <Field label="Associated search location" value={<AdminNetworkLocationValue
                   observation={result.data.associatedSearchLocation?.observation}
                   countryCode={result.data.associatedSearchLocation?.countryCode} timeZone={timeZone} />} />
               ) : null}

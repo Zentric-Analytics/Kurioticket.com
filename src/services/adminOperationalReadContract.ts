@@ -1,6 +1,7 @@
 import type { PackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import type { DealsProduct } from "@/lib/deals/dealsSearchParams";
 import type { NetworkLocationObservation } from "@/lib/networkLocationObservation";
+import type { RecordedSearchGeography } from "@/lib/searchNetworkObservation";
 import { applicationSources, type ApplicationSource } from "@/lib/application-source";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import type { HandoffCorrelationReason } from "./handoffSearchBinding";
@@ -157,15 +158,11 @@ export type AdminSearchDiagnostic = {
   providers: AdminSearchProviderDiagnostic[];
 };
 
-export type AdminSearchLocation = {
-  observation: NetworkLocationObservation | null;
-  /** Older searches may have a country with no recorded observation timestamp. */
-  countryCode: string | null;
-};
+export type AdminSearchLocation = RecordedSearchGeography;
 
 export type AdminSearchDetail = AdminSearchRead & {
   packageComponentRecordIds?: Record<string, string>;
-  packageStageLocations?: Partial<Record<DealsProduct, NetworkLocationObservation>>;
+  packageStageLocations?: Partial<Record<DealsProduct, AdminSearchLocation>>;
   /** Trusted ingress observation recorded with this exact search, when available. */
   network?: AdminSearchLocation;
   /** Bot identity belongs to the recorded search, never to a fabricated guest/user. */
