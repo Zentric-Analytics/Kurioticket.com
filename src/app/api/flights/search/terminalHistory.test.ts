@@ -18,13 +18,15 @@ import * as handoffSearchBinding from "@/services/handoffSearchBinding";
 import * as resultHandoffAuthorization from "@/services/resultHandoffAuthorization";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import { countHotelInventory, readHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
+import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 
 const providerDiagnostic = "KAYAK HTTP 403: synthetic provider authentication failure";
 const requestId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const hotelSnapshot = "11111111-1111-4111-8111-111111111111";
-type History = { requestId: string; type: string; status: string; userId: string | null; visitorId: string | null; resultCount: number; query: unknown; latencyMs: number };
+type History = { requestId: string; type: string; status: string; userId: string | null; visitorId: string | null; resultCount: number; query: unknown; latencyMs: number;
+  savedResultPublication?: { results: Array<{ id: string }>; publishedAt: Date } };
 
-function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolean; operationalGuest?: boolean; loggingFails?: boolean; available?: boolean; providerFailed?: boolean; currency?: string; withOffers?: boolean; scopedHotelOffers?: boolean; rejectedHotelOffer?: boolean; bindingUnavailable?: boolean; rateLimited?: boolean; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; declaredCrawler?: string; applicationSource?: "WEB" | "IOS" | "ANDROID" | "UNKNOWN"; flightDeadlines?: { first: number; last: number }; hotelPublicationExpiresAt?: number } = {}) {
+function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolean; operationalGuest?: boolean; loggingFails?: boolean; available?: boolean; providerFailed?: boolean; currency?: string; withOffers?: boolean; withDisplayOnlyFlight?: boolean; scopedHotelOffers?: boolean; rejectedHotelOffer?: boolean; bindingUnavailable?: boolean; rateLimited?: boolean; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; declaredCrawler?: string; applicationSource?: "WEB" | "IOS" | "ANDROID" | "UNKNOWN"; flightDeadlines?: { first: number; last: number }; hotelPublicationExpiresAt?: number } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const histories: History[] = [];
   const providerCalls: Array<{ metadata: Record<string, unknown>; status: string; errorMessage?:string }> = [];
@@ -43,7 +45,8 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
           { id: `kayak-sandbox:${hotelSnapshot}:2:1`, provider: "KAYAK sandbox", propertyGroupId: "property-b", price: 399, currency: "USD" },
           ...(options.rejectedHotelOffer ? [{ id: "catalogue-only", provider: "Kurioticket catalogue", price: 99, currency: "USD" }] : []),
         ]
-      : options.withOffers ? [{ id: "actionable-offer", price: 199, currency: "USD" }] : [],
+      : options.withOffers ? [{ id: "actionable-offer", price: 199, currency: "USD" },
+          ...(options.withDisplayOnlyFlight ? [{ id: "display-only", price: 299, currency: "USD", sandboxDisplayOnly: true }] : [])] : [],
     warnings: [providerDiagnostic], latencyMs: 42,
     ...(options.available ? {} : { unavailableMessage: providerDiagnostic }),
     ...(options.flightDeadlines ? { resultsCacheValidUntil: options.flightDeadlines.first,
@@ -63,6 +66,7 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
   }
   const dependencies: Record<string, unknown> = {
     "@/shared/search/diagnostics": { createSearchDiagnostics },
+    "@/shared/presentation/sandboxInventory": { hasDisplayOnlyInventory },
     "@/lib/search/diagnosticContext": { withSearchDiagnosticContext },
     "@/lib/search/diagnosticResponse": { diagnosticSearchResponse },
     "@/lib/productionSandboxPolicy": {withProductionSandboxRequest,captureFinalSearchHistory,productionSandboxInventory,productionSandboxHost: () => false},
@@ -381,6 +385,7 @@ for (const anonymous of [true, false]) {
     assert.equal(fixture.histories[0].userId, anonymous ? null : "verified-account");
     assert.equal(fixture.lookups(), 1, "binding and history reuse the same resolved identity");
     assert.equal(fixture.analyticsEvents.length, anonymous ? 0 : 1);
+    assert.equal(fixture.histories[0].savedResultPublication?.results.length, anonymous ? undefined : 3);
   });
 }
 
@@ -427,6 +432,19 @@ test("hotel display currency is recorded but never reaches provider criteria on 
   assert.equal((fixture.histories[0].query as { currency?: string }).currency, "EUR");
 });
 
+test("Flight Saved evidence is captured from the response before after-response history", async () => {
+  const fixture = routeFixture("flight", { available: true, withOffers: true, withDisplayOnlyFlight: true });
+  const response = await fixture.post();
+  const publishedBy = Date.now();
+  assert.deepEqual((await response.json()).results.map(({ id }: { id: string }) => id), ["actionable-offer", "display-only"]);
+  assert.equal(fixture.histories.length, 0);
+  await Promise.all(fixture.deferred.map(record => record()));
+  const publication = fixture.histories[0].savedResultPublication;
+  assert.ok(publication);
+  assert.deepEqual(publication.results.map(({ id }) => id), ["actionable-offer"]);
+  assert.ok(publication.publishedAt.getTime() <= publishedBy);
+});
+
 for (const [applicationSource, anonymous] of [["WEB", false], ["IOS", false], ["ANDROID", false], ["UNKNOWN", true]] as const) {
   test(`${applicationSource} records one customer flight search for nine automatic fare lookups`, async () => {
     const fixture = routeFixture("flight", { available: true, withOffers: true, applicationSource, anonymous });
@@ -446,6 +464,7 @@ for (const [applicationSource, anonymous] of [["WEB", false], ["IOS", false], ["
     assert.equal(fixture.histories[0].requestId, requestId);
     assert.equal(fixture.histories[0].userId, anonymous ? null : "verified-account");
     assert.equal(fixture.histories[0].visitorId, anonymous ? null : "consented-visitor");
+    assert.equal(Boolean(fixture.histories[0].savedResultPublication), !anonymous);
     assert.equal(fixture.analyticsEvents.length, anonymous ? 0 : 1);
     assert.equal(fixture.providerCalls.length, 10);
     assert.deepEqual(fixture.providerCalls[0].metadata, { requestId, applicationSource });

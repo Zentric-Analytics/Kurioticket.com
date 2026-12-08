@@ -114,13 +114,16 @@ test("hotel history accounts only for the final permitted inventory, including a
     }, async () => current);
     assert.deepEqual((await response.json()).results, preserveLive ? live : []);
     assert.ok(project);
+    const earlier = new Date(0);
     const history = project({ resultCount: inventory.length, status: "SUCCESS", query: {
       environment: "production", destination: "Paris", hotelResultAccounting: { version: 1, offerCount: inventory.length, propertyCount: preserveLive ? 2 : 1 },
-    } });
+    }, savedResultPublication: { results: inventory, publishedAt: earlier } });
     assert.equal(history.resultCount, preserveLive ? 2 : 0);
     assert.equal(history.status, preserveLive ? "PARTIAL" : "FAILED");
     assert.deepEqual(history.query.hotelResultAccounting, { version: 1, offerCount: preserveLive ? 2 : 0, propertyCount: preserveLive ? 1 : 0 });
     assert.equal(history.query.destination, "Paris");
+    assert.deepEqual(history.savedResultPublication.results, preserveLive ? live : []);
+    assert.ok(history.savedResultPublication.publishedAt > earlier);
   }
 });
 

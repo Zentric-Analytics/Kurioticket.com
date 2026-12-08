@@ -17,7 +17,13 @@ const scopeKey = Symbol.for("kurioticket.production-sandbox-request.v1");
 // Aliased server modules must share request context, never inventory or policy values.
 const requestScopes = globalThis as unknown as Record<symbol, AsyncLocalStorage<Grant | null>>;
 const scope = requestScopes[scopeKey] ??= new AsyncLocalStorage<Grant | null>();
-type FinalPublication={hotel?:true;value?:{count:number;status:"SUCCESS"|"PARTIAL"|"FAILED";hotelResultAccounting?:HotelResultAccounting|null}};
+type FinalPublication = { hotel?: true; value?: {
+  count: number;
+  status: "SUCCESS" | "PARTIAL" | "FAILED";
+  results: unknown[];
+  publishedAt: Date;
+  hotelResultAccounting?: HotelResultAccounting | null;
+} };
 const publicationKey=Symbol.for("kurioticket.search-final-publication.v1");
 const publicationStores=globalThis as unknown as Record<symbol,AsyncLocalStorage<FinalPublication>>;
 const publications=publicationStores[publicationKey]??=new AsyncLocalStorage<FinalPublication>();
@@ -26,18 +32,30 @@ const publications=publicationStores[publicationKey]??=new AsyncLocalStorage<Fin
 export function captureFinalSearchHistory(product?: "hotel") {
  const publication=publications.getStore();
  if(publication && product==="hotel")publication.hotel=true;
- return <T extends {resultCount?:number;status?:string;query?:Record<string,unknown>}>(input:T):T=>{
+ return <T extends {resultCount?:number;status?:string;query?:Record<string,unknown>;
+  savedResultPublication?: { results: readonly { id: string }[]; publishedAt: Date } }>(input:T):T=>{
   const final=publication?.value;
   if(!final)return input;
+  const saved = input.savedResultPublication;
+  const projected = saved && projectSavedPublication(saved, final);
   return {...input,resultCount:final.count,status:final.status,
+   ...(projected ? {savedResultPublication: projected} : {}),
    ...(product==="hotel" && input.query ? {query:{...input.query,hotelResultAccounting:final.hotelResultAccounting??null}}:{})};
  };
+}
+function projectSavedPublication<T extends { results: readonly { id: string }[]; publishedAt: Date }>(
+ saved: T, final: NonNullable<FinalPublication["value"]>,
+): T {
+ const admitted = new Set(final.results.flatMap(result => result && typeof result === "object" && "id" in result
+  && typeof result.id === "string" ? [result.id] : []));
+ return { ...saved, publishedAt: final.publishedAt, results: saved.results.filter(result => admitted.has(result.id)) };
 }
 function publishFinalAccounting(payload:unknown) {
  const publication=publications.getStore();
  if(!publication || !payload || typeof payload!=="object")return;
  const value=payload as {results?:unknown;status?:unknown};
  if(Array.isArray(value.results))publication.value={count:value.results.length,status:value.status==="unavailable"?"FAILED":value.status==="partial"?"PARTIAL":"SUCCESS",
+  results: value.results, publishedAt: new Date(),
   ...(publication.hotel ? {hotelResultAccounting:countHotelInventory(value.results)}:{})};
 }
 export function productionSandboxHost(env: Record<string, string | undefined> = process.env) {

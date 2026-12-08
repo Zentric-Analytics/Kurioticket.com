@@ -363,6 +363,8 @@
     "customer.navigation-proposed": "Deferred account, legal, packages or in-page navigation gap. Collection requires approval."
   },
   "reviews": {
+    "src/services/savedRecentService.ts#05a06de6a43e3a56": { "definition": "customer.account-action" },
+    "src/services/savedRecentService.ts#1218765f4c5eb1b1": { "definition": "customer.account-action" },
     "src/app/auth/complete-signin/route.ts#f3613149b17d14ec": { "exclusion": "Server-side sign-in completion redirects after account assurance checks. The security redirect records no optional activity." },
     "src/components/auth/SigninForm.tsx#cd63639c86015ac1": { "exclusion": "Starts the existing Google authentication flow. The completion callback belongs to the security workflow and records no optional interaction." },
     "src/components/auth/SignupForm.tsx#4964c52efdd1d892": { "exclusion": "Starts the existing Google authentication flow before onboarding. Any eligible onboarding observation belongs to the destination." },

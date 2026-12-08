@@ -1,8 +1,11 @@
 import { hasDisplayOnlyInventory } from "../../../../src/shared/presentation/sandboxInventory";
-import type { CarResult,CreateMobileSavedItem,FlightResult,MobileSavedItem } from "../api/travelApi";
+import type { CarResult,CreateMobileSavedItem,CreateMobileSavedItemResponse,DeleteMobileSavedItemResponse,FlightResult,MobileSavedItem,NativeSavedSearchIntent,SavedMutationReceipt } from "../api/travelApi";
 import { carSavedSignature,flightSavedSignature,mapCarToSaved,mapDestinationToSaved,mapFlightToSaved,mapHotelToSaved,savedSignature,type SavableFlight } from "./savedMapping";
 export type SavedSnapshot={destinationIds:Set<string>;flights:Map<string,FlightResult>;cars:Map<string,MobileSavedItem>;pendingFlightKeys:Set<string>;items:MobileSavedItem[];loading:boolean;error:string};
-export type SavedRepositoryDependencies={readCache:(u:string)=>Promise<MobileSavedItem[]>;writeCache:(u:string,v:MobileSavedItem[])=>Promise<void>;list:()=>Promise<{items:MobileSavedItem[];summary:Record<string,number>}>;create:(v:CreateMobileSavedItem)=>Promise<{item:MobileSavedItem}>;remove:(type:MobileSavedItem["type"],id:string)=>Promise<unknown>;readDestinations:(u:string)=>Promise<string[]>;writeDestinations:(u:string,v:readonly string[])=>Promise<void>;readFlights:(u:string)=>Promise<FlightResult[]>;writeFlights:(u:string,v:readonly FlightResult[])=>Promise<void>};
+export type SavedRepositoryDependencies={readCache:(u:string)=>Promise<MobileSavedItem[]>;writeCache:(u:string,v:MobileSavedItem[])=>Promise<void>;list:()=>Promise<{items:MobileSavedItem[];summary:Record<string,number>}>;create:(v:CreateMobileSavedItem,intent?:NativeSavedSearchIntent)=>Promise<CreateMobileSavedItemResponse>;remove:(type:MobileSavedItem["type"],id:string,intent?:NativeSavedSearchIntent)=>Promise<DeleteMobileSavedItemResponse | void>;readDestinations:(u:string)=>Promise<string[]>;writeDestinations:(u:string,v:readonly string[])=>Promise<void>;readFlights:(u:string)=>Promise<FlightResult[]>;writeFlights:(u:string,v:readonly FlightResult[])=>Promise<void>};
+export type SavedMutationAcknowledgment = SavedMutationReceipt & {
+  action: "saved_item_confirmed" | "saved_item_removed";
+};
 type Listener=(value:SavedSnapshot)=>void;
 export function canonicalItemsNewestFirst(items:readonly MobileSavedItem[]){const sorted=[...items].sort((a,b)=>{const at=Date.parse(typeof a.createdAt==="string"?a.createdAt:"")||0;const bt=Date.parse(typeof b.createdAt==="string"?b.createdAt:"")||0;return bt-at;});const signatures=new Set<string>();return sorted.filter(item=>{const signature=savedSignature(item);if(signatures.has(signature))return false;signatures.add(signature);return true;});}
 function project(items:MobileSavedItem[]){const destinationIds=new Set<string>();const flights=new Map<string,FlightResult>();const cars=new Map<string,MobileSavedItem>();for(const item of items){if(item.type==="search"){const q=item.query as Record<string,unknown>|undefined;if(typeof q?.destinationId==="string")destinationIds.add(q.destinationId);}if(item.type==="flight"){const p=item.payload as Record<string,unknown>|undefined;const result=p?.result as FlightResult|undefined;if(result?.id)flights.set(flightSavedSignature(result),result);}if(item.type==="car")cars.set(savedSignature(item),item);}return{destinationIds,flights,cars};}
@@ -107,22 +110,30 @@ export class SavedRepository {
     // Optimistic rows have no server identity until their create is acknowledged.
     if ([...this.mutations.values()].some(mutation => mutation.add?.id === id)) return false;
     const existing = this.confirmed.find(item => item.id === id);
-    return this.mutate(existing ? savedSignature(existing) : `remove:${id}`, existing, undefined, type, id);
+    return Boolean(await this.mutate(existing ? savedSignature(existing) : `remove:${id}`, existing, undefined, type, id));
   }
-  async toggleDestination(id: string) { const payload = mapDestinationToSaved(id); if (payload) return this.toggle(payload, item => item.type === "search" && (item.query as Record<string, unknown> | undefined)?.destinationId === id); }
-  async toggleHotel(hotel: import("../api/travelApi").HotelResult, params: Record<string, unknown>) { if(hasDisplayOnlyInventory(hotel))return; const payload = mapHotelToSaved(hotel, params); if (payload) return this.toggle(payload, item => item.type === "hotel" && ((item.payload as Record<string, unknown> | undefined)?.result as { id?: string } | undefined)?.id === hotel.id); }
-  async toggleCar(car: CarResult, params: Record<string, unknown>) { if(hasDisplayOnlyInventory(car))return; const payload = mapCarToSaved(car, params), signature = carSavedSignature(car, params); if (payload && signature) return this.toggle(payload, item => item.type === "car" && savedSignature(item) === signature); }
-  async toggleFlight(flight: SavableFlight, params?: Record<string, unknown>) {
+  async toggleDestination(id: string) { const payload = mapDestinationToSaved(id); if (payload) return Boolean(await this.toggle(payload, item => item.type === "search" && (item.query as Record<string, unknown> | undefined)?.destinationId === id)); }
+  async toggleHotel(hotel: import("../api/travelApi").HotelResult, params: Record<string, unknown>, intent?: NativeSavedSearchIntent) {
+    if (hasDisplayOnlyInventory(hotel)) return;
+    const payload = mapHotelToSaved(hotel, params);
+    if (payload) return this.toggle(payload, item => item.type === "hotel" && ((item.payload as Record<string, unknown> | undefined)?.result as { id?: string } | undefined)?.id === hotel.id, intent);
+  }
+  async toggleCar(car: CarResult, params: Record<string, unknown>, intent?: NativeSavedSearchIntent) {
+    if (hasDisplayOnlyInventory(car)) return;
+    const payload = mapCarToSaved(car, params), signature = carSavedSignature(car, params);
+    if (payload && signature) return this.toggle(payload, item => item.type === "car" && savedSignature(item) === signature, intent);
+  }
+  async toggleFlight(flight: SavableFlight, params?: Record<string, unknown>, intent?: NativeSavedSearchIntent) {
     if(hasDisplayOnlyInventory(flight))return;
     const key = flightSavedSignature(flight); if (this.pendingFlightKeys.has(key)) return;
     this.pendingFlightKeys.add(key);
-    try { return await this.toggle(mapFlightToSaved(flight, params), item => item.type === "flight" && savedSignature(item) === key); }
+    try { return await this.toggle(mapFlightToSaved(flight, params), item => item.type === "flight" && savedSignature(item) === key, intent); }
     finally { this.pendingFlightKeys.delete(key); if (this.active) this.publish(); }
   }
-  private async toggle(payload: CreateMobileSavedItem, match: (item: MobileSavedItem) => boolean) {
+  private async toggle(payload: CreateMobileSavedItem, match: (item: MobileSavedItem) => boolean, intent?: NativeSavedSearchIntent) {
     if ([...this.mutations.values()].some(mutation => mutation.add && match(mutation.add))) return false;
     const existing = this.confirmed.find(match);
-    return this.mutate(savedSignature(existing ?? payload), existing, payload);
+    return this.mutate(savedSignature(existing ?? payload), existing, payload, undefined, undefined, intent);
   }
   private reconcileAfterMutations() {
     if (this.active && this.needsReconciliation && !this.mutations.size) {
@@ -130,22 +141,25 @@ export class SavedRepository {
     }
   }
 
-  private async mutate(key: string, existing?: MobileSavedItem, payload?: CreateMobileSavedItem, removeType?: MobileSavedItem["type"], removeId?: string) {
+  private async mutate(key: string, existing?: MobileSavedItem, payload?: CreateMobileSavedItem,
+    removeType?: MobileSavedItem["type"], removeId?: string, intent?: NativeSavedSearchIntent): Promise<SavedMutationAcknowledgment | false> {
     if (!this.active) throw new Error("Account changed. Refresh before trying again.");
     if (this.mutations.has(key)) return false;
     this.revision++;
     const id = existing?.id ?? removeId;
+    let mutationReceipt: string | undefined;
     this.mutations.set(key, id ? { remove: id } : { add: { ...payload, id: `optimistic-${key}`, createdAt: new Date().toISOString() } as MobileSavedItem });
     this.publish({ error: "" });
     try {
       if (id) {
-        try { await this.dependencies.remove(existing?.type ?? removeType!, id); }
+        try { mutationReceipt = (await this.dependencies.remove(existing?.type ?? removeType!, id, intent))?.mutationReceipt; }
         catch (error) { if ((error as { status?: number }).status !== 404) throw error; }
         if (!this.active) return false;
         this.confirmed = this.confirmed.filter(item => item.id !== id);
       } else {
-        const created = await this.dependencies.create(payload!);
+        const created = await this.dependencies.create(payload!, intent);
         if (!this.active) return false;
+        mutationReceipt = created.mutationReceipt;
         this.confirmed = canonicalItemsNewestFirst([...this.confirmed, { ...payload, ...created.item, type: payload!.type } as MobileSavedItem]);
       }
     } catch (error) {
@@ -166,6 +180,6 @@ export class SavedRepository {
     if (!id) this.publish({ loading: false });
     void this.persist().catch(() => undefined);
     this.reconcileAfterMutations();
-    return this.active;
+    return this.active && { action: id ? "saved_item_removed" : "saved_item_confirmed", mutationReceipt };
   }
 }

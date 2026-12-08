@@ -5,8 +5,8 @@ import { isNativeVisitorRequest, matchesBrowserActivityConfirmation, readVisitor
 import { resolveApplicationSource, type ApplicationAttribution } from "@/lib/application-source";
 
 type IdentityDependencies = {
-  web: () => Promise<{ userId: string } | null>;
-  mobile: (request: Request) => Promise<{ user: { id: string; status: string }; platform?: string | null; appVersion?: string | null } | null>;
+  web: () => Promise<{ userId: string; accountSession?: { id: string } } | null>;
+  mobile: (request: Request) => Promise<{ id?: string; user: { id: string; status: string }; platform?: string | null; appVersion?: string | null } | null>;
   visitor: (token: string | null, userId: string | null) => Promise<string | null>;
 };
 
@@ -29,14 +29,19 @@ export async function resolveRequestActivityIdentity(
   request: Request,
   resolve: IdentityDependencies = dependencies,
   operationalSession?: PreparedOperationalSession | null,
-  options?: { requireBrowserConfirmation: true; beforeVisitor?: Promise<void> },
-): Promise<{ userId: string | null; visitorId: string | null } & ApplicationAttribution> {
+  options?: { requireBrowserConfirmation: true; beforeVisitor?: Promise<void>; includeAccountSession?: true },
+): Promise<{ userId: string | null; visitorId: string | null; accountSessionId?: string } & ApplicationAttribution> {
   let userId: string | null = null;
+  let accountSessionId: string | undefined;
   let application = resolveApplicationSource(request);
   try {
     if (isNativeVisitorRequest(request)) {
       const session = await resolve.mobile(request);
-      if (session?.user.status === "ACTIVE") { userId = session.user.id; application = resolveApplicationSource(request, { client: "MOBILE", platform: session.platform, appVersion: session.appVersion }); }
+      if (session?.user.status === "ACTIVE") {
+        userId = session.user.id;
+        accountSessionId = session.id;
+        application = resolveApplicationSource(request, { client: "MOBILE", platform: session.platform, appVersion: session.appVersion });
+      }
       else {
         // A revoked bearer is not an account identity. A previously signed,
         // platform-bound operational credential may still establish the native
@@ -55,7 +60,9 @@ export async function resolveRequestActivityIdentity(
         }
       }
     } else {
-      userId = (await resolve.web())?.userId ?? null;
+      const session = await resolve.web();
+      userId = session?.userId ?? null;
+      accountSessionId = session?.accountSession?.id;
       if (userId) application = resolveApplicationSource(request, { client: "WEB" });
       else if (operationalSession?.transport === "web" && !operationalSession.newCredential
         && !request.headers.has("authorization") && !request.headers.has("x-mobile-platform")) {
@@ -89,13 +96,14 @@ export async function resolveRequestActivityIdentity(
   } catch {
     // Visitor attribution is optional; retain an independently verified user.
   }
-  return { userId, visitorId, ...application };
+  return { userId, visitorId, ...application,
+    ...(options?.includeAccountSession && userId && visitorId && accountSessionId ? { accountSessionId } : {}) };
 }
 
 /** Optional browser observations bind to the confirmed account and Visitor
  * before any Visitor lookup or activity timestamp update. */
-export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies, beforeVisitor?: Promise<void>) {
-  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true, beforeVisitor });
+export function resolveObservedActivityIdentity(request: Request, resolve: IdentityDependencies = dependencies, beforeVisitor?: Promise<void>, options?: { includeAccountSession: true }) {
+  return resolveRequestActivityIdentity(request, resolve, undefined, { requireBrowserConfirmation: true, beforeVisitor, ...options });
 }
 
 export function resolveObservedAccountActivityIdentity(request: Request, occurredAt: Date) {

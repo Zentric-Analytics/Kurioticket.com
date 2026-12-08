@@ -28,7 +28,7 @@ import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthori
 export const runtime = "nodejs";
 const MAX_CURSOR_BYTES = 16384;
 const TTL_MS = 90_000;
-type State = { search: HotelSearchParams; trackId: string; snapshot: string; checkpoint: KayakHotelBatchCheckpoint; expiresAt: number; issuedAt: number; startedAt: number; operationalBinding?: true; };
+type State = { search: HotelSearchParams; trackId: string; snapshot: string; checkpoint: KayakHotelBatchCheckpoint; expiresAt: number; issuedAt: number; startedAt: number; operationalBinding?: true; publicationBatch?: number; };
 
 function signature(value: string, key: string) {
   return createHmac("sha256", key).update("android-hotel-progressive-v1:" + value).digest("base64url");
@@ -57,6 +57,7 @@ function decode(value: unknown, key: string): State | null {
         !Array.isArray(state.checkpoint.pageHashes) ||
         state.checkpoint.pageHashes.length !== state.checkpoint.nextPage ||
         state.checkpoint.pageHashes.some(x => typeof x !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(x)) ||
+        (state.publicationBatch !== undefined && (!Number.isInteger(state.publicationBatch) || state.publicationBatch < 1 || state.publicationBatch > 199)) ||
         (state.operationalBinding !== undefined && state.operationalBinding !== true) ||
         !hotelSearchSchema.safeParse(state.search).success) return null;
     return state;
@@ -188,9 +189,12 @@ export async function POST(request: Request) {
     const returnedCumulative = cumulative.filter(isProviderHotelResult);
     const hotelResultAccounting = countHotelInventory(returnedCumulative);
     const now = Date.now();
+    const publicationBatch = state ? state.publicationBatch : 0;
+    const publishedAt = new Date(now);
     const nextCursor = batch.checkpoint ? encode({
       search, trackId, snapshot, checkpoint: batch.checkpoint,
       startedAt, issuedAt: now, expiresAt: now + TTL_MS,
+      ...(publicationBatch === undefined || publicationBatch >= 199 ? {} : { publicationBatch: publicationBatch + 1 }),
       ...(state?.operationalBinding || operationalHotelSnapshotId ? { operationalBinding: true as const } : {}),
     }, key) : null;
     after(async () => {
@@ -201,6 +205,10 @@ export async function POST(request: Request) {
         completed: nextCursor === null, type: "HOTEL", destination: search.destination,
         checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
         query: { ...recordedSearch(userId), hotelResultAccounting }, resultCount: returnedCumulative.length, latencyMs: Date.now() - startedAt,
+        ...(publicationBatch !== undefined && userId && visitorId ? { savedResultPublication: {
+          results: classified.results.filter(result => !("sandboxDisplayOnly" in result && result.sandboxDisplayOnly === true)),
+          publishedAt, generation: snapshot, batchIndex: publicationBatch,
+        } } : {}),
         status: nextCursor ? "PARTIAL" : "SUCCESS" });
       if (!nextCursor) {
         await Promise.all([

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { CarResult, CreateMobileSavedItem, FlightResult, HotelResult, MobileSavedItem } from "../api/travelApi";
+import type { CarResult, CreateMobileSavedItem, CreateMobileSavedItemResponse, DeleteMobileSavedItemResponse, FlightResult, HotelResult, MobileSavedItem } from "../api/travelApi";
 import { carSavedSignature, flightSavedSignature, mapCarToSaved, mapFlightToSaved } from "./savedMapping";
 import { SavedRepository, type SavedRepositoryDependencies } from "./savedRepositoryCore";
 
@@ -18,11 +18,11 @@ function harness(initial: MobileSavedItem[] = []) {
   let remote = [...initial];
   const creates: CreateMobileSavedItem[] = [];
   const removes: string[] = [];
-  let createImpl: (value: CreateMobileSavedItem) => Promise<{ item: MobileSavedItem }> = async value => {
+  let createImpl: (value: CreateMobileSavedItem) => Promise<CreateMobileSavedItemResponse> = async value => {
     const item = { ...value, id: `saved-${creates.length}`, createdAt: new Date().toISOString() } as MobileSavedItem;
     remote = [...remote, item]; return { item };
   };
-  let removeImpl: (type: MobileSavedItem["type"], id: string) => Promise<unknown> = async (_type, id) => { remote = remote.filter(item => item.id !== id); };
+  let removeImpl: (type: MobileSavedItem["type"], id: string) => Promise<DeleteMobileSavedItemResponse | void> = async (_type, id) => { remote = remote.filter(item => item.id !== id); };
   const dependencies: SavedRepositoryDependencies = {
     readCache: async () => remote, writeCache: async () => undefined, list: async () => ({ items: remote, summary: {} }),
     create: value => { creates.push(value); return createImpl(value); }, remove: (type, id) => { removes.push(id); return removeImpl(type, id); },
@@ -274,8 +274,10 @@ for (const [product, toggle] of Object.entries(savedActions)) {
     type ListResult = Awaited<ReturnType<SavedRepositoryDependencies["list"]>>;
     const oldRead = deferred<ListResult>();
     const replacement = deferred<ListResult>();
-    const created = deferred<{ item: MobileSavedItem }>();
-    const deleted = deferred<void>();
+    const created = deferred<CreateMobileSavedItemResponse>();
+    const deleted = deferred<DeleteMobileSavedItemResponse>();
+    const saveReceipt = product === "Destination" ? undefined : "3c7930fc-bd3b-49ea-b74f-dbfc72080787";
+    const removeReceipt = product === "Destination" ? undefined : "3c7930fc-bd3b-49ea-b74f-dbfc72080788";
     let reads = 0;
     dependencies.list = () => (++reads === 1 ? oldRead : replacement).promise;
     setCreate(() => created.promise);
@@ -291,12 +293,12 @@ for (const [product, toggle] of Object.entries(savedActions)) {
     assert.equal(creates.length, 1);
     assert.equal(removes.length, 0);
     const item = { ...creates[0], id: "confirmed", createdAt: "2030-01-01T00:00:00Z" } as MobileSavedItem;
-    created.resolve({ item });
+    created.resolve({ item, mutationReceipt: saveReceipt });
 
     // Bound the assertion to one turn. A regression must fail while the old
     // request is still unresolved rather than letting the test wait forever.
     const thisTurn = () => new Promise(resolve => setImmediate(() => resolve("still pending")));
-    assert.equal(await Promise.race([save, thisTurn()]), true);
+    assert.deepEqual(await Promise.race([save, thisTurn()]), product === "Destination" ? true : { action: "saved_item_confirmed", mutationReceipt: saveReceipt });
     assert.equal(repository.snapshot().items[0]?.id, "confirmed");
     assert.equal(repository.snapshot().pendingFlightKeys.size, 0);
     assert.equal(reads, 1);
@@ -306,8 +308,8 @@ for (const [product, toggle] of Object.entries(savedActions)) {
     assert.ok(!(await toggle(repository)));
     assert.equal(await repository.remove(item.type, item.id), false);
     assert.deepEqual(removes, ["confirmed"]);
-    deleted.resolve();
-    assert.equal(await Promise.race([unsave, thisTurn()]), true);
+    deleted.resolve({ success: true, mutationReceipt: removeReceipt });
+    assert.deepEqual(await Promise.race([unsave, thisTurn()]), product === "Destination" ? true : { action: "saved_item_removed", mutationReceipt: removeReceipt });
 
     const afterWrites = repository.refresh();
     oldRead.resolve({ items: [item], summary: {} });
@@ -334,7 +336,7 @@ test("a concurrent failure still reconciles the acknowledged write without holdi
 
   const first = repository.toggleFlight(flight());
   const rolledBack = assert.rejects(first, /offline/);
-  assert.equal(await repository.toggleFlight(flight("acknowledged", "second-provider")), true);
+  assert.deepEqual(await repository.toggleFlight(flight("acknowledged", "second-provider")), { action: "saved_item_confirmed", mutationReceipt: undefined });
   assert.equal(readCount, 0);
   failed.reject(new Error("offline"));
   await rolledBack;

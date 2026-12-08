@@ -997,6 +997,24 @@ function essentialAuditScenario(count = 3) {
     canonical: scenario.records.journeys.slice(1) };
 }
 
+function immutableSaveAuditScenario() {
+  const scenario = essentialAuditScenario(2);
+  const requestId = "05c5ef2a-1605-4f22-8622-7c75434db114";
+  scenario.search.requestId = requestId;
+  for (const [index, audit] of scenario.audits.entries()) {
+    audit.id = "bf339e92-b077-4d37-a0c2-ed2a2940f6e" + index;
+    delete audit.metadata.linkedJourneyId;
+    delete audit.metadata.linkedSearchHistoryId;
+    const resultId = "fixture-offer-" + index;
+    Object.assign(audit.metadata, { savedType: "flight", resultId });
+    const canonical = scenario.canonical[index];
+    canonical.eventKey = "saved-audit:" + audit.id;
+    canonical.createdAt = audit.createdAt;
+    Object.assign(canonical.metadata, { recordPurpose: "optional_analytics", auditEventId: audit.id, resultId, requestId });
+  }
+  return scenario;
+}
+
 /** Run the current mutation writers and optional linkers, rather than inventing
  * a combination of Essential purpose and journey links that cannot occur. */
 async function essentialWriterLinkerScenario() {
@@ -1007,14 +1025,18 @@ async function essentialWriterLinkerScenario() {
   const crypto = runtimeRequire("node:crypto");
   const requestId = crypto.randomUUID();
   const now = new Date();
+  const accountSessionId = "qa-current-web-session";
+  const expiresAt = new Date(+now + 60_000);
   const query = { environment: "staging", departureDate: "2026-12-12", returnDate: "", tripType: "one-way",
     cabinClass: "economy", adults: 1, children: 0, infants: 0 };
   Object.assign(search, { requestId, createdAt: new Date(+now - 2000), origin: "LOS", destination: "LHR", query,
     checkIn: null, checkOut: null });
   const searchEvent = scenario.records.journeys[0];
-  Object.assign(searchEvent, { journeyId: searchEvent.journey.id, createdAt: search.createdAt });
+  Object.assign(searchEvent, { journeyId: searchEvent.journey.id, createdAt: search.createdAt, eventKey: "search:" + search.id });
   const saved: Row[] = [];
   const alerts: Row[] = [];
+  const commands: Row[] = [];
+  const publications: Row[] = [];
   const account = { id: userId, email: "synthetic@example.test", role: "USER", status: "ACTIVE", emailVerified: now };
   const mutationDelegate = (rows: Row[], prefix: string) => ({
     async findMany({ where }: Row) { return rows.filter(row => matches(row, where)); },
@@ -1035,17 +1057,42 @@ async function essentialWriterLinkerScenario() {
     async $executeRaw() { return 1; },
     async $queryRaw(strings: TemplateStringsArray, ...values: unknown[]) {
       const sql = strings.join("?");
+      if (sql.includes('FROM "AccountSession"')) {
+        return values[0] === accountSessionId && values[1] === userId ? [{ client: "WEB", expiresAt, consentRevision: 1 }] : [];
+      }
+      if (sql.includes('FROM "ProviderResultCache"') && sql.includes('"publishedAt"')) {
+        const [reference, cacheKey, asOf, owner] = values as [string, string, Date, string];
+        const row = publications.find(row => row.cacheKey === cacheKey && row.expiresAt > asOf && row.normalizedResult.owner === owner);
+        return row ? [{ publishedAt: row.normalizedResult.members[reference] ?? null }] : [];
+      }
       if (sql.includes('FROM "User"')) return values[0] === userId ? [account] : [];
       if (sql.includes('FROM "Visitor"')) return values[0] === visitor.id ? [{ id: visitor.id }] : [];
       throw new Error("Unexpected writer/linker SQL");
     },
     visitor: { async findUnique({ where }: Row) { return matches(visitor, where) ? visitor : null; } },
+    visitorIdentityLink: { async findUnique({ where }: Row) {
+      return matches({ userId, visitorId: visitor.id }, where.visitorId_userId) ? { linkedAt: search.createdAt } : null;
+    } },
+    visitorConsent: { async findFirst({ where }: Row) {
+      return matches({ visitorId: visitor.id, purpose: "ANALYTICS" }, where)
+        ? { id: "qa-current-grant", status: "GRANTED", recordedAt: search.createdAt } : null;
+    } },
+    savedMutationCommand: {
+      async findUnique({ where }: Row) { return commands.find(row => matches(row, where.userId_environment_key ?? where)) ?? null; },
+      async create({ data }: Row) { commands.push(data); return data; },
+    },
+    providerResultCache: {
+      async findUnique({ where }: Row) { return publications.find(row => matches(row, where)) ?? null; },
+      async create({ data }: Row) { publications.push(data); return data; },
+    },
+    savedActivityPending: { async findUnique() { return null; } },
     analyticsEvent: {
       async create({ data }: Row) {
         assert.equal(Object.hasOwn(data, "visitorId"), false, "Essential writer does not add a visitor");
         const row = { id: "qa-written-audit-" + scenario.audits.length, createdAt: new Date(), visitorId: null, visitor: null, ...data };
         scenario.audits.push(row); return row;
       },
+      async findUnique({ where }: Row) { return scenario.audits.find(row => matches(row, where)) ?? null; },
       async findFirst({ where }: Row) {
         return scenario.audits.filter(row => matches(row, where))
           .sort((a, b) => +b.createdAt - +a.createdAt || b.id.localeCompare(a.id))[0] ?? null;
@@ -1058,6 +1105,7 @@ async function essentialWriterLinkerScenario() {
     },
     journeyEvent: {
       async findUnique({ where }: Row) { return scenario.records.journeys.find(row => matches(row, where)) ?? null; },
+      async findFirst({ where }: Row) { return scenario.records.journeys.find(row => matches(row, where)) ?? null; },
       async findMany({ where }: Row) {
         return [...new Map(scenario.records.journeys.filter(row => matches(row, where))
           .map(row => [row.journeyId, { journeyId: row.journeyId }])).values()];
@@ -1073,39 +1121,38 @@ async function essentialWriterLinkerScenario() {
   };
   const overrides = {
     "server-only": {}, "node:crypto": crypto, "node:async_hooks": runtimeRequire("node:async_hooks"),
-    "next/server": runtimeRequire("next/server"), zod: runtimeRequire("zod"),
+    "node:util": runtimeRequire("node:util"),
+    zod: runtimeRequire("zod"),
     "@/lib/prisma": { getOptionalPrisma: () => db, getPrisma: () => db },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging",
       withEnvironmentMetadata: (metadata: Row) => ({ ...metadata, environment: "staging" }) },
-    "@/services/requestActivityIdentity": {
-      resolveRequestActivityIdentity: async () => ({ userId, visitorId: visitor.id, applicationSource: "WEB" }),
-      resolveObservedActivityIdentity: async (request: Request) => ({ userId,
-        visitorId: matchesBrowserActivityConfirmation(request, userId) ? visitor.id : null, applicationSource: "WEB" }),
-    },
     "@/lib/feature-controls/service": { isFeatureEnabled: async (key: string) => { assert.equal(key, "PRICE_ALERTS_ENABLED"); return true; } },
   };
   const savedService = loadProduction("src/services/savedRecentService.ts", overrides);
-  const interactions = loadProduction("src/app/api/activity/interactions/route.ts", overrides);
-  const { analyticsConfirmationHeader, analyticsConfirmationVersion } = loadProduction("src/lib/visitor-consent-constants.ts");
-  const { createVisitorToken, issueBrowserActivityConfirmation, matchesBrowserActivityConfirmation, visitorCookieName } = loadProduction("src/lib/visitor-identity.ts", overrides);
-  const visitorToken = createVisitorToken();
-  const url = "https://essential.fixture/api/activity/interactions";
-  const { confirmation } = issueBrowserActivityConfirmation(new Request(url, {
-    headers: { [analyticsConfirmationHeader]: analyticsConfirmationVersion },
-  }), visitorToken, userId);
+  const { recordConfirmedSavedInteraction } = loadProduction("src/services/savedActivityCorrelationService.ts", overrides);
+  const { writeSavedSearchResultPublication } = loadProduction("src/services/savedSearchResultPublication.ts", overrides);
+  const resultId = "synthetic-flight-offer";
+  assert.equal(await writeSavedSearchResultPublication(db, {
+    searchHistoryId: search.id, requestId, environment: "staging", product: "FLIGHT", userId, visitorId: visitor.id,
+  }, { results: [{ id: resultId }], publishedAt: search.createdAt }, { initialize: true, completed: true, now }), true);
   const input = savedService.createSavedItemInputSchema.parse({ type: "flight", provider: "synthetic-partner",
     airlineName: "Synthetic Air", originAirport: "LOS", destinationAirport: "LHR",
     departureTime: "2026-12-12T10:00:00Z", arrivalTime: "2026-12-12T17:00:00Z", price: 100, currency: "USD",
-    payload: { flightResultId: "synthetic-flight-offer" } });
-  const item = await savedService.createSavedItemWriter(() => db, true)(userId, input, { applicationSource: "WEB" });
-  for (const action of ["saved_item_confirmed", "saved_item_removed"]) {
-    if (action === "saved_item_removed") await savedService.createSavedItemRemover(() => db)(userId, { type: "flight", id: item.id }, { applicationSource: "WEB" });
-    const response = await interactions.POST(new Request(url, {
-      method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json",
-        cookie: visitorCookieName + "=" + visitorToken, [analyticsConfirmationHeader]: confirmation.proof },
-      body: JSON.stringify({ action, product: "FLIGHT", resultId: "synthetic-flight-offer", requestId, eventId: crypto.randomUUID() }),
-    }));
-    assert.deepEqual(await response.json(), { accepted: true });
+    payload: { flightResultId: resultId } });
+  const attribution = { applicationSource: "WEB" };
+  const createCommand = () => ({ key: crypto.randomUUID(), expiresAt, accountSessionId, searchRequestId: requestId });
+  const created = await savedService.createSavedItemReceiptWriter(() => db, true)(userId, input, attribution, createCommand());
+  const removed = await savedService.createSavedItemReceiptRemover(() => db)(userId,
+    { type: "flight", id: created.item.id }, attribution, createCommand());
+  for (const [index, mutation] of [created, removed].entries()) {
+    assert.equal(mutation.mutationReceipt, scenario.audits[index].id);
+    const actor = { userId, visitorId: visitor.id, accountSessionId };
+    const event = {
+      mutationReceipt: mutation.mutationReceipt, action: essentialActions[index].name, product: "FLIGHT",
+      resultId, requestId, eventId: crypto.randomUUID(), platform: "web", ...attribution,
+    };
+    assert.equal(await recordConfirmedSavedInteraction(db, actor, { ...event, requestId: crypto.randomUUID() }), false);
+    assert.equal(await recordConfirmedSavedInteraction(db, actor, event), true);
   }
   const alertService = loadProduction("src/services/priceTrackingService.ts", overrides);
   const alert = await alertService.createPriceAlert({ userId, type: "FLIGHT", origin: "LOS", destination: "LHR",
@@ -1118,14 +1165,20 @@ async function essentialWriterLinkerScenario() {
     assert.equal(audit.visitorId, null);
     assert.equal(audit.metadata.recordPurpose, "essential_account_audit");
     assert.equal(audit.metadata.outcome, "confirmed");
-    assert.equal(audit.metadata.linkedJourneyId, searchEvent.journey.id);
-    assert.equal(audit.metadata.linkedSearchHistoryId, search.id);
+    assert.equal(audit.metadata.linkedJourneyId, index === 2 ? searchEvent.journey.id : undefined);
+    assert.equal(audit.metadata.linkedSearchHistoryId, index === 2 ? search.id : undefined);
     assert.ok(scenario.records.journeys.some(row => row.eventKey === essentialActions[index].key + audit.id));
   }
   return scenario;
 }
 
-test("essential audit from the real save/remove/alert writers and linkers survives withdrawal exactly once", async () => {
+test("essential audit from the real save/remove/alert writers and linkers survives withdrawal exactly once", async t => {
+  const originalSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "synthetic-admin-activity-saved-scope-test-key";
+  t.after(() => {
+    if (originalSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = originalSecret;
+  });
   const scenario = await essentialWriterLinkerScenario();
   for (const withdrawn of [false, true]) {
     if (withdrawn) Object.assign(scenario.visitor, { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date(), currentUserId: null, identityLinks: [] });
@@ -1196,6 +1249,45 @@ test("essential audit fallback survives disabled or reassigned visitors without 
     assert.equal(result.status, "ok");
     assert.equal(result.data.summary.recordedActions, 3);
     assert.ok(result.data.events.every((row: Row) => row.stage === "ACCOUNT_ACTIVITY"));
+  }
+});
+
+test("immutable save audits appear once as exact canonical stages and survive Analytics withdrawal", async () => {
+  const scenario = immutableSaveAuditScenario();
+  const filters = { ...allFilters, tab: "interactions" };
+  const originalMetadata = scenario.audits.map(audit => ({ ...audit.metadata }));
+  for (const withdrawn of [false, true]) {
+    if (withdrawn) Object.assign(scenario.visitor, { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date() });
+    for (const mode of ["all", "page", "summary"] as const) {
+      const result = await scenario.load(filters, undefined, mode);
+      assert.equal(result.status, "ok");
+      assert.equal(result.data.summary.recordedActions, 2);
+      const expected = withdrawn ? ["ACCOUNT_ACTIVITY", "ACCOUNT_ACTIVITY"] : ["RESULT_SAVED", "RESULT_UNSAVED"];
+      assert.deepEqual(result.data.events.map((row: Row) => row.stage).sort(), expected);
+    }
+  }
+  assert.deepEqual(scenario.audits.map(audit => audit.metadata), originalMetadata);
+});
+
+test("immutable save audits require a matching result, action, request and occurrence before replacement", async () => {
+  const cases = [
+    (event: Row) => { event.metadata.auditEventId = "another-audit"; },
+    (event: Row) => { event.metadata.resultId = "another-result"; },
+    (event: Row) => { event.metadata.action = "saved_item_removed"; },
+    (event: Row) => { event.metadata.recordPurpose = "essential_account_audit"; },
+    (event: Row) => { event.metadata.requestId = "c22595df-865d-4f8e-8c21-ddc9ec29d874"; },
+    (event: Row) => { event.createdAt = new Date(+event.createdAt - 1000); },
+    (event: Row) => { event.product = "HOTEL"; },
+    (event: Row) => { event.searchHistory = { ...event.searchHistory, userId: "unrelated-account" }; },
+    (event: Row) => { event.searchHistory = { ...event.searchHistory, query: { environment: "production" } }; },
+  ];
+  for (const alter of cases) {
+    const scenario = immutableSaveAuditScenario();
+    alter(scenario.canonical[0]);
+    const result = await scenario.load({ ...allFilters, tab: "interactions" });
+    assert.equal(result.status, "ok");
+    assert.ok(result.data.events.some((row: Row) => row.id === "e-" + scenario.audits[0].id));
+    assert.ok(!result.data.events.some((row: Row) => row.id === "e-" + scenario.audits[1].id));
   }
 });
 

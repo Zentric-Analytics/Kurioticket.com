@@ -62,6 +62,7 @@ async function runHandler(surface: typeof surfaces[number], mode: "quota" | "blo
       signIn: async (_provider: unknown, options: unknown) => { signIns.push(options); },
       sessionStatus: authenticated ? "authenticated" : "unauthenticated",
       status: authenticated ? "authenticated" : "unauthenticated",
+      session: { user: { accountSessionId: "fixture-session" } },
       savedItemIds: initial, backendSavedItemIds: { [key]: "fixture-server-item" },
       setSavedItemIds: setIds, setLocalSavedFlightIds: setIds,
       setLocalSaved(value: boolean) { state = value ? [key] : []; },
@@ -69,7 +70,7 @@ async function runHandler(surface: typeof surfaces[number], mode: "quota" | "blo
       setSavedFlightError(value: string | null) { error = value; },
       setSavedFlightPending(value: boolean) { pending = value; },
       setPending(value: boolean) { pending = value; },
-      pending: false, savedFlightPending: false,
+      saving: { current: false }, savingFlight: { current: false }, accountSessionId: "fixture-session",
       selectedOffer: { id: key }, savedFlightKey: key, flight: { id: key }, id: key,
       savedItem: initiallySaved ? { id: "fixture-server-item" } : null,
       savedFlightBackendId: initiallySaved ? "fixture-server-item" : null,
@@ -78,10 +79,18 @@ async function runHandler(surface: typeof surfaces[number], mode: "quota" | "blo
       setSavedFlightBackendId(value: unknown) { state = value ? [key] : []; },
       setBackendSavedItemIds() {}, invalidateSavedFlightsClientCache() {}, publishSavedFlights() {},
       journeyEvents: { interactionRequestId: () => null }, searchRequestId: null, observedResult: undefined,
-      beginCustomerInteraction: () => analyticsConsent,
-      recordCustomerInteraction(consent: AbortSignal | null, value: { action: string }) {
-        assert.equal(consent, analyticsConsent);
-        if (consent && !consent.aborted) actions.push(value.action);
+      beginSavedResult: () => ({ prepare: () => ({
+        searchRequestId: null,
+        record(value: { action: string; mutationReceipt?: string }) {
+          if (analyticsConsent && value.mutationReceipt) actions.push(value.action);
+        },
+      }) }),
+      readSavedMutationReceipt: (data: { mutationReceipt?: string }) => data.mutationReceipt,
+      requestSavedItemMutation: async (method: string, input: { id: string }, session: string) => {
+        assert.equal(method, "DELETE");
+        assert.equal(session, "fixture-session");
+        backendCalls.push(input.id);
+        return Response.json({ mutationReceipt: "fixture-mutation" });
       },
       deleteBackendDiscovery: async (id: string) => { backendCalls.push(id); return { ok: true }; },
       fetch: async (url: string) => { backendCalls.push(url); return { ok: true }; },

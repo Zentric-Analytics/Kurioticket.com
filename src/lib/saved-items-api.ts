@@ -1,3 +1,5 @@
+import { readSavedMutationReceipt, requestSavedItemMutation, type SavedMutationSearchScope } from "@/lib/saved-mutation-client";
+
 export type SavedHotelApiItem = {
   type: "hotel";
   id: string;
@@ -71,6 +73,7 @@ export type SavedHotelApiResult = {
   duplicate?: boolean;
   items?: SavedHotelApiItem[];
   item?: SavedHotelApiItem;
+  mutationReceipt?: string;
   error?: string;
 };
 
@@ -93,20 +96,22 @@ export async function fetchBackendSavedCars(signal?: AbortSignal): Promise<Saved
   }
 }
 
-export async function saveBackendCar(input: Omit<SavedCarApiItem, "type" | "id" | "createdAt">): Promise<SavedCarApiResult> {
+export async function saveBackendCar(input: Omit<SavedCarApiItem, "type" | "id" | "createdAt">,
+  accountSessionId?: string, scope?: SavedMutationSearchScope,
+): Promise<SavedCarApiResult> {
   try {
-    const response = await fetch("/api/dashboard/saved", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ type: "car", ...input }) });
+    const response = await requestSavedItemMutation("POST", { type: "car", ...input }, accountSessionId, scope);
     const payload = await readJson(response);
     if (!response.ok) return { ok: false, status: response.status, duplicate: response.status === 409, error: getError(payload, "Unable to save car.") };
-    return { ok: true, status: response.status, item: payload && typeof payload === "object" && "item" in payload ? payload.item as SavedCarApiItem : undefined };
+    return { ok: true, status: response.status, item: payload && typeof payload === "object" && "item" in payload ? payload.item as SavedCarApiItem : undefined, ...savedMutationAcknowledgement(payload) };
   } catch { return { ok: false, status: 0, error: "Unable to save car." }; }
 }
 
-export async function deleteBackendCar(id: string): Promise<SavedCarApiResult> {
+export async function deleteBackendCar(id: string, accountSessionId?: string, scope?: SavedMutationSearchScope): Promise<SavedCarApiResult> {
   try {
-    const response = await fetch("/api/dashboard/saved", { method: "DELETE", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ type: "car", id }) });
+    const response = await requestSavedItemMutation("DELETE", { type: "car", id }, accountSessionId, scope);
     const payload = await readJson(response);
-    return response.ok ? { ok: true, status: response.status } : { ok: false, status: response.status, error: getError(payload, "Unable to delete saved car.") };
+    return response.ok ? { ok: true, status: response.status, ...savedMutationAcknowledgement(payload) } : { ok: false, status: response.status, error: getError(payload, "Unable to delete saved car.") };
   } catch { return { ok: false, status: 0, error: "Unable to delete saved car." }; }
 }
 
@@ -164,6 +169,11 @@ async function readJson(response: Response): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+function savedMutationAcknowledgement(payload: unknown) {
+  const mutationReceipt = readSavedMutationReceipt(payload);
+  return mutationReceipt ? { mutationReceipt } : {};
 }
 
 function getError(payload: unknown, fallback: string) {
@@ -229,13 +239,9 @@ export async function saveBackendHotel(input: {
   totalPrice: number;
   currency: string;
   payload: Record<string, unknown>;
-}): Promise<SavedHotelApiResult> {
+}, accountSessionId?: string, scope?: SavedMutationSearchScope): Promise<SavedHotelApiResult> {
   try {
-    const response = await fetch("/api/dashboard/saved", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ type: "hotel", ...input }),
-    });
+    const response = await requestSavedItemMutation("POST", { type: "hotel", ...input }, accountSessionId, scope);
     const payload = await readJson(response);
 
     if (!response.ok) {
@@ -248,26 +254,22 @@ export async function saveBackendHotel(input: {
     }
 
     const item = payload && typeof payload === "object" && "item" in payload ? payload.item : undefined;
-    return { ok: true, status: response.status, item: item as SavedHotelApiItem | undefined };
+    return { ok: true, status: response.status, item: item as SavedHotelApiItem | undefined, ...savedMutationAcknowledgement(payload) };
   } catch {
     return { ok: false, status: 0, error: "Unable to save hotel." };
   }
 }
 
-export async function deleteBackendHotel(backendId: string): Promise<SavedHotelApiResult> {
+export async function deleteBackendHotel(backendId: string, accountSessionId?: string, scope?: SavedMutationSearchScope): Promise<SavedHotelApiResult> {
   try {
-    const response = await fetch("/api/dashboard/saved", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ type: "hotel", id: backendId }),
-    });
+    const response = await requestSavedItemMutation("DELETE", { type: "hotel", id: backendId }, accountSessionId, scope);
     const payload = await readJson(response);
 
     if (!response.ok) {
       return { ok: false, status: response.status, error: getError(payload, "Unable to delete saved hotel.") };
     }
 
-    return { ok: true, status: response.status };
+    return { ok: true, status: response.status, ...savedMutationAcknowledgement(payload) };
   } catch {
     return { ok: false, status: 0, error: "Unable to delete saved hotel." };
   }
@@ -288,14 +290,14 @@ export async function fetchBackendSavedDiscoveries(signal?: AbortSignal): Promis
   }
 }
 
-export async function saveBackendDiscovery(localId: string, display?: SavedDiscoveryDisplayDetails, flightSearch?: SavedDiscoveryFlightSearch): Promise<SavedDiscoveryApiResult> {
+export async function saveBackendDiscovery(localId: string, display?: SavedDiscoveryDisplayDetails, flightSearch?: SavedDiscoveryFlightSearch, accountSessionId?: string): Promise<SavedDiscoveryApiResult> {
   try {
     const origin = flightSearch?.origin ?? display?.originCode ?? null;
     const destination = flightSearch?.destination ?? display?.destinationCode ?? display?.destinationCity ?? localId;
-    const response = await fetch("/api/dashboard/saved", {
-      method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ type: "search", searchType: "flight", label: display?.title ?? localId, origin, destination, query: { ...(flightSearch ?? {}), ...display, localId } }),
-    });
+    const response = await requestSavedItemMutation("POST", {
+      type: "search", searchType: "flight", label: display?.title ?? localId, origin, destination,
+      query: { ...(flightSearch ?? {}), ...display, localId },
+    }, accountSessionId);
     const payload = await readJson(response);
     if (!response.ok) return { ok: false, status: response.status, duplicate: response.status === 409, error: getError(payload, "Unable to save item.") };
     const item = payload && typeof payload === "object" && "item" in payload ? payload.item : undefined;
@@ -303,9 +305,9 @@ export async function saveBackendDiscovery(localId: string, display?: SavedDisco
   } catch { return { ok: false, status: 0, error: "Unable to save item." }; }
 }
 
-export async function deleteBackendDiscovery(backendId: string): Promise<SavedDiscoveryApiResult> {
+export async function deleteBackendDiscovery(backendId: string, accountSessionId?: string): Promise<SavedDiscoveryApiResult> {
   try {
-    const response = await fetch("/api/dashboard/saved", { method: "DELETE", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ type: "search", id: backendId }) });
+    const response = await requestSavedItemMutation("DELETE", { type: "search", id: backendId }, accountSessionId);
     const payload = await readJson(response);
     if (!response.ok) return { ok: false, status: response.status, error: getError(payload, "Unable to delete saved item.") };
     return { ok: true, status: response.status };

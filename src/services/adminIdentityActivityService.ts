@@ -26,12 +26,13 @@ import { safeObservedResult } from "@/lib/adminObservedResult";
 import { adminBehavioralHistoryWhere, toAdminBehavioralHistoryRow, type AdminBehavioralHistoryScope } from "@/lib/adminBehavioralHistory";
 import { customerAccountActionLabels, isCustomerAccountAction } from "@/lib/customerAccountActivity";
 import { customerPageOwnerHistorySql } from "@/lib/adminCustomerPageHistorySql";
+import { isSavedMutationReceipt } from "@/shared/savedMutationProtocol";
 
 const journeySelect = {
   id: true, type: true, product: true, provider: true, createdAt: true, metadata: true,
   searchHistoryId: true, redirectLogId: true,
   journey: { select: { id: true, visitorId: true, startedAt: true } },
-  searchHistory: { select: { visitorId: true, userId: true, type: true, origin: true, destination: true, status: true, resultCount: true, query: true } },
+  searchHistory: { select: { visitorId: true, userId: true, requestId: true, type: true, origin: true, destination: true, status: true, resultCount: true, query: true } },
   redirectLog: { select: { visitorId: true, userId: true, type: true, provider: true, route: true, metadata: true } },
 } as const;
 
@@ -94,21 +95,44 @@ type AnalyticsActivityRecord = ActivitySourceRow & {
   essentialAuditReplacement?: boolean;
 };
 
-function essentialAuditLink(event: AnalyticsActivityRecord, kind: IdentityKind, id: string) {
+function essentialAuditLink(event: AnalyticsActivityRecord, kind: IdentityKind, id: string, environment: PublicEnvironment) {
   // Purpose is not authorization. Only the current account mutation writer's
   // direct-owner, visitor-free records can use this fallback. Retain the
   // existing suppression policy for optional and unclassified historical rows.
   if (kind !== "user" || event.userId !== id || event.visitorId !== null
     || !event.metadata || typeof event.metadata !== "object" || Array.isArray(event.metadata)) return null;
   const metadata = event.metadata as Record<string, unknown>;
-  if (metadata.recordPurpose !== essentialAccountAuditPurpose || metadata.outcome !== "confirmed"
-    || typeof metadata.linkedJourneyId !== "string" || typeof metadata.linkedSearchHistoryId !== "string") return null;
+  if (metadata.recordPurpose !== essentialAccountAuditPurpose || metadata.outcome !== "confirmed") return null;
   const type = event.type === "SAVE" && event.name === "saved_item_confirmed" ? "RESULT_SAVED"
     : event.type === "SAVE" && event.name === "saved_item_removed" ? "RESULT_UNSAVED"
       : event.type === "ALERT_CREATED" && event.name === "price_alert_created" ? "PRICE_ALERT_CREATED" : null;
   if (!type) return null;
-  return { type, journeyId: metadata.linkedJourneyId, searchHistoryId: metadata.linkedSearchHistoryId,
-    eventKey: (type === "PRICE_ALERT_CREATED" ? "price-alert:" : "saved-audit:") + event.id } as const;
+  const eventKey = (type === "PRICE_ALERT_CREATED" ? "price-alert:" : "saved-audit:") + event.id;
+  if (typeof metadata.linkedJourneyId === "string" && typeof metadata.linkedSearchHistoryId === "string") {
+    return { kind: "legacy", type, eventKey, journeyId: metadata.linkedJourneyId, searchHistoryId: metadata.linkedSearchHistoryId } as const;
+  }
+  // Updated save writers keep the Essential row unchanged. Its exact key
+  // can replace the audit only when the optional event matches the mutation.
+  const { product, savedType, resultId } = metadata;
+  if (type === "PRICE_ALERT_CREATED" || !isSavedMutationReceipt(event.id)
+    || metadata.linkedJourneyId !== undefined || metadata.linkedSearchHistoryId !== undefined
+    || metadata.environment !== environment
+    || (product !== "FLIGHT" && product !== "HOTEL" && product !== "CAR") || savedType !== product.toLowerCase()
+    || typeof resultId !== "string" || !/^[a-zA-Z0-9._:-]{1,128}$/.test(resultId)) return null;
+  return { kind: "immutable", type, eventKey, auditEventId: event.id, product, resultId, action: event.name, createdAt: event.createdAt } as const;
+}
+
+function matchesImmutableSavedAudit(
+  event: JourneyEventRecord,
+  audit: Extract<NonNullable<ReturnType<typeof essentialAuditLink>>, { kind: "immutable" }>,
+  environment: PublicEnvironment,
+) {
+  if (event.product !== audit.product || event.searchHistory?.type !== audit.product || !event.searchHistoryId
+    || event.redirectLogId !== null || event.createdAt.getTime() !== audit.createdAt.getTime()) return false;
+  const metadata = event.metadata as Record<string, unknown> | null;
+  return metadata?.recordPurpose === optionalAnalyticsPurpose && metadata.environment === environment
+    && metadata.auditEventId === audit.auditEventId && metadata.action === audit.action && metadata.resultId === audit.resultId
+    && Boolean(event.searchHistory.requestId) && metadata.requestId === event.searchHistory.requestId;
 }
 
 /** One projection is shared by page filling, exact counts and final output. */
@@ -129,8 +153,9 @@ function analyticsActivityRow(event: AnalyticsActivityRecord, environment: Publi
       platform: safeSearchPlatform(meta), platformSource: "action", ...(reportedActionPlatform ? { reportedActionPlatform } : {}),
     };
   }
-  if (typeof meta?.linkedJourneyId === "string" && typeof meta?.linkedSearchHistoryId === "string"
-    && event.essentialAuditReplacement !== false) return null;
+  if (event.essentialAuditReplacement === true
+    || (typeof meta?.linkedJourneyId === "string" && typeof meta?.linkedSearchHistoryId === "string"
+      && event.essentialAuditReplacement !== false)) return null;
   const isPackageSubmission = event.type === "SEARCH" && event.name === "package_search_submitted";
   const baseLabel = isPackageSubmission ? safeInteractionNames.package_search_submitted : safeAnalyticsLabels[event.type as SafeAnalyticsType];
   if (!baseLabel) return null;
@@ -682,7 +707,7 @@ export async function loadAdminIdentityActivity(
         const analyticsSelect = { id: true, type: true, name: true, metadata: true, createdAt: true, userId: true, visitorId: true } as const;
         const enrichEssentialAudits = async (rows: AnalyticsActivityRecord[]): Promise<AnalyticsActivityRecord[]> => {
           const candidates = new Map(rows.flatMap(row => {
-            const link = essentialAuditLink(row, kind, id);
+            const link = essentialAuditLink(row, kind, id, environment);
             return link ? [[link.eventKey, link] as const] : [];
           }));
           if (!candidates.size) return rows;
@@ -698,13 +723,15 @@ export async function loadAdminIdentityActivity(
           const eligible = new Set<string>();
           for (const event of replacements) {
             const link = candidates.get(event.eventKey);
-            if (link && event.type === link.type && event.journey.id === link.journeyId
-              && event.searchHistoryId === link.searchHistoryId && toAdminJourneyActivity(event, kind, id)) {
+            if (!link || event.type !== link.type || !toAdminJourneyActivity(event, kind, id)) continue;
+            const exact = link.kind === "immutable" ? matchesImmutableSavedAudit(event, link, environment)
+              : event.journey.id === link.journeyId && event.searchHistoryId === link.searchHistoryId;
+            if (exact) {
               eligible.add(event.eventKey);
             }
           }
           return rows.map(row => {
-            const link = essentialAuditLink(row, kind, id);
+            const link = essentialAuditLink(row, kind, id, environment);
             return link ? { ...row, essentialAuditReplacement: eligible.has(link.eventKey) } : row;
           });
         };

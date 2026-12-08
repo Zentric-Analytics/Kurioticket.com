@@ -21,6 +21,7 @@ import { logNativeFlightProviderDiagnostics } from "./providerDiagnostics";
 import { resolveSearchRequestId } from "@/lib/search-journey";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 
 export async function handleFlightSearch(request: Request, purpose: "customer" | "nearby-fare") {
  return withBotSearch(request, async bot => {
@@ -117,6 +118,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
   const resultCount = status === "FAILED" ? 0 : aggregate.results.length;
   bot?.outcome(resultCount === 0 && status === "SUCCESS" ? "EMPTY" : status);
 
+  let preparedResults: { results: ReturnType<typeof classifyFlights>["results"]; publishedAt: Date } | undefined;
   after(async () => {
     try {
       const { userId, visitorId, ...application } = await activityIdentity();
@@ -138,6 +140,11 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
         return;
       }
 
+      const eligibleResults = userId && visitorId && preparedResults
+        ? preparedResults.results.filter(result => !hasDisplayOnlyInventory(result) && !productionSandboxInventory(result))
+        : [];
+      const savedResultPublication = preparedResults && eligibleResults.length
+        ? { results: eligibleResults, publishedAt: preparedResults.publishedAt } : undefined;
       await Promise.all([
         ...providerLogs,
         logSearchHistory({
@@ -148,6 +155,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
           resultCount,
           latencyMs: aggregate.latencyMs,
           status,
+          ...(savedResultPublication ? { savedResultPublication } : {}),
         }),
         ...(crawler || !visitorId || status === "FAILED" ? [] : [trackAnalyticsEvent({
           ...application, userId, visitorId, type: "SEARCH", name: "flight_search",
@@ -219,7 +227,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
     legCount,
     segmentCount,
   });
-  return attachOperationalSearchSession(new Response(serializedResponse, {
+  const response = attachOperationalSearchSession(new Response(serializedResponse, {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Length": String(responseBytes),
@@ -227,6 +235,10 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
       "Cache-Control": "private, no-store",
     },
   }), operationalSession);
+  // History runs after the response. Preserve the final admitted result IDs
+  // and their response timestamp, even when a Save reaches us before history.
+  if (!crawler) preparedResults = { results: responseBody.results, publishedAt: new Date() };
+  return response;
  });
  });
 }

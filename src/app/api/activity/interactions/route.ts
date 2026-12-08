@@ -9,6 +9,7 @@ import { isNativeVisitorRequest, isSameOriginRequest } from "@/lib/visitor-ident
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
+import { recordConfirmedSavedInteraction } from "@/services/savedActivityCorrelationService";
 import { matchesInteractionSearch } from "@/lib/verifiedInteractionSearch";
 import { customerObservedPlatform, customerPageProvenance, optionalAnalyticsPurpose } from "@/lib/activityTrackingContract";
 import { dealsPackageModes } from "@/lib/deals/dealsSearchParams";
@@ -21,6 +22,7 @@ const resultInteractionSchema = z.object({
   resultId: z.string().min(1).max(128).regex(/^[a-zA-Z0-9._:-]+$/),
   requestId: z.string().uuid().optional(),
   eventId: z.string().uuid(),
+  mutationReceipt: z.string().uuid().optional(),
   observedResult: z.object({
     label: z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f<>]+$/),
     provider: z.string().trim().min(1).max(100).regex(/^[^\u0000-\u001f\u007f<>]+$/),
@@ -29,7 +31,8 @@ const resultInteractionSchema = z.object({
     priceBasis: z.enum(["total", "per_night", "per_day"]),
     totalAmount: z.number().finite().positive().max(1_000_000_000).optional(),
   }).strict().optional(),
-}).strict();
+}).strict().refine(event => event.mutationReceipt === undefined ||
+  event.action === "saved_item_confirmed" || event.action === "saved_item_removed");
 const payloadSchema = z.union([resultInteractionSchema, z.object({
   action: z.literal("package_search_submitted"),
   mode: z.enum(dealsPackageModes),
@@ -52,6 +55,8 @@ export async function POST(request: Request) {
   const parsed = payloadSchema.safeParse(await readBoundedJsonBody(request, 1024).catch(() => null));
   if (!parsed.success) return json({ error: "Invalid interaction event." }, 400);
   const event = parsed.data;
+  const isConfirmedAccountAction = event.action === "saved_item_confirmed" || event.action === "saved_item_removed";
+  if (isConfirmedAccountAction && (!event.mutationReceipt || !event.requestId)) return json({ accepted: false });
   const eventId = event.eventId.toLowerCase();
   const native = isNativeVisitorRequest(request);
   if (event.action === "package_search_submitted" && native) return json({ accepted: false }, 400);
@@ -59,7 +64,8 @@ export async function POST(request: Request) {
     request.headers.get("x-mobile-platform")?.trim().toLowerCase() !== "android" ||
     !/^[a-f0-9]{64}$/.test(event.resultId) || event.observedResult
   )) return json({ accepted: false }, 400);
-  const identity = await resolveObservedActivityIdentity(request);
+  const identity = await resolveObservedActivityIdentity(request, undefined, undefined,
+    isConfirmedAccountAction ? { includeAccountSession: true } : undefined);
   // A guest or account without explicit, valid analytics visitor consent
   // produces no optional interaction activity.
   if (!identity.visitorId) return json({ accepted: false });
@@ -71,6 +77,17 @@ export async function POST(request: Request) {
   try {
     const db = getOptionalPrisma();
     if (!db) return json({ accepted: false }, 503);
+    if (event.action === "saved_item_confirmed" || event.action === "saved_item_removed") {
+      if (!identity.userId || !identity.accountSessionId || !event.mutationReceipt || !event.requestId) return json({ accepted: false });
+      const accepted = await recordConfirmedSavedInteraction(db, {
+        visitorId: identity.visitorId, userId: identity.userId, accountSessionId: identity.accountSessionId,
+      }, {
+        action: event.action, product: event.product, resultId: event.resultId, eventId,
+        mutationReceipt: event.mutationReceipt.toLowerCase(), requestId: event.requestId.toLowerCase(),
+        applicationSource: identity.applicationSource, platform, observedResult: event.observedResult,
+      });
+      return json({ accepted });
+    }
     const recorded = await db.$transaction(async tx => {
       if (!await lockConsentedVisitor(tx, identity.visitorId!, identity.userId, { requireExclusiveLink: true })) return { accepted: false };
       // Retry-safe by matching the same per-action UUID within its owner's
@@ -111,35 +128,6 @@ export async function POST(request: Request) {
         if (!priorMetadata.pendingSearchReference) return { accepted: true };
         if (priorMetadata.pendingSearchReference !== pendingSearchReference) return { accepted: false };
       }
-      const isConfirmedAccountAction = name === "saved_item_confirmed" || name === "saved_item_removed";
-      // Account-save confirmations come from the saved-item mutation service.
-      // Do not accept a client's assertion of success without its matching
-      // server-written, recent and owner-scoped save audit evidence.
-      const confirmedAudit = isConfirmedAccountAction && identity.userId
-        ? await tx.analyticsEvent.findFirst({
-          where: {
-            userId: identity.userId, type: "SAVE", name,
-            createdAt: { gte: new Date(Date.now() - 60_000) },
-            AND: [
-              { metadata: { path: ["resultId"], equals: event.resultId } },
-              { metadata: { path: ["product"], equals: event.product } },
-              { metadata: { path: ["environment"], equals: environment } },
-            ],
-          },
-          select: { id: true, metadata: true },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        }) : null;
-      if (isConfirmedAccountAction && !confirmedAudit) return { accepted: false };
-      if (confirmedAudit) {
-        // A confirmed mutation is a single observed save/remove. Replayed
-        // browser reports must not create a second journey step.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('journey-saved-audit'), hashtext(${confirmedAudit.id}))`;
-        const alreadyLinked = await tx.journeyEvent.findUnique({
-          where: { eventKey: "saved-audit:" + confirmedAudit.id },
-          select: { id: true },
-        });
-        if (alreadyLinked) return { accepted: true };
-      }
       // Search provenance must be established on the server. A client-supplied
       // request UUID alone does not establish journey ownership or a save/share
       // for another user's search. Missing/invalid links stay in account history.
@@ -174,7 +162,7 @@ export async function POST(request: Request) {
         const metadata: Record<string, unknown> = { ...priorMetadata, ...verifiedLink };
         delete metadata.pendingSearchReference;
         await tx.analyticsEvent.update({ where: { id: existing.id }, data: { metadata: metadata as Prisma.InputJsonValue } });
-      } else if (!existing && !isConfirmedAccountAction) {
+      } else if (!existing) {
         await tx.analyticsEvent.create({ data: {
           userId: identity.userId, visitorId: identity.visitorId,
           type, name,
@@ -190,26 +178,17 @@ export async function POST(request: Request) {
             ...(event.observedResult ? { observedResult: event.observedResult, observedSource: "customer_display" } : {}),
           }) as Prisma.InputJsonValue,
         } });
-      } else if (verifiedLink && confirmedAudit) {
-        // Link the original mutation evidence instead of writing a duplicate
-        // SAVE analytic event that would inflate account activity counts.
-        const metadata = metadataRecord(confirmedAudit.metadata);
-        await tx.analyticsEvent.update({
-          where: { id: confirmedAudit.id },
-          data: { metadata: { ...metadata, ...verifiedLink, eventId,
-            ...(event.observedResult ? { observedResult: event.observedResult, observedSource: "customer_display" } : {}) } as Prisma.InputJsonValue },
-        });
       }
       if (verifiedLink) {
         // Exactly the same verified canonical search powers the journey event.
         // Never create a journey stage for an uncorrelated result or other owner.
-        const stage = name === "local_saved" || name === "saved_item_confirmed" ? "RESULT_SAVED"
-          : name === "local_unsaved" || name === "saved_item_removed" ? "RESULT_UNSAVED" : "RESULT_SHARED";
+        const stage = name === "local_saved" ? "RESULT_SAVED"
+          : name === "local_unsaved" ? "RESULT_UNSAVED" : "RESULT_SHARED";
         await tx.journeyEvent.create({
           data: {
             journeyId: verifiedLink.linkedJourneyId,
             searchHistoryId: verifiedLink.linkedSearchHistoryId,
-            eventKey: confirmedAudit ? "saved-audit:" + confirmedAudit.id : "interaction:" + eventId,
+            eventKey: "interaction:" + eventId,
             type: stage,
             product: event.product,
             metadata: withEnvironmentMetadata({
@@ -225,7 +204,7 @@ export async function POST(request: Request) {
           },
         });
       }
-      return { accepted: !isConfirmedAccountAction || !retryable, ...(retryable ? { retryable: true } : {}) };
+      return { accepted: true, ...(retryable ? { retryable: true } : {}) };
     });
     return json(recorded);
   } catch {

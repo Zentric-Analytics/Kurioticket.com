@@ -715,9 +715,9 @@
   {
     "platform": "Desktop and mobile web",
     "status": "Implemented, runtime acceptance pending",
-    "writer": "/api/activity/interactions \u2192 existing authoritative save audit and exact optional journey",
-    "authority": "Authenticated existing mutation. The optional link independently verifies Analytics consent and the eligible Visitor.",
-    "evidence": "The business response establishes save or removal. The Activity reader does not duplicate the same audit under an optional link.",
+    "writer": "Saved API commits the account audit and issues its receipt. /api/activity/interactions verifies optional search linkage.",
+    "authority": "Authenticated committed mutation. The optional link verifies the exact receipt, original session, Visitor, Analytics grant and completed search.",
+    "evidence": "The business response establishes save or removal. A pending receipt expires within five minutes. The Activity reader shows a linked audit once.",
     "controls": [
       [
         "src/components/results/useSavedFlightResult.ts",
@@ -755,7 +755,7 @@
     "platform": "iOS and Android shared source",
     "status": "Implemented, runtime acceptance pending",
     "writer": "Native saved mutation \u2192 existing authoritative save audit, with optional exact consented journey linkage",
-    "authority": "Authenticated actual save or removal. The optional link requires the original analytics context and exact search.",
+    "authority": "Authenticated committed save or removal. The optional link requires the exact receipt, original Analytics context and completed search.",
     "evidence": "Physical-device acceptance remains pending. A blocked or failed mutation does not establish a save.",
     "controls": [
       [

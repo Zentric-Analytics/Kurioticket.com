@@ -22,7 +22,7 @@ test("saved flight state is invalidated when the active offer or authentication 
   assert.match(source, /fetch\("\/api\/dashboard\/saved\?type=flight"/);
   assert.match(source, /if \(controller.signal.aborted\) return;/);
   assert.match(source, /return \(\) => controller.abort\(\);\s*\}, \[selectedOffer, sessionStatus\]\);/);
-  assert.match(source, /if \(!selectedOffer \|\| savedFlightPending \|\| sessionStatus === "loading"\) return;/);
+  assert.match(source, /if \(!selectedOffer \|\| savingFlight\.current \|\| sessionStatus === "loading"\) return;\s+savingFlight\.current = true;/);
   assert.match(source, /if \(sessionStatus === "unauthenticated"\) \{\s*await signIn\(undefined, \{ callbackUrl: window.location.href \}\);\s*return;/);
   assert.match(source, /const flightSaved = sessionStatus === "authenticated" && Boolean\(savedFlightBackendId\);/);
   assert.match(source, /function selectFare[\s\S]*setSelectedDealOfferId\(null\);[\s\S]*setSelectedFareKey/);
@@ -235,6 +235,46 @@ test("failed selected revalidation launches no secondary provider work", async (
   });
   assert.equal(details.status, "unavailable");
   assert.equal(secondaryCalls, 0);
+});
+
+test("registered Flight Details certifies only returned descendant fares independently of handoff grants", async t => {
+  const cache = createMemoryFlightCacheBackend();
+  setFlightResultCacheBackendForTests(cache);
+  t.after(() => setFlightResultCacheBackendForTests(createPrismaFlightCacheBackend()));
+  const now = 10_000_000;
+  const binding = {
+    requestId: crypto.randomUUID(), bindingId: crypto.randomUUID(), sessionId: crypto.randomUUID(),
+    expiresAt: now + FLIGHT_CACHE_TTL_MS, userId: "verified-saved-account",
+    transport: "web", environment: "production", originProduct: "flight",
+  } as const;
+  const selected = fixture();
+  const renewed = { ...selected, id: "selected-saved-descendant" };
+  const upsell = fixture({ id: "saved-upsell-descendant", providerOfferId: "off_saved_upsell", fareBrandName: "Plus", price: 220 });
+  await rememberFlights([selected], now, search, binding.requestId, binding);
+  const original = await getFlightDetailsCacheContext(selected.id, now + 100);
+  assert.ok(original);
+  assert.ok(original.savedDetailsParents.has(selected.id));
+  const details = await buildStandaloneFlightDetails({
+    cachedSelected: original.flight,
+    cachedAlternatives: [],
+    search,
+    handoffSearchBinding: original.binding,
+    cachedGenerations: original.generations,
+    savedDetailsParents: original.savedDetailsParents,
+    now: now + 100,
+    refresh: async () => ({ status: "confirmed", offer: renewed }),
+    discoverUpsells: upsells(upsell),
+  });
+  assert.equal(details.status, "available");
+  assert.equal(details.resultHandoffAuthorization, undefined);
+  assert.doesNotMatch(JSON.stringify(details), /savedDetailsPublished/);
+  for (const id of [renewed.id, upsell.id]) {
+    assert.ok(details.fareChoices.some(choice => choice.offer.id === id));
+    const result = await cache.find(id, now + 100);
+    assert.equal(result?.searchContext?.flightPublication?.savedDetailsPublished, true);
+    assert.equal(result?.searchContext?.flightPublication?.authorizationScope, undefined);
+  }
+  assert.equal((await cache.find(selected.id, now))?.searchContext?.flightPublication?.savedDetailsPublished, undefined);
 });
 
 test("Flight Details refresh preserves exact original ownership and rate ancestry past the legacy proof deadline", async t => {

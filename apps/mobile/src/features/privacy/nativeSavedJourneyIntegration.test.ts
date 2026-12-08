@@ -16,18 +16,21 @@ test("confirmed native Flight Hotel and Car saves emit one optional search-linke
   const flight = read("src/storage/useSavedFlights.ts");
   const saved = read("src/storage/useCanonicalSaved.ts");
   const api = read("src/api/travelApi.ts");
-  assert.match(flight, /const context = visitorIdentity\.trackingContext\(\);[\s\S]*?await repository\.toggleFlight\(flight, searchParams\)[\s\S]*?recordNativeSavedInteraction\(\{[\s\S]*?\}, context\)/);
+  assert.match(flight, /captureNativeSavedInteraction\(journeyRequestId\)[\s\S]*?await repository\.toggleFlight\(flight, searchParams, intent\)[\s\S]*?recordNativeSavedInteraction\(\{\s*\.\.\.acknowledgment,[\s\S]*?\}, intent\)/);
   assert.match(flight, /void recordNativeSavedInteraction/);
-  assert.match(saved, /const context = visitorIdentity\.trackingContext\(\);[\s\S]*?await repository\.toggleHotel\(hotel, params\)[\s\S]*?recordNativeSavedInteraction\(\{[\s\S]*?\}, context\)/);
-  assert.match(saved, /toggleCar:[\s\S]*?const context = visitorIdentity\.trackingContext\(\);[\s\S]*?await repository\.toggleCar\(car, params\)[\s\S]*?recordNativeSavedInteraction\(\{[\s\S]*?\}, context\)/);
+  assert.match(saved, /captureNativeSavedInteraction\(journeyRequestId\)[\s\S]*?await repository\.toggleHotel\(hotel, params, intent\)[\s\S]*?recordNativeSavedInteraction\(\{\s*\.\.\.acknowledgment,[\s\S]*?\}, intent\)/);
+  assert.match(saved, /toggleCar:[\s\S]*?captureNativeSavedInteraction\(journeyRequestId\)[\s\S]*?await repository\.toggleCar\(car, params, intent\)[\s\S]*?recordNativeSavedInteraction\(\{\s*\.\.\.acknowledgment,[\s\S]*?\}, intent\)/);
   assert.match(saved, /void recordNativeSavedInteraction/);
   assert.match(api, /"saved_item_confirmed" \| "saved_item_removed"/);
+  assert.match(api, /mutationReceipt\?: string/);
 });
 
 test("optional native saved tracking fails closed on identity, search ID and consent", () => {
   const tracker = read("src/features/privacy/nativeSavedTracking.ts");
   const identity = read("src/features/privacy/visitorIdentityCoordinator.ts");
-  assert.match(tracker, /requestUuid\.test\(input\.requestId\)/);
+  assert.match(tracker, /requestUuid\.test\(requestId\)/);
+  assert.match(tracker, /journeyEvents\.hasSearch\(requestId\)/);
+  assert.match(tracker, /isSavedMutationReceipt\(input\.mutationReceipt\)/);
   assert.match(tracker, /visitorIdentity\.trackingContext\(\)/);
   assert.match(tracker, /digestStringAsync\(CryptoDigestAlgorithm\.SHA256, input\.resultId\)/);
   assert.match(tracker, /visitorIdentity\.trackingContext\(\) !== context/);
@@ -46,4 +49,12 @@ test("all native product save controls retain the provider result and request co
   assert.match(results, /toggleHotel\(result, params, requestId\)/);
   assert.match(car, /useSavedCar\(result, searchParams, journeyRequestId\)/);
   assert.match(carState, /toggleCar\(result, searchParams, journeyRequestId/);
+});
+
+test("Package saved searches and independent Saved-screen removals require no result interaction", () => {
+  const packages = read("src/features/flow/PackageResultsScreen.tsx");
+  const saved = read("src/storage/useCanonicalSaved.ts");
+  assert.match(packages, /travelApi\.createSavedItem\(\{ type: "search", searchType: "package"/);
+  assert.doesNotMatch(packages, /recordNativeSavedInteraction/);
+  assert.match(saved, /remove: async[^\n]+await repository\?\.remove\(type, id\);/);
 });

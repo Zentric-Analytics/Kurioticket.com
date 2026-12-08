@@ -87,6 +87,7 @@ export async function GET(request: Request) {
     search,
     handoffSearchBinding: cached.binding,
     cachedGenerations: cached.generations,
+    savedDetailsParents: cached.savedDetailsParents,
     resultAuthorization: flightDetailsAuthorization(request, cached),
   });
   return NextResponse.json(details, {

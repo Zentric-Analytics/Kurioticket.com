@@ -56,6 +56,7 @@ export type JourneyEventRecord = {
   searchHistory: {
     visitorId: string | null;
     userId: string | null;
+    requestId?: string | null;
     type: string;
     origin: string | null;
     destination: string | null;

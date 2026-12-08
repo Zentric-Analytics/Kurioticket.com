@@ -30,11 +30,13 @@ type FlightPublication = TravelResultGeneration & {
   bindingId: string;
   resultId: string;
   authorizationScope?: string;
+  savedDetailsPublished?: true;
 };
 type FlightRefreshParents = ReadonlyMap<string, NonNullable<TravelResultGeneration["refreshedFrom"]>>;
 type FlightRefreshPublication = {
   parents: FlightRefreshParents;
   authorization?: { scope: string; resultIds: ReadonlySet<string> };
+  savedDetailsResultIds?: ReadonlySet<string>;
 };
 type FlightAuthorizationSelection = { scope: string; expiresAt: number };
 
@@ -363,6 +365,8 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
             version: 1, bindingId: handoffSearchBinding.bindingId, resultId: result.id, id: randomUUID(),
             ...(refreshedFrom ? { refreshedFrom } : {}),
             ...(authorizationScope ? { authorizationScope } : {}),
+            ...(refreshedFrom && handoffSearchBinding.userId && refresh?.savedDetailsResultIds?.has(result.id)
+              ? { savedDetailsPublished: true as const } : {}),
           } : null;
         return [{
           publicResultId: result.id,
@@ -507,11 +511,16 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           && !productionSandboxInventory(row.normalizedResult));
         const generations = new Map<string, TravelResultGeneration>();
         const authorizations = new Map<string, FlightAuthorizationSelection>();
+        const savedDetailsParents = new Set<string>();
         for (const row of [...compatibleRows, selected]) {
           const generation = flightResultGeneration(row, binding);
           if (generation) generations.set(row.publicResultId, generation);
           const scope = flightAuthorizationScope(row, generation);
           if (scope) authorizations.set(row.publicResultId, { scope, expiresAt: row.expiresAt });
+          if (binding?.userId && generation &&
+            (scope === "search" || row.searchContext?.flightPublication?.savedDetailsPublished === true)) {
+            savedDetailsParents.add(row.publicResultId);
+          }
         }
         return {
           flight: selected.normalizedResult,
@@ -520,6 +529,7 @@ export function createFlightResultCache(backend: SharedFlightCacheBackend) {
           compatibleFlights: compatibleRows.map(({ normalizedResult }) => normalizedResult),
           generations,
           authorizations,
+          savedDetailsParents,
         };
       } catch {
         console.error("[flight-result-cache]", { event: "details_context_read_error" });

@@ -267,6 +267,8 @@ model User {
   savedHotels              SavedHotel[]
   savedCars                SavedCar[]
   savedSearches            SavedSearch[]
+  savedMutationCommands    SavedMutationCommand[]
+  savedActivityPending     SavedActivityPending[]
   recentSearches           RecentSearch[]
   searchHistory            SearchHistory[]
   priceAlerts              PriceAlert[]
@@ -338,6 +340,7 @@ model AccountSession {
   user                User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   securityEvents      SecurityEvent[]
   onlinePresence      OnlinePresenceSession[]
+  savedActivityPending SavedActivityPending[]
 
   @@index([userId, revokedAt, expiresAt])
   @@index([userId, lastSeenAt])
@@ -1231,6 +1234,7 @@ model Visitor {
   analyticsEvents    AnalyticsEvent[]
   journeys           SearchJourney[]
   redirectLogs       RedirectLog[]
+  savedActivityPending SavedActivityPending[]
 
   // Canonical guest owner; independent of the optional Analytics Visitor credential.
   guestIdentityId String?
@@ -1314,12 +1318,57 @@ model AnalyticsEvent {
   createdAt DateTime           @default(now())
   user      User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   visitor   Visitor?           @relation(fields: [visitorId], references: [id], onDelete: SetNull)
+  savedActivityPending SavedActivityPending?
 
   @@index([userId])
   @@index([visitorId])
   @@index([type])
   @@index([name])
   @@index([createdAt])
+}
+
+/// Bounded, account-scoped replay bookkeeping. It contains no search or Visitor reference.
+model SavedMutationCommand {
+  userId           String
+  environment      String
+  key              String
+  accountSessionId String
+  fingerprint      String
+  savedItemId      String?
+  auditId          String?  @unique
+  expiresAt        DateTime
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, environment, key])
+  @@index([expiresAt])
+}
+
+/// Short-lived consented evidence for an exact Saved mutation awaiting search completion.
+model SavedActivityPending {
+  auditId           String         @id
+  userId            String
+  visitorId         String
+  accountSessionId  String
+  eventId           String
+  requestId         String
+  environment       String
+  consentRevision   Int
+  consentGrantId    String
+  applicationSource String
+  platform          String?
+  observedResult    Json?
+  createdAt         DateTime       @default(now())
+  expiresAt         DateTime
+  audit             AnalyticsEvent @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visitor           Visitor        @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  accountSession    AccountSession @relation(fields: [accountSessionId], references: [id], onDelete: Cascade)
+
+  @@unique([visitorId, eventId])
+  @@index([environment, requestId, expiresAt])
+  @@index([expiresAt])
+  @@index([userId, visitorId, expiresAt])
+  @@index([accountSessionId])
 }
 
 model DealsFlightInventorySession {

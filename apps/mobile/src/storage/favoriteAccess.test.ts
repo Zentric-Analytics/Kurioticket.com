@@ -18,7 +18,7 @@ test("flight favorites resolve an unknown session before choosing save or sign-i
   assert.match(hook, /account === undefined \? await resolveSavedAccount\(\) : account/);
   assert.match(hook, /favoriteAction\(resolvedUserId\) === "sign-in"[\s\S]*?showFavoriteSignInPrompt\("\/saved"\)/);
   assert.match(hook, /session\.user\.id !== resolvedUserId/);
-  assert.match(hook, /await repository\.toggleFlight\(flight, searchParams\)/);
+  assert.match(hook, /await repository\.toggleFlight\(flight, searchParams, intent\)/);
   assert.match(hook, /recordNativeSavedInteraction/);
   assert.doesNotMatch(hook, /toggleFlight\([\s\S]*?catch\(\(\) => undefined\)/);
 });

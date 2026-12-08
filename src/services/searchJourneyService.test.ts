@@ -31,6 +31,7 @@ function fixture(countryLookup?: (ip: string) => Promise<string | null>, diagnos
   const histories: History[] = [];
   const journeys: Journey[] = [];
   const events: Event[] = [];
+  const pendingChecks: Array<{ visitorLocked: boolean; searchCompleted: boolean }> = [];
   const tails = new Map<string, Promise<void>>();
   let currentTime = new Date("2026-10-22T10:00:00Z");
   let onLock = () => {};
@@ -84,6 +85,14 @@ function fixture(countryLookup?: (ip: string) => Promise<string | null>, diagnos
         },
       },
       redirectLog: { async findUnique() { return null; } },
+      savedActivityPending: {
+        async findFirst({ where }: { where: { visitorId: string; requestId: string } }) {
+          const history = histories.find(row => row.requestId === where.requestId);
+          pendingChecks.push({ visitorLocked: lockedVisitors.has(where.visitorId),
+            searchCompleted: events.some(row => row.eventKey === `search:${history?.id}`) });
+          return null;
+        },
+      },
       searchJourney: {
         async findFirst({ where }: { where: { visitorId: string; lastActivityAt: { gte: Date } } }) {
           return journeys.filter(row => row.visitorId === where.visitorId && row.lastActivityAt >= where.lastActivityAt.gte)
@@ -134,12 +143,21 @@ function fixture(countryLookup?: (ip: string) => Promise<string | null>, diagnos
     return row;
   }
   return { service: createSearchJourneyService(() => db as unknown as SearchJourneyDatabase, () => currentTime, countryLookup, diagnose),
-    visitor, search, visitors, histories, journeys, events,
+    visitor, search, visitors, histories, journeys, events, pendingChecks,
     setTime: (value: Date) => { currentTime = value; }, onLock: (value: () => void) => { onLock = value; } };
 }
 function client(visitorId: string, requestId: string) {
   return { visitorId, userId: null, eventId: randomUUID(), requestId, type: "RESULTS_VIEWED" as const };
 }
+
+test("registered search completion checks for pending saves without locking an empty queue", async () => {
+  const f = fixture();
+  const visitor = f.visitor("visitor-a", "account-a");
+  const history = await f.service.recordSearchHistory({ visitorId: visitor.id, userId: "account-a", requestId: randomUUID(),
+    type: "HOTEL", query: {}, resultCount: 1, latencyMs: 1, status: "SUCCESS" });
+  assert.ok(history);
+  assert.deepEqual(f.pendingChecks, [{ visitorLocked: false, searchCompleted: true }]);
+});
 
 test("journey persistence distinguishes pending history, rejected ownership, commit and replay", async () => {
   const outcomes: string[][] = [];

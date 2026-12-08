@@ -397,7 +397,8 @@ export function HotelDetailsClient({
   const { isSaved, toggleSavedHotel } = useSavedHotel({
     hotelId: savedHotelId,
     getSnapshot: getHotelDetailsSnapshot,
-    searchRequestId: journeyEvents.interactionRequestId("hotel", id),
+    selectionKey: JSON.stringify([detailContext, savedHotelId]),
+    searchRequestId: openedHotel ? () => journeyEvents.interactionRequestId("hotel", id) : null,
   });
 
   const resultsHref = buildHotelDetailsResultsHref(searchContext);

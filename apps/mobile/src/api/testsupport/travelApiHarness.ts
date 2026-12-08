@@ -10,6 +10,7 @@ import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../../src/lib/resultHandoffAuthorizationWire";
 import { createNativeHotelPerformance } from "../../../../../src/shared/search/nativeHotelPerformance";
+import * as savedMutationWire from "../../../../../src/shared/savedMutationProtocol";
 type VisitorFixture = {
   headers: (path: string) => Promise<Record<string, string>>;
   trackingContext: () => number | null;
@@ -18,7 +19,7 @@ type VisitorFixture = {
   snapshot?: () => { loaded: boolean; choice: "unknown" | "declined" | "granted"; tracking: boolean };
 };
 
-export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:VisitorFixture}={}) {
+export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:VisitorFixture;randomUUID?:()=>string}={}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const journeyResponses:unknown[]=[];
   const journeyContexts: Array<number | null> = [];
@@ -55,7 +56,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     } },
     "react-native": { Platform: { OS: platform } },
     "expo-constants": { default: { expoConfig: { version } } },
-    "expo-crypto": { randomUUID: () => "00000000-0000-4000-8000-000000000001" },
+    "expo-crypto": { randomUUID: options.randomUUID ?? (() => "00000000-0000-4000-8000-000000000001") },
     "./exploreCatalogueContract": { parseMobileExploreCatalogue: () => null },
     "../features/search/flightSearchDiagnostics": { logFlightSearchCheckpoint: () => {} },
     "../features/privacy/visitorIdentity": { visitorIdentity },
@@ -67,6 +68,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata: () => () => ({}) },
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
+    "../../../../src/shared/savedMutationProtocol": savedMutationWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("../travelApi.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exported: any = {};

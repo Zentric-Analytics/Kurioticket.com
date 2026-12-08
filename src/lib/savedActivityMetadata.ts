@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 export type SavedActivityType = "flight" | "hotel" | "car" | "search";
 export type SavedActivityProduct = "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE";
 
-function safeReference(value: unknown): string | undefined {
+export function safeSavedResultReference(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.length || value.length > 4096) return undefined;
   // Keep provider references with punctuation private, but correlate the same
   // result across native/web interactions and verified server save audits.
@@ -16,18 +16,18 @@ export function savedResultReference(
   type: SavedActivityType, payload: unknown, explicitCarResultId?: unknown,
 ): string | undefined {
   if (type === "car") {
-    const direct = safeReference(explicitCarResultId);
+    const direct = safeSavedResultReference(explicitCarResultId);
     if (direct) return direct;
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
   const data = payload as Record<string, unknown>;
   const field = type === "flight" ? data.flightResultId
     : type === "hotel" ? data.hotelResultId : undefined;
-  const direct = safeReference(field);
+  const direct = safeSavedResultReference(field);
   if (direct) return direct;
   const result = data.result;
   if (result && typeof result === "object" && !Array.isArray(result))
-    return safeReference((result as Record<string, unknown>).id);
+    return safeSavedResultReference((result as Record<string, unknown>).id);
   return undefined;
 }
 

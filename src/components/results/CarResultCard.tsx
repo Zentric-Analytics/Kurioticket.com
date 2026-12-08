@@ -126,7 +126,8 @@ export function CarResultCard({
     orSimilar: string;
   };
 }) {
-  const { isSaved, toggleSavedCar } = useSavedCar(car, search, requestId);
+  const guidedPlanning = presentation === "guided-planning";
+  const { isSaved, toggleSavedCar } = useSavedCar(car, search, guidedPlanning ? null : requestId);
   const operationalHandoff = useOperationalHandoff();
   const { t: dictionary } = useLocale();
   const t = (key: string) => dictionary[key] ?? enTranslations[key] ?? key;
@@ -149,7 +150,6 @@ export function CarResultCard({
     primaryOffer;
   if (!offer) return null;
   const providerBookingHref = approvedProviderBookingUrl(car, offer);
-  const guidedPlanning = presentation === "guided-planning";
   const offersExpanded = !guidedPlanning && expandedOffersForCar === car.id;
   const handleOffersExpandedChange = (expanded: boolean) =>
     setExpandedOffersForCar(expanded ? car.id : null);

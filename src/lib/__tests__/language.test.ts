@@ -14873,7 +14873,7 @@ test("Saved Trips and Search History segmented copy resolves for all active loca
   assert.notEqual(thTranslations.savedTripsTabHistory, "Search History");
 });
 
-test("active saved render path keeps saved/search-history copy on i18n without operational changes", () => {
+test("active saved render path keeps saved and search history copy localized and uses account endpoints", () => {
   const savedPageSource = readFileSync("src/app/saved/page.tsx", "utf8");
   const dashboardSavedPageSource = readFileSync("src/app/dashboard/saved/page.tsx", "utf8");
   const savedComponentSource = readFileSync("src/components/saved/SavedRecentContent.tsx", "utf8");
@@ -14890,7 +14890,7 @@ test("active saved render path keeps saved/search-history copy on i18n without o
   assert.ok(savedComponentSource.includes('aria-label={`${removeLabel}: ${label}`}'));
   assert.ok(savedComponentSource.includes('fetch("/api/dashboard/saved", { cache: "no-store" })'));
   assert.ok(savedComponentSource.includes('fetch("/api/account/recent-searches", { cache: "no-store" })'));
-  assert.ok(savedComponentSource.includes('JSON.stringify({ type: item.type, id: item.id })'));
+  assert.ok(savedComponentSource.includes('requestSavedItemMutation("DELETE", { type, id }, session?.user?.accountSessionId)'));
   assert.ok(savedComponentSource.includes('JSON.stringify({ id })'));
 });
 

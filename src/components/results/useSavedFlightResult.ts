@@ -1,9 +1,10 @@
 "use client";
 
 import { savedFlightTimeFields, SavedFlightTimeError } from "@/shared/flights/savedFlightTime";
-import { beginCustomerInteraction, recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { useSavedResultActivity } from "@/components/results/useSavedResultActivity";
+import { readSavedMutationReceipt, requestSavedItemMutation } from "@/lib/saved-mutation-client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signIn, useSession } from "next-auth/react";
 import type { PublicFlightResult } from "@/lib/types";
 import { getSavedFlightsInvalidationRevision, SAVED_FLIGHTS_INVALIDATED_EVENT } from "@/lib/saved-flight-events";
@@ -83,8 +84,11 @@ export function useSavedFlightResult(
   searchRequestId?: string | null,
 ) {
   const { data: session, status } = useSession();
+  const accountSessionId = status === "authenticated" ? session?.user?.accountSessionId : undefined;
+  const beginSavedResult = useSavedResultActivity(flight.id, searchRequestId, accountSessionId);
   const owner = session?.user?.email ?? "authenticated-user";
   const [savedItem, setSavedItem] = useState<SavedFlightItem | null>(null);
+  const saving = useRef(false);
   const [pending, setPending] = useState(false);
   const [savedFlightError, setSavedFlightError] = useState<string | null>(null);
 
@@ -118,8 +122,8 @@ export function useSavedFlightResult(
     : undefined;
 
   async function toggleSavedFlight() {
-    const analyticsConsent = beginCustomerInteraction();
-    if (pending || status === "loading") return;
+    if (saving.current || status === "loading") return;
+    saving.current = true;
     setPending(true);
     setSavedFlightError(null);
     try {
@@ -128,17 +132,15 @@ export function useSavedFlightResult(
         return;
       }
       if (status === "authenticated") {
+        const activity = beginSavedResult().prepare();
         const previous = savedItem;
         if (previous) {
           setSavedItem(null);
-          const response = await fetch("/api/dashboard/saved", {
-            method: "DELETE",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ type: "flight", id: previous.id }),
-          });
+          const response = await requestSavedItemMutation("DELETE", { type: "flight", id: previous.id }, accountSessionId, activity);
           if (response.ok) {
             publishSavedFlights((savedFlightsCache ?? []).filter((item) => item.id !== previous.id));
-            recordCustomerInteraction(analyticsConsent, { action: "saved_item_removed", product: "FLIGHT", resultId: flight.id, requestId: searchRequestId, observedResult });
+            void response.json().then(data => activity.record({ action: "saved_item_removed", product: "FLIGHT",
+              resultId: flight.id, mutationReceipt: readSavedMutationReceipt(data), observedResult })).catch(() => undefined);
           } else {
             setSavedItem(previous);
           }
@@ -146,33 +148,30 @@ export function useSavedFlightResult(
         }
 
         const times = savedFlightTimeFields(flight);
-        const response = await fetch("/api/dashboard/saved", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({
-            type: "flight",
-            provider: flight.provider,
-            airlineName: flight.airlineName,
-            flightNumber: flight.flightNumber ?? null,
-            originAirport: flight.originAirport,
-            destinationAirport: flight.destinationAirport,
-            departureTime: times.departureTime,
-            arrivalTime: times.arrivalTime,
-            price: flight.price,
-            currency: flight.currency,
-            payload: {
-              flightResultId: flight.id,
-              flightTime: times.flightTime,
-              detailsHref,
-            },
-          }),
-        });
+        const response = await requestSavedItemMutation("POST", {
+          type: "flight",
+          provider: flight.provider,
+          airlineName: flight.airlineName,
+          flightNumber: flight.flightNumber ?? null,
+          originAirport: flight.originAirport,
+          destinationAirport: flight.destinationAirport,
+          departureTime: times.departureTime,
+          arrivalTime: times.arrivalTime,
+          price: flight.price,
+          currency: flight.currency,
+          payload: {
+            flightResultId: flight.id,
+            flightTime: times.flightTime,
+            detailsHref,
+          },
+        }, accountSessionId, activity);
 
         if (response.ok) {
           const data = await response.json() as { item?: SavedFlightItem };
           if (data.item) {
             publishSavedFlights([...(savedFlightsCache ?? []), data.item]);
-            recordCustomerInteraction(analyticsConsent, { action: "saved_item_confirmed", product: "FLIGHT", resultId: flight.id, requestId: searchRequestId, observedResult });
+            activity.record({ action: "saved_item_confirmed", product: "FLIGHT", resultId: flight.id,
+              mutationReceipt: readSavedMutationReceipt(data), observedResult });
           }
         } else if (response.status === 409) {
           clearSavedFlightsCache(owner);
@@ -185,6 +184,7 @@ export function useSavedFlightResult(
     } catch (error) {
       setSavedFlightError(error instanceof SavedFlightTimeError ? error.message : "Unable to save flight. Please try again.");
     } finally {
+      saving.current = false;
       setPending(false);
     }
   }

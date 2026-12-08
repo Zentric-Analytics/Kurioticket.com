@@ -7,7 +7,8 @@ const source = readFileSync("src/components/results/useSavedFlightResult.ts", "u
 test("desktop Flight result save state uses the existing canonical flight backend", () => {
   assert.match(source, /useSession/);
   assert.match(source, /\/api\/dashboard\/saved\?type=flight/);
-  assert.match(source, /body: JSON\.stringify\(\{ type: "flight", id: previous\.id \}\)/);
+  assert.match(source, /requestSavedItemMutation\("DELETE", \{ type: "flight", id: previous\.id \}, accountSessionId, activity\)/);
+  assert.match(source, /requestSavedItemMutation\("POST", \{\s+type: "flight"/);
   assert.match(source, /type: "flight"/);
   assert.match(source, /provider: flight\.provider/);
   assert.match(source, /airlineName: flight\.airlineName/);
@@ -32,7 +33,7 @@ test("saved Flight loading is shared across visible result cards", () => {
 
 test("saved Flight result state waits for session resolution before sign-in or account mutation", () => {
   assert.match(source, /if \(status === "loading"\) return;/);
-  assert.match(source, /if \(pending \|\| status === "loading"\) return;/);
+  assert.match(source, /if \(saving\.current \|\| status === "loading"\) return;\s+saving\.current = true;/);
   assert.match(source, /pending: pending \|\| status === "loading"/);
   assert.match(source, /status === "unauthenticated"/);
 });
