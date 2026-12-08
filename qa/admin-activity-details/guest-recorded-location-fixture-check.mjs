@@ -15,10 +15,11 @@ const jiti = createJiti(import.meta.url, { alias: {
   "@": path.join(repo, "src"),
 } });
 const { loadAdminGuestRecordedLocations, guestRecordedLocationKey } = await jiti.import(path.join(repo, "src/services/adminGuestRecordedLocationsService.ts"));
-const { loadAdminFullDeviceHistory } = await jiti.import(path.join(repo, "src/services/adminDeviceSessionsService.ts"));
+const { loadAdminAccountRecordedLocations, loadAdminFullDeviceHistory } = await jiti.import(path.join(repo, "src/services/adminDeviceSessionsService.ts"));
 const { guestLatestRecordedLocationsSql } = await jiti.import(path.join(repo, "src/lib/adminGuestAccessSql.ts"));
 const { Prisma } = await jiti.import(path.join(repo, "src/generated/prisma/client.ts"));
 const { getOptionalPrisma } = await jiti.import(path.join(qa, "old-drawer-fixture.js"));
+const { readAdminOnlineUsers } = await jiti.import(path.join(qa, "online-users-fixture.js"));
 const db = getOptionalPrisma();
 const owner = "12345678-1234-4123-8123-123456789abc";
 const other = "22345678-1234-4123-8123-123456789abc";
@@ -51,6 +52,37 @@ test("registered device history preserves owner, range, pagination and an indepe
   const otherAccount = await load(all, "qa-registered-unavailable-0001");
   assert.equal(otherAccount.total, 0);
   assert.deepEqual(otherAccount.sessions, []);
+});
+
+test("registered location summaries keep the same scoped observation as device history", async () => {
+  const account = "qa-registered-0001";
+  const query = { range: "today", page: 1, platform: "desktop" };
+  const summary = await loadAdminAccountRecordedLocations([account, "qa-registered-unavailable-0001"], { query, now });
+  assert.deepEqual([...summary.keys()], [account]);
+  const history = await loadAdminFullDeviceHistory(account, query, "UTC", now);
+  assert.equal(history.status, "ok");
+  const recorded = history.sessions.find(session => session.id === "qa-device-2");
+  assert.deepEqual(summary.get(account), {
+    locationLabel: recorded.locationLabel,
+    locationObservedAt: recorded.locationObservedAt,
+  });
+  assert.equal((await loadAdminAccountRecordedLocations([account], { query: { ...query, platform: "ios" }, now })).size, 0);
+});
+
+test("synthetic roster shows earlier account and pre-search guest observations on their own clocks", async () => {
+  const roster = await readAdminOnlineUsers("staging", now);
+  const account = roster.rows.find(row => row.kind === "registered");
+  const saved = (await loadAdminAccountRecordedLocations([account.id])).get(account.id);
+  assert.equal(account.locationLabel, saved.locationLabel);
+  assert.equal(account.locationObservedAt, saved.locationObservedAt.toISOString());
+  assert.ok(Date.parse(account.lastSeenAt) > Date.parse(account.locationObservedAt));
+  assert.equal(Object.hasOwn(account, "lastKnownLocation"), false);
+  const guest = roster.rows.find(row => row.kind === "guest" && row.platforms.includes("desktop_web"));
+  assert.equal(guest.locationLabel, "Nigeria");
+  assert.equal(Date.parse(guest.lastSeenAt) - Date.parse(guest.locationObservedAt), 12_000);
+  assert.ok(guest.liveReference);
+  const withoutEvidence = roster.rows.find(row => row.kind === "guest" && row.platforms.includes("ios"));
+  assert.equal(withoutEvidence.locationLabel, null);
 });
 
 test("the real guest location query receives typed, dated operational evidence", async () => {

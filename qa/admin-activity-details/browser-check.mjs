@@ -261,7 +261,7 @@ try {
     await expect(latest).toHaveCount(1);
     await expect(latest.getByText("Latest recorded access")).toBeVisible();
     await expect(latest.locator("dt")).toHaveText(["Location","Platform","Device","Operating system","Recorded at"]);
-    await expect(latest.locator("time")).toHaveAttribute("datetime",/Z$/);
+    await expect(latest.getByText("Recorded at",{exact:true}).locator("..").locator("time")).toHaveAttribute("datetime",/Z$/);
     await expect(latest.getByRole("link",{name:"Device & Access history"})).toHaveAttribute("href",/\/admin\/users\/user\/qa-registered-0001\/devices\?range=all/);
     await expect(activityRows).toHaveCount(5);
     await expect(activityRows.filter({hasText:"Latest recorded access"})).toHaveCount(0);

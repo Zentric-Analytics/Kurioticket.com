@@ -13,6 +13,9 @@ execFileSync(process.execPath, [path.join(qa, "guest-recorded-location-fixture-c
 const temp = await mkdtemp(path.join(process.env.ADMIN_ACTIVITY_QA_WORK || os.tmpdir(), "kt-activity-"));
 const output = path.resolve(process.env.ADMIN_ACTIVITY_QA_OUTPUT || path.join(temp, "screenshots"));
 const port = process.env.ADMIN_ACTIVITY_QA_PORT || "3199";
+const baseline = process.env.ADMIN_ACTIVITY_QA_BASE || "90741da62f3743bc6b431485e4257837b4ab7fd9";
+const locationBaseline = process.env.ADMIN_ACTIVITY_QA_LOCATION_BASE || baseline;
+const locationArchive = locationBaseline === baseline ? "baseline" : "location-baseline";
 await mkdir(output, { recursive: true });
 const put = async (file, contents) => {
   const target = path.join(temp, file);
@@ -46,9 +49,10 @@ await put("next.config.mjs",
   'config.resolve.alias["@/generated/prisma/client"]=' + JSON.stringify(path.join(source, "generated/prisma/client")) + ';\n' +
   // Baseline modules use their own source tree and the same QA service mocks.
   'config.plugins.push(new webpack.NormalModuleReplacementPlugin(/^[@][/]/, resource => {\n' +
-  '  const baseline = path.resolve("baseline/src");\n' +
-  '  if (resource.context === baseline || resource.context.startsWith(baseline + path.sep)) {\n' +
+  '  const baseline = ["baseline/src", "location-baseline/src"].map(root => path.resolve(root)).find(root => resource.context === root || resource.context.startsWith(root + path.sep));\n' +
+  '  if (baseline) {\n' +
   '    if (resource.request === "@/services/adminIdentityActivityService") resource.request = path.resolve("mocks/baseline-activity.js");\n' +
+  '    else if (resource.request === "@/services/adminOnlineUsersService") resource.request = path.resolve("mocks/baseline-online-users.js");\n' +
   '    else if (!Object.hasOwn(config.resolve.alias, resource.request)) resource.request = path.join(baseline, resource.request.slice(2));\n' +
   '  }\n' +
   '}));\n' +
@@ -96,6 +100,7 @@ for (const route of ["admin/users/[kind]/[id]/activity/all/page.tsx", "admin/use
   await put("app/" + route, await readFile(path.join(source, "app", route), "utf8"));
 }
 await put("mocks/online-users.js", await readFile(path.join(qa, "online-users-fixture.js"), "utf8"));
+await put("mocks/network-location-fixture.js", await readFile(path.join(qa, "network-location-fixture.js"), "utf8"));
 await put("app/api/admin/users/online/route.js", 'import {readAdminOnlineUsers} from "@/services/adminOnlineUsersService"; export async function GET(){return Response.json(await readAdminOnlineUsers("staging"));}');
 await put("app/admin/users/[kind]/[id]/pages/page.tsx",
   await readFile(path.join(source, "app/admin/users/[kind]/[id]/pages/page.tsx"), "utf8"));
@@ -130,33 +135,57 @@ await put("mocks/baseline-activity.js", [
   ' return {...result,data:{...result.data,events:[...result.data.events.filter(row=>row.stage!=="PAGE_VIEW"),...result.data.events.filter(row=>row.stage==="PAGE_VIEW").slice(0,1)]}};',
   '}',
 ].join("\n"));
+await put("mocks/baseline-online-users.js", [
+  'import {onlineUserObservations} from "./online-users.js";',
+  `import {buildAdminOnlineUsersSnapshot} from "../${locationArchive}/src/lib/adminOnlineUsersSnapshot";`,
+  'export async function readAdminOnlineUsers(environment,now=new Date()){',
+  ' return buildAdminOnlineUsersSnapshot(onlineUserObservations(environment,now),now);',
+  '}',
+].join("\n"));
 await put("mocks/presence.js", 'export async function getOnlinePresenceSnapshot(){return {status:"ok",windowSeconds:90,observedAt:new Date().toISOString(),total:1,registeredAccounts:1,guestSessions:0};}');
 await put("mocks/prisma.js", await readFile(path.join(qa, "old-drawer-fixture.js"), "utf8"));
 await put("app/admin/journeys/[id]/page.tsx", await readFile(path.join(source, "app/admin/journeys/[id]/page.tsx"), "utf8"));
 await put("mocks/journeys.js", await readFile(path.join(qa, "journey-fixture.js"), "utf8"));
 // Compare the unmodified Activity page and timeline at this change's dev base,
 // using the same fictional identity and complete event history.
-const baseline = process.env.ADMIN_ACTIVITY_QA_BASE || "90741da62f3743bc6b431485e4257837b4ab7fd9";
-const archive = path.join(temp, "baseline.tar");
-const baselineDir = path.join(temp, "baseline");
-await mkdir(baselineDir);
-// Newer Activity baselines import the tracked activity definitions outside src.
-// Archive that dependency from the same revision, not from the working tree;
-// older baselines without the directory must still render.
-const baselinePaths = ["src"];
-if (execFileSync("git", ["ls-tree", "--name-only", baseline, "--", "config/activity-tracking"], { cwd: repo, encoding: "utf8" }).trim()) {
-  baselinePaths.push("config/activity-tracking");
+async function archiveBaseline(revision, name) {
+  const archive = path.join(temp, name + ".tar");
+  const destination = path.join(temp, name);
+  await mkdir(destination);
+  // Newer Activity baselines import definitions outside src. Keep these from the same revision.
+  const files = ["src"];
+  if (execFileSync("git", ["ls-tree", "--name-only", revision, "--", "config/activity-tracking"], { cwd: repo, encoding: "utf8" }).trim()) {
+    files.push("config/activity-tracking");
+  }
+  execFileSync("git", ["archive", "--output", archive, revision, ...files], { cwd: repo });
+  execFileSync("tar", ["-xf", archive, "-C", destination]);
 }
-execFileSync("git", ["archive", "--output", archive, baseline, ...baselinePaths], { cwd: repo });
-execFileSync("tar", ["-xf", archive, "-C", baselineDir]);
+await archiveBaseline(baseline, "baseline");
+if (locationBaseline !== baseline) await archiveBaseline(locationBaseline, locationArchive);
 // The synthetic activity records are from October. Recent baselines now default
 // to Last 24 hours, so compare the same complete history with All time (QA only).
 await put("app/before/page.tsx", [
   'import OldActivityPage from "../../baseline/src/app/admin/users/[kind]/[id]/activity/page";',
   'export default async function BeforeActivityPage({searchParams}){ const raw=await searchParams;',
   '  const kind=raw.kind === "user" ? "user" : "guest";',
-  '  const id=kind === "user" ? "qa-realistic-identity-0001" : raw.kind === "network-location" ? "42345678-1234-4123-8123-123456789abc" : "qa-guest-activity-0001";',
+  '  const id=kind === "user" ? "qa-realistic-identity-0001" : "qa-guest-activity-0001";',
   '  return <OldActivityPage params={Promise.resolve({kind,id})} searchParams={Promise.resolve({range:"all"})} />;',
+  '}',
+].join("\n"));
+
+await put("app/before-location/page.tsx", [
+  `import OldActivityPage from "../../${locationArchive}/src/app/admin/users/[kind]/[id]/activity/page";`,
+  'export default async function BeforeLocationActivity({searchParams}){ const raw=await searchParams;',
+  '  const kind=raw.kind === "user" ? "user" : "guest";',
+  '  const id=kind === "user" ? "qa-registered-0001" : "42345678-1234-4123-8123-123456789abc";',
+  '  return <OldActivityPage params={Promise.resolve({kind,id})} searchParams={Promise.resolve({range:"all"})} />;',
+  '}',
+].join("\n"));
+
+await put("app/before-online/page.tsx", [
+  `import OldOnlineUsersPage from "../../${locationArchive}/src/app/admin/users/online/page";`,
+  'export default async function BeforeOnlineUsersPage({searchParams}){',
+  ' return <OldOnlineUsersPage searchParams={searchParams} />;',
   '}',
 ].join("\n"));
 

@@ -2,8 +2,10 @@
 // Never use this as production data or cite a generated screenshot as a staging result.
 import { ACTIVITY_OVERVIEW_LIMIT, activityWindow, allowedActivityStages, encodeActivityCursor, decodeActivityCursor } from "@/lib/adminIdentityActivity";
 import { mergeUnifiedActivityPage } from "@/lib/adminUnifiedActivityPage";
+import { registeredAccountId, registeredLocationEvidence } from "./network-location-fixture.js";
 
 const time = minute => new Date("2026-10-22T17:" + String(minute).padStart(2, "0") + ":00.000Z");
+const registeredLastSeenAt = new Date(+registeredLocationEvidence().observedAt + 1_000);
 const journey = (id, startedAt, props) => ({ journeyId: id, journeyStartedAt: startedAt, ...props });
 export const recorded = [
   // Four separately recorded identical-looking selections, each retaining its own ID/time.
@@ -135,7 +137,8 @@ export async function loadAdminIdentityActivity(kind, id, filters, cursor, readM
     email: kind === "guest" ? null : id === "qa-realistic-identity-0001" ? "alexandria.adekunle@zentricexample.invalid" : id === "qa-protected-admin-0001" ? "protected.qa@example.invalid" : id === "qa-long-identity-0001" ? "alexandria.olufunmilayo.adekunle-wellington@example.invalid" : "customer.qa@example.invalid",
     role: kind === "guest" ? null : "USER",
     status: kind === "guest" ? "Anonymous" : "ACTIVE",
-    firstSeenAt: time(39), lastSeenAt: time(id === "42345678-1234-4123-8123-123456789abc" ? 51 : 48), environment: "staging",
+    firstSeenAt: time(39), lastSeenAt: id === registeredAccountId ? registeredLastSeenAt
+      : time(id === "42345678-1234-4123-8123-123456789abc" ? 51 : 48), environment: "staging",
     source: kind === "guest" ? (operationalGuestIds.has(id) ? "operational" : "visitor") : "account",
     events: rows,
     summary,
