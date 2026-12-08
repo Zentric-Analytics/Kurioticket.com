@@ -44,6 +44,7 @@ test("mobile sandbox restores location previews without warning labels", () => {
 
 test("canonical result name and save state reach both property presentations", () => {
   assert.match(client, /<StandaloneHotelDetails[\s\S]*?hotelName=\{hotel\.name\}/);
+  assert.match(client, /rateDisclosureContext=\{openedHotel \? \{ key: detailContext, selectionId: id \} : null\}/);
   for (const source of [desktop, mobile]) {
     assert.match(source, /<h1[^>]*>\{props\.hotelName\}<\/h1>/);
     assert.match(source, /aria-pressed=\{props\.isSaved\}/);
@@ -51,7 +52,8 @@ test("canonical result name and save state reach both property presentations", (
     assert.match(source, /shareProductLink/);
     assert.match(source, /recordCustomerInteraction/);
     assert.match(source, /props\.hotelResultId/);
-    assert.match(source, /props\.searchRequestId/);
+    assert.match(source, /journeyEvents\.captureDetailsRequest\("hotel", selectionId\)/);
+    assert.match(source, /requestId: readSearchRequest\?\.\(\)/);
     assert.doesNotMatch(source, /hotelName\.(?:slice|split|replace)/);
   }
 });

@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { componentBundle, withComponentBrowser } from "./componentBrowser";
 
+const consentModule = "file:src/lib/analyticsConsentClient.ts";
+
 export async function verifyCarCommerce() {
-  const bundle = componentBundle({ card: "src/components/results/CarResultCard.tsx" }, {
+  const bundle = componentBundle({
+    card: "src/components/results/CarResultCard.tsx",
+    [consentModule]: consentModule.slice(5),
+  }, {
     "next-auth/react": "exports.useSession=()=>({status:'unauthenticated',data:null});",
     "@/components/region/RegionProvider": "exports.useRegion=()=>({selectedOption:{currency:'USD'}});",
     "@/components/currency/CurrencyRatesProvider": "exports.useCurrencyRates=()=>({rates:{USD:1},isFallback:false});",
@@ -14,6 +19,11 @@ export async function verifyCarCommerce() {
     "@/components/privacy/JourneyEventsProvider": "exports.useJourneyEvents=()=>({workflowDecision:(type,requestId,detail)=>window.fixtureJourney.push({type,requestId,offerId:detail.offerId})});",
   });
   for (const width of [375, 1280]) await withComponentBrowser(bundle, `const React=require('react'),{createRoot}=require('react-dom/client'),{flushSync}=require('react-dom'),{CarResultCard}=require('card');
+    const consent=require(${JSON.stringify(consentModule)});
+    history.replaceState(null,'','/cars/results');
+    localStorage.setItem(consent.analyticsConsentStorageKey,'granted');
+    consent.setBrowserAnalyticsAccount('guest');
+    consent.setBrowserAnalyticsConfirmation('guest',true,'a'.repeat(64));
     window.calls=[];window.fixtureJourney=[];window.fetch=async(url,options={})=>{if(url!=='/api/price-alerts'||options.method&&options.method!=='GET')throw Error('Unexpected API '+url);window.calls.push(url);return new Response(JSON.stringify({alerts:[]}),{status:200})};
     const offers=[0,1,2].map(i=>({id:'offer-'+i,bookingProviderName:'Seller '+i,rentalCompanyName:'Rental '+i,totalPrice:100+i*10,pricePerDay:25+i*2.5,currency:'USD',bookingUrl:'https://sandbox-en-us.kayakaffiliates.com/in?offer='+i,suppliedFacts:[{label:'Pickup · address',value:'Fixture pickup '+i}]}));
     const car={id:'car-a',modelName:'Fixture Car',category:'compact',categoryLabel:'Compact',passengers:5,bags:2,doors:4,transmission:'automatic',fuelPolicy:'full-to-full',mileagePolicy:'unlimited',inventorySource:'kayak-sandbox',offers};

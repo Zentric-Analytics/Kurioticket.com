@@ -13,7 +13,10 @@ test("mobile card uses native geometry and one whole-card details target", () =>
   assert.match(card, /rounded-2xl[^\n]*px-3 py-\[9px\]/);
   assert.match(card, /data-mobile-flight-card/);
   assert.match(card, /Opens Kurioticket flight details/);
-  assert.match(card, /router\.push\(detailsHref\)/);
+  assert.equal((card.match(/<Link data-mobile-flight-card/g) ?? []).length, 1);
+  assert.match(card, /<Link data-mobile-flight-card[^\n]*href=\{detailsHref\}[^\n]*onNavigate=\{onNavigate\}>\{content\}<\/Link>/);
+  assert.match(desktopCard, /onNavigate=\{onDetailsNavigate\}/);
+  assert.match(desktopCard, /const destination = detailsNavigationHref\(resolvedDetailsHref\);\s*if \(destination === resolvedDetailsHref\) return;\s*event\.preventDefault\(\);\s*router\.push\(destination\)/);
   assert.match(card, /active:scale-\[0\.995\][^\n]*active:opacity-90/);
   assert.match(desktopCard, /relative hidden w-full[^\n]*sm:block/);
 });
