@@ -159,6 +159,20 @@ function syntheticQueryRows(statement) {
       ...(structuredProjection ? { networkLocation, sortAt, recordId } : {}),
     }));
   }
+  const latestAccess = text.match(/FROM "AccountSession" s WHERE s\."userId" = \$(\d+)\s*(?:AND GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\) BETWEEN \$(\d+) AND \$(\d+)\s*)?ORDER BY GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\) DESC, s\."id" DESC LIMIT 1\s*$/);
+  if (latestAccess && text.includes('s."networkLocation", s."networkLocationObservedAt"')) {
+    const [, ownerIndex, startIndex, endIndex] = latestAccess;
+    const userId = values[Number(ownerIndex) - 1];
+    const start = startIndex ? values[Number(startIndex) - 1] : null;
+    const end = endIndex ? values[Number(endIndex) - 1] : null;
+    if (typeof userId !== "string" || (startIndex && (!(start instanceof Date) || !(end instanceof Date)))) {
+      throw new Error("Unscoped synthetic account access preview query");
+    }
+    if (userId !== registeredAccountId) return [];
+    const accessAt = accountScope(true).accessAt;
+    return syntheticSessions.filter(row => (!start || accessAt(row) >= start) && (!end || accessAt(row) <= end))
+      .sort((a, b) => +accessAt(b) - +accessAt(a) || b.id.localeCompare(a.id)).slice(0, 1);
+  }
   if (text.includes('WITH matching AS MATERIALIZED (') && text.includes('SELECT page.*, totals."total"')) {
     const userId = binding(text, /FROM "AccountSession" s WHERE s\."userId" = \$(\d+)/);
     const limit = binding(text, /ORDER BY "accessAt" DESC, "id" DESC\s+LIMIT \$(\d+) OFFSET \$(\d+)/);

@@ -15,7 +15,7 @@ const jiti = createJiti(import.meta.url, { alias: {
   "@": path.join(repo, "src"),
 } });
 const { loadAdminGuestRecordedLocations, guestRecordedLocationKey } = await jiti.import(path.join(repo, "src/services/adminGuestRecordedLocationsService.ts"));
-const { loadAdminAccountRecordedLocations, loadAdminFullDeviceHistory } = await jiti.import(path.join(repo, "src/services/adminDeviceSessionsService.ts"));
+const { loadAdminAccountRecordedLocations, loadAdminDeviceSessions, loadAdminFullDeviceHistory } = await jiti.import(path.join(repo, "src/services/adminDeviceSessionsService.ts"));
 const { guestLatestRecordedLocationsSql } = await jiti.import(path.join(repo, "src/lib/adminGuestAccessSql.ts"));
 const { Prisma } = await jiti.import(path.join(repo, "src/generated/prisma/client.ts"));
 const { getOptionalPrisma } = await jiti.import(path.join(qa, "old-drawer-fixture.js"));
@@ -28,6 +28,24 @@ const withStructuredLocation = "42345678-1234-4123-8123-123456789abc";
 const now = new Date();
 const all = { range: "all", page: 1 };
 const key = id => guestRecordedLocationKey(id, "operational");
+
+test("the Activity preview reads one same-owner access on the production query's clock", async () => {
+  const account = "qa-registered-0001";
+  const beforeLatest = new Date(now.toISOString().slice(0, 10) + "T00:00:03.500Z");
+  const latest = await loadAdminDeviceSessions(account, "UTC", beforeLatest, "all");
+  assert.equal(latest.status, "ok");
+  assert.deepEqual(latest.sessions.map(row => row.id), ["qa-device-3"]);
+  assert.equal(latest.sessions[0].locationLabel, null);
+
+  const today = await loadAdminDeviceSessions(account, "UTC", beforeLatest, "today");
+  assert.equal(today.status, "ok");
+  assert.deepEqual(today.sessions.map(row => row.id), ["qa-device-2"]);
+  assert.equal(today.sessions[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.ok(today.sessions[0].locationObservedAt > today.sessions[0].lastSeenAt);
+  assert.deepEqual(await loadAdminDeviceSessions("qa-registered-unavailable-0001", "UTC", beforeLatest, "all"), {
+    status: "ok", sessions: [],
+  });
+});
 
 test("registered device history preserves owner, range, pagination and an independent location date", async () => {
   const load = async (query, id = "qa-registered-0001") => {
