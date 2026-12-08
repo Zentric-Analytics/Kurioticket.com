@@ -117,12 +117,12 @@ function withCarRates(width: number, account: string, run: (page: Page) => Promi
   return withComponentBrowser(rateBundle(), setup, run, width);
 }
 
-const rateViews = (page: Page) => page.evaluate(() => (window as Fixture).carRates.views);
+const rateViews = (page: Page) => page.evaluate(() => (window as unknown as Fixture).carRates.views);
 const rateDialog = (page: Page) => page.locator("dialog[data-car-rate-dialog]");
 
-const change = (page: Page, change: Change) => page.evaluate(value => (window as Fixture).carRates.change(value), change);
+const change = (page: Page, change: Change) => page.evaluate(value => (window as unknown as Fixture).carRates.change(value), change);
 const tap = (page: Page, offers: string[], change?: Change) => page.evaluate(
-  ({ offers, change }) => (window as Fixture).carRates.tap(offers, change), { offers, change },
+  ({ offers, change }) => (window as unknown as Fixture).carRates.tap(offers, change), { offers, change },
 );
 
 async function closeRate(page: Page) {
@@ -160,7 +160,7 @@ for (const [width, account] of [[390, "guest"], [1280, "registered-account"]] as
       const provider = rateDialog(page).getByRole("link", { name: "View deal from Fixture B" });
       await expect(provider).toHaveAttribute("href", providerUrl);
       await provider.click();
-      const handoffs = await page.evaluate(() => (window as Fixture).carRates.handoffs);
+      const handoffs = await page.evaluate(() => (window as unknown as Fixture).carRates.handoffs);
       assert.deepEqual(handoffs.map(handoff => [handoff.resultId, handoff.offerId, handoff.requestId, handoff.correlationProof]),
         [["car-fixture", "offer-B", requestId, operationalProof]]);
       assert.equal((await rateViews(page)).length, 3);
@@ -198,7 +198,7 @@ test("Car rate observations require a visible committed dialogue and are never r
       await tap(page, ["A"], interrupter);
       await expect(rateDialog(page)).toHaveAttribute("open", "");
       assert.deepEqual(await rateViews(page), []);
-      await page.evaluate(() => (window as Fixture).carRates.restoreVisibility());
+      await page.evaluate(() => (window as unknown as Fixture).carRates.restoreVisibility());
       await expect(rateDialog(page)).toBeVisible();
       assert.deepEqual(await rateViews(page), []);
       await closeRate(page);

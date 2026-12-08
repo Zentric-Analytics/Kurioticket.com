@@ -140,9 +140,9 @@ const setup = `
   window.opening.confirm();
 `;
 
-const log = (page: Page) => page.evaluate(() => (window as FixtureWindow).opening.events);
+const log = (page: Page) => page.evaluate(() => (window as unknown as FixtureWindow).opening.events);
 const visit = (page: Page, product: Product, requestId: string | null, loaded = true) => page.evaluate(({ product, requestId, loaded }) => {
-  const fixture = (window as FixtureWindow).opening;
+  const fixture = (window as unknown as FixtureWindow).opening;
   fixture.results(product);
   return fixture.route(product, requestId, loaded);
 }, { product, requestId, loaded });
@@ -154,31 +154,31 @@ for (const [product, width] of [["flight", 1280], ["hotel", 390]] as const) {
       assert.match(marked, /#kt-opening-/);
       assert.equal(new URL(page.url()).hash, "");
       assert.equal((await log(page)).details.length, 0);
-      await page.evaluate(() => (window as FixtureWindow).opening.load());
+      await page.evaluate(() => (window as unknown as FixtureWindow).opening.load());
       await expect.poll(async () => (await log(page)).details.map(event => event.requestId)).toEqual([searchId]);
       await page.goBack();
       await expect(page.getByText("Results")).toBeVisible();
       await page.goForward();
       await expect(page.locator("output")).toHaveText(`${product} detail`);
       assert.equal((await log(page)).details.length, 1, "restoring the original entry does not replay the opening");
-      const verified = await page.evaluate(() => (window as FixtureWindow).opening.handoff());
+      const verified = await page.evaluate(() => (window as unknown as FixtureWindow).opening.handoff());
       assert.equal(verified.requestId, searchId);
       assert.equal(verified.operationalRequestId, searchId);
       await page.evaluate(({ product, oldRef }) => {
-        const fixture = (window as FixtureWindow).opening;
+        const fixture = (window as unknown as FixtureWindow).opening;
         sessionStorage.setItem(`kurioticket:journey-selection:${product}:fixture`, JSON.stringify({ requestId: oldRef, actor: 'account-a', expiresAt: Date.now() + 100_000 }));
         fixture.push('/account');
         fixture.push('/' + product + 's/details/fixture?criteria=original');
       }, { product, oldRef: searchId });
       const unlinked = await page.evaluate(() => {
-        const fixture = (window as FixtureWindow).opening;
+        const fixture = (window as unknown as FixtureWindow).opening;
         return { save: fixture.save('saved_item_confirmed'), remove: fixture.save('saved_item_removed'), handoff: fixture.handoff() };
       });
       assert.equal(unlinked.save, null);
       assert.equal(unlinked.remove, null);
       assert.equal(unlinked.handoff.requestId, undefined);
       assert.equal(unlinked.handoff.operationalRequestId, searchId, "optional detail context does not control operational continuity");
-      assert.equal(await page.evaluate(() => (window as FixtureWindow).opening.alert()), 201);
+      assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).opening.alert()), 201);
       assert.deepEqual((await log(page)).mutations, [{ search: null }]);
       assert.deepEqual((await log(page)).saved, []);
       assert.deepEqual((await log(page)).alerts, []);
@@ -189,11 +189,11 @@ for (const [product, width] of [["flight", 1280], ["hotel", 390]] as const) {
       assert.notEqual(await visit(page, product, otherSearchId), marked);
       await expect.poll(async () => (await log(page)).details.map(event => event.requestId)).toEqual([searchId, otherSearchId]);
       const linked = await page.evaluate(() => {
-        const fixture = (window as FixtureWindow).opening;
+        const fixture = (window as unknown as FixtureWindow).opening;
         return [fixture.save('saved_item_confirmed'), fixture.save('saved_item_removed')];
       });
       assert.deepEqual(linked, [otherSearchId, otherSearchId]);
-      assert.equal(await page.evaluate(() => (window as FixtureWindow).opening.alert('PAUSED')), 200);
+      assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).opening.alert('PAUSED')), 200);
       await expect.poll(async () => (await log(page)).saved.map(event => event.action)).toEqual(['saved_item_confirmed', 'saved_item_removed']);
       await expect.poll(async () => (await log(page)).alerts.map(event => event.requestId)).toEqual([otherSearchId]);
     }, width);
@@ -203,12 +203,12 @@ for (const [product, width] of [["flight", 1280], ["hotel", 390]] as const) {
 test("pending saved, alert and handoff actions cannot adopt a later opening of the same result and search", async () => {
   await withComponentBrowser(bundle(), setup, async page => {
     await visit(page, "hotel", searchId);
-    const acknowledge = page.evaluate(async () => (window as FixtureWindow).opening.alert(undefined, true));
+    const acknowledge = page.evaluate(async () => (window as unknown as FixtureWindow).opening.alert(undefined, true));
     await expect.poll(async () => (await log(page)).mutations).toEqual([{ search: searchId }]);
-    await page.evaluate(() => { const fixture = (window as FixtureWindow).opening; fixture.holdSave(); fixture.holdHandoff(); });
+    await page.evaluate(() => { const fixture = (window as unknown as FixtureWindow).opening; fixture.holdSave(); fixture.holdHandoff(); });
     await visit(page, "hotel", searchId);
     const late = await page.evaluate(() => {
-      const fixture = (window as FixtureWindow).opening;
+      const fixture = (window as unknown as FixtureWindow).opening;
       fixture.finishSave(); fixture.releaseAlert();
       return fixture.heldHandoff();
     });
@@ -224,7 +224,7 @@ test("withdrawal, session replacement and expiry prevent reuse and operational p
   await withComponentBrowser(bundle(), setup, async page => {
     await visit(page, "flight", searchId);
     const renewed = await page.evaluate(() => {
-      const f = (window as FixtureWindow).opening;
+      const f = (window as unknown as FixtureWindow).opening;
       f.refuse();
       const duringRefusal = f.handoff();
       f.confirm('b'.repeat(64));
@@ -235,14 +235,14 @@ test("withdrawal, session replacement and expiry prevent reuse and operational p
     assert.equal(renewed.save, null);
     await visit(page, "flight", otherSearchId);
     const reauthenticated = await page.evaluate(() => {
-      const f = (window as FixtureWindow).opening;
+      const f = (window as unknown as FixtureWindow).opening;
       f.changeSession('account-a', 'new-same-account-session');
       return f.handoff();
     });
     assert.equal(reauthenticated.requestId, undefined);
     await visit(page, "flight", searchId);
-    assert.equal(await page.evaluate(() => (window as FixtureWindow).opening.handoff().requestId), searchId);
-    await page.evaluate(() => (window as FixtureWindow).opening.advance());
-    assert.equal(await page.evaluate(() => (window as FixtureWindow).opening.handoff().requestId), undefined);
+    assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).opening.handoff().requestId), searchId);
+    await page.evaluate(() => (window as unknown as FixtureWindow).opening.advance());
+    assert.equal(await page.evaluate(() => (window as unknown as FixtureWindow).opening.handoff().requestId), undefined);
   });
 });
