@@ -41,6 +41,7 @@ const date = (value: string | undefined) => value ? new Date(value) : null;
 
 export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnabled) {
   return async function POST(request: Request) {
+    const receivedAt = new Date();
     let published: PublishedPackage | undefined;
     let continuity: PackageHistoryContinuity | undefined;
     let invitation: { id: string; userId: string | null; stage: DealsProduct; expiresAt: number; nativeSession?: PreparedOperationalSession;
@@ -75,6 +76,9 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       const errors = validateDealsSearch(query);
       if (Object.keys(errors).length) return reply({ error: "Package search needs more detail.", issues: errors }, 400);
 
+      const network = searchNetworkObservation(request, receivedAt);
+      const stageLocation = journey === "staged" && stageProduct
+        ? { product: stageProduct, captureId: crypto.randomUUID() } : undefined;
       const started = performance.now();
       const botDenial = await bot?.reserve();
       if (botDenial) return botDenial;
@@ -86,9 +90,9 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         guidedOwner?.applicationSource === (nativePlatform === "ios" ? "IOS" : "ANDROID") ? operationalSession : undefined;
       if (guidedOwner?.applicationSource === "WEB") continuity = readPackageContinuity(request, requestId, guidedOwner.userId);
       if (guidedOwner && nativeSession) continuity = readNativePackageContinuity(request, nativeSession, requestId, guidedOwner.userId);
-      const binding = guidedOwner && stageProduct ? createHandoffSearchBinding({
-        requestId: crypto.randomUUID(), originProduct: stageProduct, identity: guidedOwner, session: operationalSession, request,
-        packageComponent: { parentRequestId: requestId, stage: stageProduct },
+      const binding = guidedOwner && stageLocation ? createHandoffSearchBinding({
+        requestId: stageLocation.captureId, originProduct: stageLocation.product, identity: guidedOwner, session: operationalSession, request,
+        packageComponent: { parentRequestId: requestId, stage: stageLocation.product },
       }) : undefined;
       const providerEvidence: Partial<Record<DealsProduct, PackageProviderEvidence[]>> = {};
       const failureReasons: Partial<Record<DealsProduct, string>> = {};
@@ -166,14 +170,13 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
           ...(failureReasons[product] ? { reason: failureReasons[product] } : {}),
         };
       });
-      const network = searchNetworkObservation(request);
       const activityIdentity = async () => crawler
         ? { applicationSource: "BOT" as const, userId: null, visitorId: null }
         : guidedOwner ?? await resolveIdentity();
       function writeParent(components: PackageRecordedComponent[], identity: Awaited<ReturnType<typeof activityIdentity>>,
         authority: PackageHistoryContinuity | undefined, defer?: typeof after) {
         return logSearchHistory(withOperationalGuestDevice(request, {
-          ...identity, requestId, type: "PACKAGE",
+          ...identity, ...network, requestId, type: "PACKAGE", packageStageLocation: stageLocation,
           ...(authority ? { packageContinuity: authority } : {}),
           origin: flight?.origin ?? car?.pickupLocation,
           destination: query.sharedDestination || hotel?.destination || flight?.destination || car?.pickupLocation,
@@ -183,7 +186,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
             mode: query.mode, ...searchCrawlerMetadata(crawler), searchPurpose: "package",
             packageScope: journey === "staged" ? "staged" : "all", resultUnit: "component_results",
             packageComponents: Object.fromEntries(components.map(component => [component.product, component])),
-            ...network, ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
+            ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
           },
           resultCount: components.reduce((sum, component) => sum + (component.resultCount ?? 0), 0),
           latencyMs, status: packageSearchStatus(components),
@@ -202,8 +205,8 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
         const identity = await activityIdentity();
         const parent = initialParent ?? await writeParent(components, identity, continuity);
         const stageRecord = publishedBinding && components.find(part => part.product === publishedBinding.originProduct);
-        if (publishedBinding && stageRecord?.resultCount) await logSearchHistory({
-          ...identity,
+        if (publishedBinding && stageRecord?.resultCount) await logSearchHistory(withOperationalGuestDevice(request, {
+          ...identity, ...network,
           countAsSearch: false,
           type: publishedBinding.originProduct === "flight" ? "FLIGHT" : publishedBinding.originProduct === "hotel" ? "HOTEL" : "CAR",
           requestId: publishedBinding.requestId,
@@ -223,7 +226,7 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
             ...(hotelSnapshotId ? { operationalHotelSnapshotId: hotelSnapshotId } : {}),
             ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
           },
-        });
+        }));
         if (crawler) await Promise.all(components.flatMap(component => component.providers.map(provider => logProviderCall({
           provider: provider.provider,
           service: "package-" + component.product + "-search",

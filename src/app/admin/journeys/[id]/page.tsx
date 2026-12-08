@@ -76,7 +76,7 @@ async function AdminJourneyDetailPage({ params, searchParams }: { params: Promis
               <Field label="Environment" value={result.data.scope.environment} />
             </dl>
           </section>
-          <JourneyEventHistory events={result.data.events} timeZone={timeZone} />
+          <JourneyEventHistory events={result.data.events} environment={result.data.scope.environment} timeZone={timeZone} />
           {result.data.nextCursor ? <div className="flex justify-end"><Link href={cursorHref(id, raw, result.data.nextCursor)} className="inline-flex h-9 items-center rounded-lg border border-[#D8E1EC] bg-white px-3 text-[13px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]">Next events</Link></div> : null}
         </div>
       ) : (

@@ -3,11 +3,13 @@ import { useAdminBehavioralSection } from "@/components/admin/AdminBehavioralObs
 import { hotelResultSummary } from "@/lib/hotels/hotelResultAccounting";
 
 import * as React from "react";
+import Link from "next/link";
 import { Fragment, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { ChevronDown, RefreshCw } from "lucide-react";
 
 import { formatAdminTimeZoneLabel, formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { SearchMonitorSelect } from "@/components/admin/SearchMonitorSelect";
+import type { PublicEnvironment } from "@/lib/stagingSafety";
 import type {
   ProductSearchDetails,
   ProductSearchFilter,
@@ -65,7 +67,9 @@ function subscribeToBookmark(notify: () => void) {
 
 /** All product records, filters, pagination and diagnostics stay inside Providers.
  * Only the server-protected minimal record endpoints are used. */
-export function ProductSearchRecordsPanel({ product, timeZone = "UTC" }: { product: ProviderProduct; timeZone?: string }) {
+export function ProductSearchRecordsPanel({ product, environment, timeZone = "UTC" }: {
+  product: ProviderProduct; environment?: PublicEnvironment; timeZone?: string;
+}) {
   const disclosureId = useId();
   const sectionId = product === "HOTEL" ? "hotel-search-records" : "car-search-records";
   const [filter, setFilter] = useState<ProductSearchFilter>("EXCEPTIONS");
@@ -140,7 +144,9 @@ export function ProductSearchRecordsPanel({ product, timeZone = "UTC" }: { produ
           { method: "GET", cache: "no-store", credentials: "include", signal: controller.signal },
         );
         const data = await response.json() as ProductSearchResult<ProductSearchDetails>;
-        if (!data || !validStatus(data.status)) throw new Error("Invalid record details");
+        if (!data || !validStatus(data.status) || (data.status === "ok" && data.data?.search?.id !== selectedId)) {
+          throw new Error("Invalid record details");
+        }
         if (current) setDetail(data);
       } catch {
         if (current && !controller.signal.aborted) setDetail({ status: "unavailable" });
@@ -274,6 +280,11 @@ export function ProductSearchRecordsPanel({ product, timeZone = "UTC" }: { produ
                           <Field label="Latency" value={detail.data.search.latencyMs === null ? "Unavailable" : detail.data.search.latencyMs + " ms"} />
                           <Field label="Provider correlation" value={detail.data.providerEvidence === "exact" ? "Exact request-linked observations" : "No verified provider observations"} />
                         </dl>
+                        <Link href={"/admin/searches/" + encodeURIComponent(detail.data.search.id)
+                          + (environment ? "?" + new URLSearchParams({ environment }) : "")}
+                          prefetch={false} className="focus-ring mt-3 inline-block break-words text-[12px] font-medium text-[#004BB8] hover:underline">
+                          View search record and network location
+                        </Link>
                         <div className="mt-4 border-t border-[#E7ECF5] pt-3">
                           <h4 className="text-[12px] font-semibold text-[#0F172A]">Provider observations</h4>
                           {detail.data.providers.length ? (

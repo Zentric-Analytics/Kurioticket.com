@@ -10,6 +10,8 @@ import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
 import { AdminIdentityReference } from "./AdminIdentityReference";
 import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
 import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminAccountRecordedLocations } from "@/services/adminDeviceSessionsService";
+import { AdminLastKnownLocation } from "./AdminNetworkLocation";
 
 const linkClass = "focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
 const format = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(date);
@@ -26,9 +28,12 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
   const directoryHref = historyDirectoryHref(section, query);
   const now = new Date();
   const result = await loadAdminHistoryDirectory(section, query, now, timeZone);
-  const locations = section === "devices" && result.status === "ok"
-    ? await loadAdminGuestRecordedLocations(result.rows.filter(row => row.kind === "guest").map(row => row.id),
-      query, getPublicEnvironment(), now, timeZone) : new Map();
+  const [locations, accountLocations] = section === "devices" && result.status === "ok"
+    ? await Promise.all([
+      loadAdminGuestRecordedLocations(result.rows.filter(row => row.kind === "guest").map(row => row.id),
+        query, getPublicEnvironment(), now, timeZone),
+      loadAdminAccountRecordedLocations(result.rows.filter(row => row.kind === "user").map(row => row.id)),
+    ]) : [null, null];
   const total = result.status === "ok" ? result.total : null;
   const totalPages = total === null ? 1 : Math.min(1_000_000, Math.max(1, Math.ceil(total / HISTORY_DIRECTORY_PAGE_SIZE)));
   const countLabel = section === "devices" ? "Records" : "Visits";
@@ -62,8 +67,9 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
                 {row.email ? <p className="break-all text-[12px] text-[#64748B]">{row.email}</p> : null}
                 <AdminIdentityReference kind={row.kind} id={row.id}
                   href={adminUsersActivityHref(row.kind, row.id, directoryHref, timeZone, now)} />
-                {section === "devices" && row.kind === "guest" ? <AdminRecordedGuestLocation
-                  location={latestGuestRecordedLocation(locations, row.id)} timeZone={timeZone}/> : null}
+                {section === "devices" ? row.kind === "guest" ? <AdminRecordedGuestLocation
+                  location={latestGuestRecordedLocation(locations, row.id)} timeZone={timeZone}/>
+                  : <AdminLastKnownLocation location={accountLocations?.get(row.id)} timeZone={timeZone}/> : null}
               </div>
             </div>
             <span className="min-w-0 text-[12px] text-[#475569]">{row.kind === "user" ? "Registered" : "Guest"}</span>

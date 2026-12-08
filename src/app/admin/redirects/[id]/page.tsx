@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 
 import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminRecordedIdentity } from "@/components/admin/AdminIdentityReference";
+import { AdminNetworkLocationValue } from "@/components/admin/AdminNetworkLocationValue";
 import { handoffCorrelationReasonLabels } from "@/lib/adminHandoffPresentation";
 import { searchActivityPlatformLabel } from "@/lib/adminSearchDetailPresentation";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
@@ -79,6 +80,13 @@ async function AdminHandoffDetailPage({
                 ? result.data.currency + " " + result.data.price : "—"} />
               <div className="min-w-0 md:col-span-2"><Field label={result.data.product.toUpperCase() === "HOTEL" ? "Property" : "Route"} value={result.data.route || "—"} /></div>
               <Field label="Created" value={formatViewerTimestamp(result.data.createdAt, timeZone)} />
+              <Field label="Handoff location (approximate, IP-based)" value={<AdminNetworkLocationValue
+                observation={result.data.location} timeZone={timeZone} />} />
+              {result.data.searchCorrelation.kind === "exact" ? (
+                <Field label="Associated search location (approximate, IP-based)" value={<AdminNetworkLocationValue
+                  observation={result.data.associatedSearchLocation?.observation}
+                  countryCode={result.data.associatedSearchLocation?.countryCode} timeZone={timeZone} />} />
+              ) : null}
             </dl>
           </section>
           <section aria-labelledby="handoff-referral" className="py-4">

@@ -1,6 +1,6 @@
 import { productionSandboxHost } from "@/lib/productionSandboxPolicy";
 import { allowsNativePackageStagingHandoff, nativePackageStagingCar } from "@/lib/deals/nativePackageStagingHandoff";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { isSameOriginRequest } from "@/lib/visitor-identity";
@@ -122,7 +122,7 @@ export async function POST(request: Request) {
     resultHandoffAuthorization: body.resultHandoffAuthorization,
     authorizationScope: selection && generationId ? "search" : undefined,
     requestedAt, acceptedAt, selection, requireVerified: native && Boolean(binding), legacyExact: native && !binding,
-    ...(nativePackageStaging ? { requireDurable: true } : {}) });
+    ...(nativePackageStaging ? { requireDurable: true } : {}) }, after);
   if (recorded === false) return NextResponse.json({ error: "Car search provenance unavailable." }, { status: 409 });
   if (native) return NextResponse.json({ accepted: true, ...(nativePackageStaging ? { url: destination.href } : {}) }, { headers: { "Cache-Control": "no-store" } });
   return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });

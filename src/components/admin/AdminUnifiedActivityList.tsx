@@ -107,6 +107,8 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
   const description = row.detail.split(" · ").filter(part => !part.startsWith("Reference: ")).join(" · ");
   const results = event ? resultSummary(event) : null;
   const searchHref = event?.searchHistoryId ? adminActivitySearchHref(event.searchHistoryId, environment, returnHref ?? "") : null;
+  const handoffHref = event?.stage === "PROVIDER_HANDOFF_STARTED" && event.redirectLogId
+    ? "/admin/redirects/" + encodeURIComponent(event.redirectLogId) + "?" + new URLSearchParams({ environment }) : null;
   const journeyHref = identity && event?.journeyId && returnHref
     ? completeJourneyDetailHref(event.journeyId, identity.kind, identity.id, environment, now, returnHref, event.searchHistoryId) : null;
   const accessLink = row.access ? row.href ?? accessHref : null;
@@ -138,8 +140,9 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
       {reference.length ? <div className={fieldClass + " sm:col-span-2"}><dt className={termClass}>Record reference</dt><dd className="space-y-1">{reference.map((value, index) => <code key={index} className="block break-all text-[12px] text-[#475569]">{value}</code>)}</dd></div> : null}
     </dl>
     {event?.originalSearchIdentity === "guest" && searchHref ? <p className="mt-4 border-t border-[#E2E8F0] pt-3 text-[12px] leading-5 text-[#64748B]">This search was recorded as guest activity. Its original search record retains that identity.</p> : null}
-    {searchHref || journeyHref || accessLink ? <div className="mt-3 flex flex-wrap gap-3">
+    {searchHref || handoffHref || journeyHref || accessLink ? <div className="mt-3 flex flex-wrap gap-3">
       {searchHref ? <Link href={searchHref} className="focus-ring inline-flex min-h-10 items-center gap-1 rounded-md text-[13px] font-medium text-[#004BB8] hover:underline">View original search <ChevronRight size={14} aria-hidden="true"/></Link> : null}
+      {handoffHref ? <Link href={handoffHref} prefetch={false} className="focus-ring inline-flex min-h-10 items-center gap-1 rounded-md text-[13px] font-medium text-[#004BB8] hover:underline">View handoff record <ChevronRight size={14} aria-hidden="true"/></Link> : null}
       {journeyHref ? <Link href={journeyHref} className="focus-ring inline-flex min-h-10 items-center gap-1 rounded-md text-[13px] font-medium text-[#004BB8] hover:underline">View journey <ChevronRight size={14} aria-hidden="true"/></Link> : null}
       {accessLink ? <Link href={accessLink} className="focus-ring inline-flex min-h-10 items-center gap-1 rounded-md text-[13px] font-medium text-[#004BB8] hover:underline">View access history <ChevronRight size={14} aria-hidden="true"/></Link> : null}
     </div> : null}

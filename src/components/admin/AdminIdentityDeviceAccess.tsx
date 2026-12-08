@@ -4,6 +4,7 @@ import type { DeviceSessionResult, AdminDeviceSession } from "@/services/adminDe
 import { accountDevicePlatform, recordedDevicePlatformLabels } from "@/lib/adminDevicePlatform";
 
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
+import { AdminNetworkLocation } from "./AdminNetworkLocation";
 
 const timeToday = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit", minute: "2-digit", hour12: false, timeZone,
@@ -60,10 +61,8 @@ export function AdminIdentityDeviceAccess({ kind, result, historyHref, timeZone 
             </div>
             <p className="mt-0.5 min-w-0 break-words pl-[23px] text-[11px] text-[#64748B]">{description}</p>
           </div>
-          <span className="min-w-0 break-words pl-[23px] text-[#64748B] sm:pl-0"
-            title={session.locationLabel ? "Approximate network location" : "Location unavailable"}>
-            {deviceValue(session.locationLabel)}
-          </span>
+          <AdminNetworkLocation label={session.locationLabel} observedAt={session.locationObservedAt} timeZone={timeZone}
+            className="min-w-0 break-words pl-[23px] text-[#64748B] sm:pl-0"/>
           <time dateTime={session.lastSeenAt.toISOString()}
             className="whitespace-nowrap pl-[23px] tabular-nums text-[#64748B] sm:pl-0 sm:text-right">
             {timeToday(session.lastSeenAt, timeZone)}

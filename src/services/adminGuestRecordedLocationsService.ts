@@ -9,7 +9,7 @@ import type { PublicEnvironment } from "@/lib/stagingSafety";
 
 type GuestSource = "consented" | "operational";
 type Row = { guestId: string; guestSource: GuestSource; evidence: string; locationLabel: string | null;
-  recordedCountryCode: string | null; at: Date };
+  recordedCountryCode: string | null; networkLocation?: unknown; at: Date; sortAt: string; recordId: string };
 
 export function guestRecordedLocationKey(id: string, source: GuestSource) {
   return source + ":" + id;
@@ -39,7 +39,16 @@ export async function loadAdminGuestRecordedLocations(
       if (rows.length > batch.length * 2) throw new Error("Invalid guest location summary");
       for (const row of rows) {
         if (!allowed.has(row.guestId) || (row.guestSource !== "consented" && row.guestSource !== "operational")) continue;
-        const value = recordedGuestLocationSummary(row, now);
+        let candidate: Row | undefined = row;
+        let value = recordedGuestLocationSummary(row, now);
+        // SQL ranks plausible evidence. Skip malformed records using the same
+        // evidence cursor until a fully validated historical location is found.
+        while (!value && candidate) {
+          [candidate] = await db.$queryRaw<Row[]>(guestLatestRecordedLocationsSql([row.guestId], query, environment, now, timeZone, candidate));
+          if (candidate && candidate.guestId === row.guestId && candidate.guestSource === row.guestSource) {
+            value = recordedGuestLocationSummary(candidate, now);
+          } else break;
+        }
         if (value) locations.set(guestRecordedLocationKey(row.guestId, row.guestSource), value);
       }
     }

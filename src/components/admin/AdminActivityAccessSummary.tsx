@@ -2,10 +2,12 @@ import Link from "next/link";
 import { Monitor, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AccessPreview } from "./AdminUnifiedActivityList";
+import { AdminNetworkLocation } from "./AdminNetworkLocation";
 
 export type RecordedAccessPreview = {
   at: Date;
-  location: string;
+  location: string | null;
+  locationObservedAt?: Date | null;
   platform?: string | null;
   device?: string | null;
   os?: string | null;
@@ -22,7 +24,6 @@ export function AdminActivityAccessSummary({ access, timeZone, unavailable, loca
   const recorded = access && "location" in access ? access : null;
   const live = access && "detail" in access ? access : null;
   const fields = recorded ? [
-    ["Location", recorded.location],
     ["Platform", recorded.platform],
     ["Device", recorded.device],
     ["Operating system", recorded.os],
@@ -42,6 +43,12 @@ export function AdminActivityAccessSummary({ access, timeZone, unavailable, loca
       {href ? <Link href={href} className="focus-ring inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[12px] font-medium text-[#004BB8] hover:bg-[#F1F6FF]">Device & Access history <ChevronRight size={14} aria-hidden="true"/></Link> : null}
     </div>
     {recorded ? <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 text-[13px] @min-[27rem]:grid-cols-3 @min-[48rem]:grid-cols-6">
+      <div className="min-w-0">
+        <dt className="text-[12px] text-[#64748B]">Location</dt>
+        <dd className="text-[#475569] [overflow-wrap:anywhere]">
+          <AdminNetworkLocation label={recorded.location} observedAt={recorded.locationObservedAt} timeZone={timeZone}/>
+        </dd>
+      </div>
       {fields.map(([label, value]) => value ? <div className="min-w-0" key={label}>
         <dt className="text-[12px] text-[#64748B]">{label}</dt>
         <dd className="text-[#475569] [overflow-wrap:anywhere]">{value}</dd>

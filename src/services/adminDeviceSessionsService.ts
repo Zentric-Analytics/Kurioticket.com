@@ -6,7 +6,8 @@ import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { getOnlinePresenceSnapshot } from "@/services/onlinePresenceService";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { deviceTodayWindow, deviceHistoryWindow, DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "@/lib/adminDeviceHistory";
-import { accountDevicePlatformWhere } from "@/lib/adminDevicePlatform";
+import { accessDatePredicate, accountDevicePlatformPredicate } from "@/lib/adminGuestAccessSql";
+import { projectAccountSessionLocation } from "@/lib/accountSessionNetworkLocation";
 
 /** A bounded, account-owned view. Never return tokens, IPs or raw user agents. */
 export type AdminDeviceSession = {
@@ -17,6 +18,7 @@ export type AdminDeviceSession = {
   browser: string | null;
   os: string | null;
   locationLabel: string | null;
+  locationObservedAt?: Date | null;
   lastSeenAt: Date;
   createdAt: Date;
   expiresAt: Date;
@@ -33,28 +35,88 @@ export type FullDeviceHistoryResult =
   | { status: "not_found" }
   | { status: "unavailable" };
 
+const deviceFields = {
+  id: true, client: true, platform: true,
+  deviceLabel: true, browser: true, os: true, locationLabel: true,
+  lastSeenAt: true, createdAt: true, expiresAt: true, revokedAt: true, revokeReason: true,
+} satisfies Prisma.AccountSessionSelect;
+
+const deviceSqlFields = Prisma.sql`s."id", s."client", s."platform", s."deviceLabel", s."browser", s."os", s."locationLabel",
+  s."lastSeenAt", s."createdAt", s."expiresAt", s."revokedAt", s."revokeReason"`;
+const locationSqlFields = Prisma.sql`, s."networkLocation", s."networkLocationObservedAt"`;
+const recordedAccessAt = Prisma.sql`GREATEST(s."lastSeenAt", s."networkLocationObservedAt")`;
+
+type StoredDeviceSession = Omit<AdminDeviceSession, "locationObservedAt"> & {
+  networkLocation?: unknown;
+  networkLocationObservedAt?: Date | null;
+};
+type DeviceHistoryPageRow = { total: bigint } & ({ id: null } | StoredDeviceSession & { accessAt: Date });
+
+function projectDeviceSession({ networkLocation, networkLocationObservedAt, ...row }: StoredDeviceSession): AdminDeviceSession {
+  return { ...row, ...projectAccountSessionLocation({ networkLocation, networkLocationObservedAt, locationLabel: row.locationLabel }) };
+}
+
 export async function loadAdminDeviceSessions(userId: string, timeZone = "UTC", now = new Date(), range: "today" | "all" = "today"): Promise<DeviceSessionResult> {
   try {
     const db = getOptionalPrisma();
     if (!db) return { status: "unavailable" };
-    const sessions = await db.accountSession.findMany({
-      // The profile asks for the latest current session observation. A
-      // heartbeat may commit after the request's captured timestamp while the
-      // activity summary loads; excluding it would reveal an older device.
-      // Explicit Today previews still retain their selected calendar window.
-      where: { userId, ...(range === "all" ? {} : { lastSeenAt: deviceTodayWindow(now, timeZone) }) },
-      orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
-      take: 1,
-      select: {
-        id: true, client: true, platform: true,
-        deviceLabel: true, browser: true, os: true, locationLabel: true,
-        lastSeenAt: true, createdAt: true, expiresAt: true, revokedAt: true, revokeReason: true,
-      },
-    });
-    return { status: "ok", sessions };
+    const window = deviceTodayWindow(now, timeZone);
+    let sessions: StoredDeviceSession[];
+    try {
+      // The all-time preview may include a heartbeat committed after the page
+      // request began. Today's explicit observation window remains bounded.
+      sessions = await db.$queryRaw<StoredDeviceSession[]>(Prisma.sql`
+        SELECT ${deviceSqlFields}${locationSqlFields}
+        FROM "AccountSession" s WHERE s."userId" = ${userId}
+          ${range === "today" ? Prisma.sql`AND ${recordedAccessAt} BETWEEN ${window.gte} AND ${window.lte}` : Prisma.empty}
+        ORDER BY ${recordedAccessAt} DESC, s."id" DESC LIMIT 1
+      `);
+    } catch {
+      sessions = await db.accountSession.findMany({
+        where: { userId, ...(range === "today" ? { lastSeenAt: window } : {}) },
+        orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: deviceFields,
+      });
+    }
+    return { status: "ok", sessions: sessions.map(projectDeviceSession) };
   } catch {
     return { status: "unavailable" };
   }
+}
+
+type AccountRecordedLocation = { locationLabel: string; locationObservedAt: Date | null };
+type StoredAccountLocation = Pick<StoredDeviceSession, "locationLabel" | "networkLocation" | "networkLocationObservedAt"> & { userId: string };
+
+/** Return the latest genuine historical observation, scoped to the accounts on the current page. */
+export async function loadAdminAccountRecordedLocations(userIds: readonly string[]): Promise<Map<string, AccountRecordedLocation>> {
+  const ids = [...new Set(userIds)];
+  const locations = new Map<string, AccountRecordedLocation>();
+  if (!ids.length) return locations;
+  const db = getOptionalPrisma();
+  if (!db) return locations;
+  for (let offset = 0; offset < ids.length; offset += 1000) {
+    const batch = ids.slice(offset, offset + 1000);
+    try {
+      const rows = await db.$queryRaw<StoredAccountLocation[]>(Prisma.sql`
+        SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel", s."networkLocation", s."networkLocationObservedAt"
+        FROM "AccountSession" s WHERE s."userId" IN (${Prisma.join(batch)})
+          AND (s."networkLocationObservedAt" IS NOT NULL OR s."locationLabel" IS NOT NULL)
+        ORDER BY s."userId", s."networkLocationObservedAt" DESC NULLS LAST, s."lastSeenAt" DESC, s."id" DESC
+      `).catch(() => db.$queryRaw<StoredAccountLocation[]>(Prisma.sql`
+        SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel"
+        FROM "AccountSession" s WHERE s."userId" IN (${Prisma.join(batch)}) AND s."locationLabel" IS NOT NULL
+        ORDER BY s."userId", s."lastSeenAt" DESC, s."id" DESC
+      `));
+      for (const row of rows) {
+        const { locationLabel, locationObservedAt } = projectAccountSessionLocation(row);
+        if (locationLabel) locations.set(row.userId, { locationLabel, locationObservedAt });
+      }
+    } catch {
+      // The optional history summary never suppresses the directory itself.
+    }
+  }
+  return locations;
 }
 
 
@@ -67,21 +129,35 @@ export async function loadAdminFullDeviceHistory(
     if (!db) return { status: "unavailable" };
     const owner = await db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } });
     if (!owner) return { status: "not_found" };
-    const where = { userId, lastSeenAt: deviceHistoryWindow(query, now, timeZone), ...accountDevicePlatformWhere(query.platform) };
-    const [total, sessions] = await Promise.all([
-      db.accountSession.count({ where }),
-      db.accountSession.findMany({
-        where,
-        orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
-        skip: (query.page - 1) * DEVICE_HISTORY_PAGE_SIZE,
-        take: DEVICE_HISTORY_PAGE_SIZE,
-        select: {
-          id: true, client: true, platform: true,
-          deviceLabel: true, browser: true, os: true, locationLabel: true,
-          lastSeenAt: true, createdAt: true, expiresAt: true, revokedAt: true, revokeReason: true,
-        },
-      }),
-    ]);
+    const window = deviceHistoryWindow(query, now, timeZone);
+    const skip = (query.page - 1) * DEVICE_HISTORY_PAGE_SIZE;
+    const pageSql = (includeLocation: boolean) => {
+      const accessAt = includeLocation ? recordedAccessAt : Prisma.sql`s."lastSeenAt"`;
+      return Prisma.sql`
+        WITH matching AS MATERIALIZED (
+          SELECT ${deviceSqlFields}${includeLocation ? locationSqlFields : Prisma.empty}, ${accessAt} AS "accessAt"
+          FROM "AccountSession" s WHERE s."userId" = ${userId} AND ${accessDatePredicate(accessAt, window)}
+          ${accountDevicePlatformPredicate(query.platform)}
+        )
+        SELECT page.*, totals."total"
+        FROM (SELECT COUNT(*)::bigint AS "total" FROM matching) totals
+        LEFT JOIN LATERAL (
+          SELECT * FROM matching ORDER BY "accessAt" DESC, "id" DESC
+          LIMIT ${DEVICE_HISTORY_PAGE_SIZE} OFFSET ${skip}
+        ) page ON TRUE
+        ORDER BY page."accessAt" DESC NULLS LAST, page."id" DESC
+      `;
+    };
+    const stored = await db.$queryRaw<DeviceHistoryPageRow[]>(pageSql(true))
+      .catch(() => db.$queryRaw<DeviceHistoryPageRow[]>(pageSql(false)));
+    const total = Number(stored[0]?.total);
+    if (!Number.isSafeInteger(total) || total < 0) return { status: "unavailable" };
+    const sessions = stored.flatMap(row => {
+      if (row.id === null) return [];
+      const { accessAt, total: rowTotal, ...session } = row;
+      return Number.isFinite(+accessAt) && rowTotal === stored[0].total ? [projectDeviceSession(session)] : [];
+    });
+    if (sessions.length !== Math.max(0, Math.min(DEVICE_HISTORY_PAGE_SIZE, total - skip))) return { status: "unavailable" };
     // An authenticated session can remain valid for hours without being online.
     // First check the same measured presence backend used by the Online Users cards.
     // If monitoring is unavailable, never reinterpret missing evidence as inactivity.

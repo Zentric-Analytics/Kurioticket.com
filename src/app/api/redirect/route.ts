@@ -188,9 +188,9 @@ export async function POST(request: Request) {
       expiresAt: Math.min(selected.expiresAt, supplierExpiry ?? Number.POSITIVE_INFINITY), generation: selected.generation } } : {}),
   });
   if (nativePackageStaging) {
-    const recorded = await recordProviderHandoffActivity(request, activity, undefined, evidence);
+    const recorded = await recordProviderHandoffActivity(request, activity, undefined, evidence, after);
     if (recorded === false) return NextResponse.json({ error: "Package search provenance unavailable." }, { status: 409 });
-  } else after(() => recordProviderHandoffActivity(request, activity, undefined, evidence).then(() => undefined));
+  } else after(() => recordProviderHandoffActivity(request, activity, undefined, evidence, after).then(() => undefined));
 
   return NextResponse.json({ url: url.toString() });
 }

@@ -18,8 +18,9 @@ import { ActivityFiltersBar } from "@/components/admin/ActivityFiltersBar";
 import { platformLabel } from "@/components/admin/AdminIdentityDeviceAccess";
 import { loadAdminGuestAccessHistory } from "@/services/adminGuestAccessService";
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
+import { AdminLastKnownLocation } from "@/components/admin/AdminNetworkLocation";
 import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
-import { loadAdminDeviceSessions } from "@/services/adminDeviceSessionsService";
+import { loadAdminAccountRecordedLocations, loadAdminDeviceSessions } from "@/services/adminDeviceSessionsService";
 import { pageHistoryHrefFromActivity } from "@/lib/adminPageHistory";
 import { deviceHistoryHrefFromActivity } from "@/lib/adminDeviceHistory";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
@@ -125,11 +126,12 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const data = result.data;
   const environment = data.environment;
   const operational = data.source === "operational";
-  const [deviceSessions, guestAccess, locations, cookiePreferences] = await Promise.all([
+  const [deviceSessions, guestAccess, locations, cookiePreferences, accountLocations] = await Promise.all([
     kind === "user" ? loadAdminDeviceSessions(id, timeZone, now, "all") : null,
     kind === "guest" ? loadAdminGuestAccessHistory(id, { range: "all", page: 1 }, timeZone, now) : null,
     kind === "guest" ? loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, environment, now, timeZone) : null,
     loadAdminGuestCookiePreferences(id, data.source, environment),
+    kind === "user" ? loadAdminAccountRecordedLocations([id]) : null,
   ]);
   const recordedLocation = latestGuestRecordedLocation(locations, id);
   const activityReturn = activityHref(basePath, queryParams, {});
@@ -141,14 +143,23 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   const latestDevice = deviceSessions?.status === "ok" ? deviceSessions.sessions[0] : undefined;
   const latestGuest = guestAccess?.status === "ok" ? guestAccess.records[0] : undefined;
   const latestAccess = latestDevice ?? latestGuest;
-  const access: RecordedAccessPreview | null = latestAccess ? {
-    at: "lastSeenAt" in latestAccess ? latestAccess.lastSeenAt : latestAccess.at,
-    platform: "lastSeenAt" in latestAccess ? platformLabel(latestAccess) : latestAccess.platform,
+  const deviceLocationAt = latestDevice?.locationObservedAt;
+  const accessAt = latestDevice
+    ? deviceLocationAt && +deviceLocationAt > +latestDevice.lastSeenAt ? deviceLocationAt : latestDevice.lastSeenAt
+    : latestGuest?.at;
+  const locationMatchesAccess = Boolean(accessAt && deviceLocationAt && +deviceLocationAt === +accessAt);
+  const access: RecordedAccessPreview | null = latestAccess && accessAt ? {
+    at: accessAt,
+    platform: latestDevice ? platformLabel(latestDevice) : latestGuest?.platform,
     device: latestAccess.deviceLabel,
     os: latestAccess.os,
     browser: latestAccess.browser,
-    location: latestAccess.locationLabel ?? "Location unavailable",
+    location: latestDevice && !locationMatchesAccess ? null : latestAccess.locationLabel,
+    locationObservedAt: latestDevice ? (locationMatchesAccess ? deviceLocationAt : null) : latestGuest?.locationObservedAt,
   } : null;
+  const lastKnownLocation = accountLocations?.get(id);
+  const showLastKnownLocation = lastKnownLocation && (!locationMatchesAccess || lastKnownLocation.locationLabel !== access?.location
+    || lastKnownLocation.locationObservedAt?.getTime() !== deviceLocationAt?.getTime());
   const recentEvents = data.events;
   const allHref = activityHref(basePath + "/all", queryParams, { cursor: null });
   const activityMetricHref = (tab: string, stage?: string) => activityHref(basePath + "/all", queryParams, { tab, stage: stage ?? null, cursor: null });
@@ -176,7 +187,8 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
     unavailableMetrics={operational ? {resultsViewed:unsupported,journeysTracked:unsupported,pagesVisited:unsupported} : undefined}
     accessContext={<AdminActivityAccessSummary access={access} href={accessHref} timeZone={timeZone}
       unavailable={kind === "user" ? deviceSessions?.status !== "ok" : guestAccess?.status !== "ok"}
-      location={kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}/>}
+      location={kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/>
+        : showLastKnownLocation ? <AdminLastKnownLocation location={lastKnownLocation} timeZone={timeZone}/> : null}/>}
     identityDetails={<>
       {data.email ? <p className="mt-1 break-words text-sm text-[#475569] [overflow-wrap:anywhere]">{data.email}</p> : null}
       <div className="mt-1.5"><AdminIdentityReference kind={kind} id={id} /></div>

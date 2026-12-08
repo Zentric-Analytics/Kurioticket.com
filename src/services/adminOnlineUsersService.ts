@@ -7,6 +7,7 @@ import { guestFirstAccessPreviewEnabled, safeLiveGuestAccess } from "@/lib/guest
 import { guestLiveCountryEnabled, reportGuestCountryDiagnostic, safeGuestLiveCountry } from "@/lib/guestLiveCountry";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { onlinePresenceWindowSeconds } from "@/lib/onlinePresence";
+import { fineLiveGuestLocationEnabled } from "@/lib/presenceNetworkLocation";
 import { getOnlinePresenceSnapshot } from "@/services/onlinePresenceService";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 
@@ -37,7 +38,7 @@ export async function readAdminOnlineUsers(
   try {
     // Read country and its exact heartbeat in one SQL snapshot. A second
     // country query can race a renewal and erase a genuinely available value.
-    const observationSql = (includeCountry: boolean, includeFirstAccess: boolean) => Prisma.sql`
+    const observationSql = (includeCountry: boolean, includeFirstAccess: boolean, includeLocation: boolean) => Prisma.sql`
       SELECT p."sourceId", p."platform", p."accountSessionId", p."lastSeenAt",
         CASE WHEN u."status" = 'ACTIVE' AND u."role" IN ('USER', 'SUPPORT', 'ADMIN')
           AND u."emailVerified" IS NOT NULL
@@ -69,6 +70,12 @@ export async function readAdminOnlineUsers(
           AND s."sessionVersion" = u."sessionVersion"
           AND (NOT COALESCE(security."twoFactorEnabled", FALSE) OR s."assuranceLevel" <> 'PRIMARY')
           THEN s."locationLabel" ELSE NULL END AS "locationLabel"
+        ${includeLocation ? Prisma.sql`,
+          CASE WHEN p."networkLocationObservedAt" = p."lastSeenAt"
+            AND (p."accountSessionId" IS NOT NULL OR ${fineLiveGuestLocationEnabled(environment)})
+            THEN p."networkLocation" END AS "networkLocation",
+          s."networkLocation" AS "lastKnownNetworkLocation",
+          s."networkLocationObservedAt" AS "lastKnownNetworkLocationObservedAt"` : Prisma.empty}
         ${includeCountry ? Prisma.sql`, CASE WHEN p."accountSessionId" IS NULL
           AND p."guestLiveCountryObservedAt" = p."lastSeenAt"
           THEN p."guestLiveCountryCode" ELSE NULL END AS "liveCountryCode"` : Prisma.empty}
@@ -88,15 +95,23 @@ export async function readAdminOnlineUsers(
     `;
     const secret = presenceSigningSecret();
     const includeFirstAccess = Boolean(secret && guestFirstAccessPreviewEnabled(environment));
+    const readWithLocation = async (includeCountry: boolean, includePreview: boolean) => {
+      try {
+        return await db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, includePreview, true));
+      } catch {
+        // Deploying before the optional migration must keep the roster usable.
+        return db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, includePreview, false));
+      }
+    };
     const readObservations = async (includeCountry: boolean) => {
       if (includeFirstAccess) {
         try {
-          return await db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, true));
+          return await readWithLocation(includeCountry, true);
         } catch {
           // Optional first-access schema must not suppress canonical presence.
         }
       }
-      return db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, false));
+      return readWithLocation(includeCountry, false);
     };
     let observations: StoredPresenceRow[];
     if (secret && guestLiveCountryEnabled(environment)) {

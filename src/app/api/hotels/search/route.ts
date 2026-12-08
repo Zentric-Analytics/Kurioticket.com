@@ -92,7 +92,8 @@ export async function POST(request: Request) {
   delete providerSearch.currency;
   const searchStartedAt = Date.now();
   const operationalSession = crawler ? null : prepareOperationalSearchSession(request, searchStartedAt);
-  const recordedSearch = { ...search, ...searchNetworkObservation(request),
+  const network = searchNetworkObservation(request, new Date(searchStartedAt));
+  const recordedSearch = { ...search,
     ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...searchCrawlerMetadata(crawler) };
   // Reuse the same identity result for the private binding and history write.
@@ -129,7 +130,7 @@ export async function POST(request: Request) {
       try {
         const { userId, visitorId, ...application } = await resolveSearchIdentity();
         await Promise.all([
-          logSearchHistory({ ...application,
+          logSearchHistory({ ...application, ...network,
             userId, visitorId, requestId, type: "HOTEL", destination: search.destination,
             checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
             query: { ...recordedSearch, hotelResultAccounting: countHotelInventory([]) }, resultCount: 0, latencyMs: aggregate.latencyMs, status: "FAILED",
@@ -195,7 +196,7 @@ export async function POST(request: Request) {
   after(async () => {
     const { userId, visitorId, ...application } = await resolveSearchIdentity();
     await Promise.all([
-    logSearchHistory({ ...application,
+    logSearchHistory({ ...application, ...network,
       userId,
       visitorId,
       requestId,

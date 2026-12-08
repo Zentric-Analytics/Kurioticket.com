@@ -70,7 +70,8 @@ export async function POST(request: Request) {
   const search = canonicalSearch(body);
   if (!search) return Response.json({ error: "Invalid car search parameters.", requestId }, { status: 400, headers: noStore });
   const operationalSession = crawler ? null : prepareOperationalSearchSession(request);
-  const recordedSearch = { ...search, ...searchNetworkObservation(request),
+  const network = searchNetworkObservation(request);
+  const recordedSearch = { ...search,
     ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...searchCrawlerMetadata(crawler) };
   const started = performance.now();
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
       try {
         const { userId, visitorId, ...application } = await requestActivityIdentity();
         await Promise.all([
-          logSearchHistory({ ...application,
+          logSearchHistory({ ...application, ...network,
             userId, visitorId, requestId, type: "CAR",
             origin: search.pickupLocation, destination: search.dropoffLocation,
             query: { ...recordedSearch, ...handoffSearchHistoryMetadata(handoffSearchBinding) },

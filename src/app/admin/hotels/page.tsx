@@ -5,6 +5,7 @@ import {
 } from "@/components/admin/AdminPageShell";
 import { formatAdminTimeZoneLabel, formatViewerTimestamp } from "@/lib/adminLocalTime";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { ProductSearchRecordsPanel } from "@/components/admin/ProductSearchRecordsPanel";
 import { OperationsMetric, OperationsMetricStrip, OperationsSection, OperationsStatus } from "@/components/admin/TravelOperationsOverviewUI";
 import { getHotelOperationsSnapshot } from "@/services/adminHotelOperationsService";
@@ -83,7 +84,7 @@ async function AdminHotelsPage() {
             </div>
           </OperationsSection>
 
-        <ProductSearchRecordsPanel product="HOTEL" timeZone={timeZone} key={timeZone} />
+        <ProductSearchRecordsPanel product="HOTEL" environment={getPublicEnvironment()} timeZone={timeZone} key={timeZone} />
 
         {operations ? (
           <div className="min-w-0">

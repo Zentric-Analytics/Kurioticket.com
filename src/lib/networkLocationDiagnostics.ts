@@ -32,7 +32,7 @@ export function recordNetworkLocationAvailability(
   channel: Channel,
   platform: string | null | undefined,
   observation: NetworkLocationObservation | null | undefined,
-  status: "observed" | "write-conflict" = "observed",
+  status: "observed" | "write-conflict" | "write-failed" = "observed",
 ) {
   const key = platform?.toLowerCase();
   const safePlatform = key === "desktop_web" || key === "desktop" ? "desktop-web"

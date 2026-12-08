@@ -21,11 +21,12 @@ export function historyDirectorySql(section: HistorySection, query: HistoryDirec
   if (!Number.isSafeInteger(query.page) || query.page < 1 || query.page > 1_000_000) throw new Error("Invalid history directory page");
   let source: Prisma.Sql;
   if (section === "devices") {
+    const accessAt = Prisma.sql`GREATEST(s."lastSeenAt", s."networkLocationObservedAt")`;
     const accounts = Prisma.sql`
       SELECT 'user'::text AS "kind", u."id", COALESCE(NULLIF(u."name", ''), u."email", 'Registered user') AS "name",
-        u."email", COUNT(*)::bigint AS "count", MAX(s."lastSeenAt") AS "lastSeenAt", NULL::text AS "guestSource"
+        u."email", COUNT(*)::bigint AS "count", MAX(${accessAt}) AS "lastSeenAt", NULL::text AS "guestSource"
       FROM "AccountSession" s JOIN "User" u ON u."id" = s."userId"
-      WHERE ${datePredicate(Prisma.sql`s."lastSeenAt"`, deviceHistoryWindow(query, now, timeZone))}
+      WHERE ${datePredicate(accessAt, deviceHistoryWindow(query, now, timeZone))}
       ${accountDevicePlatformPredicate(query.platform)}
       GROUP BY u."id", u."name", u."email"
     `;

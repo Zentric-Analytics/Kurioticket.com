@@ -15,7 +15,7 @@ export function guestFirstAccessObservation(request: Request, platform: OnlinePr
   const code = trustedEdge ? normalizeCountryCode(request.headers.get("cf-ipcountry")) : undefined;
   const native = platform === "ios" || platform === "android";
   const device = native || Boolean(request.headers.get("user-agent")?.trim())
-    ? sessionDeviceObservation(request, platform, false) : null;
+    ? sessionDeviceObservation(request, platform) : null;
   return {
     countryCode: code && isIsoCountryCode(code) ? code : null,
     deviceLabel: safeGuestDeviceDescription(device?.deviceLabel, "deviceLabel"),

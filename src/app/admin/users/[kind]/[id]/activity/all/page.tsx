@@ -20,6 +20,8 @@ import { AdminLiveGuestActivity } from "@/components/admin/AdminLiveGuestActivit
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
 import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminAccountRecordedLocations } from "@/services/adminDeviceSessionsService";
+import { AdminLastKnownLocation } from "@/components/admin/AdminNetworkLocation";
 
 export const metadata = { title: "Admin All User Activity" };
 // Live session reads must not be served from a static route cache.
@@ -63,6 +65,7 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
   // This is the identity's dated all-time location summary, not a filter result.
   const locations = kind === "guest" ? await loadAdminGuestRecordedLocations([id], { range: "all", page: 1 }, data.environment, now, timeZone) : null;
   const recordedLocation = latestGuestRecordedLocation(locations, id);
+  const accountLocation = kind === "user" ? (await loadAdminAccountRecordedLocations([id])).get(id) : null;
   const returnHref = activityHref(path,cursor ? queryParams : newestParams,{cursor:cursor ?? null});
   const range = typeof raw.range === "string" ? raw.range : "today";
   const pagesHref = pageHistoryHrefFromActivity(kind,id,{...filters,tab:"pages",stage:"all",product:"all",q:""},range,returnHref);
@@ -78,7 +81,8 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
     coverage={operational ? "operational" : kind === "guest" ? "consented" : "registered"}
     identityDetails={<div className="mt-1.5 space-y-1">
       <AdminIdentityReference kind={kind} id={id} />
-      {kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/> : null}
+      {kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/>
+        : <AdminLastKnownLocation location={accountLocation} timeZone={timeZone}/>}
     </div>}
     journeyAction={filters.tab === "access" ? {label:"View access history",href:accessHref}
       : filters.tab === "pages" ? (!operational && filters.interface !== "admin" ? {label:"View page history",href:pagesHref} : undefined)

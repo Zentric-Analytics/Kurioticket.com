@@ -1,6 +1,7 @@
 import { readPackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
-import { recordedSearchNetwork } from "@/lib/searchNetworkObservation";
+import { recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork } from "@/lib/searchNetworkObservation";
+import { readNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { applicationMetadata } from "@/lib/application-source";
 import { handoffCorrelationReason, handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffCorrelationEvidence, type HandoffEvidenceRow } from "./adminHandoffEvidence";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
@@ -22,6 +23,7 @@ import {
   parseAdminSupportQuery,
   type AdminDeletionListItem,
   type AdminDeletionScope,
+  type AdminHandoffDetail,
   type AdminHandoffRead,
   type AdminHandoffScope,
   type AdminOperationalIdentity,
@@ -31,6 +33,7 @@ import {
   type AdminSearchActivityRead,
   type AdminSearchActivityScope,
   type AdminSearchDetail,
+  type AdminSearchLocation,
   type AdminSearchDiagnostic,
   type AdminSearchProviderDiagnostic,
   type AdminSearchRead,
@@ -55,6 +58,12 @@ const recordedVisitorSelect = {
   consentStatus: true, trackingDisabledAt: true, currentUserId: true,
   identityLinks: { select: { userId: true }, take: 2 },
 } satisfies Prisma.VisitorSelect;
+
+function searchLocation(query: Prisma.JsonValue): AdminSearchLocation {
+  const observation = recordedSearchLocation(query);
+  return { observation, countryCode: observation?.countryCode ?? recordedSearchNetwork(query).countryCode };
+}
+
 const searchSelect = {
   id: true, requestId: true, userId: true, visitorId: true, type: true, origin: true, destination: true,
   checkIn: true, checkOut: true, query: true, resultCount: true, latencyMs: true, status: true, createdAt: true,
@@ -895,6 +904,11 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const activityInCurrentEnvironment = env.data === dependencies.environment();
           const search = toRead(searchDto(row, env.data, providers, activityInCurrentEnvironment), row);
           const packageRequests = search.packageSearch?.components.flatMap(part => part.requestId ? [part.requestId] : []) ?? [];
+          const packageStageLocations = Object.fromEntries(search.packageSearch?.components.flatMap(part => {
+            if (!search.packageSearch?.staged || part.outcome === "not_run") return [];
+            const location = recordedPackageStageLocation(row.query, part.product);
+            return location ? [[part.product, location]] : [];
+          }) ?? []);
           const packageRecords = packageRequests.length && row.requestId
             ? await db.$queryRaw<Array<{ id: string; requestId: string }>>(Prisma.sql`
               SELECT child."id", child."requestId" FROM "SearchHistory" child
@@ -919,8 +933,9 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             data: toDetail({
               ...search,
               ...(packageRecords.length ? { packageComponentRecordIds: Object.fromEntries(packageRecords.map(record => [record.requestId, record.id])) } : {}),
+              ...(Object.keys(packageStageLocations).length ? { packageStageLocations } : {}),
               diagnostic: exactSearchDiagnostic(row, providers),
-              network: recordedSearchNetwork(row.query),
+              network: searchLocation(row.query),
               crawler: recordedSearchCrawler(row.query),
               searcher,
             }, row, activityInCurrentEnvironment),
@@ -1014,8 +1029,8 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           } };
         });
       },
-      detail(id: string, params: URLSearchParams): Promise<AdminOperationalResult<AdminHandoffRead>> {
-        return authorized<AdminHandoffRead>(async db => {
+      detail(id: string, params: URLSearchParams): Promise<AdminOperationalResult<AdminHandoffDetail>> {
+        return authorized<AdminHandoffDetail>(async db => {
           const parsedId = parseAdminOperationalId(id);
           if (parsedId.status !== "ok") return parsedId;
           const env = parseAdminOperationalEnvironment(params, dependencies.environment());
@@ -1023,7 +1038,20 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const row = await db.redirectLog.findFirst({ where: { id: parsedId.data, metadata: { path: ["environment"], equals: env.data } }, select: handoffSelect });
           if (!row) return { status: "not_found" };
           const matches = await db.$queryRaw<HandoffCorrelationEvidence[]>(handoffEvidenceDetailSql(row.id, env.data));
-          return { status: "ok", data: handoffDto(row, env.data, matches[0], env.data === dependencies.environment()) };
+          const handoff = handoffDto(row, env.data, matches[0], env.data === dependencies.environment());
+          const search = handoff.searchCorrelation.kind === "exact"
+            ? await db.searchHistory.findFirst({
+                where: { id: handoff.searchCorrelation.searchHistoryId, query: { path: ["environment"], equals: env.data } },
+                select: { query: true },
+              })
+            : null;
+          return {
+            status: "ok", data: {
+              ...handoff,
+              location: readNetworkLocationObservation(jsonRecord(row.metadata).networkLocation),
+              associatedSearchLocation: search ? searchLocation(search.query) : null,
+            },
+          };
         });
       },
     },

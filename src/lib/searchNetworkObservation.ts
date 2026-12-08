@@ -1,67 +1,85 @@
-import { isIP } from "node:net";
 import { isIsoCountryCode, normalizeCountryCode } from "@/lib/geo/context";
-import { publicVisitorIp, resolveIpinfoLiteCountryContext } from "@/lib/geo/ipinfo";
+import { publicVisitorIp } from "@/lib/geo/ipinfo";
+import { readNetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { getNetworkLocationEvidence, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
+import { customerObservedPlatform } from "@/lib/activityTrackingContract";
+import type { DealsProduct } from "@/lib/deals/dealsSearchParams";
 
-/** Capture only a trusted ingress observation at search time. Never infer a
- * search IP/country from account sessions, a destination, or untrusted XFF. */
 export type SearchNetworkObservation = { ipAddress: string | null; countryCode: string | null };
+export type PackageStageLocationCapture = { product: DealsProduct; captureId: string };
 
-export function searchNetworkObservation(request: Request, trustedEdge = process.env.RENDER === "true") {
-  if (!trustedEdge) return {};
-  const ip = request.headers.get("cf-connecting-ip")?.trim() ?? "";
-  const country = normalizeCountryCode(request.headers.get("cf-ipcountry"));
-  const ipAddress = publicVisitorIp(ip);
-  const countryCode = country && isIsoCountryCode(country) ? country : null;
-  if (!ipAddress && !countryCode) return {};
-  return { searchNetwork: { ipAddress, countryCode } };
+/** Carry trusted search-time evidence privately to the history writer. */
+export function searchNetworkObservation(request: Request, observedAt = new Date()) {
+  const evidence = getNetworkLocationEvidence(request, observedAt);
+  const webClass = customerObservedPlatform(request, false, "WEB");
+  return {
+    ...(evidence.publicIp || evidence.observation ? { searchNetworkEvidence: evidence } : {}),
+    searchNetworkWebPlatform: webClass === "Mobile web (reported)" ? "mobile" as const
+      : webClass === "Desktop web (reported)" ? "desktop" as const : undefined,
+  };
 }
 
-/** Read only the allowlisted, validated fields from a saved search's JSON.
- * Call from the admin-authorized detail read, never from list or public APIs. */
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function searchEvidenceLocation(evidence: NetworkLocationEvidence) {
+  const observation = readNetworkLocationObservation(evidence.observation);
+  return observation?.observedAt === evidence.observedAt ? observation : null;
+}
+
+/** Validate older records without deriving a location timestamp from row creation. */
 export function recordedSearchNetwork(query: unknown): SearchNetworkObservation {
-  if (!query || typeof query !== "object" || Array.isArray(query)) {
-    return { ipAddress: null, countryCode: null };
-  }
-  const value = (query as Record<string, unknown>).searchNetwork;
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return { ipAddress: null, countryCode: null };
-  }
-  const record = value as Record<string, unknown>;
-  const ipAddress = typeof record.ipAddress === "string" && isIP(record.ipAddress)
-    ? record.ipAddress : null;
-  const country = typeof record.countryCode === "string" ? normalizeCountryCode(record.countryCode) : undefined;
-  const countryCode = country && isIsoCountryCode(country) ? country : null;
-  return { ipAddress, countryCode };
+  const value = record(record(query).searchNetwork);
+  const ipAddress = typeof value.ipAddress === "string" ? publicVisitorIp(value.ipAddress) : null;
+  const country = typeof value.countryCode === "string" ? normalizeCountryCode(value.countryCode) : undefined;
+  return { ipAddress, countryCode: country && isIsoCountryCode(country) ? country : null };
 }
 
-type SearchCountryLookup = (ip: string) => Promise<string | null>;
+export function recordedSearchLocation(query: unknown) {
+  return readNetworkLocationObservation(record(query).networkLocation);
+}
 
-/** Enrich only a verified search-time public IP, never the current user's
- * account location or this application's server location. Called by the
- * optional history writer after the search response has been prepared.
- * The injected lookup allows fully offline, deterministic tests. */
-export async function completeSearchNetworkObservation(
-  query: Record<string, unknown>,
-  countryLookup: SearchCountryLookup = async ip => {
-    // The existing IPinfo integration is optional. Missing credentials should
-    // not cause repeated network attempts or noisy request logging.
-    if (!process.env.IPINFO_TOKEN?.trim()) return null;
-    return (await resolveIpinfoLiteCountryContext(ip, { allowMeFallback: false }))?.countryCode ?? null;
-  },
-): Promise<Record<string, unknown>> {
-  const observed = recordedSearchNetwork(query);
-  if (!observed.ipAddress || observed.countryCode || publicVisitorIp(observed.ipAddress) !== observed.ipAddress) {
-    return query;
-  }
-  try {
-    const lookedUp = normalizeCountryCode(await countryLookup(observed.ipAddress));
-    if (!isIsoCountryCode(lookedUp)) return query;
-    return {
-      ...query,
-      searchNetwork: { ipAddress: observed.ipAddress, countryCode: lookedUp },
-    };
-  } catch {
-    // Optional geolocation is never allowed to suppress a legitimate search.
-    return query;
-  }
+function packageStageLocationEntry(query: unknown, product: DealsProduct) {
+  const stored = record(query);
+  const component = record(record(stored.packageComponents)[product]);
+  const location = record(record(stored.packageStageLocations)[product]);
+  if (component.outcome === "not_run" || typeof component.observedAtMs !== "number" ||
+      component.observedAtMs !== location.componentObservedAtMs || component.requestId !== location.componentRequestId) return null;
+  return location;
+}
+
+export function recordedPackageStageLocation(query: unknown, product: DealsProduct) {
+  return readNetworkLocationObservation(packageStageLocationEntry(query, product)?.observation);
+}
+
+export function hasPackageStageLocationCapture(query: unknown, capture: PackageStageLocationCapture) {
+  return packageStageLocationEntry(query, capture.product)?.captureId === capture.captureId;
+}
+
+/** Keep each stage's geography with the selected execution. A newer attempt
+ * without verified evidence must not display the previous attempt's location. */
+export function withPackageStageLocation(
+  query: Record<string, unknown>, { product, captureId }: PackageStageLocationCapture, evidence?: NetworkLocationEvidence,
+) {
+  if (!evidence && !query.packageStageLocations) return query;
+  const stages = { ...record(query.packageStageLocations) };
+  const component = record(record(query.packageComponents)[product]);
+  if (evidence && typeof component.observedAtMs === "number") stages[product] = {
+    captureId, componentObservedAtMs: component.observedAtMs, componentRequestId: component.requestId ?? null,
+    observation: searchEvidenceLocation(evidence),
+  };
+  else delete stages[product];
+  return { ...query, packageStageLocations: stages };
+}
+
+/** Raw addresses remain in the established private field of counted searches. */
+export function searchNetworkMetadata(evidence: NetworkLocationEvidence, countAsSearch: boolean) {
+  const observation = searchEvidenceLocation(evidence);
+  const ipAddress = countAsSearch ? publicVisitorIp(evidence.publicIp) : null;
+  if (!ipAddress && !observation) return {};
+  return {
+    searchNetwork: { ipAddress, countryCode: observation?.countryCode ?? null },
+    ...(observation ? { networkLocation: observation } : {}),
+  };
 }

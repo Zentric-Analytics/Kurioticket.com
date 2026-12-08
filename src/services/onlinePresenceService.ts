@@ -9,6 +9,9 @@ import { guestFirstAccessPreviewEnabled } from "@/lib/guestFirstAccessObservatio
 import { guestLiveCountryEnabled } from "@/lib/guestLiveCountry";
 import { writeGuestPresenceDetails } from "@/lib/liveGuestPresenceWrite";
 import { writeOnlinePresence } from "@/lib/onlinePresenceWrite";
+import { fineLiveGuestLocationEnabled, writePresenceNetworkLocation } from "@/lib/presenceNetworkLocation";
+import { resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
+import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
 import { recheckGuestPresenceActivityIdentity } from "@/services/guestPresenceActivityIdentity";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 
@@ -48,6 +51,24 @@ async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
     // Retention work is best-effort on this request and retried by the next sweep.
     // Exclusion from the rolling snapshot never depends on a physical deletion.
     console.warn("[online-presence] expired session cleanup failed");
+  }
+  try {
+    const cutoff = new Date(+now - onlinePresenceWindowSeconds * 1000);
+    await db.$executeRaw`
+      UPDATE "OnlinePresenceSession"
+      SET "networkLocation" = NULL, "networkLocationObservedAt" = NULL
+      WHERE ("environment", "sourceId") IN (
+        SELECT "environment", "sourceId" FROM "OnlinePresenceSession"
+        WHERE "environment" = ${environment} AND "networkLocationObservedAt" IS NOT NULL
+          AND ("networkLocationObservedAt" <> "lastSeenAt" OR "lastSeenAt" <= ${cutoff}
+            OR ("networkLocation"->>'scope' = 'guest'
+              AND ("accountSessionId" IS NOT NULL OR ${!fineLiveGuestLocationEnabled(environment)}))
+            OR ("networkLocation"->>'scope' = 'registered' AND "accountSessionId" IS NULL))
+        ORDER BY "networkLocationObservedAt" LIMIT 10000 FOR UPDATE SKIP LOCKED
+      )
+    `;
+  } catch {
+    // This optional tuple is independently subject to the row-retention sweep.
   }
   // Stale preview fields must not remain on a row kept alive by an account
   // or a disabled preview. Keep this separate from canonical retention and
@@ -116,21 +137,22 @@ async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
 export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat) {
   const db = getOptionalPrisma();
   if (!db) throw new Error("Online presence storage unavailable");
+  let accepted = 0;
   if (heartbeat.environment === "staging") {
     try {
-      await db.$transaction(async tx => {
+      accepted = await db.$transaction(async tx => {
         const guestActivity = heartbeat.accountSessionId === null
           ? await recheckGuestPresenceActivityIdentity(tx, heartbeat.guestActivity ?? null, heartbeat.now) : null;
-        await writeGuestPresenceDetails(tx, { ...heartbeat, guestActivity });
+        return writeGuestPresenceDetails(tx, { ...heartbeat, guestActivity });
       });
     }
     catch {
       console.warn("[online-presence] optional guest observation unavailable");
       // Advance the canonical observation even inside the normal throttle so
       // an older optional tuple no longer matches the accepted heartbeat.
-      await writeOnlinePresence(db, heartbeat, true);
+      accepted = await writeOnlinePresence(db, heartbeat, true);
     }
-  } else await writeOnlinePresence(db, heartbeat);
+  } else accepted = await writeOnlinePresence(db, heartbeat);
   // Device context is an optional enhancement to an authenticated canonical
   // session. Guest ownership is separately verified above and never creates
   // a visitor, historical activity event, or new persistent credential.
@@ -149,7 +171,6 @@ export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat) {
           ...(heartbeat.device.deviceLabel ? { deviceLabel: heartbeat.device.deviceLabel } : {}),
           ...(heartbeat.device.browser ? { browser: heartbeat.device.browser } : {}),
           ...(heartbeat.device.os ? { os: heartbeat.device.os } : {}),
-          ...(heartbeat.device.locationLabel ? { locationLabel: heartbeat.device.locationLabel } : {}),
         },
       });
     } catch {
@@ -158,6 +179,33 @@ export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat) {
     }
   }
   await pruneExpiredPresence(heartbeat.environment, heartbeat.now);
+  return accepted > 0;
+}
+
+/** Only called after a canonical accepted heartbeat has been recorded. */
+export async function recordOnlinePresenceNetworkLocation(heartbeat: OnlinePresenceHeartbeat, evidence: NetworkLocationEvidence) {
+  const { accountSessionId, environment, platform } = heartbeat;
+  const registered = accountSessionId !== null;
+  if (!registered && !fineLiveGuestLocationEnabled(environment)) return;
+  const db = getOptionalPrisma();
+  if (!db) return;
+  const channel = registered ? "registered-access" : "guest-live";
+  try {
+    const location = await resolveNetworkLocation(evidence, {
+      allowMaxMind: true,
+      // The existing gated live-country path already owns this fallback.
+      allowIpinfo: registered ? process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" : !guestLiveCountryEnabled(environment),
+    });
+    if (!location) {
+      recordNetworkLocationAvailability(channel, platform, null);
+      return;
+    }
+    const written = await writePresenceNetworkLocation(db, heartbeat, location);
+    const accepted = written?.history || written?.live;
+    recordNetworkLocationAvailability(channel, platform, accepted ? location : null, accepted ? "observed" : "write-conflict");
+  } catch {
+    recordNetworkLocationAvailability(channel, platform, null, "write-failed");
+  }
 }
 
 export async function getOnlinePresenceSnapshot(

@@ -1,19 +1,19 @@
 import { pageViewDevicePlatform } from "./adminDevicePlatform";
 import { sessionDeviceObservation } from "./sessionDeviceObservation";
 import { countryCodeToCountryName, countryNameToCountryCode, isIsoCountryCode, normalizeCountryCode } from "./geo/context";
+import { formatNetworkLocation, readNetworkLocationObservation } from "./networkLocationObservation";
 
 /** The caller must hold the existing consented, unlinked visitor row lock.
  * Only coarse fields already supported by the session observation helper;
  * never store a raw user agent, IP, unique device ID, or new cookie. */
-export function consentedGuestAccessObservation(request: Request, platform: string, transport: "web" | "native", trustedEdge = process.env.RENDER === "true") {
+export function consentedGuestAccessObservation(request: Request, platform: string, transport: "web" | "native") {
   const key = pageViewDevicePlatform(platform, transport);
   if (key === "web" || key === "native" || key === "unknown") return undefined;
   const source = key === "desktop" ? "desktop_web" : key === "mobile" ? "mobile_web" : key;
   // Without a real browser header do not fabricate a browser/device description.
   if (transport === "web" && !request.headers.get("user-agent")) return undefined;
-  const observed = sessionDeviceObservation(request, source, trustedEdge);
-  return { version: 1, deviceLabel: observed.deviceLabel, browser: observed.browser, os: observed.os,
-    locationLabel: observed.locationLabel };
+  const { deviceLabel, browser, os } = sessionDeviceObservation(request, source);
+  return { version: 1, deviceLabel, browser, os };
 }
 
 /** Read only bounded, allowlisted descriptions, never arbitrary JSON. */
@@ -25,14 +25,37 @@ export function safeGuestDeviceDescription(value: unknown, field: "deviceLabel" 
   return /^[\p{L}\p{M} .,'’()&-]{2,100}$/u.test(value) ? value : null;
 }
 
-/** Project only the country from this exact existing search observation.
- * Never link temporary presence or borrow locations from other records. */
-export function recordedGuestAccessLocation(row: {
+type GuestAccessLocationEvidence = {
   guestSource?: string | null;
   evidence?: string | null;
   locationLabel?: unknown;
+  networkLocation?: unknown;
   recordedCountryCode?: unknown;
-}): string | null {
+};
+
+/** Project the exact event's geography. Legacy labels remain readable. */
+export function projectGuestAccessLocation(row: GuestAccessLocationEvidence, now?: Date) {
+  const eligible = row.guestSource === "consented" || row.guestSource === "operational";
+  const observation = eligible && (row.evidence === "search" || row.evidence === "handoff" ||
+    (row.guestSource === "consented" && row.evidence === "page"))
+    ? readNetworkLocationObservation(row.networkLocation) : null;
+  if (observation) {
+    const observedAt = new Date(observation.observedAt);
+    if (!now || +observedAt <= +now) {
+      const label = formatNetworkLocation(observation);
+      if (label) return { label, observedAt };
+    }
+  }
+
+  const label = legacyGuestAccessLocation(row);
+  return label ? { label, observedAt: null } : null;
+}
+
+export function recordedGuestAccessLocation(row: GuestAccessLocationEvidence): string | null {
+  return projectGuestAccessLocation(row)?.label ?? null;
+}
+
+function legacyGuestAccessLocation(row: GuestAccessLocationEvidence): string | null {
   if (row.guestSource === "consented" && row.evidence === "page") {
     const label = safeGuestDeviceDescription(row.locationLabel, "locationLabel");
     if (!label) return null;
@@ -41,13 +64,13 @@ export function recordedGuestAccessLocation(row: {
     const country = countryNameToCountryCode(label) ?? countryNameToCountryCode(label.split(", ").at(-1));
     return isIsoCountryCode(country) ? label : null;
   }
-  if (row.guestSource !== "operational" || row.evidence !== "search" ||
+  if ((row.guestSource !== "operational" && row.guestSource !== "consented") || row.evidence !== "search" ||
       typeof row.recordedCountryCode !== "string") return null;
   const code = normalizeCountryCode(row.recordedCountryCode);
   return code && isIsoCountryCode(code) ? countryCodeToCountryName(code) ?? null : null;
 }
 
-export type RecordedGuestLocation = { label: string; at: Date };
+export type RecordedGuestLocation = { label: string; at: Date; observedAt: Date | null };
 
 /** A historical location belongs to one actual access observation. Its date
  * must remain visible; never represent it as the current heartbeat country. */
@@ -55,7 +78,7 @@ export function recordedGuestLocationSummary(
   row: Parameters<typeof recordedGuestAccessLocation>[0] & { at?: unknown },
   now: Date,
 ): RecordedGuestLocation | null {
-  const label = recordedGuestAccessLocation(row);
-  return label && row.at instanceof Date && Number.isFinite(+row.at) && +row.at <= +now
-    ? { label, at: row.at } : null;
+  const location = projectGuestAccessLocation(row, now);
+  return location && row.at instanceof Date && Number.isFinite(+row.at) && +row.at <= +now
+    ? { label: location.label, at: location.observedAt ?? row.at, observedAt: location.observedAt } : null;
 }
