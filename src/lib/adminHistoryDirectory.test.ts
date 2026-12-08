@@ -84,7 +84,7 @@ test("device directory counts retained account sessions with the same date windo
   const sql = historyDirectorySql("devices", filters, "staging", now);
   const text = sql.strings.join("?");
   assert.match(text, /FROM "AccountSession" s JOIN "User" u ON u\."id" = s\."userId"/);
-  assert.match(text, /COUNT\(\*\)::bigint AS "count", MAX\(GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\)\)/);
+  assert.match(text, /COUNT\(\*\)::bigint AS "count", MAX\(s\."lastSeenAt"\) AS "lastSeenAt"/);
   assert.match(text, /AND GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\) >=/);
   assert.match(text, /GROUP BY u\."id", u\."name", u\."email"/);
   assert.match(text, /s\."client" = 'WEB' AND NOT/);

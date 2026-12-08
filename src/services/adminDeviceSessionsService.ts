@@ -88,13 +88,18 @@ export async function loadAdminDeviceSessions(userId: string, timeZone = "UTC", 
 type AccountRecordedLocation = { locationLabel: string; locationObservedAt: Date | null };
 type StoredAccountLocation = Pick<StoredDeviceSession, "locationLabel" | "networkLocation" | "networkLocationObservedAt"> & { userId: string };
 
-/** Return the latest genuine historical observation, scoped to the accounts on the current page. */
-export async function loadAdminAccountRecordedLocations(userIds: readonly string[]): Promise<Map<string, AccountRecordedLocation>> {
+/** Return the latest genuine location from the sessions eligible for this summary. */
+export async function loadAdminAccountRecordedLocations(
+  userIds: readonly string[],
+  scope?: { query: DeviceHistoryQuery; now: Date; timeZone?: string },
+): Promise<Map<string, AccountRecordedLocation>> {
   const ids = [...new Set(userIds)];
   const locations = new Map<string, AccountRecordedLocation>();
   if (!ids.length) return locations;
   const db = getOptionalPrisma();
   if (!db) return locations;
+  const window = scope ? deviceHistoryWindow(scope.query, scope.now, scope.timeZone) : {};
+  const platform = accountDevicePlatformPredicate(scope?.query.platform);
   for (let offset = 0; offset < ids.length; offset += 1000) {
     const batch = ids.slice(offset, offset + 1000);
     try {
@@ -102,10 +107,12 @@ export async function loadAdminAccountRecordedLocations(userIds: readonly string
         SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel", s."networkLocation", s."networkLocationObservedAt"
         FROM "AccountSession" s WHERE s."userId" IN (${Prisma.join(batch)})
           AND (s."networkLocationObservedAt" IS NOT NULL OR s."locationLabel" IS NOT NULL)
+          AND ${accessDatePredicate(recordedAccessAt, window)} ${platform}
         ORDER BY s."userId", s."networkLocationObservedAt" DESC NULLS LAST, s."lastSeenAt" DESC, s."id" DESC
       `).catch(() => db.$queryRaw<StoredAccountLocation[]>(Prisma.sql`
         SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel"
         FROM "AccountSession" s WHERE s."userId" IN (${Prisma.join(batch)}) AND s."locationLabel" IS NOT NULL
+          AND ${accessDatePredicate(Prisma.sql`s."lastSeenAt"`, window)} ${platform}
         ORDER BY s."userId", s."lastSeenAt" DESC, s."id" DESC
       `));
       for (const row of rows) {

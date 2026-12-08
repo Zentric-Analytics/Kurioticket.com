@@ -1476,7 +1476,7 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
     "next/server": { ...runtimeRequire("next/server"), after: (task: () => Promise<void>) => deferred.push(task) },
     zod: runtimeRequire("zod"), "node:crypto": runtimeRequire("node:crypto"),
     "@/lib/prisma": { getOptionalPrisma: () => db },
-    "@/lib/guestAccessObservation": { consentedGuestAccessObservation: () => ({ version: 1, deviceLabel: "Desktop device" }) },
+    "@/lib/guestAccessObservation": guestAccessObservation,
     "@/lib/networkLocationResolution": {
       getNetworkLocationEvidence: (_request: Request, at: Date) => ({ publicIp: "8.8.4.4", observedAt: at.toISOString(),
         observation: createNetworkLocationObservation({ countryCode: "NG", observedAt: at.toISOString(), source: "edge" }) }),
@@ -1520,6 +1520,7 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
   assert.equal((await send(guestEventId)).accepted, true);
   assert.equal(rows[0].userId, null);
   assert.equal(rows[0].metadata.originalIdentity, "guest");
+  assert.equal(rows[0].metadata.guestAccess.deviceLabel, undefined, "geography is still recorded without a user-agent");
   assert.equal(rows[0].metadata.guestAccess.networkLocation.precision, "country");
   assert.equal(lookups, 0, "response uses the edge snapshot without waiting for a provider");
   await deferred.shift()!();

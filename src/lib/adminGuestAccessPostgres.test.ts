@@ -14,7 +14,36 @@ import { recordedGuestAccessLocation, recordedGuestLocationSummary } from "./gue
 import { createNetworkLocationObservation } from "./networkLocationObservation";
 import { operationalGuestDeviceObservation } from "./operationalGuestDeviceObservation";
 import { adminIdentityPageSql, adminRegisteredIdentityCountSql, type AdminIdentityDirectoryRow, type AdminIdentityPageRequest, type AdminIdentitySort } from "./adminIdentityDirectory";
+import { historyDirectorySql } from "./adminHistoryDirectorySql";
 import { guestHandoffOwnershipChangesSql, handoffEvidenceDetailSql, type HandoffCorrelationEvidence } from "../services/adminHandoffEvidence";
+
+test("Device & Access directory keeps Last Seen independent of newer location evidence", { skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL }, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const userId = randomUUID();
+  const lastSeenAt = new Date("2026-11-26T11:59:00Z");
+  const observedAt = new Date("2026-11-26T12:00:00Z");
+  const now = new Date("2026-11-26T12:01:00Z");
+  const location = createNetworkLocationObservation({ countryCode: "NG", observedAt: observedAt.toISOString(), source: "edge" });
+  assert.ok(location);
+  try {
+    await db.user.create({ data: { id: userId } });
+    await db.accountSession.create({ data: { userId, client: "MOBILE", platform: "android",
+      authMethod: "PASSWORD", assuranceLevel: "PRIMARY", sessionVersion: 0,
+      createdAt: lastSeenAt, lastSeenAt, expiresAt: new Date(+now + 3_600_000),
+      networkLocation: location, networkLocationObservedAt: observedAt } });
+    const [row] = await db.$queryRaw<Array<{ id: string; lastSeenAt: Date }>>(historyDirectorySql("devices", {
+      range: "today", q: userId, tab: "registered", platform: "android", page: 1,
+    }, "staging", now));
+    assert.equal(row.id, userId);
+    assert.equal(row.lastSeenAt.toISOString(), lastSeenAt.toISOString());
+  } finally {
+    await db.user.deleteMany({ where: { id: userId } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous;
+  }
+});
 
 /** Disposable CI database only. Proves the actual SQL retains exact record
  * ownership and environment without importing a different search's country. */

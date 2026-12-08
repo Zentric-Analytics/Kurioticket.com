@@ -36,9 +36,9 @@ test("new guest descriptions are coarse observations with no raw agent, IP, hard
 
 test("guest observations remain behind the existing consent lock and are not newly collected in production", () => {
   const source = readFileSync("src/app/api/activity/page-views/route.ts", "utf8");
-  assert.ok(source.indexOf("await lockConsentedVisitor") < source.indexOf("const guestAccess ="));
+  assert.ok(source.indexOf("await lockConsentedVisitor") < source.indexOf("const canRecordGuestAccess ="));
   assert.match(source, /!identity\.userId && getPublicEnvironment\(\) === "staging"/);
-  assert.match(source, /\.\.\.\(guestAccess \? \{ guestAccess: \{ \.\.\.guestAccess, networkLocation: evidence\?\.observation \?\? null \} \} : \{\}\)/);
+  assert.match(source, /const evidence = canRecordGuestAccess \? getNetworkLocationEvidence/);
   assert.match(source, /if \(!visitorId\) return/);
   assert.match(source, /enrichGuestPageLocation\(db, enrichment\.id, visitorId, recordedPlatform, enrichment\.evidence\)/);
   assert.match(source, /allowIpinfo: process\.env\.ADMIN_ACCESS_IPINFO_ENABLED === "true"/);

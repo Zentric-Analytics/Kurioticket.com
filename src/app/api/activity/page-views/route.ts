@@ -27,8 +27,12 @@ const json = (body: unknown, status = 202) => NextResponse.json(body, {
   status, headers: { "Cache-Control": "private, no-store" },
 });
 
+function guestPageLocationProviders() {
+  return { allowMaxMind: true, allowIpinfo: process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" };
+}
+
 function enrichGuestPageLocation(db: PrismaClient, id: string, visitorId: string, platform: string, evidence: NetworkLocationEvidence) {
-  const providers = { allowMaxMind: true, allowIpinfo: process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" };
+  const providers = guestPageLocationProviders();
   if (!networkLocationCanEnrich(evidence, providers)) return;
   try {
     after(async () => {
@@ -145,12 +149,16 @@ export async function POST(request: Request) {
         });
         return { accepted: true, retryable: linkPending };
       }
-      // Optional device evidence is captured only for a newly accepted, consented guest visit.
-      // It does not create a new event, credential, or authenticated session.
-      // New optional descriptive fields are staging-only until the privacy/retention review.
-      const guestAccess = !identity.userId && getPublicEnvironment() === "staging"
+      // Optional device and network evidence use the same consented staging
+      // event. Missing device headers do not invalidate trusted geography.
+      const canRecordGuestAccess = !identity.userId && getPublicEnvironment() === "staging";
+      const guestDevice = canRecordGuestAccess
         ? consentedGuestAccessObservation(request, platform, native ? "native" : "web") : undefined;
-      const evidence = guestAccess ? getNetworkLocationEvidence(request, observedAt) : null;
+      const evidence = canRecordGuestAccess ? getNetworkLocationEvidence(request, observedAt) : null;
+      const hasGeography = evidence && (evidence.observation || networkLocationCanEnrich(evidence, guestPageLocationProviders()));
+      const guestAccess = guestDevice || hasGeography
+        ? { ...(guestDevice ?? { version: 1 }), networkLocation: evidence?.observation ?? null }
+        : undefined;
       const event = await tx.analyticsEvent.create({ data: {
         type: "PAGE_VIEW", name: "page_viewed", userId: identity.userId, visitorId,
         metadata: withEnvironmentMetadata({
@@ -159,12 +167,12 @@ export async function POST(request: Request) {
           eventId: parsed.data.eventId, pageKey: parsed.data.pageKey,
           ...(parsed.data.previousPageKey ? { previousPageKey: parsed.data.previousPageKey } : {}),
           transport: native ? "native" : "web", platform,
-          ...(guestAccess ? { guestAccess: { ...guestAccess, networkLocation: evidence?.observation ?? null } } : {}),
+          ...(guestAccess ? { guestAccess } : {}),
           ...(page.product ? { product: page.product } : {}),
           ...(verifiedLink ?? {}),
         }) as Prisma.InputJsonValue,
       }, select: { id: true } });
-      return { accepted: true, retryable: linkPending, enrichment: evidence && { id: event.id, evidence } };
+      return { accepted: true, retryable: linkPending, enrichment: guestAccess && evidence && { id: event.id, evidence } };
     });
     if (enrichment) {
       const recordedPlatform = pageViewDevicePlatform(platform, native ? "native" : "web");
