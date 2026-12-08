@@ -448,13 +448,17 @@ test("Render enrichment cannot replace event identity, and Render-only bot searc
   assert.equal(calls, 1);
   assert.equal(recordedSearchLocation(f.histories[0].query), null);
 
-  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "WEB" }, work => { finish = work; }));
+  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "WEB",
+    searchNetworkEvidence: { ...renderEvidence },
+  }, work => { finish = work; }));
   (f.histories[1].query as Record<string, unknown>).pendingNetworkObservationAt = "2026-10-22T10:00:01.000Z";
   await finish();
   assert.equal(calls, 2);
   assert.equal(recordedSearchLocation(f.histories[1].query), null);
 
-  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "BOT" }));
+  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "BOT",
+    searchNetworkEvidence: { ...renderEvidence },
+  }));
   assert.equal(calls, 2);
   assert.equal(recordedSearchLocation(f.histories[2].query), null);
   assert.doesNotMatch(JSON.stringify(f.histories[2].query), /pendingNetworkObservationAt|8\.8\.4\.4/);
