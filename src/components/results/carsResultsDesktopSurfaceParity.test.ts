@@ -330,6 +330,7 @@ test("desktop and mobile car rates share an inline tracking control inside rate 
   modules["lucide-react"] = "const React=require('react');module.exports=new Proxy({}, {get:()=>props=>React.createElement('svg',{'aria-hidden':true,width:props.size||24,height:props.size||24})});";
   modules["next/link"] = "module.exports={__esModule:true,default:props=>require('react').createElement('a',props,props.children)};";
   modules["next/navigation"] = "exports.useRouter=()=>({push:url=>window.redirects.push(url)});";
+  modules["next-auth/react"] = "exports.useSession=()=>({status:'authenticated',data:{user:{accountSessionId:'fixture-session'}}});";
   modules["@/components/region/RegionProvider"] = "exports.useRegion=()=>({selectedOption:{currency:'USD'}});";
   modules["@/components/currency/CurrencyRatesProvider"] = "exports.useCurrencyRates=()=>({rates:{USD:1},isFallback:false});";
   modules["@/components/layout/LocaleProvider"] = "exports.useLocale=()=>({t:{}});";

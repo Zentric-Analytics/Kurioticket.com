@@ -85,6 +85,7 @@ jobs:
           src/lib/operationalHandoffProofClient.test.ts
           src/components/results/savedResultActivity.browser.test.ts
           src/components/results/priceAlertMutation.browser.test.ts
+          src/components/results/carsResultsDesktopSurfaceParity.test.ts
           src/components/results/useSavedFlightResult.storage.browser.test.ts
           src/components/results/webHandoffProof.browser.test.ts
           src/components/results/journeyEventWiring.test.ts
