@@ -220,7 +220,8 @@ test("product detail exposes only the exact search geography and retains legacy 
   const detail = await reader.detail("search_123456", params("HOTEL"));
   assert.equal(detail.status, "ok");
   if (detail.status !== "ok") return;
-  assert.deepEqual(detail.data.location, { countryCode: "NG", observation: null });
+  assert.deepEqual(detail.data.location, { countryCode: "NG", observation: null,
+    ipReference: { kind: "search", id: "search_123456", environment: "staging", observedAt: null } });
   assert.doesNotMatch(JSON.stringify(detail), /8\.8\.4\.4|searchNetwork/);
   assert.doesNotMatch(JSON.stringify(list), /"location"|8\.8\.4\.4/);
 });

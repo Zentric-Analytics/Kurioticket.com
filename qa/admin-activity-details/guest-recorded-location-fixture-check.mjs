@@ -15,11 +15,12 @@ const jiti = createJiti(import.meta.url, { alias: {
   "@": path.join(repo, "src"),
 } });
 const { loadAdminGuestRecordedLocations, guestRecordedLocationKey } = await jiti.import(path.join(repo, "src/services/adminGuestRecordedLocationsService.ts"));
-const { loadAdminAccountRecordedLocations, loadAdminFullDeviceHistory } = await jiti.import(path.join(repo, "src/services/adminDeviceSessionsService.ts"));
+const { loadAdminAccountRecordedLocations, loadAdminDeviceSessions, loadAdminFullDeviceHistory } = await jiti.import(path.join(repo, "src/services/adminDeviceSessionsService.ts"));
 const { guestLatestRecordedLocationsSql } = await jiti.import(path.join(repo, "src/lib/adminGuestAccessSql.ts"));
 const { Prisma } = await jiti.import(path.join(repo, "src/generated/prisma/client.ts"));
 const { getOptionalPrisma } = await jiti.import(path.join(qa, "old-drawer-fixture.js"));
 const { readAdminOnlineUsers } = await jiti.import(path.join(qa, "online-users-fixture.js"));
+const { registeredFixtureIp } = await jiti.import(path.join(qa, "network-location-fixture.js"));
 const db = getOptionalPrisma();
 const owner = "12345678-1234-4123-8123-123456789abc";
 const other = "22345678-1234-4123-8123-123456789abc";
@@ -28,6 +29,26 @@ const withStructuredLocation = "42345678-1234-4123-8123-123456789abc";
 const now = new Date();
 const all = { range: "all", page: 1 };
 const key = id => guestRecordedLocationKey(id, "operational");
+
+test("the Activity preview reads one same-owner access on the production query's clock", async () => {
+  const account = "qa-registered-0001";
+  const beforeLatest = new Date(now.toISOString().slice(0, 10) + "T00:00:03.500Z");
+  const latest = await loadAdminDeviceSessions(account, "UTC", beforeLatest, "all");
+  assert.equal(latest.status, "ok");
+  assert.deepEqual(latest.sessions.map(row => row.id), ["qa-device-3"]);
+  assert.equal(latest.sessions[0].locationLabel, null);
+
+  const today = await loadAdminDeviceSessions(account, "UTC", beforeLatest, "today");
+  assert.equal(today.status, "ok");
+  assert.deepEqual(today.sessions.map(row => row.id), ["qa-device-2"]);
+  assert.equal(today.sessions[0].locationLabel, "Nigeria");
+  assert.ok(today.sessions[0].locationObservedAt > today.sessions[0].lastSeenAt);
+  assert.ok(today.sessions[0].ipReference);
+  assert.equal(JSON.stringify(today).includes(registeredFixtureIp), false);
+  assert.deepEqual(await loadAdminDeviceSessions("qa-registered-unavailable-0001", "UTC", beforeLatest, "all"), {
+    status: "ok", sessions: [],
+  });
+});
 
 test("registered device history preserves owner, range, pagination and an independent location date", async () => {
   const load = async (query, id = "qa-registered-0001") => {
@@ -41,7 +62,7 @@ test("registered device history preserves owner, range, pagination and an indepe
   const today = await load({ range: "today", page: 1 });
   assert.equal(today.total, 4);
   const locationRow = today.sessions.find(row => row.id === "qa-device-2");
-  assert.equal(locationRow.locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(locationRow.locationLabel, "Nigeria");
   assert.ok(locationRow.locationObservedAt > locationRow.lastSeenAt);
   assert.equal(locationRow.locationObservedAt.toISOString().slice(0, 10), now.toISOString().slice(0, 10));
   assert.notEqual(locationRow.lastSeenAt.toISOString().slice(0, 10), now.toISOString().slice(0, 10));
@@ -62,10 +83,11 @@ test("registered location summaries keep the same scoped observation as device h
   const history = await loadAdminFullDeviceHistory(account, query, "UTC", now);
   assert.equal(history.status, "ok");
   const recorded = history.sessions.find(session => session.id === "qa-device-2");
-  assert.deepEqual(summary.get(account), {
-    locationLabel: recorded.locationLabel,
-    locationObservedAt: recorded.locationObservedAt,
-  });
+  const summaryRow = summary.get(account);
+  assert.equal(summaryRow.locationLabel, recorded.locationLabel);
+  assert.deepEqual(summaryRow.locationObservedAt, recorded.locationObservedAt);
+  assert.deepEqual(summaryRow.ipReference, recorded.ipReference);
+  assert.equal(JSON.stringify(summaryRow).includes(registeredFixtureIp), false);
   assert.equal((await loadAdminAccountRecordedLocations([account], { query: { ...query, platform: "ios" }, now })).size, 0);
 });
 
@@ -77,6 +99,7 @@ test("synthetic roster shows earlier account and pre-search guest observations o
   assert.equal(account.locationObservedAt, saved.locationObservedAt.toISOString());
   assert.ok(Date.parse(account.lastSeenAt) > Date.parse(account.locationObservedAt));
   assert.equal(Object.hasOwn(account, "lastKnownLocation"), false);
+  assert.equal(JSON.stringify(roster).includes(registeredFixtureIp), false);
   const guest = roster.rows.find(row => row.kind === "guest" && row.platforms.includes("desktop_web"));
   assert.equal(guest.locationLabel, "Nigeria");
   assert.equal(Date.parse(guest.lastSeenAt) - Date.parse(guest.locationObservedAt), 12_000);
@@ -106,11 +129,11 @@ test("the real guest location query receives typed, dated operational evidence",
   assert.equal(result.has(guestRecordedLocationKey(owner, "consented")), false);
 });
 
-test("structured geography reaches the owner with its own observation time", async () => {
+test("a historical detailed observation projects only its original country and timestamp", async () => {
   const [row] = await db.$queryRaw(guestLatestRecordedLocationsSql([withStructuredLocation], all, "staging", now));
   const result = await loadAdminGuestRecordedLocations([withStructuredLocation], all, "staging", now);
   assert.deepEqual([...result.keys()], [key(withStructuredLocation)]);
-  assert.equal(result.get(key(withStructuredLocation)).label, "Lagos, Lagos State, Nigeria");
+  assert.equal(result.get(key(withStructuredLocation)).label, "Nigeria");
   assert.equal(result.get(key(withStructuredLocation)).observedAt?.toISOString(), row.networkLocation.observedAt);
   assert.equal((await loadAdminGuestRecordedLocations([owner], all, "staging", now)).get(key(owner)).label, "Nigeria");
 });

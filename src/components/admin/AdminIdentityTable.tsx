@@ -6,12 +6,13 @@ import { AdminAccountLocation } from "./AdminNetworkLocation";
 import type { RecordedGuestLocation } from "@/lib/guestAccessObservation";
 import type { AdminIdentitySort as IdentitySort, GuestDirectoryStatus } from "@/lib/adminIdentityDirectory";
 import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
+import type { AdminNetworkIpReference } from "@/lib/adminNetworkIpReference";
 
 export type IdentityRow =
   | {
       kind: "user";
       lastSeenAt?: Date | null;
-      lastKnownLocation?: { locationLabel: string; locationObservedAt: Date | null };
+      lastKnownLocation?: { locationLabel: string | null; locationObservedAt: Date | null; ipReference?: AdminNetworkIpReference };
       record: {
         id: string;
         name: string | null;

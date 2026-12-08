@@ -1,4 +1,5 @@
 import type { Prisma, JourneyEventType } from "@/generated/prisma/client";
+import type { AdminNetworkIpReference } from "./adminNetworkIpReference";
 import type { ActivityIdentityAtOccurrence, ActivityInterface, ActivityOutcome } from "./activityTrackingContract";
 import { safeObservedResult } from "./adminObservedResult";
 import { priceAlertJourneyLabels } from "./adminPriceAlertActivity";
@@ -27,6 +28,7 @@ export type ActivityRow = {
     path: string; previousPath: string | null; transport: "web" | "native"; platform: string; href: string | null;
     interface?: ActivityInterface; originalIdentity?: "guest" | "registered";
   };
+  network?: { label: string | null; observedAt: string | null; ipReference?: AdminNetworkIpReference };
   product?: string | null;
   provider?: string | null;
   searchHistoryId?: string | null;

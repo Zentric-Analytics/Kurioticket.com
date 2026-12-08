@@ -5,6 +5,7 @@ import { accountDevicePlatform, recordedDevicePlatformLabels } from "@/lib/admin
 
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { AdminNetworkLocation } from "./AdminNetworkLocation";
+import { AdminIpAddressField } from "./AdminNetworkIpAccess";
 
 const timeToday = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit", minute: "2-digit", hour12: false, timeZone,
@@ -46,7 +47,7 @@ export function AdminIdentityDeviceAccess({ kind, result, historyHref, timeZone 
     </p> : <div className="min-w-0 divide-y divide-[#E2E8F0] border-y border-[#E2E8F0]"
       data-testid="device-today-list">
       <div aria-hidden="true" className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-4 px-1 py-2 text-[11px] font-medium text-[#64748B] sm:grid">
-        <span>Platform / device</span><span>Location</span><span className="text-right">Last seen</span>
+        <span>Platform / device</span><span>Country</span><span className="text-right">Last seen</span>
       </div>
       {sessions.map(session => {
         const Icon = sourceIcon(session);
@@ -61,8 +62,11 @@ export function AdminIdentityDeviceAccess({ kind, result, historyHref, timeZone 
             </div>
             <p className="mt-0.5 min-w-0 break-words pl-[23px] text-[11px] text-[#64748B]">{description}</p>
           </div>
-          <AdminNetworkLocation label={session.locationLabel} observedAt={session.locationObservedAt} timeZone={timeZone}
-            className="min-w-0 break-words pl-[23px] text-[#64748B] sm:pl-0"/>
+          <div className="min-w-0 break-words pl-[23px] text-[#64748B] sm:pl-0">
+            <span className="font-medium sm:hidden">Country: </span>
+            <AdminNetworkLocation label={session.locationLabel} observedAt={session.locationObservedAt} timeZone={timeZone}/>
+            <AdminIpAddressField reference={session.ipReference}/>
+          </div>
           <time dateTime={session.lastSeenAt.toISOString()}
             className="whitespace-nowrap pl-[23px] tabular-nums text-[#64748B] sm:pl-0 sm:text-right">
             {timeToday(session.lastSeenAt, timeZone)}

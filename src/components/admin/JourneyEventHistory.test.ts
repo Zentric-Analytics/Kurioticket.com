@@ -54,7 +54,7 @@ test("missing details avoid dash-heavy cells and never invent search correlation
   assert.match(render([]), /No events recorded in this window/);
 });
 
-test("journey history renders search and handoff locations with independent observation times", () => {
+test("journey history renders search and handoff countries with independent observation times", () => {
   const observedSearch = "2026-10-27T12:04:00.000Z";
   const observedHandoff = "2026-10-27T12:15:00.000Z";
   const observation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", observedAt: observedSearch, source: "edge" });
@@ -62,12 +62,13 @@ test("journey history renders search and handoff locations with independent obse
   const handoff: AdminJourneyEvent = { ...event, type: "PROVIDER_HANDOFF_STARTED", search: { ...search, location: { countryCode: "NG", observation } },
     handoff: { id: "handoff-1", provider: "Provider", route: null, destinationDomain: null, searchCorrelation: "exact", location } };
   const html = render([handoff]);
-  assert.match(html, /Associated search location[\s\S]*Lagos, Nigeria/);
-  assert.match(html, /Handoff location[\s\S]*London, United Kingdom/);
+  assert.match(html, /Associated search country[\s\S]*Nigeria/);
+  assert.match(html, /Handoff country[\s\S]*United Kingdom/);
+  assert.doesNotMatch(html, /Lagos|London/);
   assert.ok(html.includes(`dateTime="${observedSearch}"`));
   assert.ok(html.includes(`dateTime="${observedHandoff}"`));
-  assert.doesNotMatch(render([{ ...handoff, handoff: { ...handoff.handoff!, searchCorrelation: "unavailable" } }]), /Associated search location|Lagos, Nigeria/);
-  assert.doesNotMatch(render([{ ...handoff, type: "RESULTS_VIEWED", handoff: null }]), /Lagos, Nigeria/);
+  assert.doesNotMatch(render([{ ...handoff, handoff: { ...handoff.handoff!, searchCorrelation: "unavailable" } }]), /Associated search country|Nigeria/);
+  assert.doesNotMatch(render([{ ...handoff, type: "RESULTS_VIEWED", handoff: null }]), /Nigeria/);
 });
 
 test("each verified alert transition is one recorded step in its exact journey history", () => {

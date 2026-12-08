@@ -1,5 +1,6 @@
 import type { PackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import type { DealsProduct } from "@/lib/deals/dealsSearchParams";
+import type { AdminNetworkIpReference } from "@/lib/adminNetworkIpReference";
 import type { NetworkLocationObservation } from "@/lib/networkLocationObservation";
 import type { RecordedSearchGeography } from "@/lib/searchNetworkObservation";
 import { applicationSources, type ApplicationSource } from "@/lib/application-source";
@@ -204,6 +205,7 @@ export type AdminHandoffRead = {
 
 export type AdminHandoffDetail = AdminHandoffRead & {
   location: NetworkLocationObservation | null;
+  ipReference?: AdminNetworkIpReference;
   associatedSearchLocation: AdminSearchLocation | null;
 };
 

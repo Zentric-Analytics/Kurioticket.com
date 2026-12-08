@@ -14,6 +14,8 @@ import { consentedGuestAccessObservation } from "@/lib/guestAccessObservation";
 import { pageViewDevicePlatform } from "@/lib/adminDevicePlatform";
 import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
 import { getNetworkLocationEvidence, networkLocationCanEnrich, resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
+import { adminNetworkIpRecordingEnabled } from "@/lib/adminNetworkIpRecording";
+import { networkLocationForStorage, type StoredNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 
 export const runtime = "nodejs";
@@ -28,10 +30,13 @@ const json = (body: unknown, status = 202) => NextResponse.json(body, {
 });
 
 function guestPageLocationProviders() {
-  return { allowMaxMind: true, allowIpinfo: process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" };
+  return { allowIpinfo: process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" };
 }
 
-function enrichGuestPageLocation(db: PrismaClient, id: string, visitorId: string, platform: string, evidence: NetworkLocationEvidence) {
+function enrichGuestPageLocation(
+  db: PrismaClient, id: string, visitorId: string, platform: string, evidence: NetworkLocationEvidence,
+  previous: StoredNetworkLocationObservation | null,
+) {
   const providers = guestPageLocationProviders();
   if (!networkLocationCanEnrich(evidence, providers)) return;
   try {
@@ -39,7 +44,7 @@ function enrichGuestPageLocation(db: PrismaClient, id: string, visitorId: string
       try {
         const eligible = await db.$transaction(tx => lockConsentedVisitor(tx, visitorId, null, { requireExclusiveLink: true }));
         if (!eligible) return;
-        const location = await resolveNetworkLocation(evidence, providers);
+        const location = networkLocationForStorage(await resolveNetworkLocation(evidence, providers), adminNetworkIpRecordingEnabled());
         if (!location?.resolvedAt) return;
         const updated = await db.$transaction(async tx => {
           if (!await lockConsentedVisitor(tx, visitorId, null, { requireExclusiveLink: true })) return 0;
@@ -50,12 +55,13 @@ function enrichGuestPageLocation(db: PrismaClient, id: string, visitorId: string
             WHERE "id" = ${id} AND "visitorId" = ${visitorId} AND "userId" IS NULL
               AND "type" = 'PAGE_VIEW' AND "name" = 'page_viewed'
               AND "metadata"->>'environment' = 'staging'
-              AND "metadata" #> '{guestAccess,networkLocation}' = ${JSON.stringify(evidence.observation)}::jsonb
+              AND "metadata" #> '{guestAccess,networkLocation}' = ${JSON.stringify(previous)}::jsonb
           `;
         });
         recordNetworkLocationAvailability("guest-page", platform, location, updated ? "observed" : "write-conflict");
       } catch {
         // Existing edge evidence and the accepted page event remain usable.
+        recordNetworkLocationAvailability("guest-page", platform, null, "write-failed");
       }
     });
   } catch {
@@ -155,9 +161,10 @@ export async function POST(request: Request) {
       const guestDevice = canRecordGuestAccess
         ? consentedGuestAccessObservation(request, platform, native ? "native" : "web") : undefined;
       const evidence = canRecordGuestAccess ? getNetworkLocationEvidence(request, observedAt) : null;
-      const hasGeography = evidence && (evidence.observation || networkLocationCanEnrich(evidence, guestPageLocationProviders()));
-      const guestAccess = guestDevice || hasGeography
-        ? { ...(guestDevice ?? { version: 1 }), networkLocation: evidence?.observation ?? null }
+      const networkLocation = networkLocationForStorage(evidence?.observation, adminNetworkIpRecordingEnabled());
+      const needsEnrichment = evidence && networkLocationCanEnrich(evidence, guestPageLocationProviders());
+      const guestAccess = guestDevice || networkLocation || needsEnrichment
+        ? { ...(guestDevice ?? { version: 1 }), networkLocation }
         : undefined;
       const event = await tx.analyticsEvent.create({ data: {
         type: "PAGE_VIEW", name: "page_viewed", userId: identity.userId, visitorId,
@@ -172,12 +179,13 @@ export async function POST(request: Request) {
           ...(verifiedLink ?? {}),
         }) as Prisma.InputJsonValue,
       }, select: { id: true } });
-      return { accepted: true, retryable: linkPending, enrichment: guestAccess && evidence && { id: event.id, evidence } };
+      return { accepted: true, retryable: linkPending,
+        enrichment: guestAccess && evidence && { id: event.id, evidence, networkLocation } };
     });
     if (enrichment) {
       const recordedPlatform = pageViewDevicePlatform(platform, native ? "native" : "web");
-      recordNetworkLocationAvailability("guest-page", recordedPlatform, enrichment.evidence.observation);
-      enrichGuestPageLocation(db, enrichment.id, visitorId, recordedPlatform, enrichment.evidence);
+      recordNetworkLocationAvailability("guest-page", recordedPlatform, enrichment.networkLocation);
+      enrichGuestPageLocation(db, enrichment.id, visitorId, recordedPlatform, enrichment.evidence, enrichment.networkLocation);
     }
     return json(accepted);
   } catch (error) {

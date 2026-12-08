@@ -7,6 +7,8 @@ import { completeJourneyDetailHref } from "@/lib/adminActivityOverview";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { recordedDevicePlatformLabels } from "@/lib/adminDevicePlatform";
 import { isPriceAlertJourneyStage } from "@/lib/adminPriceAlertActivity";
+import { AdminIpAddressField } from "./AdminNetworkIpAccess";
+import { AdminNetworkLocation } from "./AdminNetworkLocation";
 
 export type AccessPreview = { at: Date; detail: string; href?: string; label?: string };
 type ListRow = { id: string; at: Date; label: string; detail: string; event?: ActivityRow; href?: string; access?: boolean };
@@ -116,6 +118,8 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
   const stamp = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone, timeZoneName: "short" });
   const fieldClass = "min-w-0 space-y-1";
   const termClass = "text-[11px] font-medium uppercase tracking-wide text-[#64748B]";
+  const showNetwork = event && (event.network || row.access || event.stage === "SEARCH_COMPLETED"
+    || event.stage === "PACKAGE_SEARCH_SUBMITTED" || event.stage === "PROVIDER_HANDOFF_STARTED");
   return <div id={"activity-details-" + row.id} data-testid="activity-event-details" className="mx-1 mb-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[13px] sm:ml-12 sm:p-4">
     <dl className="grid min-w-0 gap-x-6 gap-y-4 sm:grid-cols-2">
       <div className={fieldClass}><dt className={termClass}>Recorded at</dt><dd className="break-words tabular-nums text-[#334155]">{stamp.format(row.at)}</dd></div>
@@ -123,6 +127,13 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
       {event?.originalIdentity && (!page || page.interface === "admin") ? <div className={fieldClass}><dt className={termClass}>Acting identity</dt><dd>{identities[event.originalIdentity]}</dd></div> : null}
       {event?.outcome ? <div className={fieldClass}><dt className={termClass}>Outcome</dt><dd>{event.outcome === "succeeded" ? "Succeeded" : event.outcome === "rejected" ? "Rejected" : "Failed"}</dd></div> : null}
       {event?.product && products[event.product] ? <div className={fieldClass}><dt className={termClass}>Product</dt><dd>{products[event.product]}</dd></div> : null}
+      {showNetwork ? <>
+        <div className={fieldClass}>
+          <dt className={termClass}>Country</dt>
+          <dd><AdminNetworkLocation label={event.network?.label} observedAt={event.network?.observedAt} timeZone={timeZone}/></dd>
+        </div>
+        <AdminIpAddressField definition reference={event.network?.ipReference}/>
+      </> : null}
       {page ? <>
         <div className={fieldClass}><dt className={termClass}>{page.interface === "admin" ? "Admin destination" : page.transport === "native" ? "App screen" : "Page address"}</dt><dd className="break-all">{page.href ? <a href={page.href} target="_blank" rel="noopener noreferrer" className="focus-ring text-[#004BB8] hover:underline">{page.href}</a> : page.path}</dd></div>
         <div className={fieldClass}><dt className={termClass}>Platform</dt><dd>{page.platform}</dd></div>

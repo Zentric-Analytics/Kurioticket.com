@@ -272,8 +272,8 @@ export function ProductSearchRecordsPanel({ product, environment, timeZone = "UT
                           <Field label="Search ID" value={detail.data.search.id} />
                           <Field label="Request ID" value={detail.data.search.requestId} />
                           <Field label="Recorded" value={formatViewerTimestamp(detail.data.search.createdAt, timeZone)} />
-                          <Field label="Location" value={<AdminNetworkLocationValue observation={detail.data.location?.observation}
-                            countryCode={detail.data.location?.countryCode} timeZone={timeZone} />} />
+                          <Field label="Country" value={<AdminNetworkLocationValue observation={detail.data.location?.observation}
+                            countryCode={detail.data.location?.countryCode} ipReference={detail.data.location?.ipReference} timeZone={timeZone} />} />
                           <Field label={product === "HOTEL" ? "Destination" : "Pick-up"} value={product === "HOTEL" ? detail.data.search.destination : detail.data.search.origin} />
                           <Field label={product === "HOTEL" ? "Stay dates" : "Drop-off"} value={product === "HOTEL" ? dateOnly(detail.data.search.checkIn) + " → " + dateOnly(detail.data.search.checkOut) : detail.data.search.destination} />
                           <Field label="Outcome" value={statusLabel(detail.data.search.outcome)} />

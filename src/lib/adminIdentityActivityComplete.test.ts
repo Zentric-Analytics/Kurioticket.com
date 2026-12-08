@@ -11,7 +11,9 @@ import * as handoffEvidence from "../services/adminHandoffEvidence";
 import { sourceActivitySeek } from "./adminIdentityActivity";
 import { pageViewInfo } from "./pageViewCatalog";
 import * as guestAccessObservation from "./guestAccessObservation";
-import { createNetworkLocationObservation } from "./networkLocationObservation";
+import * as networkLocationObservation from "./networkLocationObservation";
+import * as searchNetworkObservation from "./searchNetworkObservation";
+const { createStoredNetworkLocationObservation } = networkLocationObservation;
 
 type Row = Record<string, any>;
 const baseTime = new Date("2026-10-28T09:00:00.000Z");
@@ -26,6 +28,7 @@ function loadProduction(relative: string, overrides: Record<string, unknown> = {
   const loadedModule = { exports: {} };
   const requireSource = (id: string): unknown => {
     if (Object.hasOwn(overrides, id)) return overrides[id];
+    if (id === "node:net" || id === "node:crypto") return createRequire(filename)(id);
     const source = id.startsWith("@/") ? resolve("src", id.slice(2))
       : id.startsWith(".") ? resolve(dirname(filename), id)
       : null;
@@ -284,6 +287,10 @@ function setup(kind: "guest" | "user" | "operational", count = 1105, products = 
       guestHandoffOwnershipChangesSql: () => ({ reassignedHandoffs: true }),
     },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
+    "@/lib/networkLocationObservation": networkLocationObservation,
+    "./networkLocationObservation": networkLocationObservation,
+    "./guestAccessObservation": guestAccessObservation,
+    "@/lib/searchNetworkObservation": searchNetworkObservation,
     "@/lib/adminIdentityDirectory": { escapePrismaContainsQuery: (value: string) => value },
     "@/lib/adminCustomerPageHistorySql": { customerPageOwnerHistorySql: (customerPageOwner: Row, visibility: Row, page: Row | null) => ({ customerPageOwner, visibility, page }) },
     "./adminJourneyCore": { async countTrackedSearchJourneys(tx: Row, scope: Row, stages: string[], query: string) {
@@ -969,14 +976,41 @@ test("All activity consistently excludes passive access observations for account
   }
 });
 
-test("Access text filters use sanitized guest geography and device descriptions before taking a page", async () => {
+test("View All Activity uses only the exact search or handoff's IP reference and country", async () => {
+  const scenario = setup("user", 2);
+  const [search] = scenario.records.searches;
+  const [handoff] = scenario.records.handoffs;
+  const searchAt = new Date(+baseTime - 2000).toISOString();
+  const handoffAt = new Date(+baseTime - 1000).toISOString();
+  search.query = { ...search.query, networkLocation: createStoredNetworkLocationObservation({
+    publicIp: "8.8.4.4", observedAt: searchAt, ingress: "verified-render", countryCode: "NG",
+    resolvedAt: new Date(+baseTime - 1500).toISOString(), source: "ipinfo-lite",
+  }) };
+  handoff.metadata = { ...handoff.metadata, networkLocation: createStoredNetworkLocationObservation({
+    publicIp: "2606:4700:4700::1111", observedAt: handoffAt, ingress: "verified-render", countryCode: null, resolvedAt: null, source: null,
+  }) };
+  scenario.records.verifiedHandoffLinks.set(handoff.id, search.id);
+  const result = await scenario.loadUnified();
+  assert.equal(result.status, "ok");
+  const searchEvent = result.data.events.find((row: Row) => row.stage === "SEARCH_COMPLETED" && row.searchHistoryId === search.id);
+  assert.deepEqual(searchEvent?.network, { label: "Nigeria", observedAt: searchAt,
+    ipReference: { kind: "search", id: search.id, observedAt: searchAt, environment: "staging" } });
+  const handoffEvent = result.data.events.find((row: Row) => row.redirectLogId === handoff.id);
+  assert.equal(handoffEvent?.searchHistoryId, search.id);
+  assert.deepEqual(handoffEvent?.network, { label: null, observedAt: handoffAt,
+    ipReference: { kind: "handoff", id: handoff.id, observedAt: handoffAt, environment: "staging" } });
+  assert.doesNotMatch(JSON.stringify(result), /8\.8\.4\.4|2606:4700:4700::1111|publicIp/);
+});
+
+test("Access text filters use sanitized guest country and device descriptions before taking a page", async () => {
   const visitorId = "qa-complete-visitor";
-  const networkLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos",
-    subdivisionName: "Lagos State", observedAt: new Date(+baseTime - 200_000).toISOString(), source: "edge" });
+  const observedAt = new Date(+baseTime - 261_000).toISOString();
+  const networkLocation = createStoredNetworkLocationObservation({ countryCode: "NG", publicIp: "8.8.4.4",
+    observedAt, resolvedAt: new Date(+baseTime - 260_500).toISOString(), ingress: "verified-render", source: "ipinfo-lite" });
   const rows = Array.from({ length: 270 }, (_, index) => ({
     id: `d-search-qa-${index}`, at: new Date(+baseTime - index * 1000), label: "Search access observation", platform: "Website",
-    guestId: visitorId, guestSource: "consented", evidence: "search", browser: index === 260 ? "Chrome 140" : "private-device-secret",
-    networkLocation: index === 260 ? { ...networkLocation, ipAddress: "8.8.4.4" } : null,
+    guestId: visitorId, guestSource: "consented", evidence: "search", recordId: `search:qa-${index}`,
+    browser: index === 260 ? "Chrome 140" : "private-device-secret", networkLocation: index === 260 ? networkLocation : null,
   }));
   let reads = 0;
   const unified = loadProduction("src/services/adminUnifiedActivityService.ts", {
@@ -994,16 +1028,19 @@ test("Access text filters use sanitized guest geography and device descriptions 
     "@/services/adminBehavioralPolicy": { getAdminBehavioralViewerScope: async () => null },
     "@/lib/adminGuestAccessSql": { guestAccessRecordsSql: () => Prisma.empty, accessDatePredicate: () => Prisma.sql`TRUE` },
     "@/lib/guestAccessObservation": guestAccessObservation,
+    "./networkLocationObservation": networkLocationObservation,
   });
-  for (const q of ["Lagos State", "Chrome 140", "private-device-secret", "8.8.4.4"]) {
+  for (const q of ["Nigeria", "Chrome 140", "private-device-secret", "8.8.4.4"]) {
     const result = await unified.loadAdminUnifiedActivity("guest", visitorId, { ...allFilters, tab: "access", q }, undefined, baseTime);
     assert.equal(result.status, "ok");
-    const visible = q === "Lagos State" || q === "Chrome 140";
+    const visible = q === "Nigeria" || q === "Chrome 140";
     assert.equal(result.data.events.length, visible ? 1 : 0);
     if (visible) {
       assert.equal(result.data.events[0].id, "d-search-qa-260");
-      assert.match(result.data.events[0].detail, /Chrome 140 · Lagos, Lagos State, Nigeria \(approximate IP-based location, observed Today,/);
-      assert.doesNotMatch(result.data.events[0].detail, /8\.8\.4\.4/);
+      assert.match(result.data.events[0].detail, /Chrome 140/);
+      assert.deepEqual(result.data.events[0].network, { label: "Nigeria", observedAt,
+        ipReference: { kind: "search", id: "qa-260", observedAt } });
+      assert.doesNotMatch(JSON.stringify(result.data.events[0]), /8\.8\.4\.4/);
     }
   }
   assert.equal(reads, 8);
@@ -1560,14 +1597,17 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
     zod: runtimeRequire("zod"), "node:crypto": runtimeRequire("node:crypto"),
     "@/lib/prisma": { getOptionalPrisma: () => db },
     "@/lib/guestAccessObservation": guestAccessObservation,
+    "@/lib/networkLocationObservation": networkLocationObservation,
+    "@/lib/adminNetworkIpRecording": { adminNetworkIpRecordingEnabled: () => true },
     "@/lib/networkLocationResolution": {
       getNetworkLocationEvidence: (_request: Request, at: Date) => ({ publicIp: "8.8.4.4", observedAt: at.toISOString(),
-        observation: createNetworkLocationObservation({ countryCode: "NG", observedAt: at.toISOString(), source: "edge" }) }),
+        observation: createStoredNetworkLocationObservation({ publicIp: "8.8.4.4", countryCode: null, observedAt: at.toISOString(),
+          source: null, resolvedAt: null, ingress: "verified-render" }) }),
       networkLocationCanEnrich: () => true,
       resolveNetworkLocation: async (evidence: { observedAt: string }) => {
         lookups++;
-        return createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", subdivisionName: "Lagos State",
-          observedAt: evidence.observedAt, resolvedAt: new Date().toISOString(), source: "edge-maxmind" });
+        return createStoredNetworkLocationObservation({ publicIp: "8.8.4.4", countryCode: "NG", observedAt: evidence.observedAt,
+          resolvedAt: new Date().toISOString(), source: "ipinfo-lite", ingress: "verified-render" });
       },
     },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging",
@@ -1603,13 +1643,14 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
   assert.equal((await send(guestEventId)).accepted, true);
   assert.equal(rows[0].userId, null);
   assert.equal(rows[0].metadata.originalIdentity, "guest");
-  assert.equal(rows[0].metadata.guestAccess.deviceLabel, undefined, "geography is still recorded without a user-agent");
-  assert.equal(rows[0].metadata.guestAccess.networkLocation.precision, "country");
-  assert.equal(lookups, 0, "response uses the edge snapshot without waiting for a provider");
+  assert.equal(rows[0].metadata.guestAccess.deviceLabel, undefined, "the address is still recorded without a user-agent");
+  assert.equal(rows[0].metadata.guestAccess.networkLocation.publicIp, "8.8.4.4");
+  assert.equal(rows[0].metadata.guestAccess.networkLocation.countryCode, null);
+  assert.equal(lookups, 0, "the event commits before awaiting the provider");
   await deferred.shift()!();
   assert.equal(lookups, 1);
-  assert.equal(rows[0].metadata.guestAccess.networkLocation.subdivisionName, "Lagos State");
-  assert.doesNotMatch(JSON.stringify(rows[0].metadata), /8\.8\.4\.4/);
+  assert.equal(rows[0].metadata.guestAccess.networkLocation.countryCode, "NG");
+  assert.equal(rows[0].metadata.guestAccess.networkLocation.publicIp, "8.8.4.4");
   assert.equal((await send(guestEventId)).accepted, true);
   assert.equal(deferred.length, 0, "a retry does not geolocate a historical occurrence again");
   assert.equal((await send(crypto.randomUUID())).accepted, true);
@@ -1617,7 +1658,7 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
   Object.assign(visitor, { currentUserId: account.id, identityLinks: [{ userId: account.id }] });
   await deferred.shift()!();
   assert.equal(lookups, 1, "linking stops a deferred guest lookup");
-  assert.equal(rows[1].metadata.guestAccess.networkLocation.precision, "country");
+  assert.equal(rows[1].metadata.guestAccess.networkLocation.countryCode, null);
 
   identity.userId = account.id;
   assert.equal((await send(crypto.randomUUID(), undefined, null)).accepted, false);

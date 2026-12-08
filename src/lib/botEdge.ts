@@ -58,12 +58,7 @@ export function publicCloudflareVisitorIp(value: string | null): string | null {
   return ip && !(isIP(ip) === 6 && cloudflareWorkerAddress.check(ip, "ipv6")) ? ip : null;
 }
 
-function decodeEdgeGeography(value: string | null) {
-  try { return value && value.length <= 960 ? decodeURIComponent(value) : null; }
-  catch { return null; }
-}
-
-/** Read authenticated visitor geography and, independently, a public address when provided. */
+/** Read an authenticated public visitor address and any independently signed legacy country. */
 export function trustedNetworkLocationEdge(request: Request, { allowLegacyCountry = false } = {}) {
   // The signing Worker rejects upstream Worker address evidence before adding
   // its own v1 assertion. A legacy assertion cannot distinguish those hops.
@@ -80,9 +75,6 @@ export function trustedNetworkLocationEdge(request: Request, { allowLegacyCountr
   return {
     publicIp,
     countryCode: edge.country,
-    city: legacy ? null : decodeEdgeGeography(request.headers.get("x-kurioticket-edge-city")),
-    subdivisionCode: legacy ? null : request.headers.get("x-kurioticket-edge-subdivision-code"),
-    subdivisionName: legacy ? null : decodeEdgeGeography(request.headers.get("x-kurioticket-edge-subdivision-name")),
   };
 }
 

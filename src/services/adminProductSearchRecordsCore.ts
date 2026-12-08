@@ -267,7 +267,7 @@ export function createAdminProductSearchRecordsReader(deps: Dependencies) {
           : [];
         return { status: "ok", data: {
           search: toRecord(search),
-          location: recordedSearchGeography(search.query),
+          location: recordedSearchGeography(search.query, { id: search.id, environment }),
           providerEvidence: providerLogs.length ? "exact" : "unavailable",
           providers: providerLogs.map(log => ({
             id: log.id,

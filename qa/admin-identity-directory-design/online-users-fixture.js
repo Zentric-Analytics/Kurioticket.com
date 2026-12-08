@@ -8,9 +8,9 @@ export async function readAdminOnlineUsers() {
     platforms:{desktop_web:2,mobile_web:2,ios:1,android:0,website:3,unclassified:0},
     rows:[
       {id:"qa-admin-001",kind:"registered",name:"Alana Example",email:"alana@example.invalid",
-        role:"ADMIN",locationLabel:"Lagos, Lagos State, Nigeria",locationObservedAt:at(1),platforms:["desktop_web","mobile_web","ios"],lastSeenAt:at(1)},
+        role:"ADMIN",locationLabel:"Nigeria",locationObservedAt:at(1),platforms:["desktop_web","mobile_web","ios"],lastSeenAt:at(1)},
       {id:"qa-support-001",kind:"registered",name:"Zara Example",email:"zara@example.invalid",
-        role:"SUPPORT",locationLabel:"Abuja, Federal Capital Territory, Nigeria",locationObservedAt:at(3600),
+        role:"SUPPORT",locationLabel:"Canada",locationObservedAt:at(3600),
         platforms:["desktop_web"],lastSeenAt:at(2)},
       {id:"guest-1",kind:"guest",name:"Guest session",email:null,role:null,locationLabel:null,
         locationObservedAt:null,platforms:["mobile_web"],lastSeenAt:at(3)},

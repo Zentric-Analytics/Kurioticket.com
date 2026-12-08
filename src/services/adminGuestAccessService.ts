@@ -7,15 +7,18 @@ import { DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "@/lib/adminDe
 import { recordedDevicePlatformLabels, type RecordedDevicePlatform } from "@/lib/adminDevicePlatform";
 import { projectGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
 import { validActivityIdentity } from "@/lib/adminIdentityActivity";
+import type { AdminNetworkIpReference } from "@/lib/adminNetworkIpReference";
 
 export type GuestAccessRecord = {
   id: string; source: "consented" | "operational"; evidence: "page" | "search" | "handoff";
   platform: string; deviceLabel: string | null; browser: string | null; os: string | null; locationLabel: string | null; at: Date;
   locationObservedAt: Date | null;
+  ipReference?: AdminNetworkIpReference;
 };
 type Stored = { guestId: string | null; guestSource: string | null; recordId: string | null; evidence: string | null; platform: string | null;
   deviceLabel: string | null; browser: string | null; os: string | null; locationLabel: string | null; recordedCountryCode: string | null; at: Date | null;
   networkLocation?: unknown;
+  recordedSearchIp?: string | null;
   total: bigint; firstSeenAt: Date | null; lastSeenAt: Date | null };
 export type GuestAccessHistoryResult = { status: "ok"; records: GuestAccessRecord[]; total: number; firstSeenAt: Date | null; lastSeenAt: Date | null } | { status: "unavailable" | "not_found" };
 
@@ -50,7 +53,8 @@ export async function loadAdminGuestAccessHistory(id: string, query: DeviceHisto
         deviceLabel: safeGuestDeviceDescription(row.deviceLabel, "deviceLabel"),
         browser: safeGuestDeviceDescription(row.browser, "browser"),
         os: safeGuestDeviceDescription(row.os, "os"),
-        locationLabel: location?.label ?? null, locationObservedAt: location?.observedAt ?? null });
+        locationLabel: location?.label ?? null, locationObservedAt: location?.observedAt ?? null,
+        ...(location?.ipReference ? { ipReference: location.ipReference } : {}) });
     }
     if (records.length !== Math.max(0, Math.min(DEVICE_HISTORY_PAGE_SIZE, total - (query.page - 1) * DEVICE_HISTORY_PAGE_SIZE)))
       throw new Error("Incomplete guest history page");

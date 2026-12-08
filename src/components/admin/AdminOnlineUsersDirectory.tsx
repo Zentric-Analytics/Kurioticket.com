@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AdminIdentityReference } from "./AdminIdentityReference";
 import { AdminNetworkLocation } from "./AdminNetworkLocation";
+import { AdminIpAddressField } from "./AdminNetworkIpAccess";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Monitor, Smartphone, TabletSmartphone, UsersRound } from "lucide-react";
@@ -12,7 +13,7 @@ import { onlinePresenceHeartbeatMs } from "@/lib/onlinePresence";
 import { adminOnlineUsersLiveUntil, adminUsersRefreshQuietMs, createAdminUsersRefreshController, hasOpenAdminUsersInteraction, type AdminUsersRefreshState } from "@/lib/adminUsersLiveRefresh";
 import { adminOnlineUsersHref, defaultOnlineUsersQuery, matchesAdminOnlineUser, parseAdminOnlineUsersQuery, type OnlineUsersFilters as Filters } from "@/lib/adminOnlineUsersQuery";
 import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
-import { networkLocationTimestamp } from "@/lib/networkLocationObservation";
+import { networkLocationTimestamp } from "@/lib/networkLocationPresentation";
 import type { AdminOnlineUsersSnapshot, OnlineIdentityRow } from "@/services/adminOnlineUsersService";
 
 const types = [
@@ -106,7 +107,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
     // Expire claims about the roster at its first expiry, but keep each guest's
     // dated location only through that guest's own temporary presence window.
     const guestExpirations = snapshot.status === "ok"
-      ? snapshot.rows.filter(row => row.kind === "guest" && row.locationLabel)
+      ? snapshot.rows.filter(row => row.kind === "guest" && (row.locationLabel || row.locationObservedAt || row.ipReference))
         .map(row => Date.parse(row.lastSeenAt) + snapshot.windowSeconds * 1000)
       : [];
     const deadlines = [liveUntil, ...guestExpirations].sort((a, b) => a - b);
@@ -292,7 +293,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
               <th className="w-[20%] px-3 py-3 font-medium">IDENTITY</th>
               <th className="w-[9%] px-3 py-3 font-medium">TYPE</th>
               <th className="w-[16%] px-3 py-3 font-medium">PLATFORMS</th>
-              <th className="w-[16%] px-3 py-3 font-medium">LOCATION</th>
+              <th className="w-[16%] px-3 py-3 font-medium">COUNTRY</th>
               <th className="w-[15%] px-3 py-3 font-medium">LAST SEEN</th>
               <th className="w-[12%] px-3 py-3 font-medium">STATUS</th>
               <th className="w-[12%] px-3 py-3 font-medium">ACTIVITY</th>
@@ -303,7 +304,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
               const activityHref = row.kind === "registered"
                 ? adminUsersActivityHref("user", row.id, originHref)
                 : row.liveReference ? adminUsersActivityHref("live-guest", row.liveReference, originHref) : null;
-              const location = canShowLocation(row, asOf, snapshot.windowSeconds) ? row.locationLabel : null;
+              const showNetwork = canShowLocation(row, asOf, snapshot.windowSeconds);
               return <tr key={row.kind + ":" + row.id} data-users-refresh-anchor={row.kind + ":" + (row.liveReference ?? row.id)}
               data-testid="online-user-row" className="align-middle hover:bg-[#F8FAFC]">
               <td data-label="Identity" className="break-words px-3 py-3">
@@ -320,8 +321,9 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
                     {platformNames[platform]}
                   </span>)}</div>
               </td>
-              <td data-label="Location" className="break-words px-3 py-3 text-[#475569]" data-testid="online-user-location">
-                <AdminNetworkLocation label={location} observedAt={location ? row.locationObservedAt : null} timeZone={timeZone}/>
+              <td data-label="Country" className="break-words px-3 py-3 text-[#475569]" data-testid="online-user-location">
+                <AdminNetworkLocation label={showNetwork ? row.locationLabel : null} observedAt={showNetwork ? row.locationObservedAt : null} timeZone={timeZone}/>
+                {showNetwork ? <AdminIpAddressField reference={row.ipReference}/> : null}
               </td>
               <td data-label="Last seen" className="px-3 py-3 tabular-nums text-[#475569]">
                 <time dateTime={row.lastSeenAt}>{clock(timeZone).format(new Date(row.lastSeenAt))}</time>

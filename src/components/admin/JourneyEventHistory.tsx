@@ -96,9 +96,10 @@ export function JourneyEventHistory({ events, environment, timeZone = "UTC", sho
                   <p className={searchTitle ? "mt-1 text-xs text-[#64748B]" : "text-xs text-[#64748B]"}>Search status: {searchStatusLabel(event.search.status, event.search.resultCount)} · {event.search.product === "HOTEL" ? hotelResultSummary(event.search.resultCount, event.search.hotelPropertyCount) : event.search.resultCount + " results"}</p>
                   {showSearchLocation && canLinkSearch && (event.type === "SEARCH_COMPLETED" || event.handoff) ? (
                     <div className="mt-1.5 text-xs text-[#475569]">
-                      <span className="block font-medium">{event.handoff ? "Associated search location" : "Location"}</span>
+                      <span className="block font-medium">{event.handoff ? "Associated search country" : "Country"}</span>
                       <AdminNetworkLocationValue observation={event.search.location?.observation}
-                        countryCode={event.search.location?.countryCode} timeZone={timeZone} />
+                        countryCode={event.search.location?.countryCode}
+                        ipReference={event.search.location?.ipReference} timeZone={timeZone} />
                     </div>
                   ) : null}
                   {canLinkSearch ? <Link prefetch={false} href={"/admin/searches/" + encodeURIComponent(event.search.id) + scope} className={detailLink}>
@@ -145,8 +146,8 @@ export function JourneyEventHistory({ events, environment, timeZone = "UTC", sho
                   {event.handoff.destinationDomain ? <p className="mt-1 text-xs">{event.handoff.destinationDomain}</p> : null}
                   <p className="mt-1 text-xs text-[#64748B]">{event.handoff.searchCorrelation === "exact" ? "exact search link" : "search link unavailable"}</p>
                   <div className="mt-1.5 text-xs text-[#475569]">
-                    <span className="block font-medium">Handoff location</span>
-                    <AdminNetworkLocationValue observation={event.handoff.location} timeZone={timeZone} />
+                    <span className="block font-medium">Handoff country</span>
+                    <AdminNetworkLocationValue observation={event.handoff.location} ipReference={event.handoff.ipReference} timeZone={timeZone} />
                   </div>
                   <Link prefetch={false} href={"/admin/redirects/" + encodeURIComponent(event.handoff.id) + scope} className={detailLink}>
                     View handoff record

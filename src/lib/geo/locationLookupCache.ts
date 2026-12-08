@@ -1,6 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { isIP } from "node:net";
-import { publicVisitorIp } from "./ipinfo";
+import { canonicalPublicVisitorIp } from "./ipinfo";
 import { recordNetworkLocationLookup } from "../networkLocationDiagnostics";
 
 type LookupResult<T> = { value: T | null; outcome: "success" | "not-found" | "failure" | "rate-limited" | "timeout"; backoffMs?: number };
@@ -12,20 +11,9 @@ type LookupOptions = {
   deadlineMs: number;
   positiveTtlMs: () => number;
   negativeTtlMs: number;
-  diagnostics?: "maxmind-admin" | "ipinfo-lite";
+  diagnostics?: Parameters<typeof recordNetworkLocationLookup>[0];
   now?: () => number;
 };
-
-function canonicalPublicIp(input: string) {
-  const ip = publicVisitorIp(input);
-  if (!ip || isIP(ip) !== 6) return ip;
-  const canonical = new URL("http://[" + ip + "]").hostname.slice(1, -1);
-  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
-  if (!mapped) return canonical;
-  const upper = Number.parseInt(mapped[1], 16);
-  const lower = Number.parseInt(mapped[2], 16);
-  return [upper >> 8, upper & 255, lower >> 8, lower & 255].join(".");
-}
 
 export function createLocationLookupCache<T>(options: LookupOptions) {
   const keySecret = randomBytes(32);
@@ -41,7 +29,7 @@ export function createLocationLookupCache<T>(options: LookupOptions) {
   }
 
   return async (input: string, lookup: (ip: string, signal: AbortSignal) => Promise<LookupResult<T>>): Promise<T | null> => {
-    const ip = canonicalPublicIp(input);
+    const ip = canonicalPublicVisitorIp(input);
     if (!ip) return null;
     const key = createHmac("sha256", keySecret).update(ip).digest("base64url");
     const startedAt = now();

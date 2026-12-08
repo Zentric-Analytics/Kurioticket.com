@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { dealsPackageModes, getIncludedProductList } from "@/lib/deals/dealsSearchParams";
-import { createNetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { createNetworkLocationObservation, createStoredNetworkLocationObservation, readNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { withPackageStageLocation } from "@/lib/searchNetworkObservation";
 import { createAdminOperationalReadService, __adminOperationalReadCoreTest } from "./adminOperationalReadCore";
 import { handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId } from "./adminHandoffEvidence";
@@ -319,7 +319,8 @@ test("authorized search detail returns crawler name and verification without inv
   assert.deepEqual(result.data.crawler, { name: "GOOGLEBOT", evidence: "VERIFIED_DNS" });
   assert.equal(result.data.identity.kind, "unattributed");
   assert.equal(result.data.searcher.activity, null);
-  assert.deepEqual(result.data.network, { observation: null, countryCode: "NG" });
+  assert.deepEqual(result.data.network, { observation: null, countryCode: "NG",
+    ipReference: { kind: "search", id: row.id, environment: "staging", observedAt: null } });
   assert.ok(!JSON.stringify(result).includes("2606:4700:4700::1111"));
 
   const activity = await service.searchActivity.detail("bot-search-123", new URLSearchParams("environment=staging"));
@@ -361,13 +362,16 @@ test("search detail renders the reorganized read-only diagnostics without the vi
 test("all guided Package modes use an exact component's geography when its parent stage has no observation", async () => {
   const observedAt = "2026-11-23T16:06:00.000Z";
   const parentLocation = createNetworkLocationObservation({ countryCode: "GB", city: "London", observedAt, source: "edge" });
-  const stageCountry = createNetworkLocationObservation({ countryCode: "NG", observedAt, source: "edge" });
-  const finerStage = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", observedAt, source: "edge" });
+  const stageCapture = createStoredNetworkLocationObservation({ observedAt, publicIp: "8.8.4.4", ingress: "verified-render",
+    countryCode: null, source: null, resolvedAt: null })!;
+  const childCountry = createStoredNetworkLocationObservation({ ...stageCapture, countryCode: "NG",
+    source: "ipinfo-lite", resolvedAt: "2026-11-23T16:06:00.100Z" })!;
+  const differentIp = createStoredNetworkLocationObservation({ ...childCountry, publicIp: "1.1.1.1" })!;
   for (const mode of dealsPackageModes) {
     const products = getIncludedProductList(mode);
     const stage = products[0];
     const row = {
-      id: "package-search-123", requestId: "package-request-123", userId: null, visitorId: null,
+      id: "package-search-123", requestId: "package-request-123", userId: null, visitorId: null as string | null,
       type: "PACKAGE", origin: null, destination: "Travel destination", checkIn: null, checkOut: null,
       query: { environment: "staging", mode, packageScope: "staged", networkLocation: parentLocation,
         packageComponents: Object.fromEntries(products.map((product, index) => [product, index === 0
@@ -376,35 +380,78 @@ test("all guided Package modes use an exact component's geography when its paren
       resultCount: 1, latencyMs: 420, status: "PARTIAL", createdAt: new Date(observedAt), visitor: null, journeyEvents: [],
     };
     let childQuery: Record<string, unknown> = { searchNetwork: { countryCode: "NG", ipAddress: "8.8.4.4" } };
+    let childVisitorId: string | null = null;
+    const childId = "component-search-123";
+    const childRequestId = "component-request-123";
     const service = createAdminOperationalReadService({
       authorize: async () => true, environment: () => "staging", database: () => ({
-        searchHistory: { async findFirst() { return row; } },
+        searchHistory: { async findFirst({ where }: { where: { id: string } }) {
+          return where.id === row.id ? row : { ...row, id: childId, requestId: childRequestId,
+            type: stage.toUpperCase(), visitorId: childVisitorId, query: childQuery };
+        } },
         apiProviderLog: { async findMany() { return []; } },
-        async $queryRaw() { return [{ id: "component-search-123", requestId: "component-request-123", product: stage.toUpperCase(), query: childQuery }]; },
+        async $queryRaw() { return [{ id: childId, requestId: childRequestId, product: stage.toUpperCase(), visitorId: childVisitorId, query: childQuery }]; },
       }) as never,
     });
     const result = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
     assert.equal(result.status, "ok");
     if (result.status !== "ok") continue;
-    assert.deepEqual(result.data.network, { observation: parentLocation, countryCode: "GB" });
-    assert.deepEqual(result.data.packageStageLocations, { [stage]: { observation: null, countryCode: "NG" } });
+    assert.deepEqual(result.data.network, { observation: readNetworkLocationObservation(parentLocation), countryCode: "GB" });
+    assert.deepEqual(result.data.packageStageLocations, { [stage]: { observation: null, countryCode: "NG", ipReference: {
+      kind: "search", id: "component-search-123", environment: "staging", observedAt: null,
+    } } });
     assert.deepEqual(result.data.packageComponentRecordIds, { "component-request-123": "component-search-123" });
     assert.doesNotMatch(JSON.stringify(result), /8\.8\.4\.4|searchNetwork/);
+
+    childVisitorId = "current-visitor";
+    childQuery = { environment: "staging", networkLocation: childCountry };
+    for (const parentVisitorId of [null, "original-visitor"]) {
+      row.visitorId = parentVisitorId;
+      const differentOwner = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
+      assert.ok(differentOwner.status === "ok");
+      assert.equal(differentOwner.data.packageStageLocations, undefined);
+      assert.deepEqual(differentOwner.data.packageComponentRecordIds, { [childRequestId]: childId });
+    }
+    const directChild = await service.searchActivity.detail(childId, new URLSearchParams("environment=staging"));
+    assert.ok(directChild.status === "ok");
+    assert.deepEqual(directChild.data.network, { observation: readNetworkLocationObservation(childCountry), countryCode: "NG",
+      ipReference: { kind: "search", id: childId, environment: "staging", observedAt } });
+    assert.doesNotMatch(JSON.stringify(directChild), /8\.8\.4\.4/);
+
+    const stageCountry = { ...childCountry, countryCode: "CA" };
     row.query = withPackageStageLocation(row.query, { product: stage, captureId: "stage-capture" },
-      { publicIp: null, observation: stageCountry, observedAt });
-    childQuery = { networkLocation: finerStage };
+      { publicIp: stageCountry.publicIp, observation: stageCountry, observedAt, ingress: "verified-render" });
+    const parentStage = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
+    assert.ok(parentStage.status === "ok");
+    assert.equal(parentStage.data.packageStageLocations?.[stage]?.countryCode, "CA");
+    assert.equal(parentStage.data.packageStageLocations?.[stage]?.observation?.observedAt, observedAt);
+    assert.equal(parentStage.data.packageStageLocations?.[stage]?.ipReference, undefined);
+
+    row.visitorId = childVisitorId;
+    row.query = withPackageStageLocation(row.query, { product: stage, captureId: "stage-capture" },
+      { publicIp: stageCapture.publicIp, observation: stageCapture, observedAt, ingress: "verified-render" }, true);
+    childQuery = { networkLocation: childCountry };
     const enriched = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
     assert.equal(enriched.status, "ok");
-    if (enriched.status === "ok") assert.deepEqual(enriched.data.packageStageLocations?.[stage]?.observation, finerStage);
-    childQuery = { networkLocation: parentLocation };
+    if (enriched.status === "ok") {
+      assert.deepEqual(enriched.data.packageStageLocations?.[stage]?.observation, readNetworkLocationObservation(childCountry));
+      assert.equal(enriched.data.packageStageLocations?.[stage]?.ipReference?.id, "component-search-123");
+      assert.doesNotMatch(JSON.stringify(enriched), /8\.8\.4\.4/);
+    }
+    childQuery = { networkLocation: differentIp };
     const conflicting = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
     assert.equal(conflicting.status, "ok");
-    if (conflicting.status === "ok") assert.deepEqual(conflicting.data.packageStageLocations?.[stage]?.observation, stageCountry);
+    if (conflicting.status === "ok") {
+      assert.deepEqual(conflicting.data.packageStageLocations?.[stage]?.observation, readNetworkLocationObservation(stageCapture));
+      assert.deepEqual(conflicting.data.packageStageLocations?.[stage]?.ipReference,
+        { kind: "package-stage", id: row.id, stage, observedAt, environment: "staging" });
+      assert.doesNotMatch(JSON.stringify(conflicting), /8\.8\.4\.4|1\.1\.1\.1/);
+    }
     row.query.packageScope = "all";
     const grouped = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
     assert.equal(grouped.status, "ok");
     if (grouped.status === "ok") {
-      assert.deepEqual(grouped.data.network, { observation: parentLocation, countryCode: "GB" });
+      assert.deepEqual(grouped.data.network, { observation: readNetworkLocationObservation(parentLocation), countryCode: "GB" });
       assert.equal(grouped.data.packageStageLocations, undefined);
       assert.equal(grouped.data.packageComponentRecordIds, undefined);
     }
@@ -812,8 +859,8 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
   const redirectId = "redirect_00001";
   const searchId = "search_000001";
   const createdAt = new Date("2026-11-17T19:40:00.000Z");
-  const handoffLocation = { version: 1, countryCode: "NG", city: "Abuja", subdivisionName: null, subdivisionCode: null,
-    observedAt: createdAt.toISOString(), resolvedAt: null, source: "edge", precision: "city", accuracy: "approximate-ip" };
+  const handoffLocation = createStoredNetworkLocationObservation({ publicIp: "9.9.9.11", countryCode: "NG", ingress: "verified-render",
+    observedAt: createdAt.toISOString(), resolvedAt: "2026-11-17T19:40:00.100Z", source: "ipinfo-lite" });
   const handoff = {
     id: redirectId, userId: null, visitorId: null, visitor: null,
     type: "FLIGHT", provider: "KAYAK sandbox", route: "ABV-JNB",
@@ -855,7 +902,7 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
         findFirst: async ({ where }: { where: { id: string; query: unknown } }) => {
           assert.equal(where.id, searchId);
           assert.deepEqual(where.query, { path: ["environment"], equals: "staging" });
-          return { query: { searchNetwork: { countryCode: "CA", ipAddress: "2606:4700:4700::1111" } } };
+          return { id: searchId, query: { searchNetwork: { countryCode: "CA", ipAddress: "2606:4700:4700::1111" } } };
         },
       },
     }) as never,
@@ -885,9 +932,11 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
   if (detail.status !== "ok") return;
   assert.deepEqual(detail.data.identity, item.identity);
   assert.deepEqual(detail.data.searchCorrelation, item.searchCorrelation);
-  assert.deepEqual(detail.data.location, handoffLocation);
-  assert.deepEqual(detail.data.associatedSearchLocation, { countryCode: "CA", observation: null });
-  assert.ok(!JSON.stringify(detail).includes("2606:4700:4700::1111"));
+  assert.deepEqual(detail.data.location, readNetworkLocationObservation(handoffLocation));
+  assert.deepEqual(detail.data.ipReference, { kind: "handoff", id: redirectId, environment: "staging", observedAt: createdAt.toISOString() });
+  assert.deepEqual(detail.data.associatedSearchLocation, { countryCode: "CA", observation: null,
+    ipReference: { kind: "search", id: searchId, environment: "staging", observedAt: null } });
+  assert.doesNotMatch(JSON.stringify(detail), /2606:4700:4700::1111|9\.9\.9\.11/);
   assert.ok(detailQuery?.values.includes(redirectId));
   assert.ok(detailQuery?.values.includes("staging"));
 });

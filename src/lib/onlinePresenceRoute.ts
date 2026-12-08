@@ -8,7 +8,7 @@ import { sessionDeviceObservation, type SessionDeviceObservation } from "./sessi
 import { guestFirstAccessObservation, guestFirstAccessPreviewEnabled, type GuestAccessObservation } from "./guestFirstAccessObservation";
 import { guestLiveCountryEnabled, reportGuestCountryDiagnostic, resolveGuestLiveCountry, safeGuestLiveCountry } from "./guestLiveCountry";
 import { getNetworkLocationEvidence, type NetworkLocationEvidence } from "./networkLocationResolution";
-import { fineLiveGuestLocationEnabled } from "./presenceNetworkLocation";
+import { liveGuestNetworkEnabled } from "./presenceNetworkLocation";
 import type { GuestPresenceActivityIdentity } from "./guestPresenceActivityIdentity";
 import {
   equalPresenceSignatures,
@@ -176,7 +176,7 @@ export function createOnlinePresenceHandler(transport: PresenceTransport, depend
         };
         const accepted = await dependencies.record(heartbeat);
         if (accepted !== false && dependencies.deferLocation && dependencies.recordNetworkLocation &&
-          (account || fineLiveGuestLocationEnabled(environment))) {
+          (account || liveGuestNetworkEnabled(environment))) {
           try {
             const evidence = getNetworkLocationEvidence(request, now);
             const publish = dependencies.recordNetworkLocation;

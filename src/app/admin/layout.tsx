@@ -1,12 +1,14 @@
 import { AdminHorizontalShell } from "@/components/admin/AdminHorizontalShell";
+import { AdminNetworkIpAccess } from "@/components/admin/AdminNetworkIpAccess";
 import { AdminBehavioralObserver } from "@/components/admin/AdminBehavioralObserver";
 import { AdminReportingTimeZoneProvider } from "@/components/admin/AdminSearchTimeZoneSync";
 import { getSafeSystemStatus } from "@/lib/admin-data";
 import { getCurrentDatabaseOutageAdminToken } from "@/lib/adminDatabaseOutageAccess";
 import { getAdminReportingTimeZonePreference } from "@/lib/adminViewerTimeZone.server";
 import { requireAdminSession } from "@/lib/auth-guards";
-import { isStagingEnvironment } from "@/lib/stagingSafety";
+import { getPublicEnvironment, isStagingEnvironment } from "@/lib/stagingSafety";
 import { getAdminBehavioralCollectionScope } from "@/services/adminBehavioralPolicy";
+import { getAdminNetworkIpInvestigator } from "@/lib/adminSearchIpAccess.server";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   let session;
@@ -43,8 +45,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </AdminHorizontalShell>
     );
   }
-  const [reportingTimeZone, scope] = await Promise.all([
-    getAdminReportingTimeZonePreference(session.user.id), getAdminBehavioralCollectionScope(),
+  const [reportingTimeZone, scope, networkIpInvestigator] = await Promise.all([
+    getAdminReportingTimeZonePreference(session.user.id), getAdminBehavioralCollectionScope(), getAdminNetworkIpInvestigator(),
   ]);
   const shell = (
     <AdminHorizontalShell
@@ -58,7 +60,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   );
   return (
     <AdminReportingTimeZoneProvider preference={reportingTimeZone}>
-      {scope ? <AdminBehavioralObserver context={scope.context} destinationKeys={scope.destinationKeys}>{shell}</AdminBehavioralObserver> : shell}
+      <AdminNetworkIpAccess allowed={networkIpInvestigator?.id === session.user.id} environment={getPublicEnvironment()}>
+        {scope ? <AdminBehavioralObserver context={scope.context} destinationKeys={scope.destinationKeys}>{shell}</AdminBehavioralObserver> : shell}
+      </AdminNetworkIpAccess>
     </AdminReportingTimeZoneProvider>
   );
 }

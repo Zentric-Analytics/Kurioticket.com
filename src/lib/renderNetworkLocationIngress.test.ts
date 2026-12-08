@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { formatNetworkLocation, networkLocationRecordedIp } from "./networkLocationObservation";
+import { getNetworkLocationEvidence, networkLocationCanEnrich, resolveNetworkLocation } from "./networkLocationResolution";
+
+const stagingOrigin = "https://staging.kurioticket.com";
+const preSearchPath = "/api/identity/online-presence";
+const observedAt = new Date("2026-10-01T04:00:00.000Z");
+const stagingSettings = {
+  ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true",
+  ADMIN_NETWORK_LOCATION_DIAGNOSTICS_ENABLED: undefined,
+  BOT_EDGE_SECRET: undefined,
+  BOT_REQUIRE_EDGE: undefined,
+  BOT_TRUST_RENDER_WORKSPACE_INGRESS: undefined,
+  GUEST_LIVE_RENDER_INGRESS_VERIFIED: undefined,
+  RENDER: "true",
+  RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60",
+  TRAVEL_PROVIDER_MODE: "staging",
+  NEXT_PUBLIC_APP_URL: stagingOrigin,
+  NEXTAUTH_URL: stagingOrigin,
+  IPINFO_TOKEN: "test-token",
+};
+
+function applyEnvironment(settings: Record<string, string | undefined>) {
+  for (const [name, value] of Object.entries(settings)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+}
+
+function withStagingSettings(t: TestContext) {
+  const previous = Object.fromEntries(Object.keys(stagingSettings).map(key => [key, process.env[key]]));
+  applyEnvironment(stagingSettings);
+  t.after(() => applyEnvironment(previous));
+}
+
+function stagingRequest(path = preSearchPath, init: RequestInit = {}, origin = stagingOrigin) {
+  const headers = new Headers({ "rndr-id": "request-fixture", "cf-connecting-ip": "8.8.4.4" });
+  if (init.headers) new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+  return new Request(origin + path, { method: "POST", ...init, headers });
+}
+
+test("eligible staging web, native, travel and handoff POSTs supply a visitor address without a Worker", t => {
+  withStagingSettings(t);
+  const allowed = [
+    "/api/identity/online-presence", "/api/mobile/v1/presence", "/api/activity/page-views", "/api/flights/search",
+    "/api/hotels/search", "/api/cars/search", "/api/packages/search", "/api/mobile/v1/hotels/progressive",
+    "/api/redirect", "/api/cars/handoff",
+  ];
+  for (const path of allowed) {
+    const evidence = getNetworkLocationEvidence(stagingRequest(path, { headers: {
+      "cf-ipcountry": "US", "cf-ipcity": "Ignored", "cf-region": "Ignored",
+      "x-real-ip": "1.1.1.1", "x-forwarded-for": "1.1.1.1",
+    }}), observedAt);
+    assert.deepEqual(evidence, {
+      ingress: "verified-render", publicIp: "8.8.4.4", observedAt: observedAt.toISOString(),
+      observation: { version: 2, ingress: "verified-render", publicIp: "8.8.4.4", observedAt: observedAt.toISOString(),
+        countryCode: null, resolvedAt: null, source: null },
+    }, path);
+  }
+  for (const origin of ["http://localhost:10000", "http://[::]:10000", "https://kurioticket-web-staging.onrender.com"]) {
+    const request = stagingRequest(preSearchPath, { headers: { "cf-connecting-ip": "2001:4860:4860::8844" } }, origin);
+    assert.equal(getNetworkLocationEvidence(request, observedAt).publicIp, "2001:4860:4860::8844", origin);
+  }
+});
+
+test("the independent Render location gate is closed outside its exact staging scope", t => {
+  withStagingSettings(t);
+  const request = stagingRequest();
+  const closed = [
+    { ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: undefined, GUEST_LIVE_RENDER_INGRESS_VERIFIED: "true" },
+    { ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: undefined, BOT_TRUST_RENDER_WORKSPACE_INGRESS: "true" },
+    { RENDER: undefined }, { RENDER_SERVICE_ID: "srv-other" }, { TRAVEL_PROVIDER_MODE: "live" },
+    { NEXT_PUBLIC_APP_URL: "https://kurioticket.com" }, { NEXTAUTH_URL: "https://kurioticket.com" },
+    { BOT_REQUIRE_EDGE: "true" },
+  ];
+  for (const changed of closed) {
+    applyEnvironment({ ...stagingSettings, ...changed });
+    const evidence = getNetworkLocationEvidence(request, observedAt);
+    assert.equal(evidence.publicIp, null, Object.keys(changed).join(" "));
+  }
+  applyEnvironment(stagingSettings);
+  for (const unrelated of [
+    stagingRequest("/api/health"), stagingRequest("/api/flights/nearby-fare"), stagingRequest("/api/identity/online-presence/extra"),
+    stagingRequest(preSearchPath, { method: "GET" }), stagingRequest(preSearchPath, { method: "HEAD" }),
+    stagingRequest(preSearchPath, {}, "https://kurioticket.com"), stagingRequest(preSearchPath, {}, "http://192.168.0.4:10000"),
+    stagingRequest(preSearchPath, {}, "https://staging.kurioticket.com.other.example"),
+  ]) {
+    assert.equal(getNetworkLocationEvidence(unrelated, observedAt).publicIp, null);
+  }
+  const allowedLookingHeaders = { host: "staging.kurioticket.com", "x-forwarded-host": "staging.kurioticket.com", "x-forwarded-proto": "https" };
+  assert.equal(getNetworkLocationEvidence(stagingRequest(preSearchPath, { headers: allowedLookingHeaders }, "https://other.example"), observedAt).publicIp, null);
+});
+
+test("the Render location fallback rejects unverified addresses and never downgrades Worker claims", t => {
+  withStagingSettings(t);
+  const rejectedHeaders: Record<string, string>[] = [
+    { "rndr-id": "" }, { "rndr-id": "multiple, traces" },
+    { "cf-connecting-ip": "", "x-forwarded-for": "8.8.4.4", "x-real-ip": "8.8.4.4" },
+    { "cf-connecting-ip": "1.1.1.1, 8.8.4.4" }, { "cf-connecting-ip": "8.8.4.4:443" },
+    { "cf-connecting-ip": "10.0.0.1" }, { "cf-connecting-ip": "::ffff:10.0.0.1" },
+    { "cf-connecting-ip": "fc00::1" }, { "cf-connecting-ip": "IP not available" },
+    { "cf-connecting-ip": "240.0.0.1" }, { "cf-connecting-ip": "2a06:98c0:3600:0:0:0:0:103" },
+    { "cf-worker": "worker.example" }, { "x-kurioticket-edge-auth": "invalid" },
+    { "x-kurioticket-edge-version": "1", "x-kurioticket-edge-country": "US" },
+  ];
+  for (const headers of rejectedHeaders) {
+    const evidence = getNetworkLocationEvidence(stagingRequest(preSearchPath, { headers }), observedAt);
+    assert.equal(evidence.publicIp, null, Object.keys(headers).join(" "));
+    assert.equal(evidence.observation, null);
+    assert.equal(evidence.ingress, undefined);
+  }
+  process.env.BOT_EDGE_SECRET = "offline-fixture-assertion-that-is-long-enough";
+  const worker = {
+    "x-kurioticket-edge-auth": process.env.BOT_EDGE_SECRET, "x-kurioticket-edge-version": "1",
+    "x-kurioticket-edge-country": "NG", "x-kurioticket-edge-geo-version": "1",
+  };
+  const signed = getNetworkLocationEvidence(stagingRequest(preSearchPath, { headers: worker }), observedAt);
+  assert.equal(signed.ingress, "authenticated-edge");
+  assert.equal(signed.publicIp, null, "valid addressless geography does not borrow the Render address");
+  assert.equal(signed.observation?.countryCode, "NG");
+  const invalid = getNetworkLocationEvidence(stagingRequest(preSearchPath, { headers: { ...worker, "x-kurioticket-edge-ip": "10.0.0.1" } }), observedAt);
+  assert.equal(invalid.publicIp, null, "a failed validly signed address claim does not borrow the proxy address");
+  assert.equal(invalid.observation, null);
+});
+
+test("verified Render records IP before enrichment and uses strict IPinfo country alone", async t => {
+  withStagingSettings(t);
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string, options: RequestInit) => {
+    const endpoint = new URL(input);
+    calls.push(endpoint.href);
+    assert.equal(endpoint.host, "api.ipinfo.io");
+    assert.equal(endpoint.search, "");
+    assert.equal(new Headers(options.headers).get("Authorization"), "Bearer test-token");
+    assert.equal(options.redirect, "error");
+    return Response.json({ country_code: "NG", city: "ignored" });
+  });
+  const options = { allowIpinfo: true };
+  const evidence = getNetworkLocationEvidence(stagingRequest(preSearchPath, {
+    headers: { "cf-connecting-ip": "8.8.4.4", "cf-ipcountry": "US" },
+  }), observedAt);
+  assert.equal(networkLocationRecordedIp(evidence.observation), "8.8.4.4");
+  assert.equal(evidence.observation?.countryCode, null);
+  assert.equal(calls.length, 0);
+  assert.equal(networkLocationCanEnrich(evidence, options), true);
+  const country = await resolveNetworkLocation(evidence, options);
+  assert.equal(formatNetworkLocation(country), "Nigeria");
+  assert.equal(networkLocationRecordedIp(country), "8.8.4.4");
+  assert.equal(country?.observedAt, observedAt.toISOString());
+  assert.equal(country?.source, "ipinfo-lite");
+  assert.deepEqual(calls, ["https://api.ipinfo.io/lite/8.8.4.4"]);
+});

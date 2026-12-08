@@ -7,7 +7,7 @@ import { guestFirstAccessPreviewEnabled, safeLiveGuestAccess } from "@/lib/guest
 import { guestLiveCountryEnabled, reportGuestCountryDiagnostic, safeGuestLiveCountry } from "@/lib/guestLiveCountry";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { onlinePresenceWindowSeconds } from "@/lib/onlinePresence";
-import { fineLiveGuestLocationEnabled, presenceLocationRetentionMs } from "@/lib/presenceNetworkLocation";
+import { liveGuestNetworkEnabled, presenceLocationRetentionMs } from "@/lib/presenceNetworkLocation";
 import { getOnlinePresenceSnapshot } from "@/services/onlinePresenceService";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 
@@ -21,6 +21,7 @@ const maxObservations = 20000;
 type StoredPresenceRow = RawPresenceRow & {
   firstSeenAt?: Date | null; deviceLabel?: string | null; browser?: string | null; os?: string | null;
 };
+type LocationColumns = { live: boolean; account: "structured" | "legacy" | "unavailable" };
 
 /** A single bounded observation read drives both live metrics and filtered rows.
  * The existing canonical online-presence health probe must succeed first.
@@ -44,7 +45,7 @@ export async function readAdminOnlineUsers(
       AND (p."guestLiveCountryObservedAt" = p."lastSeenAt"${includeLocation
         ? Prisma.sql` OR (${locationInEpoch(Prisma.sql`p."guestLiveCountryObservedAt"`)})` : Prisma.empty})`;
     // Read the owner, live epoch and its bounded location in one snapshot.
-    const observationSql = (includeCountry: boolean, includeFirstAccess: boolean, includeLocation: boolean) => Prisma.sql`
+    const observationSql = (includeCountry: boolean, includeFirstAccess: boolean, locationColumns: LocationColumns) => Prisma.sql`
       SELECT p."sourceId", p."platform", p."accountSessionId", p."lastSeenAt",
         CASE WHEN u."status" = 'ACTIVE' AND u."role" IN ('USER', 'SUPPORT', 'ADMIN')
           AND u."emailVerified" IS NOT NULL
@@ -75,18 +76,21 @@ export async function readAdminOnlineUsers(
           AND s."revokedAt" IS NULL AND s."expiresAt" > ${now}
           AND s."sessionVersion" = u."sessionVersion"
           AND (NOT COALESCE(security."twoFactorEnabled", FALSE) OR s."assuranceLevel" <> 'PRIMARY')
-          THEN s."locationLabel" ELSE NULL END AS "locationLabel"
-        ${includeLocation ? Prisma.sql`,
+          THEN ${locationColumns.account === "unavailable" ? Prisma.sql`NULL::text` : Prisma.sql`s."locationLabel"`}
+          ELSE NULL END AS "locationLabel"
+        ${locationColumns.live ? Prisma.sql`,
           CASE WHEN ${locationInEpoch(Prisma.sql`p."networkLocationObservedAt"`)}
             AND p."networkLocationObservedAt" > ${oldestLocation}
-            AND (p."accountSessionId" IS NOT NULL OR ${fineLiveGuestLocationEnabled(environment)})
+            AND (p."accountSessionId" IS NOT NULL OR ${liveGuestNetworkEnabled(environment)})
             THEN p."networkLocation" END AS "networkLocation",
-          p."networkLocationEpochStartedAt" AS "networkLocationEpochStartedAt",
+          p."networkLocationObservedAt" AS "networkLocationObservedAt",
+          p."networkLocationEpochStartedAt" AS "networkLocationEpochStartedAt"` : Prisma.empty}
+        ${locationColumns.account === "structured" ? Prisma.sql`,
           s."networkLocation" AS "lastKnownNetworkLocation",
           s."networkLocationObservedAt" AS "lastKnownNetworkLocationObservedAt"` : Prisma.empty}
-        ${includeCountry ? Prisma.sql`, CASE WHEN ${countryInScope(includeLocation)}
+        ${includeCountry ? Prisma.sql`, CASE WHEN ${countryInScope(locationColumns.live)}
           THEN p."guestLiveCountryCode" END AS "liveCountryCode",
-          CASE WHEN ${countryInScope(includeLocation)} THEN p."guestLiveCountryObservedAt" END AS "liveCountryObservedAt"` : Prisma.empty}
+          CASE WHEN ${countryInScope(locationColumns.live)} THEN p."guestLiveCountryObservedAt" END AS "liveCountryObservedAt"` : Prisma.empty}
         ${includeFirstAccess ? Prisma.sql`,
           CASE WHEN p."accountSessionId" IS NULL AND p."guestObservedAt" = p."lastSeenAt"
             AND p."guestFirstSeenAt" <= p."lastSeenAt" THEN p."guestFirstSeenAt" END AS "firstSeenAt",
@@ -105,10 +109,26 @@ export async function readAdminOnlineUsers(
     const includeFirstAccess = Boolean(secret && guestFirstAccessPreviewEnabled(environment));
     const readWithLocation = async (includeCountry: boolean, includePreview: boolean) => {
       try {
-        return await db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, includePreview, true));
-      } catch {
-        // Deploying before the optional migration must keep the roster usable.
-        return db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, includePreview, false));
+        return await db.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, includePreview, { live: true, account: "structured" }));
+      } catch (error) {
+        return db.$transaction(async tx => {
+          // The live scope migration is independent of historical account
+          // geography. Retain the account observation if only live columns
+          // are missing, and never reinterpret a transient read as legacy data.
+          await tx.$executeRaw`LOCK TABLE "AccountSession", "OnlinePresenceSession" IN ACCESS SHARE MODE`;
+          const [schema] = await tx.$queryRaw<Array<{ live: boolean; accountColumns: number }>>`
+            SELECT
+              COUNT(*) FILTER (WHERE attrelid = to_regclass('"OnlinePresenceSession"')
+                AND attname IN ('networkLocation', 'networkLocationObservedAt', 'networkLocationEpochStartedAt', 'networkLocationHeartbeatAt')) = 4 AS "live",
+              COUNT(*) FILTER (WHERE attrelid = to_regclass('"AccountSession"')
+                AND attname IN ('networkLocation', 'networkLocationObservedAt'))::int AS "accountColumns"
+            FROM pg_attribute
+            WHERE attrelid IN (to_regclass('"AccountSession"'), to_regclass('"OnlinePresenceSession"')) AND NOT attisdropped
+          `;
+          if (!schema || (schema.live && schema.accountColumns === 2)) throw error;
+          const account = schema.accountColumns === 2 ? "structured" : schema.accountColumns === 0 ? "legacy" : "unavailable";
+          return tx.$queryRaw<StoredPresenceRow[]>(observationSql(includeCountry, includePreview, { live: schema.live, account }));
+        });
       }
     };
     const readObservations = async (includeCountry: boolean) => {

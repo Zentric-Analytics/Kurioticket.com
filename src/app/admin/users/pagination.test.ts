@@ -11,7 +11,7 @@ import * as navigation from "../../../lib/adminUsersNavigation";
 import type { IdentityRow } from "../../../components/admin/AdminIdentityTable";
 
 const now = new Date("2026-11-27T12:00:00.000Z");
-const accountLocation = { locationLabel: "Lagos, Lagos State, Nigeria", locationObservedAt: new Date("2026-11-26T09:00:00.000Z") };
+const accountLocation = { locationLabel: "Nigeria", locationObservedAt: new Date("2026-11-26T09:00:00.000Z") };
 type User = Extract<IdentityRow, { kind: "user" }>["record"];
 type Guest = Extract<IdentityRow, { kind: "guest" }>["record"];
 class Redirect extends Error { constructor(readonly href: string) { super(href); } }

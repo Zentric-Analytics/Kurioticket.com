@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { buildAdminOnlineUsersSnapshot, resolveLiveGuestActivity, type RawPresenceRow } from "./adminOnlineUsersSnapshot";
-import { createNetworkLocationObservation } from "./networkLocationObservation";
+import { createNetworkLocationObservation, createStoredNetworkLocationObservation } from "./networkLocationObservation";
 
 const now = new Date("2026-11-21T20:00:00.000Z");
 function observation(
@@ -98,7 +98,7 @@ test("the latest verified account heartbeat owns the displayed approximate locat
     observation("middle", "mobile_web", 35, account, true, "Accra, Ghana"),
   ], now);
   assert.equal(snapshot.total, 1);
-  assert.equal(snapshot.rows[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(snapshot.rows[0].locationLabel, "Nigeria");
   assert.equal(snapshot.rows[0].locationObservedAt, latest.lastSeenAt.toISOString());
   assert.equal("lastKnownLocation" in snapshot.rows[0], false);
   assert.deepEqual(snapshot.rows[0].platforms, ["desktop_web", "ios", "mobile_web"]);
@@ -122,11 +122,11 @@ test("missing recent location and anonymous presence never inherit an unrelated 
 test("recorded location strings are trimmed and invalid characters or oversized labels are rejected", () => {
   const account = { id: "u-location", role: "ADMIN", name: "Verified Example" };
   const good = buildAdminOnlineUsersSnapshot([
-    observation("valid", "desktop_web", 1, account, true, "  Lagos, Nigeria  "),
+    observation("valid", "desktop_web", 1, account, true, "  Nigeria  "),
   ], now);
-  assert.equal(good.rows[0].locationLabel, "Lagos, Nigeria");
+  assert.equal(good.rows[0].locationLabel, "Nigeria");
   assert.equal(good.rows[0].locationObservedAt, null);
-  for (const label of ["   ", "X".repeat(161), "Lagos" + String.fromCharCode(10) + "Nigeria", "198.51.100.24, Nigeria"]) {
+  for (const label of ["Lagos, Nigeria", "   ", "X".repeat(161), "Lagos" + String.fromCharCode(10) + "Nigeria", "198.51.100.24, Nigeria"]) {
     const invalid = buildAdminOnlineUsersSnapshot([
       observation("invalid", "desktop_web", 1, account, true, label),
     ], now);
@@ -143,7 +143,7 @@ test("the same account session keeps an older location's actual time without inh
     observedAt: previousTime.toISOString(), source: "edge" });
   const snapshot = buildAdminOnlineUsersSnapshot([{ ...row, networkLocation: { scope: "registered", location: previous },
     lastKnownNetworkLocation: previous, lastKnownNetworkLocationObservedAt: previousTime }], now);
-  assert.equal(snapshot.rows[0].locationLabel, "Abuja, Nigeria");
+  assert.equal(snapshot.rows[0].locationLabel, "Nigeria");
   assert.equal(snapshot.rows[0].locationObservedAt, previousTime.toISOString());
   assert.equal(snapshot.rows[0].lastSeenAt, row.lastSeenAt.toISOString());
   const location = createNetworkLocationObservation({ countryCode: "GB", observedAt: row.lastSeenAt.toISOString(), source: "edge" });
@@ -158,11 +158,11 @@ test("temporary guest geography follows its current identity epoch without rewri
   const current = { ...row, liveReference: "B".repeat(43), networkLocation: { scope: "guest", location },
     networkLocationEpochStartedAt: row.lastSeenAt, liveCountryCode: "NG", liveCountryObservedAt: row.lastSeenAt };
   const snapshot = buildAdminOnlineUsersSnapshot([current], now);
-  assert.equal(snapshot.rows[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(snapshot.rows[0].locationLabel, "Nigeria");
   assert.equal(snapshot.rows[0].locationObservedAt, location?.observedAt);
   const renewedAt = new Date(+row.lastSeenAt + 1000);
   const renewed = buildAdminOnlineUsersSnapshot([{ ...current, lastSeenAt: renewedAt }], now);
-  assert.equal(renewed.rows[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(renewed.rows[0].locationLabel, "Nigeria");
   assert.equal(renewed.rows[0].locationObservedAt, row.lastSeenAt.toISOString());
   assert.equal(renewed.rows[0].lastSeenAt, renewedAt.toISOString());
   const changed = buildAdminOnlineUsersSnapshot([{ ...current, lastSeenAt: renewedAt, liveCountryCode: "GB", liveCountryObservedAt: renewedAt }], now);
@@ -174,11 +174,43 @@ test("temporary guest geography follows its current identity epoch without rewri
   assert.equal(buildAdminOnlineUsersSnapshot([{ ...current, liveReference: undefined }], now).rows[0].locationLabel, null);
 });
 
+test("an IP-only presence keeps its exact reference without pairing a different country's observation", () => {
+  const row = observation("guest-internal-source", "mobile_web", 5);
+  const ip = "2606:4700:4700::1111";
+  const reference = "B".repeat(43);
+  const stored = createStoredNetworkLocationObservation({ publicIp: ip, countryCode: null, observedAt: row.lastSeenAt.toISOString(),
+    resolvedAt: null, source: null, ingress: "verified-render" });
+  const input = { ...row, liveReference: reference, networkLocation: { scope: "guest", location: stored },
+    networkLocationEpochStartedAt: row.lastSeenAt, networkLocationObservedAt: row.lastSeenAt,
+    liveCountryCode: "NG", liveCountryObservedAt: row.lastSeenAt };
+  const snapshot = buildAdminOnlineUsersSnapshot([input], now);
+  assert.equal(snapshot.rows[0].locationLabel, null);
+  assert.equal(snapshot.rows[0].locationObservedAt, row.lastSeenAt.toISOString());
+  assert.deepEqual(snapshot.rows[0].ipReference, { kind: "live-guest", id: reference, observedAt: row.lastSeenAt.toISOString() });
+  assert.equal(buildAdminOnlineUsersSnapshot([{ ...input, networkLocationObservedAt: new Date(+row.lastSeenAt - 1) }], now)
+    .rows[0].ipReference, undefined);
+  assert.ok(!JSON.stringify(snapshot).includes(ip));
+  assert.ok(!JSON.stringify(snapshot).includes(row.sourceId));
+});
+
+test("a newer account session clears the previous session's reveal reference", () => {
+  const account = { id: "same-account", role: "ADMIN", name: "Example" };
+  const prior = observation("previous", "ios", 10, account);
+  const next = observation("next", "desktop_web", 5, account);
+  const stored = createStoredNetworkLocationObservation({ publicIp: "8.8.4.4", countryCode: null,
+    observedAt: prior.lastSeenAt.toISOString(), resolvedAt: null, source: null, ingress: "verified-render" });
+  const previous = { ...prior, networkLocation: { scope: "registered", location: stored }, networkLocationObservedAt: prior.lastSeenAt };
+  assert.deepEqual(buildAdminOnlineUsersSnapshot([previous], now).rows[0].ipReference, {
+    kind: "live-account", id: prior.accountSessionId, observedAt: prior.lastSeenAt.toISOString(),
+  });
+  assert.equal(buildAdminOnlineUsersSnapshot([previous, next], now).rows[0].ipReference, undefined);
+});
+
 test("live guest preview uses only a validated current observation and an opaque reference",()=>{
   const first = new Date(+now-30000).toISOString();
   const access = {reference:"A".repeat(43),firstSeenAt:first,countryCode:"NG",deviceLabel:"iOS device",browser:null,os:"iOS"};
   const snapshot = buildAdminOnlineUsersSnapshot([
-    {...observation("private-source","ios",5),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG"},
+    {...observation("private-source","ios",5),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG",liveCountryObservedAt:new Date(+now-5000)},
     observation("other-private-source","android",2,null,false,"Unrelated country"),
   ],now);
   assert.equal(snapshot.total,2);
@@ -188,7 +220,7 @@ test("live guest preview uses only a validated current observation and an opaque
   assert.equal(snapshot.rows.find(r=>!r.liveAccess)?.locationLabel,null);
   assert.doesNotMatch(JSON.stringify(snapshot),/private-source/);
   const stale = buildAdminOnlineUsersSnapshot([
-    {...observation("private-source","ios",20),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG"},
+    {...observation("private-source","ios",20),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG",liveCountryObservedAt:new Date(+now-20000)},
     observation("private-source","ios",1),
   ],now);
   assert.equal(stale.rows[0].liveAccess,undefined);
@@ -263,11 +295,15 @@ test("guest activity rejects ambiguous and authenticated roster matches",()=>{
 
 test("verified country is independent of optional first access and comes from the selected source observation",()=>{
   const reference="F".repeat(43);
-  const source={...observation("live-source","desktop_web",5),liveReference:reference,liveCountryCode:"NG"};
+  const source={...observation("live-source","desktop_web",5),liveReference:reference,liveCountryCode:"NG",liveCountryObservedAt:new Date(+now-5000)};
   const current=buildAdminOnlineUsersSnapshot([source],now);
   assert.equal(current.rows[0].locationLabel,"Nigeria");
   assert.equal(current.rows[0].liveAccess,undefined);
   assert.equal(resolveLiveGuestActivity(current,reference,now)?.locationLabel,"Nigeria");
+  assert.equal(current.rows[0].locationObservedAt,source.liveCountryObservedAt.toISOString());
+  const undated = buildAdminOnlineUsersSnapshot([{ ...source, liveCountryObservedAt: null }], now).rows[0];
+  assert.equal(undated.locationLabel, null);
+  assert.equal(undated.locationObservedAt, null, "country cannot borrow the location timestamp from Last Seen");
   assert.doesNotMatch(JSON.stringify(current),/live-source|liveCountryCode|firstSeenAt/);
   assert.equal(buildAdminOnlineUsersSnapshot([source,{...source,lastSeenAt:new Date(+now-1000),liveCountryCode:null}],now).rows[0].locationLabel,null);
   assert.equal(buildAdminOnlineUsersSnapshot([{...source,liveCountryCode:"XX"}],now).rows[0].locationLabel,null);
@@ -284,7 +320,7 @@ test("each platform and live activity resolve the same independently verified cu
   ] as const;
   const rows = cases.map(([platform, code], i) => ({
     ...observation("source-" + i, platform, 5),
-    liveReference: String(i + 1).repeat(43), liveCountryCode: code,
+    liveReference: String(i + 1).repeat(43), liveCountryCode: code, liveCountryObservedAt: new Date(+now - 5000),
   }));
   const snapshot = buildAdminOnlineUsersSnapshot(rows, now);
   assert.equal(snapshot.guestSessions, 4);
@@ -294,7 +330,7 @@ test("each platform and live activity resolve the same independently verified cu
     assert.equal(resolveLiveGuestActivity(snapshot, row.liveReference, now)?.locationLabel, name);
   }
   const changed = buildAdminOnlineUsersSnapshot([...rows, {
-    ...rows[0], lastSeenAt: new Date(+now - 1000), liveCountryCode: "CA",
+    ...rows[0], lastSeenAt: new Date(+now - 1000), liveCountryCode: "CA", liveCountryObservedAt: new Date(+now - 1000),
   }], now);
   assert.equal(resolveLiveGuestActivity(changed, rows[0].liveReference, now)?.locationLabel, "Canada");
   const unknown = buildAdminOnlineUsersSnapshot([...rows, {

@@ -54,7 +54,7 @@ const dependencies: ActivityDependencies = {
   hotelBinding: resolveHotelOperationalBinding,
   hotelSnapshotSearch: resolveRecordedHotelSnapshotRequest,
 };
-const locationProviders = { allowMaxMind: true, allowIpinfo: true };
+const locationProviders = { allowIpinfo: true };
 
 function handoffIdentity(request: Request, resolve: ActivityDependencies["identity"], beforeVisitor?: Promise<void>) {
   return resolve(request, undefined, beforeVisitor)
@@ -201,7 +201,8 @@ export async function recordProviderHandoffActivity(
           try {
             const previous = locationEvidence.observation;
             const resolved = await resolveNetworkLocation(locationEvidence, locationProviders);
-            if (!resolved || resolved.source === "edge") return;
+            if (resolved?.version !== 2 || !resolved.resolvedAt || resolved.observedAt !== locationEvidence.observedAt ||
+                resolved.publicIp !== locationEvidence.publicIp || resolved.ingress !== locationEvidence.ingress) return;
             const changed = await enrichRecordedHandoffLocation(receipt, environment, previous, resolved);
             recordNetworkLocationAvailability("handoff", platform, resolved, changed ? "observed" : "write-conflict");
           } catch {

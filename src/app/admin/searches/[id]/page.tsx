@@ -1,9 +1,6 @@
 import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralPage";
 import { SearchDetailActivityPanel } from "@/components/admin/SearchDetailActivityPanel";
 import { AdminNetworkLocationValue } from "@/components/admin/AdminNetworkLocationValue";
-import { AdminSearchIpReveal } from "@/components/admin/AdminSearchIpReveal";
-import { getSearchIpInvestigator } from "@/lib/adminSearchIpAccess.server";
-import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -47,15 +44,13 @@ async function AdminSearchDetailPage({
   if (environment) query.set("environment", environment);
   const result = await adminOperationalReads.searchActivity.detail(id, query);
   if (result.status === "not_found") notFound();
-  const canRevealIp = result.status === "ok" && result.data.environment === getPublicEnvironment()
-    && Boolean(await getSearchIpInvestigator());
 
   return (
     <>
       <SearchWorkspaceBackLink href={back.href} label={back.label} />
       <AdminPageShell title="Search detail" hideHeader>
         {result.status === "ok" ? (
-          <SearchDetailContent search={result.data} timeZone={timeZone} canRevealIp={canRevealIp} />
+          <SearchDetailContent search={result.data} timeZone={timeZone} />
         ) : (
           <div className="border-y border-[#E5E7EB] py-8 text-[12px] text-[#6B7280]">
             This search record is unavailable for the requested admin scope.
@@ -66,8 +61,8 @@ async function AdminSearchDetailPage({
   );
 }
 
-function SearchDetailContent({ search, timeZone, canRevealIp }: {
-  search: AdminSearchActivityDetail; timeZone: string; canRevealIp: boolean;
+function SearchDetailContent({ search, timeZone }: {
+  search: AdminSearchActivityDetail; timeZone: string;
 }) {
   const diagnostic = search.diagnostic;
   const packageSearch = search.packageSearch;
@@ -135,10 +130,8 @@ function SearchDetailContent({ search, timeZone, canRevealIp }: {
           ) : null}
           {search.market ? <Field label="Market" value={search.market} /> : null}
           {search.currency ? <Field label="Currency" value={search.currency} /> : null}
-          <Field label="Location" value={<AdminNetworkLocationValue
-            observation={search.network?.observation} countryCode={search.network?.countryCode} timeZone={timeZone} />} />
-          {canRevealIp ? <Field label="Recorded public IP" value={<AdminSearchIpReveal key={search.id}
-            searchId={search.id} environment={search.environment} />} /> : null}
+          <Field label="Country" value={<AdminNetworkLocationValue observation={search.network?.observation}
+            countryCode={search.network?.countryCode} ipReference={search.network?.ipReference} timeZone={timeZone} />} />
         </div>
         <div className="mt-4 border-t border-[#E5E7EB] pt-3">
           <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#6B7280]">Searched by</p>
@@ -172,9 +165,10 @@ function SearchDetailContent({ search, timeZone, canRevealIp }: {
                   <p>{[...new Set([part.origin, part.destination].filter(Boolean))].join(" → ") || "Route or destination not recorded"} · {part.start || part.end ? formatTravelDates(part.start, part.end) : "Dates not recorded"}</p>
                   {packageSearch.staged && part.outcome !== "not_run" ? (
                     <div className="mt-1 min-w-0">
-                      <span className="block text-[11px] font-medium text-[#64748B]">Stage location</span>
+                      <span className="block text-[11px] font-medium text-[#64748B]">Country</span>
                       <AdminNetworkLocationValue observation={search.packageStageLocations?.[part.product]?.observation}
-                        countryCode={search.packageStageLocations?.[part.product]?.countryCode} timeZone={timeZone} />
+                        countryCode={search.packageStageLocations?.[part.product]?.countryCode}
+                        ipReference={search.packageStageLocations?.[part.product]?.ipReference} timeZone={timeZone} />
                     </div>
                   ) : null}
                   {recordId ? <Link className="text-[#004BB8] underline" href={`/admin/searches/${encodeURIComponent(recordId)}?environment=${search.environment}`}>

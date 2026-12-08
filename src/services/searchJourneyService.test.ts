@@ -3,9 +3,9 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { createSearchJourneyService, type SearchJourneyDatabase, type SearchHistoryInput } from "./searchJourneyService";
 import { getPublicEnvironment } from "../lib/stagingSafety";
-import { createNetworkLocationObservation } from "../lib/networkLocationObservation";
+import { createStoredNetworkLocationObservation, networkLocationForStorage, readNetworkLocationObservation, type NetworkLocationIngress } from "../lib/networkLocationObservation";
 import type { resolveNetworkLocation } from "../lib/networkLocationResolution";
-import { recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork } from "../lib/searchNetworkObservation";
+import { recordedPackageStageIp, recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork } from "../lib/searchNetworkObservation";
 import type { ActivityDiagnostic } from "../shared/activityDiagnostics";
 
 import {
@@ -390,13 +390,98 @@ test("retries do not extend sessions and a reused UUID cannot claim a different 
 });
 
 const firstObservedAt = "2026-10-22T10:00:00.000Z";
-const firstLocation = createNetworkLocationObservation({ countryCode: "NG", observedAt: firstObservedAt, source: "edge" })!;
-const firstNetworkEvidence = { publicIp: "8.8.4.4", observation: firstLocation, observedAt: firstObservedAt };
-const finerLocation = createNetworkLocationObservation({
-  ...firstLocation, city: "Lagos", subdivisionName: "Lagos State", resolvedAt: "2026-10-22T10:00:01.000Z", source: "edge-maxmind",
-})!;
+function networkEvidence(publicIp: string, observedAt: string, ingress: NetworkLocationIngress) {
+  const observation = createStoredNetworkLocationObservation({ publicIp, observedAt, ingress, countryCode: null, resolvedAt: null, source: null })!;
+  return { publicIp, observedAt, ingress, observation };
+}
 
-test("a known country can be refined after the exact search and journey event are committed", async () => {
+function countryResolution(evidence: ReturnType<typeof networkEvidence>, countryCode: string) {
+  return createStoredNetworkLocationObservation({ ...evidence.observation, countryCode,
+    resolvedAt: new Date(Date.parse(evidence.observedAt) + 100).toISOString(), source: "ipinfo-lite",
+  })!;
+}
+
+const firstNetworkEvidence = networkEvidence("8.8.4.4", firstObservedAt, "authenticated-edge");
+const firstCountry = countryResolution(firstNetworkEvidence, "NG");
+const firstLocation = networkLocationForStorage(firstCountry, false);
+const renderEvidence = networkEvidence("8.8.4.4", firstObservedAt, "verified-render");
+
+test("Render-only Flight, Hotel and Car observations retain addresses only for authorized owners and use the original event time", async t => {
+  const original = process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED;
+  process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "true";
+  t.after(() => { if (original === undefined) delete process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED; else process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = original; });
+  for (const example of [
+    { type: "FLIGHT", status: "SUCCESS", resultCount: 5, applicationSource: "WEB", userId: "account-desktop", retain: true },
+    { type: "HOTEL", status: "SUCCESS", resultCount: 0, applicationSource: "IOS", userId: null, retain: true },
+    { type: "CAR", status: "FAILED", resultCount: 0, applicationSource: "ANDROID", userId: null, retain: false },
+  ] as const) {
+    const { retain, ...search } = example;
+    const resolved = countryResolution(renderEvidence, "NG");
+    let calls = 0;
+    let complete!: () => Promise<void>;
+    const f = fixture(async evidence => { calls++; assert.equal(evidence, renderEvidence); return resolved; });
+    const visitorId = example.type === "HOTEL" ? f.visitor("consented-ios", search.userId).id : null;
+    const input: SearchHistoryInput = {
+      ...search, visitorId, requestId: randomUUID(), query: { destination: "Travel destination" },
+      latencyMs: 31, searchNetworkEvidence: renderEvidence,
+    };
+    assert.ok(await f.service.recordSearchHistory(input, work => { complete = work; }));
+    assert.equal(calls, 0);
+    const expectedIp = retain ? renderEvidence.publicIp : null;
+    assert.deepEqual(recordedSearchNetwork(f.histories[0].query), { ipAddress: expectedIp, countryCode: null });
+    assert.equal(recordedSearchLocation(f.histories[0].query)?.observedAt ?? null, retain ? firstObservedAt : null);
+    await complete();
+    const [history] = f.histories;
+    assert.equal(calls, 1);
+    assert.equal(history.status, search.status);
+    assert.equal(history.resultCount, search.resultCount);
+    assert.deepEqual(recordedSearchLocation(history.query), readNetworkLocationObservation(networkLocationForStorage(resolved, retain)));
+    assert.deepEqual(recordedSearchNetwork(history.query), { ipAddress: expectedIp, countryCode: "NG" });
+    assert.equal(f.events.length, visitorId ? 1 : 0);
+    assert.doesNotMatch(JSON.stringify(history.query), /pendingNetworkObservationAt/);
+    if (!retain) assert.doesNotMatch(JSON.stringify(history.query), /8\.8\.4\.4/);
+    await f.service.recordSearchHistory(input);
+    assert.equal(calls, 1, "duplicates cannot perform a second or retrospective lookup");
+  }
+});
+
+test("Render enrichment cannot replace event identity, and Render-only bot searches do not trigger a lookup", async () => {
+  let calls = 0;
+  const resolved = countryResolution(renderEvidence, "NG");
+  const f = fixture(async () => { calls++; return resolved; });
+  const base = { requestId: randomUUID(), type: "FLIGHT" as const, query: {}, latencyMs: 1,
+    status: "SUCCESS" as const, resultCount: 1, searchNetworkEvidence: renderEvidence };
+  let finish!: () => Promise<void>;
+  assert.ok(await f.service.recordSearchHistory({ ...base, userId: "original-user", applicationSource: "WEB" }, work => { finish = work; }));
+  f.histories[0].userId = "different-user";
+  await finish();
+  assert.equal(calls, 1);
+  assert.equal(recordedSearchLocation(f.histories[0].query), null);
+
+  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "WEB",
+    searchNetworkEvidence: { ...renderEvidence },
+  }, work => { finish = work; }));
+  (f.histories[1].query as Record<string, unknown>).pendingNetworkObservationAt = "2026-10-22T10:00:01.000Z";
+  await finish();
+  assert.equal(calls, 2);
+  assert.equal(recordedSearchLocation(f.histories[1].query), null);
+
+  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "BOT",
+    searchNetworkEvidence: { ...renderEvidence },
+  }));
+  assert.equal(calls, 2);
+  assert.equal(recordedSearchLocation(f.histories[2].query), null);
+  assert.doesNotMatch(JSON.stringify(f.histories[2].query), /pendingNetworkObservationAt|8\.8\.4\.4/);
+
+  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "BOT",
+    searchNetworkEvidence: { ...firstNetworkEvidence, signedEdgeCountry: "NG" },
+  }));
+  assert.equal(calls, 2);
+  assert.deepEqual(recordedSearchNetwork(f.histories[3].query), { ipAddress: firstNetworkEvidence.publicIp, countryCode: "NG" });
+  assert.equal(recordedSearchLocation(f.histories[3].query)?.source, "edge");
+});
+
+test("the exact search and journey commit before country resolution without changing established edge IP retention", async () => {
   let calls = 0;
   let whoCanResolve!: () => Promise<void>;
   const f: ReturnType<typeof fixture> = fixture(async evidence => {
@@ -404,8 +489,8 @@ test("a known country can be refined after the exact search and journey event ar
     assert.equal(evidence, firstNetworkEvidence);
     assert.equal(f.histories.length, 1);
     assert.equal(f.events.length, 1);
-    assert.deepEqual(recordedSearchLocation(f.histories[0].query), firstLocation);
-    return finerLocation;
+    assert.equal(recordedSearchLocation(f.histories[0].query), null);
+    return firstCountry;
   });
   const visitor = f.visitor();
   const history: SearchHistoryInput = {
@@ -414,10 +499,10 @@ test("a known country can be refined after the exact search and journey event ar
   };
   assert.ok(await f.service.recordSearchHistory(history, complete => { whoCanResolve = complete; }));
   assert.equal(calls, 0, "no provider lookup during a foreground search write");
-  assert.deepEqual(recordedSearchNetwork(f.histories[0].query), { ipAddress: "8.8.4.4", countryCode: "NG" });
+  assert.deepEqual(recordedSearchNetwork(f.histories[0].query), { ipAddress: "8.8.4.4", countryCode: null });
   await whoCanResolve();
   assert.equal(calls, 1);
-  assert.deepEqual(recordedSearchLocation(f.histories[0].query), finerLocation);
+  assert.deepEqual(recordedSearchLocation(f.histories[0].query), firstLocation);
   assert.equal((f.histories[0].query as {destination:string}).destination, "ACC");
   assert.equal(f.events.filter(event => event.type === "SEARCH_COMPLETED").length, 1);
   await f.service.recordSearchHistory(history);
@@ -426,7 +511,7 @@ test("a known country can be refined after the exact search and journey event ar
 
 test("a legacy record is never enriched based on its saved IP or a retry's current observation", async () => {
   let calls = 0;
-  const f = fixture(async () => { calls++; return finerLocation; });
+  const f = fixture(async () => { calls++; return firstCountry; });
   const query = { searchNetwork: { ipAddress: "8.8.4.4", countryCode: "NG" }, destination: "ACC" };
   const history: SearchHistoryInput = { requestId: randomUUID(), type: "FLIGHT", query, resultCount: 1, latencyMs: 1, status: "SUCCESS" };
   assert.ok(await f.service.recordSearchHistory(history));
@@ -436,29 +521,34 @@ test("a legacy record is never enriched based on its saved IP or a retry's curre
   assert.equal(recordedSearchLocation(f.histories[0].query), null);
 });
 
-test("a provider failure preserves the search and its verified partial geography", async () => {
+test("a provider failure preserves the exact owned IPv6 search observation without country", async t => {
+  const original = process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED;
+  process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "true";
+  t.after(() => { if (original === undefined) delete process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED; else process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = original; });
+  const ipOnly = networkEvidence("2001:4860:4860::8844", firstObservedAt, "verified-render");
   const f = fixture(async () => { throw new Error("provider down"); });
   assert.ok(await f.service.recordSearchHistory({
-    requestId: randomUUID(), type: "CAR", query: {}, searchNetworkEvidence: firstNetworkEvidence,
+    requestId: randomUUID(), type: "CAR", userId: "an-account", query: {}, searchNetworkEvidence: ipOnly,
     resultCount: 0, latencyMs: 1, status: "FAILED",
   }));
-  assert.deepEqual(recordedSearchLocation(f.histories[0].query), firstLocation);
+  assert.deepEqual(recordedSearchLocation(f.histories[0].query), readNetworkLocationObservation(ipOnly.observation));
+  assert.deepEqual(recordedSearchNetwork(f.histories[0].query), { ipAddress: ipOnly.publicIp, countryCode: null });
   assert.equal(f.histories[0].status, "FAILED");
 });
 
 test("a late Android initial batch supplies its own geography without replacing terminal inventory", async () => {
-  const f = fixture(async evidence => evidence.observation);
+  const f = fixture(async () => firstCountry);
   const visitor = f.visitor();
   const requestId = randomUUID();
   const startedAt = Date.parse(firstObservedAt);
   const laterAt = new Date(startedAt + 1_000).toISOString();
-  const laterLocation = createNetworkLocationObservation({ countryCode: "US", observedAt: laterAt, source: "edge" })!;
+  const laterEvidence = networkEvidence("2001:4860:4860::8844", laterAt, "verified-render");
   const history: SearchHistoryInput = { visitorId: visitor.id, requestId, type: "HOTEL", query: {}, progressive: true,
     status: "SUCCESS", resultCount: 9, latencyMs: 20,
   };
   assert.ok(await f.service.recordSearchHistory({
     ...history, completed: true, progressiveContinuationStartedAt: startedAt,
-    searchNetworkEvidence: { publicIp: "2001:4860:4860::8844", observation: laterLocation, observedAt: laterAt },
+    searchNetworkEvidence: laterEvidence,
   }));
   assert.equal(recordedSearchLocation(f.histories[0].query), null);
   assert.equal(recordedSearchNetwork(f.histories[0].query).ipAddress, null);
@@ -471,16 +561,20 @@ test("a late Android initial batch supplies its own geography without replacing 
   assert.equal(f.events.filter(event => event.type === "SEARCH_COMPLETED").length, 1);
 });
 
-test("guided Package retries preserve the parent and replace only the matching stage evidence", async () => {
-  const f = fixture(async evidence => evidence.observation);
+test("owned guided Package stages retain their exact IP and retries cannot replace the parent capture", async t => {
+  const original = process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED;
+  process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "true";
+  t.after(() => { if (original === undefined) delete process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED; else process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = original; });
   const requestId = randomUUID();
   const startedAt = Date.parse(firstObservedAt);
   const laterAt = new Date(startedAt + 1_000).toISOString();
-  const laterLocation = createNetworkLocationObservation({ countryCode: "US", observedAt: laterAt, source: "edge" })!;
+  const laterEvidence = networkEvidence("2001:4860:4860::8844", laterAt, "verified-render");
+  const laterCountry = countryResolution(laterEvidence, "US");
+  const f = fixture(async evidence => evidence.observedAt === firstObservedAt ? firstCountry : laterCountry);
   const emptyHotel = { outcome: "empty", resultCount: 0, requestId: "hotel-stage", observedAtMs: startedAt + 50 };
   const failedFlight = { outcome: "unavailable", resultCount: 0, requestId: "flight-stage", observedAtMs: startedAt + 1_050 };
   const parts = { hotel: emptyHotel, flight: { outcome: "not_run" } };
-  const history: SearchHistoryInput = { requestId, applicationSource: "WEB", type: "PACKAGE",
+  const history: SearchHistoryInput = { requestId, userId: "a-package-owner", applicationSource: "WEB", type: "PACKAGE",
     query: { mode: "hotel-flight", packageScope: "staged", packageComponents: parts },
     status: "PARTIAL", resultCount: 0, latencyMs: 10,
     searchNetworkEvidence: firstNetworkEvidence, packageStageLocation: { product: "hotel", captureId: "hotel-stage" },
@@ -488,32 +582,90 @@ test("guided Package retries preserve the parent and replace only the matching s
   assert.ok(await f.service.recordSearchHistory(history));
   assert.ok(await f.service.recordSearchHistory({ ...history,
     query: { ...history.query, packageComponents: { hotel: { outcome: "not_run" }, flight: failedFlight } },
-    searchNetworkEvidence: { publicIp: "2001:4860:4860::8844", observation: laterLocation, observedAt: laterAt },
+    searchNetworkEvidence: laterEvidence,
     packageStageLocation: { product: "flight", captureId: "flight-stage" },
   }));
   assert.equal(f.histories.length, 1);
-  assert.deepEqual(recordedSearchLocation(f.histories[0].query), firstLocation);
-  assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "hotel"), firstLocation);
-  assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "flight"), laterLocation);
-  assert.doesNotMatch(JSON.stringify(f.histories[0].query), /2001:4860/);
+  assert.deepEqual(recordedSearchLocation(f.histories[0].query), readNetworkLocationObservation(firstCountry));
+  assert.equal(recordedSearchNetwork(f.histories[0].query).ipAddress, firstNetworkEvidence.publicIp);
+  assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "hotel"), readNetworkLocationObservation(firstCountry));
+  assert.equal(recordedPackageStageIp(f.histories[0].query, "hotel"), firstNetworkEvidence.publicIp);
+  assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "flight"), readNetworkLocationObservation(laterCountry));
+  assert.equal(recordedPackageStageIp(f.histories[0].query, "flight"), laterEvidence.publicIp);
   assert.ok(await f.service.recordSearchHistory({ ...history,
     query: { ...history.query, packageComponents: { hotel: { ...emptyHotel, observedAtMs: startedAt + 2_000 }, flight: { outcome: "not_run" } } },
     searchNetworkEvidence: undefined, packageStageLocation: { product: "hotel", captureId: "hotel-retry" },
   }));
   assert.equal(recordedPackageStageLocation(f.histories[0].query, "hotel"), null);
-  assert.deepEqual(recordedSearchLocation(f.histories[0].query), firstLocation);
+  assert.equal(recordedPackageStageIp(f.histories[0].query, "hotel"), null);
+  assert.deepEqual(recordedSearchLocation(f.histories[0].query), readNetworkLocationObservation(firstCountry));
+});
+
+test("guided Package continuity requires the original owner to retain a new stage IP", async t => {
+  const original = process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED;
+  process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "true";
+  t.after(() => { if (original === undefined) delete process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED; else process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = original; });
+  const laterAt = "2026-10-22T10:00:01.000Z";
+  const laterEvidence = networkEvidence("2001:4860:4860::8844", laterAt, "verified-render");
+  const laterCountry = countryResolution(laterEvidence, "US");
+
+  const cases = [
+    { name: "new consent on an unowned Package", userId: null, originalVisitorId: null, nextVisitorId: "new-visitor", retain: false },
+    { name: "another consented visitor", userId: null, originalVisitorId: "original-visitor", nextVisitorId: "new-visitor", retain: false },
+    { name: "same consented visitor", userId: null, originalVisitorId: "original-visitor", nextVisitorId: "original-visitor", retain: true },
+    { name: "same account with a new visitor", userId: "same-account", originalVisitorId: "original-visitor", nextVisitorId: "new-visitor", retain: true },
+  ];
+  for (const { name, userId, originalVisitorId, nextVisitorId, retain } of cases) await t.test(name, async () => {
+    const f = fixture(async evidence => evidence === laterEvidence ? laterCountry : firstCountry);
+    for (const id of new Set([originalVisitorId, nextVisitorId])) if (id) f.visitor(id, userId);
+    const hotel = { outcome: "empty", requestId: randomUUID(), observedAtMs: Date.parse(firstObservedAt) + 50 };
+    const flight = { outcome: "empty", requestId: randomUUID(), observedAtMs: Date.parse(laterAt) + 50 };
+    const notRun = { outcome: "not_run" };
+    const input: SearchHistoryInput = {
+      userId, visitorId: originalVisitorId, requestId: randomUUID(), type: "PACKAGE", applicationSource: "WEB",
+      query: { mode: "hotel-flight", packageScope: "staged", operationalSessionId: randomUUID(),
+        packageComponents: { hotel, flight: notRun } },
+      status: "PARTIAL", resultCount: 0, latencyMs: 10,
+      searchNetworkEvidence: firstNetworkEvidence, packageStageLocation: { product: "hotel", captureId: hotel.requestId },
+    };
+    const parent = await f.service.recordSearchHistory(input);
+    assert.ok(parent);
+    const originalLocation = recordedSearchLocation(f.histories[0].query);
+    const originalStageLocation = recordedPackageStageLocation(f.histories[0].query, "hotel");
+    const deferred: Array<() => Promise<void>> = [];
+    const continued = await f.service.recordSearchHistory({ ...input, visitorId: nextVisitorId,
+      query: { ...input.query, packageComponents: { hotel: notRun, flight } },
+      searchNetworkEvidence: laterEvidence, packageStageLocation: { product: "flight", captureId: flight.requestId },
+    }, work => { deferred.push(work); });
+    assert.equal(continued?.id, parent.id);
+    const [complete] = deferred;
+    assert.ok(complete);
+    const expectedIp = retain ? laterEvidence.publicIp : null;
+    assert.equal(recordedPackageStageIp(f.histories[0].query, "flight"), expectedIp);
+    await complete();
+    assert.equal(f.histories.length, 1);
+    assert.equal(f.histories[0].visitorId, originalVisitorId);
+    assert.deepEqual(recordedSearchLocation(f.histories[0].query), originalLocation);
+    assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "hotel"), originalStageLocation);
+    assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "flight"),
+      readNetworkLocationObservation(networkLocationForStorage(laterCountry, retain)));
+    assert.equal(recordedPackageStageIp(f.histories[0].query, "flight"), expectedIp);
+  });
 });
 
 test("slow Package enrichment cannot overwrite a newer execution of the same stage", async () => {
+  const observedAt = "2026-10-22T10:00:02.000Z";
+  const laterEvidence = networkEvidence("2001:4860:4860::8844", observedAt, "verified-render");
+  const laterCountry = countryResolution(laterEvidence, "US");
   let begin!: () => void;
   const requested = new Promise<void>(resolve => { begin = resolve; });
   let finish!: () => void;
   const completed = new Promise<void>(resolve => { finish = resolve; });
   const f = fixture(async evidence => {
-    if (evidence !== firstNetworkEvidence) return evidence.observation;
+    if (evidence !== firstNetworkEvidence) return laterCountry;
     begin();
     await completed;
-    return finerLocation;
+    return firstCountry;
   });
   const input: SearchHistoryInput = {
     type: "PACKAGE", applicationSource: "WEB", requestId: randomUUID(), resultCount: 0, latencyMs: 10, status: "PARTIAL",
@@ -526,20 +678,18 @@ test("slow Package enrichment cannot overwrite a newer execution of the same sta
   const first = f.service.recordSearchHistory(input);
   try {
     await requested;
-    const observedAt = "2026-10-22T10:00:02.000Z";
-    const later = createNetworkLocationObservation({ countryCode: "US", observedAt, source: "edge" })!;
     await f.service.recordSearchHistory({ ...input,
       query: { ...input.query, packageComponents: {
         hotel: { outcome: "empty", requestId: "new-stage", observedAtMs: Date.parse(observedAt) + 50 },
         flight: { outcome: "not_run" },
       } },
       packageStageLocation: { product: "hotel", captureId: "new-stage" },
-      searchNetworkEvidence: { observation: later, observedAt, publicIp: "2001:4860:4860::8844" },
+      searchNetworkEvidence: laterEvidence,
     });
     finish();
     await first;
-    assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "hotel"), later);
-    assert.deepEqual(recordedSearchLocation(f.histories[0].query), finerLocation);
+    assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "hotel"), networkLocationForStorage(laterCountry, false));
+    assert.deepEqual(recordedSearchLocation(f.histories[0].query), firstLocation);
   } finally {
     finish();
   }
@@ -656,7 +806,7 @@ test("delayed network enrichment retains the latest progressive count pair", asy
     assert.equal(evidence, firstNetworkEvidence);
     lookups++;
     if (lookups === 1) { entered(); await mayComplete; }
-    return finerLocation;
+    return firstCountry;
   });
   const first: SearchHistoryInput = {
     requestId: randomUUID(), type: "HOTEL", progressive: true, completed: false,
@@ -675,7 +825,7 @@ test("delayed network enrichment retains the latest progressive count pair", asy
   assert.equal(f.histories[0].resultCount, 1653);
   assert.deepEqual((f.histories[0].query as Record<string, unknown>).hotelResultAccounting, { version: 1, offerCount: 1653, propertyCount: 422 });
   assert.deepEqual(recordedSearchNetwork(f.histories[0].query), { ipAddress: "8.8.4.4", countryCode: "NG" });
-  assert.deepEqual(recordedSearchLocation(f.histories[0].query), finerLocation);
+  assert.deepEqual(recordedSearchLocation(f.histories[0].query), firstLocation);
   assert.equal(lookups, 1);
 });
 

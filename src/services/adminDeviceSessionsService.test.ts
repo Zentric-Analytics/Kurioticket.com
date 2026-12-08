@@ -67,7 +67,8 @@ test("Activity embeds the latest recorded access with a separate full history", 
   }
   // Access uses the exact observation and its timestamp. Legacy country-only
   // observations still come from their recorded search's geography.
-  assert.match(unified, /locationLabel \? .* : "Location unavailable"/);
+  assert.match(unified, /network\.label \?\? "Country unavailable"/);
+  assert.match(unified, /accountSessionIpReference\(row\.id\.slice\(2\), accountLocation\)/);
   const observation = readFileSync("src/lib/guestAccessObservation.ts", "utf8");
   assert.match(observation, /row\.guestSource === "consented" && row\.evidence === "page"/);
   assert.match(observation, /safeGuestDeviceDescription\(row\.locationLabel, "locationLabel"\)/);
@@ -84,7 +85,7 @@ test("Activity embeds the latest recorded access with a separate full history", 
   assert.match(history, /if \(kind === "guest"\) return <AdminGuestAccessHistory/);
 });
 
-test("presence captures only verified canonical sessions and no raw user agents or IP storage", () => {
+test("presence captures verified canonical sessions and retains raw IPs only through the approved storage gate", () => {
   const route = readFileSync("src/lib/onlinePresenceRoute.ts", "utf8");
   const service = readFileSync("src/services/onlinePresenceService.ts", "utf8");
   assert.match(route, /\.\.\.\(account \? \{ device: sessionDeviceObservation\(request, verifiedPlatform\) \} : \{\}\)/);
@@ -97,5 +98,7 @@ test("presence captures only verified canonical sessions and no raw user agents 
   assert.match(locationWriter, /p\."lastSeenAt" >= \$\{now\}/);
   assert.match(locationWriter, /p\."networkLocationEpochStartedAt" <= \$\{now\}/);
   assert.match(locationWriter, /s\."networkLocationObservedAt" < \$\{now\}/);
-  assert.doesNotMatch(locationWriter, /publicIp|ipAddress|userAgent|tokenHash/);
+  assert.match(locationWriter, /networkLocationForStorage\(observation, adminNetworkIpRecordingEnabled\(\)\)/);
+  assert.match(locationWriter, /s\."networkLocation"->>'publicIp' = \$\{publicIp\}/);
+  assert.doesNotMatch(locationWriter, /userAgent|tokenHash/);
 });

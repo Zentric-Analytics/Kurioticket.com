@@ -1,27 +1,18 @@
-import { countryCodeToCountryName, isIsoCountryCode, normalizeCountryCode } from "./geo/context";
+import { isIP } from "node:net";
+import { publicCloudflareVisitorIp } from "./botEdge";
+import { isIsoCountryCode, normalizeCountryCode } from "./geo/context";
+import {
+  networkLocationTimestamp,
+  type LegacyNetworkLocationObservation,
+  type NetworkLocationObservation,
+  type NetworkLocationObservationV2,
+} from "./networkLocationPresentation";
 
-type LocationSource = "edge" | "maxmind" | "ipinfo-lite" | "edge-maxmind";
+export { approximateNetworkLocationLabel, formatNetworkLocation, networkLocationTimestamp } from "./networkLocationPresentation";
+export type { NetworkLocationIngress, NetworkLocationObservation } from "./networkLocationPresentation";
 
-export type NetworkLocationObservation = {
-  version: 1;
-  countryCode: string;
-  city: string | null;
-  subdivisionCode: string | null;
-  subdivisionName: string | null;
-  observedAt: string;
-  resolvedAt: string | null;
-  source: LocationSource;
-  precision: "country" | "subdivision" | "city";
-  accuracy: "approximate-ip";
-};
-
-export const approximateNetworkLocationLabel = "Approximate IP-based location";
-
-export function networkLocationTimestamp(value: unknown): string | null {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return null;
-  const time = new Date(value);
-  return Number.isFinite(+time) && time.toISOString() === value ? value : null;
-}
+export type StoredNetworkLocationObservationV2 = NetworkLocationObservationV2 & { publicIp: string };
+export type StoredNetworkLocationObservation = LegacyNetworkLocationObservation | StoredNetworkLocationObservationV2;
 
 function geographicName(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 160 || /[\p{Cc}\p{Cf}]/u.test(value)) return null;
@@ -45,8 +36,8 @@ export function createNetworkLocationObservation(input: {
   subdivisionName?: unknown;
   observedAt: string;
   resolvedAt?: string | null;
-  source: LocationSource;
-}): NetworkLocationObservation | null {
+  source: LegacyNetworkLocationObservation["source"];
+}): LegacyNetworkLocationObservation | null {
   if (typeof input.countryCode !== "string" || input.countryCode.length > 4) return null;
   const countryCode = normalizeCountryCode(input.countryCode);
   const observedAt = networkLocationTimestamp(input.observedAt);
@@ -74,9 +65,7 @@ export function createNetworkLocationObservation(input: {
   };
 }
 
-export function readNetworkLocationObservation(value: unknown): NetworkLocationObservation | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
+function legacyObservation(record: Record<string, unknown>): LegacyNetworkLocationObservation | null {
   const { source } = record;
   if (record.version !== 1 || record.accuracy !== "approximate-ip" ||
     (source !== "edge" && source !== "maxmind" && source !== "ipinfo-lite" && source !== "edge-maxmind")) return null;
@@ -89,17 +78,60 @@ export function readNetworkLocationObservation(value: unknown): NetworkLocationO
   return observation?.precision === record.precision ? observation : null;
 }
 
-export function networkGeographyKey(value: string): string {
-  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function countryObservation(record: Record<string, unknown>): NetworkLocationObservationV2 | null {
+  const { ingress, source } = record;
+  if (record.version !== 2 || (ingress !== "authenticated-edge" && ingress !== "verified-render")) return null;
+  const observedAt = networkLocationTimestamp(record.observedAt);
+  if (!observedAt) return null;
+  if (source === null && record.countryCode === null && record.resolvedAt === null) {
+    return { version: 2, countryCode: null, observedAt, resolvedAt: null, source, ingress };
+  }
+  const resolvedAt = networkLocationTimestamp(record.resolvedAt);
+  const countryCode = typeof record.countryCode === "string" ? normalizeCountryCode(record.countryCode) : undefined;
+  if (source !== "ipinfo-lite" || !resolvedAt || resolvedAt < observedAt || !countryCode || !isIsoCountryCode(countryCode)) return null;
+  return { version: 2, countryCode, observedAt, resolvedAt, source, ingress };
 }
 
-export function formatNetworkLocation(value: NetworkLocationObservation | null | undefined): string | null {
-  const observation = readNetworkLocationObservation(value);
-  if (!observation) return null;
-  const parts = [observation.city, observation.subdivisionName, countryCodeToCountryName(observation.countryCode)];
-  const distinct = new Map<string, string>();
-  for (const part of parts) {
-    if (part && !distinct.has(networkGeographyKey(part))) distinct.set(networkGeographyKey(part), part);
+function readRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** Use on the server at persistence and permission-controlled read boundaries. */
+export function readStoredNetworkLocationObservation(value: unknown): StoredNetworkLocationObservation | null {
+  const record = readRecord(value);
+  if (!record) return null;
+  if (record.version === 1) return legacyObservation(record);
+  const observation = countryObservation(record);
+  const { publicIp } = record;
+  return observation && typeof publicIp === "string" && isIP(publicIp) && publicCloudflareVisitorIp(publicIp)
+    ? { ...observation, publicIp } : null;
+}
+
+export function createStoredNetworkLocationObservation(input: Omit<StoredNetworkLocationObservationV2, "version">) {
+  const stored = readStoredNetworkLocationObservation({ ...input, version: 2 });
+  return stored?.version === 2 ? stored : null;
+}
+
+export function readNetworkLocationObservation(value: unknown): NetworkLocationObservation | null {
+  const record = readRecord(value);
+  if (!record) return null;
+  if (record.version === 1) {
+    const legacy = legacyObservation(record);
+    return legacy ? { ...legacy, city: null, subdivisionCode: null, subdivisionName: null, precision: "country" } : null;
   }
-  return [...distinct.values()].join(", ") || null;
+  if (Object.hasOwn(record, "publicIp") && !readStoredNetworkLocationObservation(record)) return null;
+  return countryObservation(record);
+}
+
+export function networkLocationRecordedIp(value: unknown): string | null {
+  const stored = readStoredNetworkLocationObservation(value);
+  return stored?.version === 2 ? stored.publicIp : null;
+}
+
+export function networkLocationForStorage(value: unknown, retainPublicIp: boolean): StoredNetworkLocationObservation | null {
+  const stored = readStoredNetworkLocationObservation(value);
+  if (!stored || stored.version === 1 || retainPublicIp) return stored;
+  if (!stored.countryCode || !stored.source) return null;
+  return createNetworkLocationObservation({ countryCode: stored.countryCode, observedAt: stored.observedAt,
+    resolvedAt: stored.resolvedAt, source: stored.source });
 }

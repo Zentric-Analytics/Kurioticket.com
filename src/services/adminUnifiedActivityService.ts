@@ -10,12 +10,13 @@ import { loadAdminIdentityActivity, type ActivityReadResult } from "@/services/a
 import { canReadAdminAudit } from "@/services/adminAuditReadService";
 import { getAdminBehavioralViewerScope } from "@/services/adminBehavioralPolicy";
 import { projectGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
-import { projectAccountSessionLocation } from "@/lib/accountSessionNetworkLocation";
+import { accountSessionIpReference, projectAccountSessionLocation } from "@/lib/accountSessionNetworkLocation";
 import { formatViewerTimestamp } from "@/lib/adminLocalTime";
 
 type DeviceRow = {
   id: string; at: Date; platform: string; label: string;
   guestId?: string; guestSource?: string; evidence?: string;
+  recordId?: string; recordedSearchIp?: string | null;
   deviceLabel?: string | null; browser?: string | null;
   os?: string | null; locationLabel?: string | null; recordedCountryCode?: string | null;
   networkLocation?: unknown; networkLocationObservedAt?: Date | null;
@@ -30,14 +31,13 @@ function deviceSeek(cursor: ActivityCursor | undefined) {
     : Prisma.sql`AND "at" < ${at}`;
 }
 
-function accessDetail(row: DeviceRow, kind: IdentityKind, timeZone: string, now: Date) {
+function accessNetwork(row: DeviceRow, kind: IdentityKind, now: Date): NonNullable<ActivityRow["network"]> {
   const accountLocation = kind === "user" ? projectAccountSessionLocation(row) : null;
   const guestLocation = kind === "guest" ? projectGuestAccessLocation(row, now) : null;
-  const locationLabel = accountLocation?.locationLabel ?? guestLocation?.label;
+  const label = accountLocation?.locationLabel ?? guestLocation?.label ?? null;
   const observedAt = accountLocation?.locationObservedAt ?? guestLocation?.observedAt;
-  const location = locationLabel ? `${locationLabel} (approximate IP-based location${observedAt ? `, observed ${formatViewerTimestamp(observedAt, timeZone, now)}` : ", observation time unavailable"})` : "Location unavailable";
-  return [row.platform, safeGuestDeviceDescription(row.deviceLabel, "deviceLabel"),
-    safeGuestDeviceDescription(row.browser, "browser"), safeGuestDeviceDescription(row.os, "os"), location].filter(Boolean).join(" · ");
+  const ipReference = accountLocation ? accountSessionIpReference(row.id.slice(2), accountLocation) : guestLocation?.ipReference;
+  return { label, observedAt: observedAt?.toISOString() ?? null, ...(ipReference ? { ipReference } : {}) };
 }
 
 /** Reuse the existing consent- and environment-scoped reader for every travel,
@@ -70,8 +70,8 @@ export async function loadAdminUnifiedActivity(kind: IdentityKind, id: string, f
         CASE "platform" WHEN 'desktop' THEN 'Desktop web' WHEN 'mobile' THEN 'Mobile web'
           WHEN 'ios' THEN 'iOS app' WHEN 'android' THEN 'Android app' WHEN 'web' THEN 'Website'
           WHEN 'native' THEN 'Mobile app' ELSE 'Unknown' END AS "platform",
-        "guestId", "guestSource", "evidence",
-        "deviceLabel", "browser", "os", "locationLabel", "recordedCountryCode", "networkLocation"
+        "guestId", "guestSource", "evidence", "recordId",
+        "deviceLabel", "browser", "os", "locationLabel", "recordedCountryCode", "networkLocation", "recordedSearchIp"
       FROM (${guestAccessRecordsSql({range:"all",page:1}, environment, now, id, timeZone)}) observed
       WHERE ${accessDatePredicate(Prisma.sql`"at"`, window)}
     ` : Prisma.sql`
@@ -106,8 +106,13 @@ export async function loadAdminUnifiedActivity(kind: IdentityKind, id: string, f
           || !["page", "search", "handoff"].includes(row.evidence ?? "") || (row.evidence === "page" && row.guestSource !== "consented"))) {
           return { status: "unavailable" };
         }
-        const detail = accessDetail(row, kind, timeZone, now);
-        if (!q || `${row.label} ${detail}`.toLowerCase().includes(q)) safeAccess.push({ id: row.id, at: row.at, label: row.label, detail });
+        const network = accessNetwork(row, kind, now);
+        const detail = [row.platform, safeGuestDeviceDescription(row.deviceLabel, "deviceLabel"),
+          safeGuestDeviceDescription(row.browser, "browser"), safeGuestDeviceDescription(row.os, "os")].filter(Boolean).join(" · ");
+        const observationDate = network.observedAt ? formatViewerTimestamp(network.observedAt, timeZone, now) : "";
+        if (!q || `${row.label} ${detail} ${network.label ?? "Country unavailable"} ${observationDate}`.toLowerCase().includes(q)) {
+          safeAccess.push({ id: row.id, at: row.at, label: row.label, detail, network });
+        }
         if (safeAccess.length > pageSize) break;
       }
       if (safeAccess.length > pageSize || batch.length < scanSize) break;

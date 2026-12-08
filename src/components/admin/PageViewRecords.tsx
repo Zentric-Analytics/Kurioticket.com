@@ -4,13 +4,15 @@ import Link from "next/link";
 import type { ActivityRow } from "@/lib/adminIdentityJourney";
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { recentPageViews } from "@/lib/adminPageHistory";
+import { AdminNetworkLocation } from "./AdminNetworkLocation";
+import { AdminIpAddressField } from "./AdminNetworkIpAccess";
 
 const stamp = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   second: "2-digit", hour12: false, timeZone,
 }).format(date);
 
-export function PageViewDetails({ row }: { row: ActivityRow }) {
+export function PageViewDetails({ row, timeZone = "UTC" }: { row: ActivityRow; timeZone?: string }) {
   const page = row.pageView;
   if (!page) return null;
   return <div className="min-w-0 space-y-0.5 text-[12px] leading-5 text-[#475569]">
@@ -18,6 +20,10 @@ export function PageViewDetails({ row }: { row: ActivityRow }) {
       : <p className="break-words">{page.path}{page.transport === "native" ? " · Screen route" : " · Safe page path"}</p>}
     {page.originalIdentity === "guest" ? <p>Recorded as a guest</p> : null}
     {page.previousPath ? <p className="break-words text-[#64748B]">{page.transport === "native" ? "Previous observed screen" : "Previous observed page"}: {page.previousPath}</p> : null}
+    {row.network ? <div>
+      <AdminNetworkLocation caption="Country" label={row.network.label} observedAt={row.network.observedAt} timeZone={timeZone}/>
+      <AdminIpAddressField reference={row.network.ipReference}/>
+    </div> : null}
   </div>;
 }
 
@@ -42,7 +48,7 @@ export function PageViewRecords({ events, count, full, href, operational, timeZo
         <ol className="divide-y divide-[#E2E8F0]">
           {visible.map(row => <li key={row.id} data-users-refresh-anchor={row.id} data-testid="page-view-row" className="grid min-w-0 gap-1.5 px-3 py-3 text-[12px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,0.8fr)_minmax(0,1fr)] lg:gap-3">
             <span className="min-w-0 break-words font-medium text-[#0F172A]">{row.label}</span>
-            <PageViewDetails row={row}/>
+            <PageViewDetails row={row} timeZone={timeZone}/>
             <span className="min-w-0 break-words text-[#475569]">{row.pageView?.platform}</span>
             <time dateTime={row.at.toISOString()} className="min-w-0 break-words tabular-nums text-[#64748B]">{stamp(row.at, timeZone)}</time>
           </li>)}
