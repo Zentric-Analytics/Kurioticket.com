@@ -1,8 +1,10 @@
-import { router, useNavigation, useNavigationContainerRef } from "expo-router";
+import { findFocusedRoute } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useNavigation, useNavigationContainerRef } from "expo-router";
 import { useCallback, useEffect, useMemo } from "react";
 import type { JourneyObservedResult } from "../../../../../src/lib/search-journey";
 import { journeyEvents } from "../privacy/journeyEvents";
-import { createHotelDetailsNavigation } from "./hotelDetailsNavigation";
+import { createHotelDetailsNavigation, type HotelDetailsRoute } from "./hotelDetailsNavigation";
 
 type HotelDetailsActivity = {
   requestId?: string;
@@ -11,26 +13,45 @@ type HotelDetailsActivity = {
   observedResult?: JourneyObservedResult;
 };
 
+type HotelStack = NativeStackNavigationProp<{
+  "hotel-results": Record<string, string> | undefined;
+  "hotel-details": Record<string, string>;
+}>;
+
 type FocusedRoute = {
-  key: string;
+  key?: string;
   name: string;
   params?: { hotelDetailsOpeningId?: unknown; result?: unknown };
 };
 
+function hotelDetailsRoute(route: FocusedRoute | undefined): HotelDetailsRoute | undefined {
+  if (!route?.key) return;
+  return { key: route.key, name: route.name, openingId: route.params?.hotelDetailsOpeningId, result: route.params?.result };
+}
+
 export function useHotelDetailsNavigation() {
-  const source = useNavigation();
+  const sourceNavigation = useNavigation<HotelStack>();
   const root = useNavigationContainerRef();
   const navigation = useMemo(() => createHotelDetailsNavigation({
-    isFocused: () => source.isFocused(),
-    currentRoute: () => {
-      if (!root.isReady()) return;
-      const route = root.getCurrentRoute() as FocusedRoute | undefined;
-      if (!route) return;
-      return { key: route.key, name: route.name, openingId: route.params?.hotelDetailsOpeningId, result: route.params?.result };
+    isFocused: () => sourceNavigation.isFocused(),
+    currentRoute: () => root.isReady() ? hotelDetailsRoute(root.getCurrentRoute()) : undefined,
+    listen: observe => root.addListener("state", ({ data }) => {
+      observe(hotelDetailsRoute(data.state && findFocusedRoute(data.state)));
+    }),
+    push: (params, sourceKey) => {
+      const stack = sourceNavigation.getState();
+      if (stack?.type !== "stack" || stack.routes[stack.index]?.key !== sourceKey
+        || !stack.routeNames.includes("hotel-details") || !sourceNavigation.isFocused()) return;
+
+      // Hotel Details is a static sibling in the app stack. Its direct push
+      // reduces synchronously, unlike the queued Expo Router URL push.
+      const routeParams = { ...params };
+      delete routeParams.screen; // Expo's URL-to-action conversion omits this reserved routing param.
+      sourceNavigation.push("hotel-details", routeParams);
+      const accepted = sourceNavigation.getState();
+      return hotelDetailsRoute(accepted?.routes[accepted.index]);
     },
-    listen: observe => root.addListener("state", observe),
-    push: params => router.push({ pathname: "/hotel-details", params }),
-  }), [root, source]);
+  }), [root, sourceNavigation]);
   useEffect(() => navigation.cancel, [navigation]);
 
   return useCallback((buildParams: () => Record<string, string>, activity?: HotelDetailsActivity) => {

@@ -1,4 +1,4 @@
-type HotelDetailsRoute = {
+export type HotelDetailsRoute = {
   key: string;
   name: string;
   openingId?: unknown;
@@ -8,18 +8,12 @@ type HotelDetailsRoute = {
 type Dependencies = {
   isFocused: () => boolean;
   currentRoute: () => HotelDetailsRoute | undefined;
-  listen: (observe: () => void) => () => void;
-  push: (params: Record<string, string>) => void;
-  schedule?: (release: () => void) => () => void;
+  listen: (observe: (route: HotelDetailsRoute | undefined) => void) => () => void;
+  // Dispatch directly and return the active stack route after the action is reduced.
+  push: (params: Record<string, string>, sourceKey: string) => HotelDetailsRoute | undefined;
 };
 
-const navigationDeadlineMs = 2_000;
 let hotelDetailsOpeningSequence = 0;
-
-function scheduleRelease(release: () => void) {
-  const timeout = setTimeout(release, navigationDeadlineMs);
-  return () => clearTimeout(timeout);
-}
 
 /** One admission guard per originating screen, shared by all its Hotel controls. */
 export function createHotelDetailsNavigation(dependencies: Dependencies) {
@@ -31,38 +25,46 @@ export function createHotelDetailsNavigation(dependencies: Dependencies) {
     if (!source) return;
     const openingId = String(++hotelDetailsOpeningSequence);
     let stopListening: (() => void) | undefined;
-    let stopDeadline: (() => void) | undefined;
     const release = () => {
       if (pending !== release) return;
       pending = undefined;
       stopListening?.();
-      stopDeadline?.();
     };
     pending = release;
 
     try {
       const params = buildParams();
-      const observe = () => {
-        if (pending !== release) return;
-        const destination = dependencies.currentRoute();
-        if (!destination || destination.key === source.key) return;
+      const result = params.result;
+      // The marker belongs to this push and carries no Analytics context.
+      const matchesOpening = (route: HotelDetailsRoute | undefined) =>
+        route?.name === "hotel-details" && route.key !== source.key
+        && route.openingId === openingId && route.result === result;
+      let acceptedKey: string | undefined;
+      let publishedDuringPush: HotelDetailsRoute | undefined;
+      const observe = (destination: HotelDetailsRoute | undefined) => {
+        if (pending !== release || !destination) return;
+        if (!acceptedKey) {
+          if (destination.key !== source.key) publishedDuringPush ??= destination;
+          return;
+        }
+        // A queued source snapshot can arrive after dispatch. It only abandons
+        // the opening when the live stack has actually returned to that source.
+        if (destination.key === source.key && dependencies.currentRoute()?.key !== source.key) return;
         release();
-        // The route marker matches this push only. It carries no Analytics
-        // context, and matching the selected result prevents a stale route
-        // parameter from turning an unrelated opening into this occurrence.
-        if (destination.name === "hotel-details" && destination.openingId === openingId
-          && destination.result === params.result) onCommit?.();
+        if (destination.key === acceptedKey && matchesOpening(destination)) onCommit?.();
       };
       stopListening = dependencies.listen(observe);
-      // A void push can be ignored without changing route state.
-      stopDeadline = (dependencies.schedule ?? scheduleRelease)(() => {
-        observe();
+      const accepted = dependencies.push({ ...params, hotelDetailsOpeningId: openingId }, source.key);
+      // Publication can lag behind a successful dispatch. Keep that opening
+      // guarded until the matching route or an intervening route is published.
+      if (!accepted || !matchesOpening(accepted)) {
         release();
-      });
-      dependencies.push({ ...params, hotelDetailsOpeningId: openingId });
-      observe();
+        return;
+      }
+      acceptedKey = accepted.key;
+      observe(publishedDuringPush);
     } catch {
-      // Expo Router can throw before dispatch. Release so another tap can retry.
+      // A failed dispatch or payload leaves the source free to retry.
       release();
     }
   }

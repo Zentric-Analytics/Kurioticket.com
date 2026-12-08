@@ -23,7 +23,7 @@ const returnToHotelResults = details.slice(
 
 test("Hotel Results pushes Details with Results-stack provenance and its current context", () => {
   assert.match(resultsHotelDetailsPush, /openHotelDetails\(\(\) => \(\{/);
-  assert.match(openDetails, /push: params => router\.push\(\{ pathname: "\/hotel-details", params \}\)/);
+  assert.match(openDetails, /sourceNavigation\.push\("hotel-details", routeParams\)/);
   assert.match(resultsHotelDetailsPush, /result: JSON\.stringify\(result\)/);
   assert.match(resultsHotelDetailsPush, /Object\.entries\(params\)/);
   assert.match(resultsHotelDetailsPush, /hotelResultsStack: "1"/);
