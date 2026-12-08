@@ -130,7 +130,7 @@ function EventDetails({ row, timeZone, environment, returnHref, accessHref, iden
         {event?.reportedActionPlatform || event?.platform ? <div className={fieldClass}><dt className={termClass}>{event.reportedActionPlatform || event.platformSource === "action" || event.stage === "SEARCH_COMPLETED" ? "Platform" : "Search platform"}</dt><dd>{displayPlatform(event)}</dd></div> : null}
       </>}
       {results ? <div className={fieldClass}><dt className={termClass}>Recorded results</dt><dd>{results}{event?.product === "CAR" ? <span className="mt-1 block text-[12px] text-[#64748B]">Rental offer count unavailable</span> : null}</dd></div> : null}
-      {event?.observedResult ? <div className={fieldClass + " sm:col-span-2"}><dt className={termClass}>Quote shown to customer</dt><dd className="break-words">
+      {event?.observedResult ? <div className={fieldClass + " sm:col-span-2"}><dt className={termClass}>{event.flightDetailsRouteOpened ? "Results card quote" : "Quote shown to customer"}</dt><dd className="break-words">
         {event.observedResult.label} · {event.observedResult.provider} · {event.observedResult.currency} {event.observedResult.amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}
         {event.observedResult.priceBasis === "per_night" ? " per night" : event.observedResult.priceBasis === "per_day" ? " per day" : " total"}
       </dd></div> : null}

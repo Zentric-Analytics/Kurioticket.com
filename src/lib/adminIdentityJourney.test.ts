@@ -65,6 +65,12 @@ test("explicit native flight fare, provider-deal and detail stages have distinct
     }, "guest", "visitor-1");
     assert.equal(fare?.label, "Fare selected");
   }
+  const opening = toAdminJourneyActivity({ ...sample, type: "FLIGHT_DETAILS_VIEWED",
+    metadata: { flightDetailsRouteOpened: true, sourcePage: "/flight-results" },
+  }, "guest", "visitor-1");
+  assert.equal(opening?.label, "Flight details opened");
+  assert.equal(opening?.flightDetailsRouteOpened, true);
+  assert.equal(opening?.observedResult, undefined);
   const legacy = toAdminJourneyActivity({ ...sample, type: "OFFER_SELECTED",
     metadata: { sourcePage: "/flight-details" },
   }, "guest", "visitor-1");

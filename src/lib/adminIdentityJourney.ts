@@ -1,7 +1,7 @@
 import type { Prisma, JourneyEventType } from "@/generated/prisma/client";
 import type { ActivityIdentityAtOccurrence, ActivityInterface, ActivityOutcome } from "./activityTrackingContract";
 import { safeObservedResult } from "./adminObservedResult";
-import { journeySearchEditFieldLabels, safeJourneySearchEditFields } from "./search-journey";
+import { isFlightDetailsRouteOpening, journeySearchEditFieldLabels, safeJourneySearchEditFields } from "./search-journey";
 
 /** Safe, read-only presentation of server-recorded journey events in Admin.
  * Never expose raw event metadata, search query JSON, or destination URLs.
@@ -21,6 +21,7 @@ export type ActivityRow = {
   originalIdentity?: ActivityIdentityAtOccurrence;
   outcome?: ActivityOutcome;
   observedResult?: NonNullable<ReturnType<typeof safeObservedResult>>;
+  flightDetailsRouteOpened?: true;
   pageView?: {
     path: string; previousPath: string | null; transport: "web" | "native"; platform: string; href: string | null;
     interface?: ActivityInterface; originalIdentity?: "guest" | "registered";
@@ -215,11 +216,13 @@ export function toAdminJourneyActivity(event: JourneyEventRecord, kind: Identity
   const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
     ? event.metadata as Record<string, unknown> : null;
   const observedResult = metadata?.observedSource === "customer_display" ? safeObservedResult(metadata.observedResult) : null;
+  const flightDetailsRouteOpened = isFlightDetailsRouteOpening(event.type, metadata?.sourcePage, metadata?.flightDetailsRouteOpened);
   const fareIsExplicit = event.type === "OFFER_SELECTED" && event.product === "FLIGHT"
     && (metadata?.sourcePage === "/flight-details" || metadata?.sourcePage === "/flights/details")
     && typeof metadata.resultId === "string"
     && /^[A-Za-z0-9._:+~=-]{1,128}$/.test(metadata.resultId);
   const label = fareIsExplicit ? "Fare selected"
+    : flightDetailsRouteOpened ? "Flight details opened"
     : event.type === "RESULT_SAVED" || event.type === "RESULT_UNSAVED"
       || event.type === "RESULT_SHARED" || event.type === "PRICE_ALERT_CREATED"
       ? action ?? journeyActivityLabels[event.type] : journeyActivityLabels[event.type];
@@ -240,6 +243,7 @@ export function toAdminJourneyActivity(event: JourneyEventRecord, kind: Identity
     interface: "customer",
     ...(metadata?.originalIdentity === "guest" || metadata?.originalIdentity === "registered" ? { originalIdentity: metadata.originalIdentity } : {}),
     ...(observedResult ? { observedResult } : {}),
+    ...(flightDetailsRouteOpened ? { flightDetailsRouteOpened: true } : {}),
     product: event.product ?? event.searchHistory?.type ?? event.redirectLog?.type ?? null,
     provider,
     searchHistoryId: event.searchHistoryId,

@@ -910,6 +910,7 @@ export function HotelDetailsClient({
               <StandaloneHotelDetails
                 hotelResultId={hotel.id}
                 searchRequestId={journeyEvents.interactionRequestId("hotel", id)}
+                rateDisclosureContext={openedHotel ? { key: detailContext, selectionId: id } : null}
                 locationIsSimulated={hotel.provider === "KAYAK sandbox"}
                 hotelName={hotel.name}
                 starRating={starRating}

@@ -21,7 +21,7 @@ const exactCalls = new Set([
   "redirect", "permanentRedirect", "notFound", "routerNavigate",
   "writeAdminAuditLog", "writeOperationalAccountAudit", "recordOperationalAccountAudit",
   "recordNativeHomeSection", "recordNativeResultsPage", "recordNativeShare", "recordNativeSavedJourney",
-  "workflowDecision", "resultsViewed", "resultDetailsOpened", "recordSave", "recordShare",
+  "workflowDecision", "resultsViewed", "resultDetailsOpened", "flightDetailsOpened", "recordSave", "recordShare",
 ]);
 const subsectionCall = /^(?:set|select|change|switch|open|show|activate)(?:Active|Selected|Current|Visible)?[A-Z]\w*(?:Tab|Section|Panel|Modal|Step|View)(?:Id|Key|Open)?$/;
 const interactionHandler = /(?:save|unsave|share|filter|sort|alert|handoff|delete|revoke|remove|reset|settings|detail|panel|modal|expand|tab|section|permission|dismiss|acknowledge|consent|approve|suspend|publish|archive|restore|logout|signout)/i;

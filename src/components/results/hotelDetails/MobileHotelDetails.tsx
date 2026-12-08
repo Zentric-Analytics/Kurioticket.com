@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { HotelRatePopover } from "./HotelRatePopover";
+import { useHotelRateDisclosure } from "./useHotelRateDisclosure";
 import Link from "next/link";
 import { ArrowLeft, Bed, CalendarDays, ChevronLeft, ChevronRight, Heart, MapPin, Users, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -52,8 +53,6 @@ function DetailsDialog({ title, onClose, children, full = false, back, compact =
 
 export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
   const journeyEvents = useJourneyEvents();
-  const [rateAnchor, setRateAnchor] = useState<HTMLButtonElement | null>(null);
-  const [rateInfo, setRateInfo] = useState<HotelDetailsProviderOffer | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
   const reopenStayEditor = searchParams.get("hotelStayEditor") === "1";
@@ -91,6 +90,8 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
     ...(props.roomChoices.length ? [{ id: "kurioticket", providerName: "Kurioticket", providerLogoUrl: "/brand/kurioticket-logo-primary-light-bg.svg", nightlyPrice: props.nightlyDisplayPrice?.formatted ?? props.labels.priceUnavailable, totalPrice: total, action: { kind: "internal-room-flow" as const } }] : []),
     ...(props.onProviderOfferHandoff ? props.providerOffers ?? [] : []),
   ];
+  const rateDisclosure = useHotelRateDisclosure({ context: tab === "rates" && !overlay ? props.rateDisclosureContext : null, offers });
+  const rateOpening = rateDisclosure.opening;
   const selected = offers.find(offer => offer.id === selectedId) ?? offers[0];
 
   useEffect(() => {
@@ -114,6 +115,7 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
 
   function selectTab(next: Tab) {
     if (next === tab) return;
+    rateDisclosure.closeRateInfo();
     offsets.current[tab] = window.scrollY;
     const target = offsets.current[next] ?? window.scrollY;
     setTab(next);
@@ -146,14 +148,6 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
     setSelectedId(offerId);
   }
 
-  function showRateInfo(offer: HotelDetailsProviderOffer, anchor: HTMLButtonElement) {
-    const next = rateInfo?.id === offer.id && rateAnchor === anchor ? null : offer;
-    setRateAnchor(anchor);
-    setRateInfo(next);
-    if (next?.action.kind === "provider-handoff") {
-      journeyEvents.workflowDecision("RATE_DETAILS_OPENED", props.searchRequestId, { offerId: next.action.providerOfferId });
-    }
-  }
   function submitStayEdit(next: { checkIn: string; checkOut: string; guests: number; rooms: number }) {
     const url = new URL(window.location.href);
     const previous = new URLSearchParams(url.search);
@@ -161,6 +155,7 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
     for (const [key, value] of Object.entries(next)) url.searchParams.set(key, String(value));
     const editFields = changedJourneySearchFields("HOTEL", previous, url.searchParams);
     if (editFields.length) {
+      rateDisclosure.closeRateInfo();
       journeyEvents.workflowDecision("SEARCH_EDIT_APPLIED", props.searchRequestId, { editFields });
       journeyEvents.forgetDetailsContext("hotel", props.hotelResultId);
     }
@@ -241,7 +236,7 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
         </div>
         <div aria-label="Hotel rates" className={styles.rateList}>
           {offers.map(offer => <MobileProviderOffer
-            onInfo={anchor => showRateInfo(offer, anchor)}
+            onInfo={anchor => rateDisclosure.showRateInfo(offer, anchor)}
             key={offer.id}
             offer={offer}
             perNightText={props.perNightText}
@@ -280,7 +275,11 @@ export function MobileHotelDetails(props: StandaloneHotelDetailsProps) {
       {tab === "reviews" ? <section className={styles.reviews} aria-label="Guest reviews" data-hotel-reviews-section>{props.reviewScore && props.reviewCountText ? <div className={styles.reviewCard}><div className={styles.reviewScore}><strong>{props.reviewScore.split("/")[0].trim()}</strong><span>/{props.mobileReviewScale ?? 10}</span></div><div className={styles.reviewMeta}><h2>{props.reviewLabel}</h2><p>{props.reviewCountText}</p>{props.reviewSource ? <small>Source: {props.reviewSource}</small> : null}</div></div> : <><h2>Guest reviews</h2><p>Verified guest reviews are not connected for this property yet.</p></>}</section> : null}
     </div>
     {shareStatus ? <p role="status" aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(7rem+env(safe-area-inset-bottom))] z-[100] mx-auto w-fit max-w-[calc(100%-2rem)] rounded-xl bg-[#07133B] px-4 py-2 text-center text-sm font-semibold text-white shadow-lg">{shareStatus}</p> : null}
-    {rateInfo && rateAnchor ? <HotelRatePopover offer={rateInfo} anchor={rateAnchor} onClose={() => setRateInfo(null)} /> : null}
+    {rateOpening && <HotelRatePopover
+      key={rateOpening.id} offer={rateOpening.offer} anchor={rateOpening.anchor}
+      onClose={() => rateDisclosure.closeRateInfo(rateOpening)}
+      onPresented={visible => rateDisclosure.presentRateInfo(rateOpening, visible)}
+    />}
 
     {overlay && overlay !== "stay" ? <DetailsDialog compact={overlay === "amenities"} title={overlay === "gallery" ? "Photos" : overlay === "photo" ? `${gallery.activePosition} / ${gallery.usableIndices.length}` : overlay === "amenities" ? "All amenities" : overlay === "map" ? "Location" : "Room options"} full={overlay === "gallery" || overlay === "photo" || overlay === "map"} back={overlay === "photo" ? () => setOverlay("gallery") : undefined} onClose={() => setOverlay(null)}>
       {overlay === "gallery" ? <div className={styles.galleryGrid}>{gallery.usableIndices.map((index, position) => <button type="button" key={index} onClick={() => { gallery.onSelectImage(index); setOverlay("photo"); }} aria-label={`View photo ${position + 1}`}><Image src={gallery.displayCandidates[index]} alt={`${props.hotelName} photo ${position + 1}`} fill sizes={position % 3 === 0 ? "100vw" : "50vw"} className={styles.cover} onError={() => gallery.onImageError(gallery.displayCandidates[index])} /></button>)}</div> : null}

@@ -42,7 +42,7 @@ function InteractionDetails({ event }: { event: SearchScopedEvent }) {
   return <>
     {result ? <>
       <p>{result.label} · {result.provider}</p>
-      <p className="mt-0.5 text-[#64748B]">Displayed price {amountLabel(result.amount, result.currency)}{basis}</p>
+      <p className="mt-0.5 text-[#64748B]">{event.flightDetailsRouteOpened ? "Results card quote" : "Displayed price"} {amountLabel(result.amount, result.currency)}{basis}</p>
       {result.totalAmount ? <p className="text-[#64748B]">Displayed total {amountLabel(result.totalAmount, result.currency)}</p> : null}
     </> : event.provider ? <p>{event.provider}</p> : null}
     {event.detail ? <p>{event.detail}</p> : null}

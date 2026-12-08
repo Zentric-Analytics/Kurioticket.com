@@ -8,6 +8,7 @@ import type { HotelSearchParams, PublicHotelPropertyDetails, PublicHotelResult }
 import type { PublicHotelProviderDetails } from "@/lib/hotels/hotelProviderDetails";
 import type { HotelDetailsGallery } from "./HotelDetailsGallery";
 import type { HotelDetailsSearchContext, HotelDetailsProviderOffer } from "./hotelDetailsPresentation";
+import type { HotelRateDisclosureContext } from "./useHotelRateDisclosure";
 type DisplayPrice = {
   amount?: number;
   currency?: string;
@@ -32,6 +33,7 @@ type GalleryProps = Parameters<typeof HotelDetailsGallery>[0];
 export type StandaloneHotelDetailsProps = {
   hotelResultId: string;
   searchRequestId?: string | null;
+  rateDisclosureContext: HotelRateDisclosureContext | null;
   locationIsSimulated?: boolean;
   hotelName: string;
   starRating: number | null;

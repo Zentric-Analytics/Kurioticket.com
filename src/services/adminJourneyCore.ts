@@ -1,6 +1,6 @@
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { isJourneySourcePath, journeySourcePath, safeJourneySearchEditFields } from "@/lib/search-journey";
+import { isFlightDetailsRouteOpening, isJourneySourcePath, journeySourcePath, safeJourneySearchEditFields } from "@/lib/search-journey";
 import { toAdminPageView } from "@/lib/adminPageView";
 import { pageViewCanLink, pageViewCatalog } from "@/lib/pageViewCatalog";
 import { safeObservedResult } from "@/lib/adminObservedResult";
@@ -53,6 +53,7 @@ type EventRecord = {
   editFields?: unknown;
   alertMode?: string | null; alertCurrency?: string | null; alertTargetPrice?: string | null; alertBaselinePrice?: string | null;
   observedResult?: unknown;
+  flightDetailsRouteOpened?: unknown;
   pageViewMetadata?: unknown;
   pageViewUserId?: string | null;
   provider: string | null; sourcePage: string | null;
@@ -111,6 +112,7 @@ function eligibleEvents(scope: AdminJourneyScope, selection: { journeyId?: strin
         ${tracked ? Prisma.sql`COALESCE(r."provider", e."provider")` : Prisma.sql`e."provider"`} AS "provider", e."createdAt",
         e."metadata"->>'sourcePage' AS "sourcePage", e."metadata"->>'action' AS "action", e."metadata"->>'resultId' AS "resultReference",
         e."metadata"->'observedResult' AS "observedResult",
+        e."metadata"->'flightDetailsRouteOpened' AS "flightDetailsRouteOpened",
         e."metadata"->>'filterGroup' AS "filterGroup", e."metadata"->'filterSelections' AS "filterSelections", e."metadata"->>'sortMode' AS "sortMode", e."metadata"->>'sortChoice' AS "sortChoice",
         e."metadata"->'editFields' AS "editFields",
         e."metadata"->>'alertMode' AS "alertMode", e."metadata"->>'alertCurrency' AS "alertCurrency",
@@ -244,7 +246,7 @@ function timelineEvents(scope: AdminJourneyScope, tracked = false) {
       SELECT *, NULL::jsonb AS "pageViewMetadata", NULL::text AS "pageViewUserId" FROM ${source}
       UNION ALL
       SELECT 'pv-' || a."id", s."journeyId", 'PAGE_VIEW', s."product", NULL, a."createdAt",
-        NULL, NULL, NULL, NULL::jsonb, NULL, NULL::jsonb, NULL, NULL, NULL::jsonb AS "editFields",
+        NULL, NULL, NULL, NULL::jsonb, NULL::jsonb, NULL, NULL::jsonb, NULL, NULL, NULL::jsonb AS "editFields",
         NULL, NULL, NULL, NULL,
         s."visitorId", s."userId", s."startedAt",
         s."searchHistoryId", s."requestId", s."searchProduct", s."origin", s."destination",
@@ -510,6 +512,7 @@ function eventDto(row: EventRecord): AdminJourneyEvent {
   return {
     id: row.id, type: row.type, createdAt: row.createdAt.toISOString(), product: row.product,
     ...(page?.pageView ? { pageView: { ...page.pageView, label: page.label } } : {}),
+    ...(isFlightDetailsRouteOpening(row.type, row.sourcePage, row.flightDetailsRouteOpened) ? { flightDetailsRouteOpened: true } : {}),
     observedResult: ["RESULT_DETAILS_OPENED", "RATE_DETAILS_OPENED", "FLIGHT_DETAILS_VIEWED", "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED"].includes(row.type) ? safeObservedResult(row.observedResult) : null,
     filterGroup: row.type === "SEARCH_FILTER_APPLIED" && ["all", "price", "stops", "airlines", "airports", "duration", "baggage", "stars", "facilities", "roomTypes", "vehicle", "transmission", "other"].includes(row.filterGroup ?? "") ? row.filterGroup : null,
     sortMode: row.type === "SEARCH_SORT_CHANGED" && ["price", "best", "fastest", "stops", "rating", "recommended", "other"].includes(row.sortMode ?? "") ? row.sortMode : null,

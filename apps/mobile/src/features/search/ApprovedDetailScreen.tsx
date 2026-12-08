@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRoute, type RouteProp } from "@react-navigation/native";
 import {
   Alert,
   Image,
@@ -86,6 +87,9 @@ export function ApprovedDetailScreen({
 }) {
   const { theme } = useAppTheme();
   const params = useLocalSearchParams<Record<string, string | string[]>>();
+  const { params: routeParams } = useRoute<RouteProp<{
+    "flight-details": { id?: string; flightDetailsOpeningId?: string };
+  }>>();
   const visualTest =
     process.env.EXPO_PUBLIC_VISUAL_TEST === "1" && params.visual === "1";
   const value =
@@ -95,7 +99,12 @@ export function ApprovedDetailScreen({
         ? visualHotels[0]
         : undefined
       : undefined);
-  if (product === "flight" && params.id) return <NativeFlightDetails params={params} />;
+  if (product === "flight" && params.id) {
+    // Expo's search-param hook decodes escapes, but a stack push already holds
+    // the exact opaque ID selected on Results.
+    const rawId = routeParams?.flightDetailsOpeningId && typeof routeParams.id === "string" ? routeParams.id : undefined;
+    return <NativeFlightDetails params={rawId === undefined ? params : { ...params, id: rawId }} />;
+  }
   if (!value)
     return (
       <SafeAreaView style={[d.safe, { backgroundColor: theme.background }]}>

@@ -129,6 +129,7 @@ import { NativeBrandedSearchLoading } from "./NativeBrandedSearchLoading";
 import { appFonts } from "../../theme/typography";
 import { colors } from "../../theme/tokens";
 import { buildFlightDetailParams } from "./flightDetailNavigation";
+import { useFlightDetailsNavigation } from "./useFlightDetailsNavigation";
 import { withinFlightLoadingDeadline } from "./flightLoadingDeadline";
 import { logFlightSearchCheckpoint, startFlightSearchEventLoopMonitor } from "./flightSearchDiagnostics";
 import { flightMainPriceBasis, flightProviderFarePresentation } from "./flightPriceBasis";
@@ -270,6 +271,7 @@ export function ApprovedResultsScreen({ product }: { product: Product }) {
   return product === "flight" ? <FlightResultsPresentationProvider><ResultsScreen product={product} /></FlightResultsPresentationProvider> : <ResultsScreen product={product} />;
 }
 function ResultsScreen({ product }: { product: Product }) {
+  const openFlightDetails = useFlightDetailsNavigation();
   const openHotelDetails = useHotelDetailsNavigation();
   const recordNativeResultsPage = useNativeResultsPage();
   const { theme } = useAppTheme();
@@ -1373,6 +1375,7 @@ function ResultsScreen({ product }: { product: Product }) {
             <View style={s0.flightCardItem}>
               <FlightCard
                 result={item}
+                openFlightDetails={openFlightDetails}
                 requestId={resultsRequestId}
                 displayPrice={flightDisplayPrices.get(item.id)}
                 displayCurrencyContext={currencyState?.resolution}
@@ -1761,7 +1764,19 @@ const HotelResultsShortcut = ({ label, accessibilityLabel, icon = false, showChe
   );
 };
 
-function FlightCard({ result, requestId, displayPrice: fare, displayCurrencyContext, highlight, params, locale, logInitialMount }: { result: FlightResult; requestId?: string; displayPrice?: DisplayPrice; displayCurrencyContext?: DisplayCurrencyResolution; highlight?: FlightResultHighlight; params: Record<string, string | string[]>; locale: MobileLocale; logInitialMount: boolean }) {
+function FlightCard({
+  result, openFlightDetails, requestId, displayPrice: fare, displayCurrencyContext, highlight, params, locale, logInitialMount,
+}: {
+  result: FlightResult;
+  openFlightDetails: ReturnType<typeof useFlightDetailsNavigation>;
+  requestId?: string;
+  displayPrice?: DisplayPrice;
+  displayCurrencyContext?: DisplayCurrencyResolution;
+  highlight?: FlightResultHighlight;
+  params: Record<string, string | string[]>;
+  locale: MobileLocale;
+  logInitialMount: boolean;
+}) {
   const { theme } = useAppTheme();
   const ui = useFlightResultsUi(sharedUi);
   const supportTextColor = theme.dark ? flightSupportText.dark : flightSupportText.light;
@@ -1798,12 +1813,16 @@ function FlightCard({ result, requestId, displayPrice: fare, displayCurrencyCont
   const mainPriceBasis = flightMainPriceBasis(fare, labels);
   const fareAccessibility = `${fare?.accessibilityLabel ?? "price unavailable"}${mainPriceBasis ? `, ${mainPriceBasis.accessibilityText}` : ""}${providerFare ? `, provider price ${providerFare.accessibilityLabel}` : ""}`;
   const openDetails = () => {
-    journeyEvents.flightDetailsViewed(requestId, result.id, result.provider,
-      Number.isFinite(result.price) && result.price > 0 && /^[A-Z]{3}$/.test(result.currency)
-        ? { label: result.airlineName, provider: result.provider, amount: result.price,
-            currency: result.currency, priceBasis: "total" }
-        : undefined);
-    router.push({ pathname: "/flight-details", params: buildFlightDetailParams({ searchParams: params, result, requestId }) });
+    if (hasDisplayOnlyInventory(result)) return;
+    openFlightDetails(() => buildFlightDetailParams({ searchParams: params, result, requestId }), {
+      requestId,
+      offerId: result.id,
+      provider: result.provider,
+      ...(fare && Number.isFinite(fare.amount) && fare.amount > 0 && /^[A-Z]{3}$/.test(fare.currency)
+        ? { observedResult: { label: result.airlineName, provider: result.provider, amount: fare.amount,
+            currency: fare.currency, priceBasis: "total" } }
+        : {}),
+    });
   };
   const cardAccessibilityLabel = `View flight details for ${result.airlineName}, ${journeys.map((journey) => flightCardJourneyAccessibility(journey, clock)).join(", ")}, ${fareAccessibility}`;
   return (

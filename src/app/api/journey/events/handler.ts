@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readBoundedJsonBody } from "@/lib/bounded-json-body";
 import { getClientIp, checkRateLimit } from "@/lib/rate-limit";
-import { clientJourneyDecisionTypes, clientJourneyEventTypes, isJourneySourcePath, isJourneySearchEditField, journeyDecisionSourceProduct, journeyFilterGroups, journeySortModes, journeySortChoices, journeyFilterSelectionGroups, type JourneyEventReceipt } from "@/lib/search-journey";
+import { clientJourneyDecisionTypes, clientJourneyEventTypes, isFlightDetailsRouteOpening, isJourneySourcePath, isJourneySearchEditField, journeyDecisionSourceProduct, journeyFilterGroups, journeySortModes, journeySortChoices, journeyFilterSelectionGroups, type JourneyEventReceipt } from "@/lib/search-journey";
 import { isNativeVisitorRequest, isSameOriginRequest } from "@/lib/visitor-identity";
 import { customerObservedPlatform } from "@/lib/activityTrackingContract";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
@@ -17,6 +17,7 @@ const clientEventSchema = z.object({
   /** Optional for old clients. Required for newly differentiated flight stages. */
   offerId: z.string().min(1).max(128).regex(/^[A-Za-z0-9._:+~=-]+$/).optional(),
   sourcePage: z.string().max(240).refine(isJourneySourcePath).optional(),
+  flightDetailsRouteOpened: z.literal(true).optional(),
   filterGroup: z.enum(journeyFilterGroups).optional(),
   sortMode: z.enum(journeySortModes).optional(),
   sortChoice: z.enum(journeySortChoices).optional(),
@@ -62,6 +63,9 @@ const clientEventSchema = z.object({
   if ((event.type === "FLIGHT_DETAILS_VIEWED" || event.type === "PROVIDER_DEAL_SELECTED") && !event.offerId) {
     ctx.addIssue({ code: "custom", path: ["offerId"], message: "Offer reference required." });
   }
+  if (event.flightDetailsRouteOpened && !isFlightDetailsRouteOpening(event.type, event.sourcePage, event.flightDetailsRouteOpened)) {
+    ctx.addIssue({ code: "custom", path: ["flightDetailsRouteOpened"], message: "Flight results must be the source of this opening." });
+  }
 });
 
 type Dependencies = {
@@ -98,13 +102,13 @@ export function createJourneyEventHandler(dependencies: Dependencies = defaults)
       return limited;
     }
 
+    const native = isNativeVisitorRequest(request);
     const parsed = clientEventSchema.safeParse(await readBoundedJsonBody(request, 2048).catch(() => null));
-    if (!parsed.success) {
+    if (!parsed.success || (parsed.data.flightDetailsRouteOpened && !native)) {
       diagnose?.("rejected", "invalid_request");
       return response({ error: "Invalid journey event." }, 400);
     }
     try {
-      const native = isNativeVisitorRequest(request);
       const identity = await dependencies.identity(request);
       if (!identity.visitorId) {
         diagnose?.("skipped", "identity_unavailable");

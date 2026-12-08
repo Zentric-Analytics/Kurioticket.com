@@ -75,7 +75,7 @@ test("flight details themes every booking surface without changing its route or 
   const searchUi = read("src/features/search/SearchUi.tsx");
 
   assert.match(route, /ApprovedDetailScreen product="flight"/);
-  assert.match(results, /pathname: "\/flight-details"/);
+  assert.match(results, /openFlightDetails\(\(\) => buildFlightDetailParams/);
   assert.match(details, /useAppTheme/);
   assert.match(details, /backgroundColor:\s*theme\.background/);
   assert.match(details, /backgroundColor:\s*theme\.surface/);

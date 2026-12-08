@@ -53,7 +53,10 @@ test("flight and hotel detail selection is observed independently of the provide
   }
   for (const layout of ["./hotelDetails/DesktopHotelDetails.tsx", "./hotelDetails/MobileHotelDetails.tsx"]) {
     const details = source(layout);
-    const selection = details.slice(details.indexOf("function selectProviderOffer("), details.indexOf("function showRateInfo("));
+    const start = details.indexOf("function selectProviderOffer(");
+    const end = details.indexOf("\n  function ", start + 1);
+    assert.ok(start >= 0 && end > start);
+    const selection = details.slice(start, end);
     assert.match(selection, /offer\?\.action.kind === "provider-handoff"/);
     assert.match(selection, /journeyEvents\.offerSelected\("hotel", props\.hotelResultId, offer\.providerName, props\.searchRequestId, offer\.action\.providerOfferId\)/);
   }

@@ -80,6 +80,7 @@ export type AdminJourneyEvent = {
   sortChoice?: string | null;
   editFields?: JourneySearchEditField[];
   alertDetails?: { mode: "TARGET" | "AUTOMATIC"; currency: string; targetPrice: string | null; baselinePrice: string | null } | null;
+  flightDetailsRouteOpened?: true;
   /** Optional result card information observed on the customer device, not server-confirmed. */
   observedResult?: {
     label: string;

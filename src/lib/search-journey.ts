@@ -85,6 +85,10 @@ export const clientJourneyEventTypes = ["RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED
 export type ClientJourneyEventType = (typeof clientJourneyEventTypes)[number];
 export type JourneyEventReceipt = { accepted: boolean; retryable?: boolean };
 
+export function isFlightDetailsRouteOpening(type: string, sourcePage: unknown, marker: unknown) {
+  return type === "FLIGHT_DETAILS_VIEWED" && sourcePage === "/flight-results" && marker === true;
+}
+
 const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Only opaque request identifiers may become persistent search correlation keys. */

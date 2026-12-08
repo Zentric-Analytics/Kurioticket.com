@@ -1,4 +1,4 @@
-export type HotelDetailsRoute = {
+export type ResultDetailsRoute = {
   key: string;
   name: string;
   openingId?: unknown;
@@ -7,23 +7,28 @@ export type HotelDetailsRoute = {
 
 type Dependencies = {
   isFocused: () => boolean;
-  currentRoute: () => HotelDetailsRoute | undefined;
-  listen: (observe: (route: HotelDetailsRoute | undefined) => void) => () => void;
+  currentRoute: () => ResultDetailsRoute | undefined;
+  listen: (observe: (route: ResultDetailsRoute | undefined) => void) => () => void;
   // Dispatch directly and return the active stack route after the action is reduced.
-  push: (params: Record<string, string>, sourceKey: string) => HotelDetailsRoute | undefined;
+  push: (params: Record<string, string>, sourceKey: string) => ResultDetailsRoute | undefined;
 };
 
-let hotelDetailsOpeningSequence = 0;
+let detailsOpeningSequence = 0;
 
-/** One admission guard per originating screen, shared by all its Hotel controls. */
-export function createHotelDetailsNavigation(dependencies: Dependencies) {
+/** One admission guard shared by all result controls on the originating screen. */
+export function createResultDetailsNavigation(
+  dependencies: Dependencies,
+  routeName: string,
+  openingParam: string,
+  resultParam: string,
+) {
   let pending: (() => void) | undefined;
 
-  function open(buildParams: () => Record<string, string>, onCommit?: () => void) {
+  function open(buildParams: () => Record<string, string>, onCommit?: (result: string) => void) {
     if (pending || !dependencies.isFocused()) return;
     const source = dependencies.currentRoute();
     if (!source) return;
-    const openingId = String(++hotelDetailsOpeningSequence);
+    const openingId = String(++detailsOpeningSequence);
     let stopListening: (() => void) | undefined;
     const release = () => {
       if (pending !== release) return;
@@ -34,14 +39,14 @@ export function createHotelDetailsNavigation(dependencies: Dependencies) {
 
     try {
       const params = buildParams();
-      const result = params.result;
+      const result = params[resultParam];
       // The marker belongs to this push and carries no Analytics context.
-      const matchesOpening = (route: HotelDetailsRoute | undefined) =>
-        route?.name === "hotel-details" && route.key !== source.key
+      const matchesOpening = (route: ResultDetailsRoute | undefined) =>
+        route?.name === routeName && route.key !== source.key
         && route.openingId === openingId && route.result === result;
       let acceptedKey: string | undefined;
-      let publishedDuringPush: HotelDetailsRoute | undefined;
-      const observe = (destination: HotelDetailsRoute | undefined) => {
+      let publishedDuringPush: ResultDetailsRoute | undefined;
+      const observe = (destination: ResultDetailsRoute | undefined) => {
         if (pending !== release || !destination) return;
         if (!acceptedKey) {
           if (destination.key !== source.key) publishedDuringPush ??= destination;
@@ -51,10 +56,10 @@ export function createHotelDetailsNavigation(dependencies: Dependencies) {
         // the opening when the live stack has actually returned to that source.
         if (destination.key === source.key && dependencies.currentRoute()?.key !== source.key) return;
         release();
-        if (destination.key === acceptedKey && matchesOpening(destination)) onCommit?.();
+        if (destination.key === acceptedKey && matchesOpening(destination)) onCommit?.(result);
       };
       stopListening = dependencies.listen(observe);
-      const accepted = dependencies.push({ ...params, hotelDetailsOpeningId: openingId }, source.key);
+      const accepted = dependencies.push({ ...params, [openingParam]: openingId }, source.key);
       // Publication can lag behind a successful dispatch. Keep that opening
       // guarded until the matching route or an intervening route is published.
       if (!accepted || !matchesOpening(accepted)) {

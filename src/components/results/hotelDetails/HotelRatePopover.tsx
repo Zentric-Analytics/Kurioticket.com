@@ -6,15 +6,17 @@ import { X } from "lucide-react";
 import type { HotelDetailsProviderOffer } from "./hotelDetailsPresentation";
 import styles from "./HotelRatePopover.module.css";
 
-export function HotelRatePopover({ offer, anchor, onClose, closeOnOutsideScroll = false }: { offer: HotelDetailsProviderOffer; anchor: HTMLButtonElement; onClose: () => void; closeOnOutsideScroll?: boolean }) {
+export function HotelRatePopover({ offer, anchor, onClose, onPresented, closeOnOutsideScroll = false }: { offer: HotelDetailsProviderOffer; anchor: HTMLButtonElement; onClose: () => void; onPresented: (visible: boolean) => void; closeOnOutsideScroll?: boolean }) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
-  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
+  const present = useRef(onPresented);
+  useLayoutEffect(() => { close.current = onClose; present.current = onPresented; }, [onClose, onPresented]);
   const [position, setPosition] = useState({ left: 0, top: 0, pointer: 20, side: "left", ready: false });
   useLayoutEffect(() => {
     const element = panel.current;
     if (!element) return;
     const update = () => {
+      if (!anchor.isConnected) { close.current(); return; }
       const rect = anchor.getBoundingClientRect();
       const viewport = window.visualViewport;
       const vx = viewport?.offsetLeft ?? 0, vy = viewport?.offsetTop ?? 0;
@@ -32,7 +34,6 @@ export function HotelRatePopover({ offer, anchor, onClose, closeOnOutsideScroll 
       setPosition({ left, top, pointer, side, ready: true });
     };
     update();
-    element.focus({ preventScroll: true });
     const outside = (event: PointerEvent) => { if (event.target instanceof Node && !element.contains(event.target) && !anchor.contains(event.target)) close.current(); };
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); close.current(); anchor.focus({ preventScroll: true }); } };
     const scroll = (event: Event) => { if (event.target instanceof Node && element.contains(event.target)) return; if (closeOnOutsideScroll) { close.current(); return; } const bounds = anchor.getBoundingClientRect(); if (bounds.bottom < 0 || bounds.top > window.innerHeight) close.current(); else update(); };
@@ -49,6 +50,27 @@ export function HotelRatePopover({ offer, anchor, onClose, closeOnOutsideScroll 
     window.visualViewport?.addEventListener("scroll", update);
     return () => { observer.disconnect(); document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", key); document.removeEventListener("focusin", focus); window.removeEventListener("scroll", scroll, true); window.removeEventListener("wheel", scroll, true); window.removeEventListener("resize", update); window.visualViewport?.removeEventListener("resize", update); window.visualViewport?.removeEventListener("scroll", update); };
   }, [anchor, closeOnOutsideScroll]);
+
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!position.ready || !element || !anchor.isConnected) return;
+    element.focus({ preventScroll: true });
+    // A frame can observe the positioned dialog only while this opening survives.
+    const frame = window.requestAnimationFrame(() => {
+      if (!element.isConnected) return;
+      if (!anchor.isConnected || !anchor.getClientRects().length || window.getComputedStyle(anchor).visibility !== "visible") {
+        close.current();
+        return;
+      }
+      if (!element.getClientRects().length || window.getComputedStyle(element).visibility !== "visible") {
+        close.current();
+        return;
+      }
+      present.current(document.visibilityState === "visible");
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [anchor, position.ready]);
+
   return createPortal(<div ref={panel} role="dialog" aria-label="Rate details" tabIndex={-1} className={styles.popover} style={{ left: position.left, top: position.top, visibility: position.ready ? "visible" : "hidden" }}>
     <span className={`${styles.pointer} ${styles[position.side]}`} style={{ top: position.pointer }} aria-hidden="true" />
     <div className={styles.content}>

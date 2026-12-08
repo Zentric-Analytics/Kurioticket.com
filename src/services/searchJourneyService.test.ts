@@ -290,6 +290,31 @@ test("flight-only stages never attach to hotel searches even with matching conse
   assert.equal(f.events.length, 0);
 });
 
+test("committed Flight openings retain results card evidence and distinct occurrences across retries", async () => {
+  const f = fixture();
+  const visitor = f.visitor();
+  const search = f.search(visitor.id);
+  const observedResult = { label: "Flight quote", provider: "Duffel", amount: 216, currency: "USD", priceBasis: "total" } as const;
+  const opening = { ...client(visitor.id, search.requestId), type: "FLIGHT_DETAILS_VIEWED", offerId: "flight.01",
+    flightDetailsRouteOpened: true, sourcePage: "/flight-results" } as const;
+  const withQuote = { ...opening, observedResult };
+  const reopened = { ...opening, eventId: randomUUID() };
+  for (const occurrence of [withQuote, withQuote, reopened]) {
+    assert.deepEqual(await f.service.recordClientJourneyEvent(occurrence), { accepted: true });
+  }
+  assert.equal(f.events.length, 2);
+  assert.ok(f.events.every(row => row.searchHistoryId === search.id && row.type === opening.type));
+  assert.deepEqual(f.events.map(row => {
+    const metadata = row.metadata as Record<string, unknown>;
+    return [metadata.flightDetailsRouteOpened, metadata.observedResult, metadata.observedSource];
+  }), [[true, observedResult, "customer_display"], [true, undefined, undefined]]);
+
+  const parent = f.search(visitor.id);
+  parent.type = "PACKAGE";
+  assert.deepEqual(await f.service.recordClientJourneyEvent({ ...opening, eventId: randomUUID(), requestId: parent.requestId }), { accepted: false });
+  assert.equal(f.events.length, 2);
+});
+
 test("simultaneous first events and retry duplicates create one journey and preserve distinct events", async () => {
   const f = fixture();
   const visitor = f.visitor();

@@ -127,6 +127,33 @@ test("new native flight stages require a bounded offer reference and keep exact 
   assert.ok(f.records.every(record => record.visitorId === "web-visitor"));
 });
 
+test("only a Flight results opening on native transport can supply the route confirmation", async () => {
+  const f = fixture();
+  const opening = { ...event, type: "FLIGHT_DETAILS_VIEWED", sourcePage: "/flight-results",
+    offerId: "flight-result_01", flightDetailsRouteOpened: true };
+  const nativeHeaders = { "x-mobile-platform": "ios", "x-kt-visitor": nativeToken };
+  for (const body of [
+    { ...opening, flightDetailsRouteOpened: false },
+    { ...opening, type: "OFFER_SELECTED" },
+    { ...opening, sourcePage: "/flight-details" },
+  ]) {
+    assert.equal((await f.handler(request(body, nativeHeaders))).status, 400);
+  }
+  assert.equal((await f.handler(request(opening))).status, 400);
+  assert.equal(f.visits(), 0);
+
+  const first = await f.handler(request(opening, nativeHeaders));
+  assert.deepEqual(await first.json(), { accepted: true });
+  assert.equal(f.records[0].flightDetailsRouteOpened, true);
+  assert.equal(f.records[0].visitorId, "native-visitor");
+  assert.equal(f.records[0].observedResult, undefined);
+
+  f.setEnabled(false);
+  const denied = await f.handler(request(opening, { ...nativeHeaders, "x-mobile-platform": "android" }));
+  assert.deepEqual(await denied.json(), { accepted: false });
+  assert.equal(f.records.length, 1);
+});
+
 test("untrusted references, extra fields and absent new-stage references cannot become events", async () => {
   const f = fixture();
   const base = { eventId: randomUUID(), requestId: randomUUID(), type: "PROVIDER_DEAL_SELECTED",

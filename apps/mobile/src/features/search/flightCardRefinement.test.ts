@@ -69,8 +69,7 @@ test("main flight card uses a theme-aware bordered surface and restrained native
 test("flight card preserves display pricing while details navigation uses authoritative identity", () => {
   assert.match(card, /fare\?\.formatted \?\? "—"/);
   assert.doesNotMatch(card, /money\(result\.currency, result\.price\)/);
-  assert.match(card, /pathname: "\/flight-details"/);
-  assert.match(card, /buildFlightDetailParams\(\{ searchParams: params, result, requestId \}\)/);
+  assert.match(card, /openFlightDetails\(\(\) => buildFlightDetailParams\(\{ searchParams: params, result, requestId \}\)/);
   assert.doesNotMatch(card, /buildFlightDetailParams\(\{ searchParams: params, result, fare, displayCurrencyContext \}\)/);
 });
 
@@ -95,9 +94,8 @@ test("converted fares keep truthful accessibility context without visible second
 });
 
 test("the whole card remains the sole details action around a visible affordance", () => {
-  assert.match(card, /const openDetails = \(\) => \{[\s\S]*?router\.push\(\{ pathname: "\/flight-details"/);
+  assert.match(card, /const openDetails = \(\) => \{[\s\S]*?openFlightDetails\(\(\) => buildFlightDetailParams/);
   assert.doesNotMatch(card, /Linking\.openURL\(result\.searchPolicy\.action\.href\)/);
-  assert.match(card, /router\.push\(\{ pathname: "\/flight-details"/);
   assert.match(card, /return \(\s*<Pressable[\s\S]*accessibilityRole="button"[\s\S]*accessibilityLabel=\{cardAccessibilityLabel\}[\s\S]*onPress=\{openDetails\}/);
   assert.match(card, /buildFlightDetailParams\(\{ searchParams: params, result, requestId \}\)/);
   assert.doesNotMatch(card, /buildFlightDetailParams\(\{ searchParams: params, result, fare, displayCurrencyContext \}\)/);
@@ -389,7 +387,7 @@ test("saved flights remain visible through the canonical Saved source", () => {
   assert.match(savedScreen, /canonicalSavedCards\(canonical\.items\)/);
   assert.match(savedScreen, /item\.type === "flight"/);
   assert.match(savedScreen, /pathname: resultsReady \? "\/flight-results" : "\/flights"/);
-  assert.doesNotMatch(savedScreen, /pathname: "\/flight-details"/);
+  assert.doesNotMatch(savedScreen, /pathname: "\/flight-details"|openFlightDetails/);
   assert.doesNotMatch(savedScreen, /useSavedFlights\(\)|savedFlights\.values/);
 });
 
