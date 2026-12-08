@@ -2,6 +2,7 @@ import type { NetworkLocationObservation } from "./networkLocationObservation";
 
 type Channel = "registered-access" | "guest-page" | "guest-live" | "search" | "handoff";
 type Provider = "maxmind-admin" | "ipinfo-lite";
+type Ingress = "authenticated-edge" | "verified-render" | "unavailable";
 type LookupMetric = "cache-hit" | "negative-cache-hit" | "deduplicated" | "budget" | "busy" | "backoff"
   | "success" | "not-found" | "failure" | "rate-limited" | "timeout";
 type Metric = { count: number; totalMs: number; maxMs: number };
@@ -26,6 +27,10 @@ function recordMetric(key: string, elapsedMs = 0) {
 
 export function recordNetworkLocationLookup(provider: Provider, outcome: LookupMetric, elapsedMs?: number) {
   recordMetric([provider, outcome].join("."), elapsedMs);
+}
+
+export function recordNetworkLocationIngress(source: Ingress) {
+  recordMetric("ingress." + source);
 }
 
 export function recordNetworkLocationAvailability(
