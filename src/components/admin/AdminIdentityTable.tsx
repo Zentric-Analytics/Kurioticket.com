@@ -2,7 +2,7 @@ import Link from "next/link";
 import { UserRound } from "lucide-react";
 import { AdminIdentityReference } from "./AdminIdentityReference";
 import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
-import { AdminLastKnownLocation } from "./AdminNetworkLocation";
+import { AdminAccountLocation } from "./AdminNetworkLocation";
 import type { RecordedGuestLocation } from "@/lib/guestAccessObservation";
 import type { AdminIdentitySort as IdentitySort, GuestDirectoryStatus } from "@/lib/adminIdentityDirectory";
 import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
@@ -152,7 +152,7 @@ export function AdminIdentityTable({
                         </p>
                         {user?.email ? <p className="break-words text-[12px] text-[#64748B] [overflow-wrap:anywhere]">{user.email}</p> : null}
                         {row.kind === "guest" ? <AdminRecordedGuestLocation location={row.lastRecordedLocation} timeZone={timeZone}/>
-                          : <AdminLastKnownLocation location={row.lastKnownLocation} timeZone={timeZone}/>}
+                          : <AdminAccountLocation location={row.lastKnownLocation} timeZone={timeZone}/>}
                       </div>
                     </div>
                   </td>

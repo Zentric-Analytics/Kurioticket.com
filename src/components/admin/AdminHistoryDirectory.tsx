@@ -11,7 +11,7 @@ import { AdminIdentityReference } from "./AdminIdentityReference";
 import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
 import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 import { loadAdminAccountRecordedLocations } from "@/services/adminDeviceSessionsService";
-import { AdminLastKnownLocation } from "./AdminNetworkLocation";
+import { AdminAccountLocation } from "./AdminNetworkLocation";
 
 const linkClass = "focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-[12px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]";
 const format = (date: Date, timeZone: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(date);
@@ -32,7 +32,7 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
     ? await Promise.all([
       loadAdminGuestRecordedLocations(result.rows.filter(row => row.kind === "guest").map(row => row.id),
         query, getPublicEnvironment(), now, timeZone),
-      loadAdminAccountRecordedLocations(result.rows.filter(row => row.kind === "user").map(row => row.id)),
+      loadAdminAccountRecordedLocations(result.rows.filter(row => row.kind === "user").map(row => row.id), { query, now, timeZone }),
     ]) : [null, null];
   const total = result.status === "ok" ? result.total : null;
   const totalPages = total === null ? 1 : Math.min(1_000_000, Math.max(1, Math.ceil(total / HISTORY_DIRECTORY_PAGE_SIZE)));
@@ -69,7 +69,7 @@ export async function AdminHistoryDirectory({ section, raw, timeZone }: { sectio
                   href={adminUsersActivityHref(row.kind, row.id, directoryHref, timeZone, now)} />
                 {section === "devices" ? row.kind === "guest" ? <AdminRecordedGuestLocation
                   location={latestGuestRecordedLocation(locations, row.id)} timeZone={timeZone}/>
-                  : <AdminLastKnownLocation location={accountLocations?.get(row.id)} timeZone={timeZone}/> : null}
+                  : <AdminAccountLocation location={accountLocations?.get(row.id)} timeZone={timeZone}/> : null}
               </div>
             </div>
             <span className="min-w-0 text-[12px] text-[#475569]">{row.kind === "user" ? "Registered" : "Guest"}</span>

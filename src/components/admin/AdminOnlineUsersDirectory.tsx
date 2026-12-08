@@ -58,6 +58,10 @@ function isLocationTime(value: unknown, reference: string) {
   return value == null || Boolean(timestamp && Date.parse(timestamp) <= Date.parse(reference));
 }
 
+function canShowLocation(row: OnlineIdentityRow, asOf: number, windowSeconds: number) {
+  return row.kind === "registered" || asOf < Date.parse(row.lastSeenAt) + windowSeconds * 1000;
+}
+
 function isSnapshot(value: unknown): value is AdminOnlineUsersSnapshot {
   if (!value || typeof value !== "object") return false;
   const result = value as Partial<AdminOnlineUsersSnapshot>;
@@ -72,10 +76,7 @@ function isSnapshot(value: unknown): value is AdminOnlineUsersSnapshot {
     && typeof row.name === "string" && Array.isArray(row.platforms)
     && row.platforms.length > 0 && Number.isFinite(Date.parse(row.lastSeenAt))
     && (row.locationLabel === null || (typeof row.locationLabel === "string" && row.locationLabel.length <= maxLocationLabelLength))
-    && isLocationTime(row.locationObservedAt, row.lastSeenAt)
-    && (row.lastKnownLocation == null || (row.kind === "registered"
-      && typeof row.lastKnownLocation.label === "string" && row.lastKnownLocation.label.length <= maxLocationLabelLength
-      && isLocationTime(row.lastKnownLocation.observedAt, observedAt))));
+    && isLocationTime(row.locationObservedAt, observedAt));
 }
 
 export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initial: AdminOnlineUsersSnapshot; timeZone?: string }) {
@@ -99,17 +100,27 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
   const [refreshState, setRefreshState] = useState<AdminUsersRefreshState>("live");
   const interactionAt = useRef(0);
   const pointerDown = useRef(false);
-  const [expiredObservation, setExpiredObservation] = useState<string | null>(null);
+  const [expiredThrough, setExpiredThrough] = useState(0);
   const liveUntil = useMemo(() => adminOnlineUsersLiveUntil(snapshot), [snapshot]);
   useEffect(() => {
-    // Deferring a roster update must never extend the claim that its sample is
-    // current. An identity already 89 seconds old at observation has only one
-    // second left, not a fresh 90 seconds. Preserve rows and sampled counts.
-    const observedAt = snapshot.observedAt;
-    const remaining = liveUntil - Date.now();
-    const timer = setTimeout(() => setExpiredObservation(observedAt), Math.max(0, remaining));
+    // Expire claims about the roster at its first expiry, but keep each guest's
+    // dated location only through that guest's own temporary presence window.
+    const guestExpirations = snapshot.status === "ok"
+      ? snapshot.rows.filter(row => row.kind === "guest" && row.locationLabel)
+        .map(row => Date.parse(row.lastSeenAt) + snapshot.windowSeconds * 1000)
+      : [];
+    const deadlines = [liveUntil, ...guestExpirations].sort((a, b) => a - b);
+    let nextIndex = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const expire = () => {
+      const now = Date.now();
+      setExpiredThrough(previous => Math.max(previous, now));
+      while (nextIndex < deadlines.length && deadlines[nextIndex] <= now) nextIndex += 1;
+      if (nextIndex < deadlines.length) timer = setTimeout(expire, deadlines[nextIndex] - now);
+    };
+    timer = setTimeout(expire, Math.max(0, deadlines[0] - Date.now()));
     return () => clearTimeout(timer);
-  }, [snapshot.observedAt, liveUntil]);
+  }, [snapshot, liveUntil]);
   // A URL navigation can supply a newer server sample without remounting this
   // component. Never replace a newer poll with an older cached route payload.
   if (serverSnapshot !== initial) {
@@ -120,10 +131,11 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
     }
   }
   const available = snapshot.status === "ok";
-  const verified = available && refreshState === "live" && expiredObservation !== snapshot.observedAt;
+  const asOf = Math.max(Date.parse(snapshot.observedAt), expiredThrough);
+  const verified = available && refreshState === "live" && asOf < liveUntil;
   const rows = useMemo(() => parsed.ok && snapshot.status === "ok"
-    ? snapshot.rows.filter(row => matchesAdminOnlineUser(row, applied, verified && row.locationObservedAt === row.lastSeenAt))
-    : [], [snapshot, applied, parsed.ok, verified]);
+    ? snapshot.rows.filter(row => matchesAdminOnlineUser(row, applied, canShowLocation(row, asOf, snapshot.windowSeconds)))
+    : [], [snapshot, applied, parsed.ok, asOf]);
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(applied.page, pageCount);
   const visible = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -291,9 +303,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
               const activityHref = row.kind === "registered"
                 ? adminUsersActivityHref("user", row.id, originHref)
                 : row.liveReference ? adminUsersActivityHref("live-guest", row.liveReference, originHref) : null;
-              const currentLocation = verified && row.locationObservedAt === row.lastSeenAt ? row.locationLabel : null;
-              const lastKnownLocation = row.lastKnownLocation ?? (row.kind === "registered" && row.locationLabel && !currentLocation
-                ? { label: row.locationLabel, observedAt: row.locationObservedAt } : null);
+              const location = canShowLocation(row, asOf, snapshot.windowSeconds) ? row.locationLabel : null;
               return <tr key={row.kind + ":" + row.id} data-users-refresh-anchor={row.kind + ":" + (row.liveReference ?? row.id)}
               data-testid="online-user-row" className="align-middle hover:bg-[#F8FAFC]">
               <td data-label="Identity" className="break-words px-3 py-3">
@@ -311,10 +321,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
                   </span>)}</div>
               </td>
               <td data-label="Location" className="break-words px-3 py-3 text-[#475569]" data-testid="online-user-location">
-                <AdminNetworkLocation label={currentLocation} observedAt={currentLocation ? row.locationObservedAt : null} timeZone={timeZone}
-                  caption={currentLocation ? undefined : "Current location"}/>
-                {lastKnownLocation ? <AdminNetworkLocation label={lastKnownLocation.label} observedAt={lastKnownLocation.observedAt} timeZone={timeZone}
-                  caption="Last known" className="mt-1 block text-[11px]"/> : null}
+                <AdminNetworkLocation label={location} observedAt={location ? row.locationObservedAt : null} timeZone={timeZone}/>
               </td>
               <td data-label="Last seen" className="px-3 py-3 tabular-nums text-[#475569]">
                 <time dateTime={row.lastSeenAt}>{clock(timeZone).format(new Date(row.lastSeenAt))}</time>

@@ -1,13 +1,10 @@
 import Link from "next/link";
 import { Monitor, ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
 import type { AccessPreview } from "./AdminUnifiedActivityList";
-import { AdminNetworkLocation } from "./AdminNetworkLocation";
+import { AdminNetworkLocation, type AdminLocationEvidence } from "./AdminNetworkLocation";
 
 export type RecordedAccessPreview = {
   at: Date;
-  location: string | null;
-  locationObservedAt?: Date | null;
   platform?: string | null;
   device?: string | null;
   os?: string | null;
@@ -16,12 +13,13 @@ export type RecordedAccessPreview = {
 
 /** Latest access is identity context, not another recent action. */
 export function AdminActivityAccessSummary({ access, timeZone, unavailable, location, href }: {
-  access: AccessPreview | RecordedAccessPreview | null; timeZone: string; unavailable?: boolean; location?: ReactNode; href?: string;
+  access: AccessPreview | RecordedAccessPreview | null; timeZone: string; unavailable?: boolean;
+  location?: AdminLocationEvidence | null; href?: string;
 }) {
   const date = new Intl.DateTimeFormat("en-GB", {
     day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false,timeZone,
   });
-  const recorded = access && "location" in access ? access : null;
+  const recorded = access && !("detail" in access) ? access : null;
   const live = access && "detail" in access ? access : null;
   const fields = recorded ? [
     ["Platform", recorded.platform],
@@ -46,7 +44,8 @@ export function AdminActivityAccessSummary({ access, timeZone, unavailable, loca
       <div className="min-w-0">
         <dt className="text-[12px] text-[#64748B]">Location</dt>
         <dd className="text-[#475569] [overflow-wrap:anywhere]">
-          <AdminNetworkLocation label={recorded.location} observedAt={recorded.locationObservedAt} timeZone={timeZone}/>
+          <AdminNetworkLocation label={location?.label} observedAt={location?.observedAt}
+            associatedAccessAt={location?.associatedAccessAt} independentAccess={location?.independentAccess} timeZone={timeZone}/>
         </dd>
       </div>
       {fields.map(([label, value]) => value ? <div className="min-w-0" key={label}>
@@ -57,7 +56,12 @@ export function AdminActivityAccessSummary({ access, timeZone, unavailable, loca
         <dt className="text-[12px] text-[#64748B]">Recorded at</dt>
         <dd className="text-[12px] text-[#64748B]">{timestamp}</dd>
       </div>
-    </dl> : <p className="text-[13px] leading-5 text-[#475569] [overflow-wrap:anywhere]">{live?.detail || (unavailable ? "Access information is temporarily unavailable." : "No recorded device or access observation.")}</p>}
-    {location}
+    </dl> : <>
+      <p className="text-[13px] leading-5 text-[#475569] [overflow-wrap:anywhere]">{live?.detail || (unavailable ? "Access information is temporarily unavailable." : "No recorded device or access observation.")}</p>
+      <p data-testid={live ? "live-guest-location" : undefined} className="min-w-0 break-words text-[12px] text-[#475569]">
+        <AdminNetworkLocation label={location?.label} observedAt={location?.observedAt}
+          associatedAccessAt={location?.associatedAccessAt} independentAccess={location?.independentAccess} timeZone={timeZone} caption="Location"/>
+      </p>
+    </>}
   </section>;
 }

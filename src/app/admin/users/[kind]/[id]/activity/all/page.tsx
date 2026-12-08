@@ -21,7 +21,7 @@ import { AdminIdentityReference } from "@/components/admin/AdminIdentityReferenc
 import { AdminRecordedGuestLocation } from "@/components/admin/AdminRecordedGuestLocation";
 import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
 import { loadAdminAccountRecordedLocations } from "@/services/adminDeviceSessionsService";
-import { AdminLastKnownLocation } from "@/components/admin/AdminNetworkLocation";
+import { AdminAccountLocation } from "@/components/admin/AdminNetworkLocation";
 
 export const metadata = { title: "Admin All User Activity" };
 // Live session reads must not be served from a static route cache.
@@ -82,7 +82,7 @@ async function AdminAllActivityPage({params,searchParams}:Props) {
     identityDetails={<div className="mt-1.5 space-y-1">
       <AdminIdentityReference kind={kind} id={id} />
       {kind === "guest" ? <AdminRecordedGuestLocation location={recordedLocation} timeZone={timeZone}/>
-        : <AdminLastKnownLocation location={accountLocation} timeZone={timeZone}/>}
+        : <AdminAccountLocation location={accountLocation} timeZone={timeZone}/>}
     </div>}
     journeyAction={filters.tab === "access" ? {label:"View access history",href:accessHref}
       : filters.tab === "pages" ? (!operational && filters.interface !== "admin" ? {label:"View page history",href:pagesHref} : undefined)

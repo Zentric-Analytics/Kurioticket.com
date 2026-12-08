@@ -14,34 +14,44 @@ const rows: OnlineIdentityRow[] = Array.from({ length: 60 }, (_, index) => {
     ...(guest ? { liveReference: "x".repeat(41) + String(index) } : {}) };
 });
 
-test("Online roster dates the current observation and never presents an older account or expired guest location as current", async () => {
+test("One Location value keeps earlier evidence until each guest's own presence expires", async () => {
   const oldLocationAt = new Date(Date.parse(at) - 7_200_000).toISOString();
+  const guestLocationAt = new Date(Date.parse(at) - 4_000).toISOString();
+  const expiringGuestAt = new Date(Date.parse(at) - 89_000).toISOString();
   const setup = mount("", true) + `
     window.fixtureProps.initial.rows = [window.fixtureProps.initial.rows[0], window.fixtureProps.initial.rows[30], window.fixtureProps.initial.rows[31]];
-    Object.assign(window.fixtureProps.initial.rows[0], { locationLabel: null, locationObservedAt: null,
-      lastKnownLocation: { label: "Abuja, Federal Capital Territory, Nigeria", observedAt: ${JSON.stringify(oldLocationAt)} } });
-    Object.assign(window.fixtureProps.initial.rows[1], { locationLabel: "Lagos, Lagos State, Nigeria" });
-    Object.assign(window.fixtureProps.initial.rows[2], { locationLabel: "Kaduna, Kaduna State, Nigeria",
+    Object.assign(window.fixtureProps.initial.rows[0], { locationLabel: "Abuja, Federal Capital Territory, Nigeria",
       locationObservedAt: ${JSON.stringify(oldLocationAt)} });
+    Object.assign(window.fixtureProps.initial.rows[1], { locationLabel: "Lagos, Lagos State, Nigeria",
+      locationObservedAt: ${JSON.stringify(guestLocationAt)} });
+    Object.assign(window.fixtureProps.initial.rows[2], { locationLabel: "Nigeria",
+      locationObservedAt: ${JSON.stringify(expiringGuestAt)}, lastSeenAt: ${JSON.stringify(expiringGuestAt)} });
     Object.assign(window.fixtureProps.initial, { total: 3, registeredAccounts: 1, guestSessions: 2 });
     window.fetch = async () => { throw new Error("Fixture offline"); };
     `;
   await withComponentBrowser(bundle(), setup, async page => {
-    await page.clock.install({ time: new Date(at) });
+    await page.clock.install({ time: Date.parse(at) - 60_000 });
+    await page.clock.pauseAt(Date.parse(at));
     await page.evaluate(() => (window as unknown as { fixtureMount: () => void }).fixtureMount());
     const cells = page.getByTestId("online-user-location");
     await expect(cells).toHaveCount(3);
-    await expect(cells.nth(0)).toContainText("Current location: Unavailable");
-    await expect(cells.nth(0)).toContainText("Last known: Abuja, Federal Capital Territory, Nigeria");
+    await expect(cells.nth(0)).toContainText("Abuja, Federal Capital Territory, Nigeria");
     await expect(cells.nth(0).locator("time")).toHaveAttribute("dateTime", oldLocationAt);
     await expect(cells.nth(1)).toContainText("Lagos, Lagos State, Nigeria");
-    await expect(cells.nth(1).locator("time")).toHaveAttribute("dateTime", at);
-    await expect(cells.nth(2)).toContainText("Current location: Unavailable");
-    await expect(cells.nth(2)).not.toContainText("Kaduna");
-    await page.clock.runFor(91_000);
-    await expect(cells.nth(1)).toContainText("Current location: Unavailable");
-    await expect(cells.nth(1)).not.toContainText("Lagos");
-    await expect(cells.nth(0)).toContainText("Last known: Abuja");
+    await expect(cells.nth(1).locator("time")).toHaveAttribute("dateTime", guestLocationAt);
+    await expect(cells.nth(2)).toContainText("Nigeria");
+    await expect(cells.nth(2).locator("time")).toHaveAttribute("dateTime", expiringGuestAt);
+    const lastSeen = page.getByTestId("online-user-row").nth(1).locator('td[data-label="Last seen"] time');
+    await expect(lastSeen).toHaveAttribute("dateTime", at);
+    await page.clock.runFor(1_100);
+    await expect(cells.nth(2)).toHaveText("Unavailable");
+    await expect(cells.nth(1)).toContainText("Lagos, Lagos State, Nigeria");
+    await page.clock.runFor(29_000);
+    await expect(cells.nth(1)).toContainText("Lagos, Lagos State, Nigeria");
+    await page.clock.runFor(60_000);
+    await expect(cells.nth(1)).toHaveText("Unavailable");
+    await expect(cells.nth(0)).toContainText("Abuja, Federal Capital Territory, Nigeria");
+    assert.doesNotMatch((await cells.allTextContents()).join(" "), /current location|last known/i);
   }, 390);
 });
 const initial: AdminOnlineUsersSnapshot = { status: "ok", observedAt: at, windowSeconds: 90,
@@ -211,7 +221,7 @@ test("an identity already 89 seconds old expires after one second while an open 
     await page.evaluate(() => (window as unknown as { fixtureMount: () => void }).fixtureMount());
     await expect(page.getByTestId("online-user-row").getByText("Online", { exact: true })).toHaveCount(25);
     const sampledRows = () => page.getByTestId("online-user-row").evaluateAll(rows => rows.map(row =>
-      [...row.children].filter(cell => !["Location", "Status"].includes(cell.getAttribute("data-label") ?? ""))
+      [...row.children].filter(cell => cell.getAttribute("data-label") !== "Status")
         .map(cell => cell.textContent)));
     const before = await sampledRows();
     const url = page.url();
@@ -231,8 +241,7 @@ test("an identity already 89 seconds old expires after one second while an open 
     assert.equal(await page.getByTestId("online-user-row").count(), 25);
     assert.deepEqual(await sampledRows(), before, "expiry does not change identities, order or other sampled fields");
     const location = page.getByTestId("online-user-location").first();
-    await expect(location).toContainText("Current location: Unavailable");
-    await expect(location).toContainText("Last known: Nigeria");
+    await expect(location).toContainText("Nigeria");
     await expect(location.locator("time")).toHaveAttribute("datetime", new Date(observedTime - 89_000).toISOString());
     assert.equal(page.url(), url);
   });
