@@ -209,7 +209,7 @@ async function enrichRecordedSearchLocation(
           currentNetwork.countryCode === (evidence.observation?.countryCode ?? null)) {
         query = { ...query, ...searchNetworkMetadata(enriched, history.countAsSearch) };
       }
-      if (stage && hasPackageStageLocationCapture(current.query, stage) && !recordedPackageStageLocation(current.query, stage)?.resolvedAt) {
+      if (stage && hasPackageStageLocationCapture(current.query, stage) && !recordedPackageStageLocation(current.query, stage.product)?.resolvedAt) {
         query = withPackageStageLocation(query, stage, enriched);
       }
       if (query === current.query) return;
