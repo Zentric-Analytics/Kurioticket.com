@@ -34,8 +34,6 @@ CREATE TABLE "PriceAlertActivityPending" (
     "environment" TEXT NOT NULL,
     "consentRevision" INTEGER NOT NULL,
     "consentGrantId" TEXT NOT NULL,
-    "applicationSource" TEXT NOT NULL,
-    "platform" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "expiresAt" TIMESTAMP(3) NOT NULL,
     CONSTRAINT "PriceAlertActivityPending_pkey" PRIMARY KEY ("auditId"),

@@ -199,7 +199,6 @@ export async function recordConfirmedPriceAlertActivity(db: Database, actor: Act
     await tx.priceAlertActivityPending.create({ data: {
       ...actor, auditId: audit.id, eventId, requestId, resultId, environment, expiresAt: deadline,
       consentRevision: witness.consentRevision, consentGrantId: witness.consentGrantId,
-      applicationSource: audit.applicationSource, platform: audit.platform,
     } });
     return true;
   }, transactionBounds);
