@@ -594,6 +594,8 @@ export function createSearchJourneyService(
             if (packageStageLocation && previous.packageScope === "staged" &&
                 parts.some((part, index) => part.product === packageStageLocation.product && part === newParts[index])) {
               acceptedStageLocation = packageStageLocation;
+              // Operational continuity can advance the stage. IP retention also requires the parent record's owner.
+              retainPublicIp = retainPublicIp && existing.userId === userId && (userId !== null || existing.visitorId === visitorId);
               query = withPackageStageLocation(query, packageStageLocation, searchNetworkEvidence, retainPublicIp);
             }
             return tx.searchHistory.update({

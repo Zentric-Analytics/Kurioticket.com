@@ -47,11 +47,13 @@ async function findSearchIp(tx: Prisma.TransactionClient, { environment, referen
       ? { ipAddress, targetType: "SearchHistory", observedAt: location.observedAt } : null;
   }
 
+  const storedLocation = record(record(search.query).networkLocation);
+  const expanded = storedLocation.version === 2;
+  // Only historical search records may lack an observation time in the request.
+  if (expanded && !reference.observedAt) return null;
   const location = recordedSearchLocation(search.query);
   if (reference.observedAt && location?.observedAt !== reference.observedAt) return null;
   if (location && Date.parse(location.observedAt) > +now) return null;
-  const storedLocation = record(record(search.query).networkLocation);
-  const expanded = storedLocation.version === 2;
   const ipAddress = expanded ? networkLocationRecordedIp(storedLocation)
     : search.countAsSearch ? publicVisitorIp(recordedSearchNetwork(search.query).ipAddress) : null;
   if (expanded && ipAddress && !await canRevealTravelIp(tx, search)) return null;

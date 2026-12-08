@@ -371,7 +371,7 @@ test("all guided Package modes use an exact component's geography when its paren
     const products = getIncludedProductList(mode);
     const stage = products[0];
     const row = {
-      id: "package-search-123", requestId: "package-request-123", userId: null, visitorId: null,
+      id: "package-search-123", requestId: "package-request-123", userId: null, visitorId: null as string | null,
       type: "PACKAGE", origin: null, destination: "Travel destination", checkIn: null, checkOut: null,
       query: { environment: "staging", mode, packageScope: "staged", networkLocation: parentLocation,
         packageComponents: Object.fromEntries(products.map((product, index) => [product, index === 0
@@ -380,11 +380,17 @@ test("all guided Package modes use an exact component's geography when its paren
       resultCount: 1, latencyMs: 420, status: "PARTIAL", createdAt: new Date(observedAt), visitor: null, journeyEvents: [],
     };
     let childQuery: Record<string, unknown> = { searchNetwork: { countryCode: "NG", ipAddress: "8.8.4.4" } };
+    let childVisitorId: string | null = null;
+    const childId = "component-search-123";
+    const childRequestId = "component-request-123";
     const service = createAdminOperationalReadService({
       authorize: async () => true, environment: () => "staging", database: () => ({
-        searchHistory: { async findFirst() { return row; } },
+        searchHistory: { async findFirst({ where }: { where: { id: string } }) {
+          return where.id === row.id ? row : { ...row, id: childId, requestId: childRequestId,
+            type: stage.toUpperCase(), visitorId: childVisitorId, query: childQuery };
+        } },
         apiProviderLog: { async findMany() { return []; } },
-        async $queryRaw() { return [{ id: "component-search-123", requestId: "component-request-123", product: stage.toUpperCase(), query: childQuery }]; },
+        async $queryRaw() { return [{ id: childId, requestId: childRequestId, product: stage.toUpperCase(), visitorId: childVisitorId, query: childQuery }]; },
       }) as never,
     });
     const result = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
@@ -396,6 +402,32 @@ test("all guided Package modes use an exact component's geography when its paren
     } } });
     assert.deepEqual(result.data.packageComponentRecordIds, { "component-request-123": "component-search-123" });
     assert.doesNotMatch(JSON.stringify(result), /8\.8\.4\.4|searchNetwork/);
+
+    childVisitorId = "current-visitor";
+    childQuery = { environment: "staging", networkLocation: childCountry };
+    for (const parentVisitorId of [null, "original-visitor"]) {
+      row.visitorId = parentVisitorId;
+      const differentOwner = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
+      assert.ok(differentOwner.status === "ok");
+      assert.equal(differentOwner.data.packageStageLocations, undefined);
+      assert.deepEqual(differentOwner.data.packageComponentRecordIds, { [childRequestId]: childId });
+    }
+    const directChild = await service.searchActivity.detail(childId, new URLSearchParams("environment=staging"));
+    assert.ok(directChild.status === "ok");
+    assert.deepEqual(directChild.data.network, { observation: readNetworkLocationObservation(childCountry), countryCode: "NG",
+      ipReference: { kind: "search", id: childId, environment: "staging", observedAt } });
+    assert.doesNotMatch(JSON.stringify(directChild), /8\.8\.4\.4/);
+
+    const stageCountry = { ...childCountry, countryCode: "CA" };
+    row.query = withPackageStageLocation(row.query, { product: stage, captureId: "stage-capture" },
+      { publicIp: stageCountry.publicIp, observation: stageCountry, observedAt, ingress: "verified-render" });
+    const parentStage = await service.searchActivity.detail(row.id, new URLSearchParams("environment=staging"));
+    assert.ok(parentStage.status === "ok");
+    assert.equal(parentStage.data.packageStageLocations?.[stage]?.countryCode, "CA");
+    assert.equal(parentStage.data.packageStageLocations?.[stage]?.observation?.observedAt, observedAt);
+    assert.equal(parentStage.data.packageStageLocations?.[stage]?.ipReference, undefined);
+
+    row.visitorId = childVisitorId;
     row.query = withPackageStageLocation(row.query, { product: stage, captureId: "stage-capture" },
       { publicIp: stageCapture.publicIp, observation: stageCapture, observedAt, ingress: "verified-render" }, true);
     childQuery = { networkLocation: childCountry };

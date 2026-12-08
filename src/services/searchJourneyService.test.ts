@@ -601,6 +601,58 @@ test("owned guided Package stages retain their exact IP and retries cannot repla
   assert.deepEqual(recordedSearchLocation(f.histories[0].query), readNetworkLocationObservation(firstCountry));
 });
 
+test("guided Package continuity requires the original owner to retain a new stage IP", async t => {
+  const original = process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED;
+  process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "true";
+  t.after(() => { if (original === undefined) delete process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED; else process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = original; });
+  const laterAt = "2026-10-22T10:00:01.000Z";
+  const laterEvidence = networkEvidence("2001:4860:4860::8844", laterAt, "verified-render");
+  const laterCountry = countryResolution(laterEvidence, "US");
+
+  const cases = [
+    { name: "new consent on an unowned Package", userId: null, originalVisitorId: null, nextVisitorId: "new-visitor", retain: false },
+    { name: "another consented visitor", userId: null, originalVisitorId: "original-visitor", nextVisitorId: "new-visitor", retain: false },
+    { name: "same consented visitor", userId: null, originalVisitorId: "original-visitor", nextVisitorId: "original-visitor", retain: true },
+    { name: "same account with a new visitor", userId: "same-account", originalVisitorId: "original-visitor", nextVisitorId: "new-visitor", retain: true },
+  ];
+  for (const { name, userId, originalVisitorId, nextVisitorId, retain } of cases) await t.test(name, async () => {
+    const f = fixture(async evidence => evidence === laterEvidence ? laterCountry : firstCountry);
+    for (const id of new Set([originalVisitorId, nextVisitorId])) if (id) f.visitor(id, userId);
+    const hotel = { outcome: "empty", requestId: randomUUID(), observedAtMs: Date.parse(firstObservedAt) + 50 };
+    const flight = { outcome: "empty", requestId: randomUUID(), observedAtMs: Date.parse(laterAt) + 50 };
+    const notRun = { outcome: "not_run" };
+    const input: SearchHistoryInput = {
+      userId, visitorId: originalVisitorId, requestId: randomUUID(), type: "PACKAGE", applicationSource: "WEB",
+      query: { mode: "hotel-flight", packageScope: "staged", operationalSessionId: randomUUID(),
+        packageComponents: { hotel, flight: notRun } },
+      status: "PARTIAL", resultCount: 0, latencyMs: 10,
+      searchNetworkEvidence: firstNetworkEvidence, packageStageLocation: { product: "hotel", captureId: hotel.requestId },
+    };
+    const parent = await f.service.recordSearchHistory(input);
+    assert.ok(parent);
+    const originalLocation = recordedSearchLocation(f.histories[0].query);
+    const originalStageLocation = recordedPackageStageLocation(f.histories[0].query, "hotel");
+    const deferred: Array<() => Promise<void>> = [];
+    const continued = await f.service.recordSearchHistory({ ...input, visitorId: nextVisitorId,
+      query: { ...input.query, packageComponents: { hotel: notRun, flight } },
+      searchNetworkEvidence: laterEvidence, packageStageLocation: { product: "flight", captureId: flight.requestId },
+    }, work => { deferred.push(work); });
+    assert.equal(continued?.id, parent.id);
+    const [complete] = deferred;
+    assert.ok(complete);
+    const expectedIp = retain ? laterEvidence.publicIp : null;
+    assert.equal(recordedPackageStageIp(f.histories[0].query, "flight"), expectedIp);
+    await complete();
+    assert.equal(f.histories.length, 1);
+    assert.equal(f.histories[0].visitorId, originalVisitorId);
+    assert.deepEqual(recordedSearchLocation(f.histories[0].query), originalLocation);
+    assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "hotel"), originalStageLocation);
+    assert.deepEqual(recordedPackageStageLocation(f.histories[0].query, "flight"),
+      readNetworkLocationObservation(networkLocationForStorage(laterCountry, retain)));
+    assert.equal(recordedPackageStageIp(f.histories[0].query, "flight"), expectedIp);
+  });
+});
+
 test("slow Package enrichment cannot overwrite a newer execution of the same stage", async () => {
   const observedAt = "2026-10-22T10:00:02.000Z";
   const laterEvidence = networkEvidence("2001:4860:4860::8844", observedAt, "verified-render");

@@ -327,8 +327,11 @@ test("tracked search history counts repeated and mixed searches independently fr
   const v = await visitor(owner.id);
   const day = 11;
   const at = (minute: number) => time(day, minute);
-  const carLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", observedAt: at(71).toISOString(), source: "edge" });
+  const carLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", subdivisionCode: "LA",
+    subdivisionName: "Lagos State", observedAt: at(71).toISOString(), source: "edge" });
   const handoffLocation = createNetworkLocationObservation({ countryCode: "GB", city: "London", observedAt: at(98).toISOString(), source: "edge" });
+  assert.ok(carLocation);
+  assert.ok(handoffLocation);
   const { j, s: guestHotel } = await searchEvent(v.id, at(60), { origin: null, destination: "Dubai" });
   const registeredHotel = await search(v.id, at(66), { userId: owner.id, destination: "Dubai" });
   const car = await search(v.id, at(72), { userId: owner.id, type: "CAR", origin: "PAE",
@@ -412,10 +415,23 @@ test("tracked search history counts repeated and mixed searches independently fr
   assert.deepEqual(detail.events.map(row => row.type), [
     "SEARCH_COMPLETED", "RESULTS_VIEWED", "PAGE_VIEW", "SEARCH_FILTER_APPLIED", "PROVIDER_HANDOFF_STARTED",
   ]);
-  assert.deepEqual(detail.location, { observation: carLocation, countryCode: "NG" });
-  assert.deepEqual(detail.events.find(row => row.handoff)?.handoff?.location, handoffLocation);
-  assert.deepEqual(detail.events.find(row => row.handoff)?.search?.location, detail.location);
-  assert.doesNotMatch(JSON.stringify(detail), /8\.8\.4\.4/);
+  assert.deepEqual(detail.location, {
+    observation: { ...carLocation, city: null, subdivisionCode: null, subdivisionName: null, precision: "country" },
+    countryCode: "NG",
+    ipReference: { kind: "search", id: car.id, environment: "staging", observedAt: at(71).toISOString() },
+  });
+  const handoffEvent = detail.events.find(row => row.handoff);
+  assert.ok(handoffEvent?.handoff);
+  assert.deepEqual(handoffEvent.handoff.location, {
+    ...handoffLocation, city: null, subdivisionCode: null, subdivisionName: null, precision: "country",
+  });
+  assert.equal(handoffEvent.handoff.ipReference, undefined);
+  assert.deepEqual(handoffEvent.search?.location, detail.location);
+  assert.doesNotMatch(JSON.stringify(detail), /8\.8\.4\.4|Lagos|London/);
+  const persistedCar = await db.searchHistory.findUniqueOrThrow({ where: { id: car.id }, select: { query: true } });
+  const persistedHandoff = await db.redirectLog.findUniqueOrThrow({ where: { id: handoffEvent.handoff.id }, select: { metadata: true } });
+  assert.deepEqual(persistedCar.query, car.query);
+  assert.deepEqual(persistedHandoff.metadata, { environment: "staging", requestId: car.requestId, networkLocation: handoffLocation });
   assert.ok(detail.events.every(row => row.search?.id === car.id && row.createdAt >= scope.from && row.createdAt < scope.to));
   const detailFirst = ok(await service.searchJourneyDetail(car.id, scope));
   assert.ok(detailFirst.nextCursor);

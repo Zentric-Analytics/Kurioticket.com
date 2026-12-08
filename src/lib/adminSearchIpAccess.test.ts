@@ -129,10 +129,12 @@ function harness() {
     reveal: (kind: string, id: string, options = new URLSearchParams({ environment: "staging", observedAt: observedAt.toISOString() })) =>
       reveal(new Request(`${origin}/api/admin/network-ip/${kind}/${id}?${options}`,
         { method: "POST", headers: { origin } }), { params: Promise.resolve({ kind, id }) }),
-    post: (scope = "staging", requestOrigin: string | null = origin) => post(new Request(
-    `${origin}/api/admin/searches/fixture-search/network-ip?environment=${scope}`,
-    { method: "POST", headers: requestOrigin ? { origin: requestOrigin } : {} },
-  ), { params: Promise.resolve({ id: "fixture-search" }) }) };
+    post: (scope = "staging", requestOrigin: string | null = origin, id = "fixture-search", at?: string) => {
+      const options = new URLSearchParams({ environment: scope });
+      if (at) options.set("observedAt", at);
+      return post(new Request(`${origin}/api/admin/searches/${id}/network-ip?${options}`,
+        { method: "POST", headers: requestOrigin ? { origin: requestOrigin } : {} }), { params: Promise.resolve({ id }) });
+    } };
 }
 
 test("a dedicated configured investigator gets only the recorded public IP after a durable redacted audit", async () => {
@@ -216,6 +218,39 @@ test("changed observations, withdrawn consent, and unmatched Package executions 
     fixture.reveal("package-stage", "fixture-package", stage),
   ])) assert.equal(response.status, 404);
   assert.equal(fixture.audit.length, 0);
+});
+
+test("modern search IP reveal requires the exact observation time on either route", async () => {
+  const fixture = harness();
+  const environment = "staging";
+  const id = "fixture-modern-search";
+  const stale = new Date(+fixture.observedAt - 1).toISOString();
+  for (const response of await Promise.all([
+    fixture.reveal("search", id, new URLSearchParams({ environment })),
+    fixture.reveal("search", id, new URLSearchParams({ environment, observedAt: stale })),
+    fixture.post(environment, undefined, id),
+    fixture.post(environment, undefined, id, stale),
+  ])) {
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { status: "not_found" });
+  }
+  assert.equal(fixture.audit.length, 0);
+
+  const observedAt = fixture.observedAt.toISOString();
+  for (const response of await Promise.all([
+    fixture.reveal("search", id),
+    fixture.post(environment, undefined, id, observedAt),
+  ])) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: "ok", data: { ipAddress: fixture.state.ipAddress } });
+  }
+  assert.equal(fixture.audit.length, 2);
+  for (const entry of fixture.audit) {
+    assert.equal(entry.action, "SEARCH_NETWORK_IP_REVEALED");
+    assert.equal(entry.targetId, id);
+    assert.equal((entry.metadata as { observedAt: string }).observedAt, observedAt);
+    assert.ok(!JSON.stringify(entry).includes(fixture.state.ipAddress));
+  }
 });
 
 test("expanded guest travel IP requires its exact current consent, independent of the legacy counted-search policy", async () => {

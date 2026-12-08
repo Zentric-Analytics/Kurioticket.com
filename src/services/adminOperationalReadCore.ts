@@ -911,8 +911,8 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const packageRequests = search.packageSearch?.staged
             ? search.packageSearch.components.flatMap(part => part.requestId ? [part.requestId] : []) : [];
           const packageRecords = packageRequests.length && row.requestId
-            ? await db.$queryRaw<Array<{ id: string; requestId: string; product: string; query: Prisma.JsonValue }>>(Prisma.sql`
-              SELECT child."id", child."requestId", child."type"::text AS "product", child."query" FROM "SearchHistory" child
+            ? await db.$queryRaw<Array<{ id: string; requestId: string; product: string; visitorId: string | null; query: Prisma.JsonValue }>>(Prisma.sql`
+              SELECT child."id", child."requestId", child."type"::text AS "product", child."visitorId", child."query" FROM "SearchHistory" child
               WHERE child."requestId" IN (${Prisma.join(packageRequests)})
                 AND child."countAsSearch" = FALSE
                 AND child."query"->>'environment' = ${env.data}
@@ -923,7 +923,9 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             `) : [];
           const packageStageLocations = Object.fromEntries(search.packageSearch?.components.flatMap(part => {
             if (!search.packageSearch?.staged || part.outcome === "not_run") return [];
-            const child = packageRecords.find(record => record.requestId === part.requestId && record.product === part.product.toUpperCase());
+            // Operational component links can survive a guest's change of Visitor. Location follows the recorded owner.
+            const child = packageRecords.find(record => record.requestId === part.requestId && record.product === part.product.toUpperCase()
+              && (row.userId !== null || record.visitorId === row.visitorId));
             const observation = recordedPackageStageLocation(row.query, part.product);
             const stageIp = recordedPackageStageIp(row.query, part.product);
             const stage: AdminSearchLocation = { observation, countryCode: observation?.countryCode ?? null,
