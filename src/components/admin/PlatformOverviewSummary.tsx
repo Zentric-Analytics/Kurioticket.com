@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { adminSearchPalette, needsNavyMarkerBorder } from "@/lib/adminSearchPalette";
+import { adminSearchDarkPalette, needsNavyMarkerBorder } from "@/lib/adminSearchPalette";
 import { OverviewCumulativeTrend, overviewTrendAxisWidth } from "./OverviewCumulativeTrend";
 import type { OverviewSearchTrends } from "@/lib/overviewSearchTrends";
 import { handoffReturnHref } from "@/lib/adminReferralHandoffNavigation";
@@ -59,7 +59,7 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
     category: option.value,
     label: applicationLabel(option.value),
     value: searches.applications[option.value].total,
-    color: adminSearchPalette[option.value],
+    color: adminSearchDarkPalette[option.value],
     labelContent: (
       <Link href={searchInvestigationHref(window, option.value)} prefetch={false}
         className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD] inline-block max-w-full break-words rounded hover:text-[#93C5FD] hover:underline">
@@ -70,12 +70,12 @@ export function PlatformOverviewSummary({ data, performance, handoffs, trends = 
   // Always show all five platform categories (even zero) alongside the three outcomes.
   // Unverified belongs in All Platforms, not Bots; this only changes the presentation.
   const chartSegments = searches
-    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: adminSearchPalette.UNKNOWN }]
+    ? [...segments, { category: "UNKNOWN" as const, label: "Unverified", value: unverifiedSearches, color: adminSearchDarkPalette.UNKNOWN }]
     : segments;
   const performanceSegments = performance ? [
-    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: adminSearchPalette.SUCCESS },
-    { category: "FAILED" as const, label: "Failed", value: performance.failed, color: adminSearchPalette.FAILED },
-    { category: "PARTIAL" as const, label: "Partial", value: performance.partial, color: adminSearchPalette.PARTIAL },
+    { category: "SUCCESS" as const, label: "Successful", value: performance.success, color: adminSearchDarkPalette.SUCCESS },
+    { category: "FAILED" as const, label: "Failed", value: performance.failed, color: adminSearchDarkPalette.FAILED },
+    { category: "PARTIAL" as const, label: "Partial", value: performance.partial, color: adminSearchDarkPalette.PARTIAL },
   ] : [];
   const handoffSegments = handoffs ? [
     { category: "FLIGHT" as const, label: "Flights", value: handoffs.flights, color: "#60A5FA" },

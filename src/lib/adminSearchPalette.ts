@@ -1,15 +1,26 @@
 import type { ApplicationSource } from "./application-source";
 
-/** Shared search-only color meanings across the Admin Overview and Search Activity. */
-export const adminSearchPalette = {
-  WEB: "#0047FF",       // Website
-  IOS: "#6221A6",       // iOS
-  ANDROID: "#A65A2A",   // Android
-  BOT: "#111111",       // Bots
-  UNKNOWN: "#8F98A7",   // Unverified / source not recorded
-  SUCCESS: "#087A38",   // Successful
-  PARTIAL: "#F5E500",   // Partial
-  FAILED: "#FF289B",    // Failed
+/** Shared search-only category meanings, with surface-specific contrast. */
+export const adminSearchDarkPalette = {
+  WEB: "#448BFF",
+  IOS: "#BE76FF",
+  ANDROID: "#FF8A24",
+  BOT: "#25D9ED",
+  UNKNOWN: "#A4AFBC",
+  SUCCESS: "#34D06B",
+  PARTIAL: "#F5DB24",
+  FAILED: "#FF4599",
+} as const satisfies Record<ApplicationSource | "SUCCESS" | "PARTIAL" | "FAILED", string>;
+
+export const adminSearchLightPalette = {
+  WEB: "#005CE6",
+  IOS: "#8426D4",
+  ANDROID: "#C65D00",
+  BOT: "#007F95",
+  UNKNOWN: "#64748B",
+  SUCCESS: "#16803D",
+  PARTIAL: "#947700",
+  FAILED: "#D41478",
 } as const satisfies Record<ApplicationSource | "SUCCESS" | "PARTIAL" | "FAILED", string>;
 
 function relativeLuminance(color: string): number | null {
