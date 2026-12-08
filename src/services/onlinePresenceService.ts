@@ -7,7 +7,7 @@ import { onlinePresenceWindowSeconds, type OnlinePresenceSnapshot } from "@/lib/
 import { hasConsistentWebsitePresenceOrigin, presenceSigningSecret } from "@/lib/onlinePresenceCredential";
 import type { AcceptedOnlinePresence, OnlinePresenceHeartbeat } from "@/lib/onlinePresenceRoute";
 import { guestFirstAccessPreviewEnabled } from "@/lib/guestFirstAccessObservation";
-import { guestLiveCountryEnabled } from "@/lib/guestLiveCountry";
+import { guestLiveCountryEnabled, safeGuestLiveCountry } from "@/lib/guestLiveCountry";
 import { writeGuestPresenceDetails } from "@/lib/liveGuestPresenceWrite";
 import { writeOnlinePresence } from "@/lib/onlinePresenceWrite";
 import { fineLiveGuestLocationEnabled, presenceLocationRetentionMs, writePresenceNetworkLocation } from "@/lib/presenceNetworkLocation";
@@ -228,6 +228,8 @@ export async function recordOnlinePresenceNetworkLocation(heartbeat: OnlinePrese
   const db = getOptionalPrisma();
   if (!db) return;
   const channel = registered ? "registered-access" : "guest-live";
+  const adminIpinfo = process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true";
+  const legacyGuestCountry = !registered && guestLiveCountryEnabled(environment);
   try {
     // Save verified edge geography before waiting on optional enrichment.
     // If another heartbeat wins, either write may safely decline publication.
@@ -235,8 +237,10 @@ export async function recordOnlinePresenceNetworkLocation(heartbeat: OnlinePrese
     const initial = edge ? await writePresenceNetworkLocation(db, heartbeat, edge) : null;
     const location = await resolveNetworkLocation(evidence, {
       allowMaxMind: true,
-      // The existing gated live-country path already owns this fallback.
-      allowIpinfo: registered ? process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" : !guestLiveCountryEnabled(environment),
+      // Avoid a duplicate lookup when the independently gated legacy path
+      // already supplied a country. Enabling it must not shadow an authorized
+      // strict-ingress fallback when it could not resolve the request.
+      allowIpinfo: legacyGuestCountry ? adminIpinfo && !safeGuestLiveCountry(heartbeat.guestLiveCountryCode) : !registered || adminIpinfo,
     });
     if (!location && !edge) {
       recordNetworkLocationAvailability(channel, platform, null);

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { Client } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
+import * as zod from "zod";
 import { Prisma, PrismaClient } from "../generated/prisma/client";
 import { loadIsolatedModule } from "../test-support/loadIsolatedModule";
 import * as onlinePresence from "../lib/onlinePresence";
@@ -22,7 +23,15 @@ import * as roster from "../lib/adminOnlineUsersSnapshot";
 import * as liveGuestReference from "../lib/adminLiveGuestReference";
 import * as networkLocationResolution from "../lib/networkLocationResolution";
 import * as networkLocationDiagnostics from "../lib/networkLocationDiagnostics";
-import { createNetworkLocationObservation } from "../lib/networkLocationObservation";
+import * as activityTracking from "../lib/activityTrackingContract";
+import * as boundedBody from "../lib/bounded-json-body";
+import * as guestAccessObservation from "../lib/guestAccessObservation";
+import * as devicePlatform from "../lib/adminDevicePlatform";
+import * as pageViewCatalog from "../lib/pageViewCatalog";
+import * as stagingSafety from "../lib/stagingSafety";
+import * as visitorIdentity from "../lib/visitor-identity";
+import * as visitorActivityIdentity from "./visitorActivityIdentity";
+import { createNetworkLocationObservation, readNetworkLocationObservation } from "../lib/networkLocationObservation";
 import type * as DeviceService from "./adminDeviceSessionsService";
 import type * as PresenceService from "./onlinePresenceService";
 import type * as OnlineUsersService from "./adminOnlineUsersService";
@@ -34,7 +43,7 @@ const database = process.env.USER_ACCESS_TEST_DATABASE_URL;
  * This deliberately ordered replay does not claim to reproduce a past browser
  * incident or test the HTTP authentication boundary.
  */
-test("PostgreSQL preserves exact location ownership and independent access timestamps through heartbeat races", { skip: !database }, async () => {
+test("PostgreSQL persists verified Render access observations and preserves exact ownership through heartbeat races", { skip: !database }, async t => {
   const target = new URL(database!);
   assert.equal(target.protocol, "postgresql:");
   assert.ok(["localhost", "127.0.0.1"].includes(target.hostname), "only a disposable local PostgreSQL server is allowed");
@@ -224,6 +233,22 @@ test("PostgreSQL preserves exact location ownership and independent access times
     assert.deepEqual(outOfRange.sessions, []);
     assert.equal(outOfRange.hasNext, false);
 
+    const malformedAt = new Date(+third.now + 1_000);
+    const malformedId = randomUUID();
+    await db.accountSession.create({ data: { ...session, id: malformedId, userId: ownerId, client: "MOBILE", platform: "android",
+      lastSeenAt: malformedAt, locationLabel: "Lagos, Nigeria", networkLocationObservedAt: malformedAt,
+      networkLocation: { ...edgeLocation(malformedAt, "NG", "Lagos"), precision: "not-a-precision" } } });
+    const malformedScope = { query: { range: "today", platform: "android", page: 1 } as const, now: malformedAt, timeZone: "UTC" };
+    const skipped = await reader.loadAdminAccountRecordedLocations([ownerId], malformedScope);
+    assert.equal(skipped.get(ownerId)?.locationObservedAt?.toISOString(), third.now.toISOString());
+    assert.equal(skipped.get(ownerId)?.locationLabel, "Abuja, Nigeria");
+    const exactHistory = await reader.loadAdminFullDeviceHistory(ownerId, malformedScope.query, "UTC", malformedAt);
+    assert.equal(exactHistory.status, "ok");
+    if (exactHistory.status !== "ok") throw new Error("Expected exact device rows");
+    const exactMalformed = exactHistory.sessions.find(item => item.id === malformedId);
+    assert.equal(exactMalformed?.locationLabel, null);
+    assert.equal(exactMalformed?.locationObservedAt, null);
+
     await db.accountSession.update({ where: { id: nativeId }, data: { revokedAt: third.now } });
     const fourth = beatAt(120_000);
     assert.equal(await record(fourth), true);
@@ -356,6 +381,176 @@ test("PostgreSQL preserves exact location ownership and independent access times
     } finally {
       if (savedFlag === undefined) delete process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
       else process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = savedFlag;
+    }
+
+    const environment: Record<string, string | undefined> = {
+      ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true", RENDER: "true", RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60",
+      TRAVEL_PROVIDER_MODE: "staging", NEXT_PUBLIC_APP_URL: "https://staging.kurioticket.com", NEXTAUTH_URL: "https://staging.kurioticket.com",
+      BOT_EDGE_SECRET: undefined, BOT_REQUIRE_EDGE: undefined, ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "true",
+      GEOIP_PROVIDER: "maxmind", MAXMIND_GEOIP_ENABLED: "true", MAXMIND_ACCOUNT_ID: "test-account",
+      MAXMIND_LICENSE_KEY: "test-license", IPINFO_TOKEN: "test-token", ADMIN_ACCESS_IPINFO_ENABLED: "true",
+      GUEST_LIVE_FINE_LOCATION_ENABLED: "true", GUEST_LIVE_COUNTRY_ENABLED: "true", GUEST_LIVE_RENDER_INGRESS_VERIFIED: undefined,
+    };
+    const previousEnvironment = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
+    function setFixtureEnvironment(values: Record<string, string | undefined>) {
+      for (const [key, value] of Object.entries(values)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+    setFixtureEnvironment(environment);
+    resolveLocation = networkLocationResolution.resolveNetworkLocation;
+    const browserIp = "8.8.4.4", mobileIp = "2606:4700:4700::1111", guestIp = "9.9.9.9", legacyGuestIp = "1.0.0.1";
+    const pageIp = "4.2.2.2";
+    const lookups: Array<{ host: string; address: string }> = [];
+    t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+      const url = input instanceof Request ? new URL(input.url) : new URL(input);
+      const address = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
+      assert.ok([browserIp, mobileIp, guestIp, legacyGuestIp, pageIp].includes(address), "only an exact fixture visitor IP is eligible");
+      lookups.push({ host: url.hostname, address });
+      if (url.hostname === "geoip.maxmind.com") {
+        return address === browserIp ? Response.json({ country: { iso_code: "NG" }, city: { names: { en: "Ikeja" } },
+          subdivisions: [{ iso_code: "LA", names: { en: "Lagos State" } }] }) : new Response(null, { status: 503 });
+      }
+      assert.equal(url.hostname, "api.ipinfo.io", "no live provider call is authorized by this fixture");
+      return Response.json(address === mobileIp ? { country_code: "GB", country: "United Kingdom" } : { country_code: "NG", country: "Nigeria" });
+    });
+    try {
+      const at = new Date(Date.now() - 4_000);
+      const newerActivity = new Date(+at + 500);
+      const browserId = randomUUID(), mobileId = randomUUID();
+      const existing = { ...session, createdAt: new Date(+at - 86_400_000), expiresAt: new Date(+at + 86_400_000), lastSeenAt: newerActivity };
+      await db.accountSession.createMany({ data: [
+        { ...existing, id: browserId, userId: ownerId, locationLabel: null },
+        { ...existing, id: mobileId, userId: otherId, client: "MOBILE", platform: "ios" },
+      ] });
+      await db.user.update({ where: { id: otherId }, data: { role: "ADMIN" } });
+      const verifiedHeartbeat = async (platform: "desktop_web" | "ios" | "android" | "mobile_web", ip: string,
+        accountSessionId: string | null, guestLiveCountryCode?: string) => {
+        const path = platform === "ios" || platform === "android" ? "/api/mobile/v1/presence" : "/api/identity/online-presence";
+        const request = new Request("https://staging.kurioticket.com" + path, { method: "POST", headers: {
+          "cf-connecting-ip": ip, "rndr-id": "presence-test-trace",
+        } });
+        const evidence = networkLocationResolution.getNetworkLocationEvidence(request, at);
+        assert.equal(evidence.ingress, "verified-render");
+        assert.equal(evidence.observation, null, "Render supplies an address, not attested geography");
+        const heartbeat = { environment: "staging" as const, sourceId: randomBytes(32).toString("hex"),
+          platform, accountSessionId, guestLiveCountryCode, now: at };
+        const committed = await presence.recordOnlinePresence(heartbeat);
+        assert.ok(committed);
+        await presence.recordOnlinePresenceNetworkLocation({ ...heartbeat, ...committed }, evidence);
+        return heartbeat;
+      };
+      const browser = await verifiedHeartbeat("desktop_web", browserIp, browserId);
+      await verifiedHeartbeat("ios", mobileIp, mobileId);
+      const guest = await verifiedHeartbeat("android", guestIp, null);
+      const legacy = await verifiedHeartbeat("mobile_web", legacyGuestIp, null, "JP");
+
+      const browserSession = await db.accountSession.findUniqueOrThrow({ where: { id: browserId } });
+      const mobileSession = await db.accountSession.findUniqueOrThrow({ where: { id: mobileId } });
+      assert.equal(browserSession.locationLabel, "Ikeja, Lagos State, Nigeria");
+      assert.equal(mobileSession.locationLabel, "United Kingdom");
+      for (const observed of [browserSession, mobileSession]) {
+        assert.equal(observed.networkLocationObservedAt?.toISOString(), at.toISOString());
+        assert.equal(observed.lastSeenAt.toISOString(), newerActivity.toISOString());
+        assert.doesNotMatch(JSON.stringify(observed.networkLocation), /8\.8\.4\.4|2606:/);
+      }
+      const guestPresence = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId: guest.sourceId } } });
+      assert.equal(guestPresence.networkLocationObservedAt?.toISOString(), at.toISOString());
+      assert.equal(presenceLocation.readPresenceNetworkLocation(guestPresence.networkLocation, "guest", at)?.source, "ipinfo-lite");
+      assert.doesNotMatch(JSON.stringify(guestPresence.networkLocation), /9\.9\.9\.9/);
+      const legacyPresence = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId: legacy.sourceId } } });
+      assert.equal(legacyPresence.guestLiveCountryObservedAt?.toISOString(), at.toISOString());
+      assert.ok(!lookups.some(call => call.host === "api.ipinfo.io" && call.address === legacyGuestIp));
+      const rows = await onlineRows(newerActivity);
+      const countryGuest = rows.find(row => row.kind === "guest" && row.platforms.includes("android") && row.locationLabel === "Nigeria");
+      assert.equal(countryGuest?.locationObservedAt, at.toISOString());
+      const browserRow = rows.find(row => row.id === ownerId);
+      assert.equal(browserRow?.locationLabel, "Ikeja, Lagos State, Nigeria");
+      assert.equal(browserRow?.locationObservedAt, browser.now.toISOString());
+      assert.equal(rows.find(row => row.id === otherId)?.locationObservedAt, at.toISOString());
+      assert.equal(await db.searchHistory.count({ where: { userId: { in: [ownerId, otherId] } } }), 0);
+
+      const deferred: Array<() => Promise<void>> = [];
+      const guestVisitor = await db.visitor.create({ data: { tokenHash: randomUUID(), consentStatus: "GRANTED" } });
+      const page = loadIsolatedModule<typeof import("../app/api/activity/page-views/route")>("src/app/api/activity/page-views/route.ts", {
+        "next/server": { NextResponse: Response, after: (task: () => Promise<void>) => { deferred.push(task); } },
+        "@/lib/activityTrackingContract": activityTracking,
+        "@/lib/verifiedInteractionSearch": { matchesInteractionSearch: () => false },
+        zod,
+        "@/lib/prisma": prismaPort,
+        "@/lib/bounded-json-body": boundedBody,
+        "@/lib/rate-limit": { checkRateLimit: () => ({ allowed: true }), getClientIp: () => "fixture" },
+        "@/lib/visitor-identity": visitorIdentity,
+        "@/lib/pageViewCatalog": pageViewCatalog,
+        "@/lib/stagingSafety": stagingSafety,
+        "@/services/visitorActivityIdentity": visitorActivityIdentity,
+        "@/lib/guestAccessObservation": guestAccessObservation,
+        "@/lib/adminDevicePlatform": devicePlatform,
+        "@/lib/networkLocationDiagnostics": networkLocationDiagnostics,
+        "@/lib/networkLocationResolution": networkLocationResolution,
+        "@/services/requestActivityIdentity": { resolveObservedActivityIdentity: async () => ({
+          userId: null, visitorId: guestVisitor.id, applicationSource: "WEB",
+        }) },
+      });
+      const postPage = async (eventId: string) => {
+        const response = await page.POST(new Request("https://staging.kurioticket.com/api/activity/page-views", {
+          method: "POST", headers: { origin: "https://staging.kurioticket.com", "sec-fetch-site": "same-origin",
+            "content-type": "application/json", "cf-connecting-ip": pageIp, "rndr-id": "page-test-trace" },
+          body: JSON.stringify({ eventId, pageKey: "home" }),
+        }));
+        assert.equal(response.status, 202);
+        return (await response.json()).accepted;
+      };
+      const pageLocation = async (eventId: string) => {
+        const result = await db.analyticsEvent.findFirstOrThrow({ where: { visitorId: guestVisitor.id,
+          metadata: { path: ["eventId"], equals: eventId } } });
+        return (result.metadata as { guestAccess?: { networkLocation?: unknown } } | null)?.guestAccess?.networkLocation;
+      };
+      const pageBefore = Date.now();
+      const firstPageId = randomUUID();
+      assert.equal(await postPage(firstPageId), true);
+      const pageAfter = Date.now();
+      assert.equal(await pageLocation(firstPageId), null, "the verified Render address is not itself a location");
+      assert.equal(deferred.length, 1);
+      await deferred.shift()!();
+      const observedPage = readNetworkLocationObservation(await pageLocation(firstPageId));
+      assert.equal(observedPage?.source, "ipinfo-lite");
+      assert.equal(observedPage?.countryCode, "NG");
+      assert.ok(observedPage && Date.parse(observedPage.observedAt) >= pageBefore && Date.parse(observedPage.observedAt) <= pageAfter);
+      assert.doesNotMatch(JSON.stringify(await pageLocation(firstPageId)), /4\.2\.2\.2/);
+
+      const withdrawnPageId = randomUUID();
+      assert.equal(await postPage(withdrawnPageId), true);
+      await db.visitor.update({ where: { id: guestVisitor.id }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date() } });
+      await deferred.shift()!();
+      assert.equal(await pageLocation(withdrawnPageId), null, "withdrawal prevents delayed geographic writes");
+      assert.equal(await postPage(randomUUID()), false);
+      assert.equal(deferred.length, 0);
+    } finally {
+      t.mock.restoreAll();
+      setFixtureEnvironment(previousEnvironment);
+    }
+
+    const legacyOwner = await db.user.create({ data: { emailVerified: requestedAt } });
+    await db.accountSession.create({ data: { ...session, userId: legacyOwner.id, lastSeenAt: requestedAt, locationLabel: "Kenya" } });
+    await db.$transaction([
+      db.$executeRaw`ALTER TABLE "AccountSession" RENAME COLUMN "networkLocation" TO "fixtureNetworkLocation"`,
+      db.$executeRaw`ALTER TABLE "AccountSession" RENAME COLUMN "networkLocationObservedAt" TO "fixtureNetworkLocationObservedAt"`,
+    ]);
+    try {
+      const summary = await reader.loadAdminAccountRecordedLocations([legacyOwner.id]);
+      assert.deepEqual(summary.get(legacyOwner.id), { locationLabel: "Kenya", locationObservedAt: null });
+      const retained = await reader.loadAdminFullDeviceHistory(legacyOwner.id, { range: "all", page: 1 }, "UTC", requestedAt);
+      assert.equal(retained.status, "ok");
+      if (retained.status !== "ok") throw new Error("Expected compatible historic device records");
+      assert.equal(retained.sessions[0].locationLabel, "Kenya");
+      assert.equal(retained.sessions[0].locationObservedAt, null, "a genuinely legacy label never receives a manufactured time");
+    } finally {
+      await db.$transaction([
+        db.$executeRaw`ALTER TABLE "AccountSession" RENAME COLUMN "fixtureNetworkLocation" TO "networkLocation"`,
+        db.$executeRaw`ALTER TABLE "AccountSession" RENAME COLUMN "fixtureNetworkLocationObservedAt" TO "networkLocationObservedAt"`,
+      ]);
     }
   } finally {
     await db.$disconnect();

@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test, {beforeEach,afterEach} from "node:test";
 import { createHmac } from "node:crypto";
+import { loadIsolatedModule } from "../test-support/loadIsolatedModule";
 import { createGuestCountryResolver, type resolveGuestLiveCountry } from "./guestLiveCountry";
+import type { NetworkLocationEvidence } from "./networkLocationResolution";
 import { isWebsiteOnlinePresenceRoute } from "./onlinePresence";
 import { createOnlinePresenceHandler, type OnlinePresenceHeartbeat } from "./onlinePresenceRoute";
 import { hasConsistentWebsitePresenceOrigin, renewPresenceCredential } from "./onlinePresenceCredential";
 import type { GuestPresenceActivityIdentity } from "./guestPresenceActivityIdentity";
+import { getPublicEnvironment } from "./stagingSafety";
 
 const now = new Date("2026-11-18T12:00:00Z");
 const secret = "qa-only-operational-presence-signing-material";
@@ -491,5 +494,125 @@ test("an unavailable optional country resolver never breaks verified guest prese
     }
   } finally {
     keys.forEach((key, index) => { if (before[index] === undefined) delete process.env[key]; else process.env[key] = before[index]; });
+  }
+});
+
+test("website and mobile POST routes pass verified Render geography to deferred writers without a Worker", async () => {
+  const stagingOrigin = "https://staging.kurioticket.com";
+  const env = {
+    ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true",
+    NEXT_PUBLIC_APP_URL: stagingOrigin,
+    NEXTAUTH_URL: stagingOrigin,
+    RENDER: "true",
+    RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60",
+    TRAVEL_PROVIDER_MODE: "staging",
+    GUEST_LIVE_FINE_LOCATION_ENABLED: "true",
+    GUEST_LIVE_COUNTRY_ENABLED: "false",
+    GUEST_FIRST_ACCESS_PREVIEW: "false",
+    BOT_EDGE_SECRET: undefined,
+    BOT_REQUIRE_EDGE: undefined,
+    ONLINE_PRESENCE_INGRESS_SECRET: undefined,
+  } as const;
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  const setEnvironment = (values: Record<string, string | undefined>) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+  try {
+    setEnvironment(env);
+    for (const platform of ["desktop_web", "mobile_web", "ios", "android"] as const) {
+      const nativePlatform = platform === "ios" || platform === "android";
+      const renderIp = nativePlatform ? "2606:4700:4700::1111" : "8.8.4.4";
+      const path = nativePlatform ? nativePath : webPath;
+      for (const registered of [true, false]) {
+        const accountSessionId = "fixture-" + platform;
+        const records: OnlinePresenceHeartbeat[] = [];
+        const tasks: Array<() => Promise<void>> = [];
+        const publications: Array<{ heartbeat: OnlinePresenceHeartbeat; evidence: NetworkLocationEvidence }> = [];
+        let heartbeatAt = now;
+        const route = loadIsolatedModule<{ POST: (req: Request) => Promise<Response> }>("src/app" + path + "/route.ts", {
+          "next/server": { after: (callback: () => Promise<void>) => tasks.push(callback) },
+          "@/lib/onlinePresenceRoute": {
+            createOnlinePresenceHandler: (...[transport, options]: Parameters<typeof createOnlinePresenceHandler>) =>
+              createOnlinePresenceHandler(transport, { ...options, now: () => heartbeatAt }),
+          },
+          "@/lib/onlinePresenceCredential": { presenceSigningSecret: () => secret },
+          "@/lib/stagingSafety": { getPublicEnvironment },
+          "@/lib/web-api-auth": {
+            resolveOptionalWebApiSession: async () => ({ accountSession: { id: accountSessionId, client: "WEB", platform: null } }),
+          },
+          "@/lib/mobile-security-route": { requireMobileSecurity: async () => ({ id: accountSessionId, platform }) },
+          "@/services/guestPresenceActivityIdentity": { resolveGuestPresenceActivityIdentity: async () => null },
+          "@/services/onlinePresenceService": {
+            recordOnlinePresence: async (heartbeat: OnlinePresenceHeartbeat) => { records.push(heartbeat); return true; },
+            recordOnlinePresenceNetworkLocation: async (heartbeat: OnlinePresenceHeartbeat, evidence: NetworkLocationEvidence) => {
+              publications.push({ heartbeat, evidence });
+            },
+          },
+        });
+        const send = (token?: string, requestIp: string | null = renderIp) => {
+          const platformHeaders: Record<string, string> = nativePlatform ? { "x-mobile-platform": platform } : {
+            origin: stagingOrigin, "sec-fetch-site": "same-origin", "sec-ch-ua-mobile": platform === "mobile_web" ? "?1" : "?0",
+          };
+          const headers = new Headers(platformHeaders);
+          if (registered) {
+            if (nativePlatform) headers.set("authorization", "Bearer synthetic-session");
+            else headers.set("cookie", "next-auth.session-token=synthetic-session");
+          } else if (!nativePlatform) {
+            headers.set("cookie", "kt_analytics_consent=declined");
+          }
+          if (token) headers.set(tokenHeader, token);
+          if (requestIp) {
+            headers.set("rndr-id", "render-request-fixture");
+            headers.set("cf-connecting-ip", requestIp);
+          }
+          const host = nativePlatform ? stagingOrigin : "http://localhost:10000";
+          return route.POST(new Request(host + path, { method: "POST", headers }));
+        };
+
+        const bootstrap = await send();
+        assert.equal(bootstrap.status, 202);
+        assert.equal(bootstrap.headers.get("set-cookie"), null);
+        const token = bootstrap.headers.get(tokenHeader);
+        assert.ok(token);
+        assert.equal(tasks.length, 0);
+        assert.equal(records.length, 0);
+
+        const accepted = await send(token);
+        assert.equal(accepted.status, 204);
+        assert.equal(records[0]?.platform, platform);
+        assert.equal(records[0]?.accountSessionId, registered ? accountSessionId : null);
+        assert.equal(records[0]?.guestActivity, null);
+        assert.equal(tasks.length, 1);
+        assert.equal(publications.length, 0);
+
+        heartbeatAt = new Date(+now + 45_000);
+        // Optional work starts out of order after a newer accepted heartbeat.
+        // A request without the required ingress evidence cannot create a location.
+        assert.equal((await send(token, null)).status, 204);
+        await tasks[1]?.();
+        if (registered) {
+          // Existing mandatory edge policy takes precedence over the fallback.
+          process.env.BOT_REQUIRE_EDGE = "true";
+          heartbeatAt = new Date(+now + 75_000);
+          assert.equal((await send(token)).status, 204);
+          await tasks[2]?.();
+          delete process.env.BOT_REQUIRE_EDGE;
+        }
+        await tasks[0]();
+        const verified = publications.filter(({ evidence }) => evidence.publicIp !== null);
+        assert.equal(verified.length, 1);
+        assert.equal(verified[0].heartbeat, records[0]);
+        assert.equal(verified[0].evidence.publicIp, renderIp);
+        assert.equal(verified[0].evidence.ingress, "verified-render");
+        assert.equal(verified[0].evidence.observation, null, "Render supplies the verified address, not unauthenticated geography");
+        assert.equal(verified[0].evidence.observedAt, now.toISOString());
+        assert.equal(records[1].now.toISOString(), new Date(+now + 45_000).toISOString());
+      }
+    }
+  } finally {
+    setEnvironment(previous);
   }
 });

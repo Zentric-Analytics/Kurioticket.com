@@ -56,6 +56,7 @@ function enrichGuestPageLocation(db: PrismaClient, id: string, visitorId: string
         recordNetworkLocationAvailability("guest-page", platform, location, updated ? "observed" : "write-conflict");
       } catch {
         // Existing edge evidence and the accepted page event remain usable.
+        recordNetworkLocationAvailability("guest-page", platform, null, "write-failed");
       }
     });
   } catch {

@@ -178,7 +178,7 @@ test("live guest preview uses only a validated current observation and an opaque
   const first = new Date(+now-30000).toISOString();
   const access = {reference:"A".repeat(43),firstSeenAt:first,countryCode:"NG",deviceLabel:"iOS device",browser:null,os:"iOS"};
   const snapshot = buildAdminOnlineUsersSnapshot([
-    {...observation("private-source","ios",5),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG"},
+    {...observation("private-source","ios",5),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG",liveCountryObservedAt:new Date(+now-5000)},
     observation("other-private-source","android",2,null,false,"Unrelated country"),
   ],now);
   assert.equal(snapshot.total,2);
@@ -188,7 +188,7 @@ test("live guest preview uses only a validated current observation and an opaque
   assert.equal(snapshot.rows.find(r=>!r.liveAccess)?.locationLabel,null);
   assert.doesNotMatch(JSON.stringify(snapshot),/private-source/);
   const stale = buildAdminOnlineUsersSnapshot([
-    {...observation("private-source","ios",20),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG"},
+    {...observation("private-source","ios",20),liveReference:access.reference,liveAccess:access,liveCountryCode:"NG",liveCountryObservedAt:new Date(+now-20000)},
     observation("private-source","ios",1),
   ],now);
   assert.equal(stale.rows[0].liveAccess,undefined);
@@ -263,11 +263,15 @@ test("guest activity rejects ambiguous and authenticated roster matches",()=>{
 
 test("verified country is independent of optional first access and comes from the selected source observation",()=>{
   const reference="F".repeat(43);
-  const source={...observation("live-source","desktop_web",5),liveReference:reference,liveCountryCode:"NG"};
+  const source={...observation("live-source","desktop_web",5),liveReference:reference,liveCountryCode:"NG",liveCountryObservedAt:new Date(+now-5000)};
   const current=buildAdminOnlineUsersSnapshot([source],now);
   assert.equal(current.rows[0].locationLabel,"Nigeria");
   assert.equal(current.rows[0].liveAccess,undefined);
   assert.equal(resolveLiveGuestActivity(current,reference,now)?.locationLabel,"Nigeria");
+  assert.equal(current.rows[0].locationObservedAt,source.liveCountryObservedAt.toISOString());
+  const undated = buildAdminOnlineUsersSnapshot([{ ...source, liveCountryObservedAt: null }], now).rows[0];
+  assert.equal(undated.locationLabel, null);
+  assert.equal(undated.locationObservedAt, null, "country cannot borrow the location timestamp from Last Seen");
   assert.doesNotMatch(JSON.stringify(current),/live-source|liveCountryCode|firstSeenAt/);
   assert.equal(buildAdminOnlineUsersSnapshot([source,{...source,lastSeenAt:new Date(+now-1000),liveCountryCode:null}],now).rows[0].locationLabel,null);
   assert.equal(buildAdminOnlineUsersSnapshot([{...source,liveCountryCode:"XX"}],now).rows[0].locationLabel,null);
@@ -284,7 +288,7 @@ test("each platform and live activity resolve the same independently verified cu
   ] as const;
   const rows = cases.map(([platform, code], i) => ({
     ...observation("source-" + i, platform, 5),
-    liveReference: String(i + 1).repeat(43), liveCountryCode: code,
+    liveReference: String(i + 1).repeat(43), liveCountryCode: code, liveCountryObservedAt: new Date(+now - 5000),
   }));
   const snapshot = buildAdminOnlineUsersSnapshot(rows, now);
   assert.equal(snapshot.guestSessions, 4);
@@ -294,7 +298,7 @@ test("each platform and live activity resolve the same independently verified cu
     assert.equal(resolveLiveGuestActivity(snapshot, row.liveReference, now)?.locationLabel, name);
   }
   const changed = buildAdminOnlineUsersSnapshot([...rows, {
-    ...rows[0], lastSeenAt: new Date(+now - 1000), liveCountryCode: "CA",
+    ...rows[0], lastSeenAt: new Date(+now - 1000), liveCountryCode: "CA", liveCountryObservedAt: new Date(+now - 1000),
   }], now);
   assert.equal(resolveLiveGuestActivity(changed, rows[0].liveReference, now)?.locationLabel, "Canada");
   const unknown = buildAdminOnlineUsersSnapshot([...rows, {

@@ -82,15 +82,16 @@ export function buildAdminOnlineUsersSnapshot(
       // NOT a linked visitor ID; never reveal it or invent a customer identity.
       const reference = safeLiveGuestReference(observation.liveReference);
       const access = safeLiveGuestAccess(observation.liveAccess, observation.lastSeenAt);
-      const countryAt = observation.liveCountryObservedAt ?? observation.lastSeenAt;
+      const countryAt = observation.liveCountryObservedAt;
+      const countryTime = countryAt instanceof Date ? +countryAt : NaN;
       const epochTime = observation.networkLocationEpochStartedAt ?? observation.lastSeenAt;
-      const countryLabel = reference && +countryAt <= at && +countryAt >= +epochTime && +countryAt > oldestLocation
+      const countryLabel = reference && countryTime <= at && countryTime >= +epochTime && countryTime > oldestLocation
         ? liveGuestCountryName(observation.liveCountryCode) : null;
       const fine = reference ? readPresenceNetworkLocation(observation.networkLocation, "guest", observation.lastSeenAt,
         epochTime) : null;
-      const location = fine && Date.parse(fine.observedAt) > oldestLocation && (!countryLabel || Date.parse(fine.observedAt) >= +countryAt)
+      const location = fine && Date.parse(fine.observedAt) > oldestLocation && (!countryLabel || Date.parse(fine.observedAt) >= countryTime)
         ? { locationLabel: formatNetworkLocation(fine), locationObservedAt: fine.observedAt }
-        : { locationLabel: countryLabel, locationObservedAt: countryLabel ? countryAt.toISOString() : null };
+        : { locationLabel: countryLabel, locationObservedAt: countryLabel ? countryAt?.toISOString() ?? null : null };
       const verifiedAccess = reference && access?.reference === reference
         ? safeLiveGuestAccess({...access, countryCode:countryLabel ? observation.liveCountryCode ?? null : null}, observation.lastSeenAt) : null;
       const prior = guests.get(observation.sourceId);
