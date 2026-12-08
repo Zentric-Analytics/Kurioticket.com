@@ -71,6 +71,14 @@ function withCompatibleMaxMind(edge: NetworkLocationObservation, provider: Netwo
   if ((canCompareCodes || canCompareNames) && !sameSubdivision) return edge;
 
   const hasEdgeSubdivision = Boolean(edge.subdivisionCode || edge.subdivisionName);
+  if (hasEdgeSubdivision && !edge.city && provider.city && !sameSubdivision) {
+    // City plus country is useful without a verified region. Keep the shared
+    // country, but do not attach a subdivision from either uncorroborated source.
+    return createNetworkLocationObservation({
+      countryCode: edge.countryCode, city: provider.city,
+      observedAt: edge.observedAt, resolvedAt: provider.resolvedAt, source: "edge-maxmind",
+    }) ?? edge;
+  }
   // Where both sources contain detail, require corroboration before mixing fields.
   const canAddSubdivision = (!hasEdgeSubdivision || sameSubdivision) && (!edge.city || sameCity || sameSubdivision);
   const canAddCity = !hasEdgeSubdivision || sameSubdivision;

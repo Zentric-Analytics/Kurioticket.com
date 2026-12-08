@@ -29,12 +29,13 @@ function geographicName(value: unknown): string | null {
   return name.length <= 80 && /\p{L}/u.test(name) && /^[\p{L}\p{M}\p{N} .'’()&-]+$/u.test(name) ? name : null;
 }
 
-function qualifiedSubdivision(value: unknown, countryCode: string): string | null {
-  if (typeof value !== "string" || value.length > 12) return null;
+function readSubdivision(value: unknown, countryCode: string) {
+  if (typeof value !== "string" || value.length > 12) return { code: null, countryConflict: false };
   const code = value.trim().toUpperCase();
   const explicit = /^([A-Z]{2})-([A-Z0-9]{1,3})$/.exec(code);
-  if (explicit) return explicit[1] === countryCode ? code : null;
-  return /^[A-Z0-9]{1,3}$/.test(code) ? countryCode + "-" + code : null;
+  if (explicit && explicit[1] !== countryCode) return { code: null, countryConflict: true };
+  const qualified = explicit ? code : /^[A-Z0-9]{1,3}$/.test(code) ? countryCode + "-" + code : null;
+  return { code: qualified, countryConflict: false };
 }
 
 export function createNetworkLocationObservation(input: {
@@ -54,9 +55,10 @@ export function createNetworkLocationObservation(input: {
   if (input.source === "edge" ? input.resolvedAt != null : !resolvedAt || resolvedAt < observedAt) return null;
 
   const city = input.source === "ipinfo-lite" ? null : geographicName(input.city);
-  const subdivisionCode = input.source === "ipinfo-lite" ? null : qualifiedSubdivision(input.subdivisionCode, countryCode);
+  const subdivision = readSubdivision(input.subdivisionCode, countryCode);
+  const subdivisionCode = input.source === "ipinfo-lite" ? null : subdivision.code;
   // A subdivision explicitly qualified to another country cannot vouch for its name.
-  const subdivisionName = input.source === "ipinfo-lite" || (input.subdivisionCode != null && !subdivisionCode)
+  const subdivisionName = input.source === "ipinfo-lite" || subdivision.countryConflict
     ? null : geographicName(input.subdivisionName);
   return {
     version: 1,

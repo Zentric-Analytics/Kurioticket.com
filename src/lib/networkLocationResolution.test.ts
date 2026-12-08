@@ -54,6 +54,7 @@ test("formats the versioned record, retains an honest country fallback and valid
   assert.equal(formatNetworkLocation(createNetworkLocationObservation({ ...input, city: null, subdivisionName: null })), "Nigeria");
   assert.equal(formatNetworkLocation(createNetworkLocationObservation({ ...input, subdivisionName: "Lagos" })), "Lagos, Nigeria");
   assert.equal(formatNetworkLocation(createNetworkLocationObservation({ ...input, city: "<span>", subdivisionCode: "US-NY" })), "Nigeria");
+  assert.equal(formatNetworkLocation(createNetworkLocationObservation({ ...input, city: null, subdivisionCode: "not a code" })), "Lagos State, Nigeria");
   assert.equal(readNetworkLocationObservation({ ...observation, observedAt: "2026-02-30T07:00:00.000Z" }), null);
   assert.equal(readNetworkLocationObservation({ ...observation, version: 8 }), null);
   assert.equal(readNetworkLocationObservation({ ...observation, precision: "country" }), null);
@@ -88,6 +89,39 @@ test("takes authenticated edge geography with a public IPv4 or IPv6 address", t 
     assert.equal(evidence.publicIp, null);
     assert.equal(networkLocationCanEnrich(evidence, { allowMaxMind: true, allowIpinfo: true }), false);
   }
+});
+
+test("keeps independently authenticated geography with no address and performs no IP lookup", async t => {
+  withSettings(fn => t.after(fn));
+  const url = "https://example.invalid/";
+  const proof = {
+    "x-kurioticket-edge-auth": edgeSecret, "x-kurioticket-edge-version": "1", "x-kurioticket-edge-geo-version": "1",
+    "x-kurioticket-edge-country": "NG", "x-kurioticket-edge-subdivision-code": "NG-LA",
+    "x-kurioticket-edge-subdivision-name": "Lagos%20State",
+  };
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Addressless evidence must never trigger a provider request");
+  });
+  const providers = { allowMaxMind: true, allowIpinfo: true };
+  const evidence = getNetworkLocationEvidence(new Request(url, { headers: proof }), observedAt);
+  assert.equal(evidence.publicIp, null);
+  assert.equal(networkLocationCanEnrich(evidence, providers), false);
+  assert.equal(formatNetworkLocation(await resolveNetworkLocation(evidence, providers)), "Lagos State, Nigeria");
+  const country = getNetworkLocationEvidence(new Request(url, { headers: {
+    "x-kurioticket-edge-auth": edgeSecret, "x-kurioticket-edge-version": "1", "x-kurioticket-edge-geo-version": "1",
+    "x-kurioticket-edge-country": "NG",
+  }}), observedAt);
+  assert.equal(formatNetworkLocation(await resolveNetworkLocation(country, providers)), "Nigeria");
+  for (const headers of [
+    { ...proof, "x-kurioticket-edge-geo-version": "2" },
+    { ...proof, "x-kurioticket-edge-auth": "invalid" },
+    { ...proof, "x-kurioticket-edge-ip": "10.0.0.1" },
+  ]) {
+    const rejected = getNetworkLocationEvidence(new Request(url, { headers }), observedAt);
+    assert.equal(rejected.observation, null);
+    assert.equal(rejected.publicIp, null);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
 test("enriches a verified country, retains agreeing details and declines conflicting combinations", async t => {
@@ -128,6 +162,30 @@ test("enriches a verified country, retains agreeing details and declines conflic
   assert.deepEqual(calls, ["8.8.8.8", "1.1.1.1", "9.9.9.9", "4.2.2.2"]);
 });
 
+test("uses the best coherent detail without combining an unconfirmed subdivision with a city", async t => {
+  withSettings(fn => t.after(fn));
+  const options = { allowMaxMind: true, allowIpinfo: true };
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const endpoint = new URL(input);
+    assert.equal(endpoint.host, "geoip.maxmind.com");
+    const country = { country: { iso_code: "NG" } };
+    if (endpoint.pathname.endsWith("/9.9.9.10")) {
+      return Response.json({ ...country, city: { names: { en: "Lagos" } } });
+    }
+    return Response.json(maxMindCity("NG", "Abuja", "FC", "Federal Capital Territory"));
+  });
+  const fromRegion = (ip: string) => getNetworkLocationEvidence(edgeRequest(ip, {
+    "x-kurioticket-edge-country": "NG", "x-kurioticket-edge-subdivision-code": "LA",
+    "x-kurioticket-edge-subdivision-name": "Lagos%20State",
+  }), observedAt);
+  const city = await resolveNetworkLocation(fromRegion("9.9.9.10"), options);
+  assert.equal(formatNetworkLocation(city), "Lagos, Nigeria");
+  assert.equal(city?.subdivisionCode, null);
+  const disputed = await resolveNetworkLocation(fromRegion("9.9.9.11"), options);
+  assert.equal(formatNetworkLocation(disputed), "Lagos State, Nigeria");
+  assert.equal(disputed?.source, "edge");
+});
+
 test("uses IPinfo Lite only for the exact accepted address and preserves the customer MaxMind contract", async t => {
   withSettings(fn => t.after(fn));
   process.env.ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED = "false";
@@ -157,6 +215,30 @@ test("uses IPinfo Lite only for the exact accepted address and preserves the cus
   assert.equal(await resolveNetworkLocation(evidence, { allowMaxMind: true }), null,
     "MaxMind's address registration country is not the visitor's network geography");
   assert.deepEqual(hosts, ["api.ipinfo.io", "geoip.maxmind.com", "geoip.maxmind.com"]);
+});
+
+test("a failed MaxMind lookup retains trusted country or falls back to IPinfo for the same visitor", async t => {
+  withSettings(fn => t.after(fn));
+  const options = { allowMaxMind: true, allowIpinfo: true };
+  const responses: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const endpoint = new URL(input);
+    responses.push(endpoint.hostname + endpoint.pathname);
+    if (endpoint.hostname === "geoip.maxmind.com") return new Response(null, { status: 503 });
+    if (endpoint.pathname !== "/lite/208.67.220.220") return new Response(null, { status: 403 });
+    return Response.json({ country_code: "US", country: "United States" });
+  });
+  const country = getNetworkLocationEvidence(edgeRequest("208.67.220.221", { "x-kurioticket-edge-country": "NG" }), observedAt);
+  const withoutCountry = getNetworkLocationEvidence(edgeRequest("208.67.220.220"), observedAt);
+  const neitherProvider = getNetworkLocationEvidence(edgeRequest("208.67.220.222"), observedAt);
+  assert.deepEqual(await resolveNetworkLocation(country, options), country.observation);
+  assert.equal((await resolveNetworkLocation(withoutCountry, options))?.countryCode, "US");
+  assert.equal(await resolveNetworkLocation(neitherProvider, options), null);
+  assert.deepEqual(responses, [
+    "geoip.maxmind.com/geoip/v2.1/city/208.67.220.221",
+    "geoip.maxmind.com/geoip/v2.1/city/208.67.220.220", "api.ipinfo.io/lite/208.67.220.220",
+    "geoip.maxmind.com/geoip/v2.1/city/208.67.220.222", "api.ipinfo.io/lite/208.67.220.222",
+  ]);
 });
 
 test("MaxMind rate limits and provider errors preserve earlier trusted country", async t => {
