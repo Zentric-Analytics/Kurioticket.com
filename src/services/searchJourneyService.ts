@@ -25,6 +25,7 @@ import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafe
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { drainPendingSavedInteractions } from "@/services/savedActivityCorrelationService";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
+import { publicVisitorIp } from "@/lib/geo/ipinfo";
 import {
   hasPackageStageLocationCapture, recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork,
   searchNetworkMetadata, withPackageStageLocation, type PackageStageLocationCapture,
@@ -236,7 +237,8 @@ export function verifiedNativeGuestSessionEvidence(input: Pick<SearchHistoryInpu
     || (input.applicationSource !== "ANDROID" && input.applicationSource !== "IOS")) return null;
   const sessionId = input.query.operationalSessionId;
   const expiryMs = input.query.operationalSessionExpiresAtMs;
-  const ipAddress = input.searchNetworkEvidence?.publicIp ?? recordedSearchNetwork(input.query).ipAddress;
+  const ipAddress = input.searchNetworkEvidence ? publicVisitorIp(input.searchNetworkEvidence.publicIp)
+    : recordedSearchNetwork(input.query).ipAddress;
   if (typeof sessionId !== "string"
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
     || typeof expiryMs !== "number" || !Number.isSafeInteger(expiryMs)
