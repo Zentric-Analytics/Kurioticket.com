@@ -5,26 +5,10 @@ import { buildAutomaticCarPriceAlertPayload, buildCarPriceAlertPayload } from "@
 import { MULTI_CITY_MAX_LEGS, MULTI_CITY_MIN_LEGS, projectSearchLegs } from "@/lib/flights/flightSearchJourney";
 import { searchLocationSchema } from "@/lib/locations/searchTarget";
 import { validateLocationSelection } from "@/lib/locations/selectionAuthority";
-import { readHotelPriceAlertCriteria } from "@/shared/hotelPriceAlertCriteria";
+import { readCurrentHotelPriceAlertContext } from "@/lib/price-alerts/hotelPriceAlertContext";
+import { isHotelTodayOrFutureDate, parseIsoDateValue } from "@/lib/travelCalendarDate";
 
-const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/;
-
-function parseIsoDateValue(value: string) {
-  if (!isoDatePattern.test(value)) return null;
-
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day
-  ) {
-    return null;
-  }
-
-  return date;
-}
+export { earliestCurrentHotelCalendarDate, isHotelTodayOrFutureDate } from "@/lib/travelCalendarDate";
 
 function isTodayOrFutureDate(value: string) {
   const date = parseIsoDateValue(value);
@@ -44,21 +28,6 @@ const futureDate = z
   .string()
   .min(1)
   .refine(isTodayOrFutureDate, "Choose today or a future date.");
-
-const HOTEL_EARLIEST_TIMEZONE_OFFSET_HOURS = -12;
-
-export function earliestCurrentHotelCalendarDate(now = new Date()) {
-  return new Date(
-    now.getTime() + HOTEL_EARLIEST_TIMEZONE_OFFSET_HOURS * 60 * 60 * 1000,
-  ).toISOString().slice(0, 10);
-}
-
-export function isHotelTodayOrFutureDate(value: string, now = new Date()) {
-  return Boolean(
-    parseIsoDateValue(value)
-      && value >= earliestCurrentHotelCalendarDate(now),
-  );
-}
 
 const hotelFutureDate = z
   .string()
@@ -290,19 +259,6 @@ export const newsletterSubscribeSchema = z.object({
   locale: z.string().trim().min(2).max(20).optional(),
   regionCode: z.string().trim().min(2).max(16).optional(),
 });
-
-const hotelPriceAlertPropertySchema = z.object({
-  hotelId: z.string().trim().min(1).max(240).optional(),
-  hotelName: z.string().trim().min(1).max(200).optional(),
-}).refine(({ hotelId, hotelName }) => hotelId !== undefined || hotelName === undefined);
-
-export function readCurrentHotelPriceAlertContext(query: unknown, destination: string, now = new Date()) {
-  const search = readHotelPriceAlertCriteria(query);
-  const property = hotelPriceAlertPropertySchema.safeParse(query);
-  if (!search || !property.success || !isHotelTodayOrFutureDate(search.checkIn, now) || !isHotelTodayOrFutureDate(search.checkOut, now)
-    || search.destination.toLowerCase() !== destination.trim().toLowerCase()) return null;
-  return { search, property: property.data };
-}
 
 const hotelPriceAlertSchema = z.object({
   type: z.literal("HOTEL"),

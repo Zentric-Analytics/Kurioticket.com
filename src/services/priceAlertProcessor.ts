@@ -12,7 +12,7 @@ import { carPriceAlertOfferSchema, type CarPriceAlertOfferScope } from "@/lib/pr
 import { priceAlertEmail, sendOptionalEmail } from "@/services/emailService";
 import { persistCanonicalNotificationEvent, type NotificationPersistenceClient } from "@/services/notificationService";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
-import { readCurrentHotelPriceAlertContext } from "@/lib/validation";
+import { readCurrentHotelPriceAlertContext } from "@/lib/price-alerts/hotelPriceAlertContext";
 
 export const PRICE_ALERT_BATCH_SIZE = 50;
 const DEFAULT_RETRY_DELAY_MS = 1000 * 60 * 60;

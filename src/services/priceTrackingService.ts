@@ -6,7 +6,7 @@ import { writeOperationalAccountAudit } from "@/services/operationalAccountAudit
 import { flightPriceAlertDuplicateKey } from "@/lib/price-alerts/flightPriceAlerts";
 import { hotelPriceAlertDuplicateKey } from "@/lib/price-alerts/hotelPriceAlerts";
 import { carPriceAlertDuplicateKey } from "@/lib/price-alerts/carPriceAlerts";
-import { readCurrentHotelPriceAlertContext } from "@/lib/validation";
+import { readCurrentHotelPriceAlertContext } from "@/lib/price-alerts/hotelPriceAlertContext";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
 import type { PriceAlertStatus, SearchType } from "@/generated/prisma/enums";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
