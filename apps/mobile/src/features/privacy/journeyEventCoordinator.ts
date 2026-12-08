@@ -156,7 +156,11 @@ export class JourneyEventCoordinator {
 
   /** Each committed action is distinct; retries keep the same eventId. */
   workflowDecision(type: ClientJourneyDecisionType, requestId: string | undefined, sourcePage: string,
-    detail: JourneyDecision & { offerId?: string } = {}) {
+    detail: JourneyDecision & { offerId?: string } = {}, occurrenceContext?: number | null) {
+    if (occurrenceContext !== undefined && (occurrenceContext === null || occurrenceContext !== this.captureContext())) {
+      this.dependencies.diagnose?.("skipped", occurrenceContext === null ? "identity_unavailable" : "identity_changed");
+      return;
+    }
     const requiresReference = type === "RESULT_DETAILS_OPENED" || type === "RATE_DETAILS_OPENED";
     const invalidFilter = type === "SEARCH_FILTER_APPLIED" ? !detail.filterGroup : Boolean(detail.filterGroup);
     const invalidSort = type === "SEARCH_SORT_CHANGED" ? !detail.sortMode : Boolean(detail.sortMode);

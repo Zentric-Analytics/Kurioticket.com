@@ -479,8 +479,8 @@ function HotelDetail({
     const pending = pendingRateObservation.current;
     if (!visibleRate || pending?.id !== visibleRate.id) return;
     pendingRateObservation.current = null;
-    if (pending.context !== journeyEvents.captureContext() || hasDisplayOnlyInventory(result)) return;
-    journeyEvents.workflowDecision("RATE_DETAILS_OPENED", journeyRequestId, "/hotel-details", { offerId: pending.offerId });
+    if (hasDisplayOnlyInventory(result)) return;
+    journeyEvents.workflowDecision("RATE_DETAILS_OPENED", journeyRequestId, "/hotel-details", { offerId: pending.offerId }, pending.context);
   }, [journeyRequestId, result, visibleRate]);
   const openProviderInApp = async (url: string) => {
     const WebBrowser = await import("expo-web-browser");

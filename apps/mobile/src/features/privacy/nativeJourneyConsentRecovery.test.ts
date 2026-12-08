@@ -4,6 +4,7 @@ import type { AccountAnalyticsChoice, AccountAnalyticsPreference } from "../../.
 import { JourneyEventCoordinator, type JourneyEvent, type JourneyEventResponse } from "./journeyEventCoordinator";
 import { journeyResponseContext, rememberJourneyResponseContext } from "./journeyResponseContext";
 import { AccountAnalyticsAuthorityRejected, VisitorIdentityCoordinator, type IdentitySession, type StoredVisitorIdentity } from "./visitorIdentityCoordinator";
+import type { ActivityDiagnostic } from "../../../../../src/shared/activityDiagnostics";
 
 const firstAccount = { token: "first-session", user: { id: "first-account" } };
 const secondAccount = { token: "second-session", user: { id: "second-account" } };
@@ -33,6 +34,7 @@ function harness(initialChoice: AccountAnalyticsChoice = "granted") {
   const nextReplies: Array<JourneyEventResponse | Promise<JourneyEventResponse>> = [];
   const requests: { event: JourneyEvent; context: number; signal: AbortSignal; visitor: string }[] = [];
   const timers: { callback: () => void; cancelled: boolean }[] = [];
+  const diagnostics: Parameters<ActivityDiagnostic>[] = [];
 
   function preference(accountId: string): AccountAnalyticsPreference {
     return preferences.get(accountId) ?? {
@@ -73,6 +75,7 @@ function harness(initialChoice: AccountAnalyticsChoice = "granted") {
   const journey = new JourneyEventCoordinator({
     context: identity.trackingContext,
     referenceEpoch: identity.journeyReferenceEpoch,
+    diagnose: (...outcome) => { diagnostics.push(outcome); },
     createId: () => `7eebc061-7890-4e95-8efa-${String(++eventSequence).padStart(12, "0")}`,
     send: async (event, context, signal) => {
       const headers = await identity.headers("/api/journey/events", session);
@@ -90,7 +93,7 @@ function harness(initialChoice: AccountAnalyticsChoice = "granted") {
   identity.subscribe(journey.contextChanged);
 
   return {
-    identity, journey, nextReads, nextWrites, nextVerifications, nextReplies, requests, timers, preference, preferences,
+    identity, journey, nextReads, nextWrites, nextVerifications, nextReplies, requests, timers, diagnostics, preference, preferences,
     advanceTime(milliseconds: number) { now += milliseconds; },
     async transition(nextSession: IdentitySession) {
       session = nextSession;
@@ -162,6 +165,9 @@ test("a failed account-consent read preserves verified search references across 
   h.applyResponse(delayedResponse);
   h.applyResponse(pausedResponse);
   h.journey.resultsViewed(searchId, "/car-results", 2);
+  h.journey.workflowDecision("RATE_DETAILS_OPENED", searchId, "/car-results", { offerId: "old-presentation" }, originalGeneration);
+  h.journey.workflowDecision("RATE_DETAILS_OPENED", searchId, "/car-results", { offerId: "ineligible-presentation" }, null);
+  h.journey.workflowDecision("RATE_DETAILS_OPENED", searchId, "/car-results", { offerId: "unsafe/reference" }, recoveredGeneration);
   h.journey.workflowDecision("SEARCH_SORT_CHANGED", searchId, "/car-results", sort);
   h.journey.workflowDecision("RATE_DETAILS_OPENED", searchId, "/car-details", { offerId: "recovered-rate" });
   await turn();
@@ -177,6 +183,9 @@ test("a failed account-consent read preserves verified search references across 
   ]);
   assert.equal(new Set(h.requests.map(({ event }) => event.eventId)).size, 4);
   assert.deepEqual(h.requests.slice(2).map(request => request.context), [recoveredGeneration, recoveredGeneration]);
+  assert.ok(h.diagnostics.some(([outcome, reason]) => outcome === "skipped" && reason === "identity_changed"));
+  assert.ok(h.diagnostics.some(([outcome, reason]) => outcome === "skipped" && reason === "identity_unavailable"));
+  assert.ok(h.diagnostics.some(([outcome, reason]) => outcome === "skipped" && reason === "result_reference_invalid"));
 });
 
 test("a confirmed same-choice grant keeps the existing search available for new actions", async () => {
@@ -294,7 +303,7 @@ test("a newer confirmed grant revision cannot retain the earlier search context"
   assert.equal(h.journey.prepareHandoff(searchId)().requestId, undefined);
   h.journey.workflowDecision("SEARCH_SORT_CHANGED", searchId, "/car-results", sort);
   await turn();
-  assert.deepEqual(h.requests, []);
+  assert.equal(h.requests.length, 0);
 });
 
 test("refusal and withdrawal purge prior search context, and regrant only tracks new searches", async () => {
@@ -309,7 +318,7 @@ test("refusal and withdrawal purge prior search context, and regrant only tracks
   h.applyResponse(refusedResponse);
   h.journey.workflowDecision("RATE_DETAILS_OPENED", searchId, "/car-details", { offerId: "refused-rate" });
   await turn();
-  assert.deepEqual(h.requests, []);
+  assert.equal(h.requests.length, 0);
 
   const consentedResponse = await h.searchResponse(nextSearchId);
   h.applyResponse(consentedResponse);
@@ -384,7 +393,7 @@ test("session expiry invalidates optional search activity even if the same accou
   h.applyResponse(originalResponse);
   h.journey.workflowDecision("RATE_DETAILS_OPENED", searchId, "/car-details", { offerId: "expired-session-rate" });
   await turn();
-  assert.deepEqual(h.requests, []);
+  assert.equal(h.requests.length, 0);
   assert.equal(prepared().requestId, undefined);
 });
 
