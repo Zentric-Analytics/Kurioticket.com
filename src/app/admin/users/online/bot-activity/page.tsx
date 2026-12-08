@@ -2,12 +2,12 @@ import { withAdminBehavioralPage } from "@/components/admin/withAdminBehavioralP
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { BOT_DECISIONS, BOT_DIRECTORY, BOT_KINDS, botHref, botTime, botType, type BotQuery } from "@/lib/adminBotReport";
+import { BOT_DIRECTORY, describeLiveBotEvent, botHref, botTime, botType, type BotQuery } from "@/lib/adminBotReport";
 import { liveBotActivityPath, liveBotDirectoryHref, liveBotFilters, liveBotPeriod, onlineUsersTabParams } from "@/lib/adminLiveBotNavigation";
 import { searchActivityReturnHref } from "@/lib/adminSearchActivityNavigation";
 import { requireAdminSession } from "@/lib/auth-guards";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
-import { readLiveBotActivity, type LiveBotEvent } from "@/services/adminLiveBots";
+import { readLiveBotActivity } from "@/services/adminLiveBots";
 import { BotIcon, ReportPagination, ReportUnavailable, reportLink, reportPanel } from "../../bots/report-ui";
 import { liveBotChoice, liveBotNumber, LiveBotRow, LiveBotStatus, LiveBotTable, liveBotVerification } from "../live-bot-ui";
 
@@ -15,30 +15,6 @@ export const metadata = { title: "Admin Live Bot Activity" };
 export const dynamic = "force-dynamic";
 
 const columns = ["Time (UTC)", "Activity", "Destination", "Status"];
-const pages = new Map([
-  ["/", "Homepage"], ["/destinations", "Destinations page"], ["/explore", "Explore page"],
-  ["/flights", "Flights page"], ["/hotels", "Hotels page"], ["/cars", "Cars page"],
-  ["/packages", "Packages page"], ["/deals", "Deals page"], ["/faq", "FAQ page"],
-]);
-const products = new Map([["FLIGHT", "Flight"], ["HOTEL", "Hotel"], ["CAR", "Car"], ["PACKAGE", "Package"]]);
-const outcomes = new Map([
-  ["FAILED", "Failed"], ["COMPLETED", "Completed"], ["SUCCESS", "Successful"],
-  ["PARTIAL", "Partial results"], ["EMPTY", "No results"],
-]);
-
-function describe(row: LiveBotEvent) {
-  const product = products.get(row.product ?? "");
-  const destination = row.kind === "PAGE" ? pages.get(row.endpoint) : undefined;
-  const visited = row.decision === "ALLOWED" && row.responseStatus !== null
-    && row.responseStatus >= 200 && row.responseStatus < 400;
-  const activity = product && row.kind === "SEARCH_ATTEMPT" ? product + " search"
-    : destination ? destination + (visited ? " visited" : " requested")
-    : BOT_KINDS.find(kind => kind.value === row.kind)?.label ?? "—";
-  const status = row.dispatched ? outcomes.get(row.executionOutcome ?? "") ?? "Dispatched"
-    : BOT_DECISIONS.find(decision => decision.value === row.decision)?.label ?? "—";
-  return { ...row, activity, destination: destination ?? product ?? "—", status };
-}
-
 async function LiveBotActivityPage({ searchParams }: { searchParams: Promise<BotQuery> }) {
   await requireAdminSession(liveBotActivityPath);
   const raw = await searchParams;
@@ -102,7 +78,7 @@ async function LiveBotActivityPage({ searchParams }: { searchParams: Promise<Bot
       {metrics.history === 0 ? <p className={reportPanel + " p-4 text-sm text-slate-700"}>No recorded activity matches this filter.</p>
         : <LiveBotTable columns={columns} label="Bot activity history"
           footer={<ReportPagination path={liveBotActivityPath} params={params} page={page} total={metrics.history} label="Bot activity" pageParam="botPage" />}>
-          {report.events.map(describe).map(row => <LiveBotRow key={row.id} anchor={row.id} columns={columns} cells={[
+          {report.events.map(describeLiveBotEvent).map(row => <LiveBotRow key={row.id} anchor={row.id} columns={columns} cells={[
             <time key="timestamp" dateTime={row.timestamp.toISOString()}>{botTime(row.timestamp)}</time>, row.activity, row.destination, row.status,
           ]} />)}
         </LiveBotTable>}

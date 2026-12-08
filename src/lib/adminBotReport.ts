@@ -178,6 +178,38 @@ export function botActivityDestination(endpoint: string | null | undefined) {
   return Object.hasOwn(botDestinationLabels, endpoint) ? botDestinationLabels[endpoint] : "Not identified";
 }
 
+const pages = new Map([
+  ["/", "Homepage"], ["/destinations", "Destinations page"], ["/explore", "Explore page"],
+  ["/flights", "Flights page"], ["/hotels", "Hotels page"], ["/cars", "Cars page"],
+  ["/packages", "Packages page"], ["/deals", "Deals page"], ["/faq", "FAQ page"],
+]);
+const products = new Map([["FLIGHT", "Flight"], ["HOTEL", "Hotel"], ["CAR", "Car"], ["PACKAGE", "Package"]]);
+const outcomes = new Map([
+  ["FAILED", "Failed"], ["COMPLETED", "Completed"], ["SUCCESS", "Successful"],
+  ["PARTIAL", "Partial results"], ["EMPTY", "No results"],
+]);
+
+export function describeLiveBotEvent<T extends {
+  kind: string;
+  endpoint: string | null | undefined;
+  product: string | null;
+  decision: string;
+  responseStatus: number | null;
+  dispatched: boolean;
+  executionOutcome: string | null;
+}>(row: T) {
+  const product = products.get(row.product ?? "");
+  const destination = row.kind === "PAGE" ? pages.get(row.endpoint ?? "") : undefined;
+  const visited = row.decision === "ALLOWED" && row.responseStatus !== null
+    && row.responseStatus >= 200 && row.responseStatus < 400;
+  const activity = product && row.kind === "SEARCH_ATTEMPT" ? product + " search"
+    : destination ? destination + (visited ? " visited" : " requested")
+    : BOT_KINDS.find(kind => kind.value === row.kind)?.label ?? "—";
+  const status = row.dispatched ? outcomes.get(row.executionOutcome ?? "") ?? "Dispatched"
+    : BOT_DECISIONS.find(decision => decision.value === row.decision)?.label ?? "—";
+  return { ...row, activity, destination: destination ?? product ?? botActivityDestination(row.endpoint), status };
+}
+
 const utcFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC", day: "2-digit", month: "short", year: "numeric",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",

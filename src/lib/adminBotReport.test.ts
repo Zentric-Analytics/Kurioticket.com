@@ -1,7 +1,7 @@
 import { crawlerCatalog } from "./botRegistry";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOT_DIRECTORY, botDirectoryHref, botDirectorySubtitle, botDirectoryTime, botFilters, botName, botTime, botType, botVerification, botAccessLabel } from "./adminBotReport";
+import { BOT_DIRECTORY, botDirectoryHref, botDirectorySubtitle, botDirectoryTime, botFilters, botName, botTime, botType, botVerification, botAccessLabel, describeLiveBotEvent } from "./adminBotReport";
 import { isAdminWorkspaceSectionActive } from "./adminNavigation";
 
 const now = new Date("2026-11-26T15:30:00.000Z");
@@ -82,4 +82,59 @@ test("documented additional declarations have reporting types, ambiguous identit
     ["AASA-BOT", "App site association"], ["NEWBOT", "Unknown"], ["UNATTRIBUTED", "Unknown"]]) {
     assert.equal(botType({ group: "UNKNOWN", name, category: null }), expected);
   }
+});
+
+const liveEvent = {
+  kind: "PAGE", endpoint: "/faq", product: null, decision: "ALLOWED",
+  responseStatus: null, dispatched: false, executionOutcome: null,
+  id: "historical-event",
+};
+
+test("live bot activity preserves existing page and search labels, outcomes and event identity", () => {
+  const requested = describeLiveBotEvent(liveEvent);
+  assert.equal(requested.activity, "FAQ page requested");
+  assert.equal(requested.destination, "FAQ page");
+  assert.equal(requested.status, "Allowed");
+  assert.equal(requested.id, liveEvent.id);
+  assert.equal(describeLiveBotEvent({ ...liveEvent, responseStatus: 200 }).activity, "FAQ page visited");
+  const search = describeLiveBotEvent({
+    ...liveEvent, endpoint: "/api/flights/search", kind: "SEARCH_ATTEMPT", product: "FLIGHT",
+    dispatched: true, executionOutcome: "SUCCESS",
+  });
+  assert.equal(search.activity, "Flight search");
+  assert.equal(search.destination, "Flight");
+  assert.equal(search.status, "Successful");
+});
+
+test("live bot activity resolves previously unmapped recorded pages, APIs and resources", () => {
+  for (const [kind, endpoint, destination] of [
+    ["PAGE", "/about", "About"],
+    ["PAGE", "/contact", "Contact"],
+    ["PAGE", "/privacy", "Privacy policy"],
+    ["PAGE", "/guides/:slug", "Guide page"],
+    ["PAGE", "/flights/results", "Flight results"],
+    ["RESOURCE", "/robots.txt", "Robots.txt"],
+    ["RESOURCE", "/images/:resource", "Image resource"],
+    ["RESOURCE", "/_next/static/:resource", "Static resource"],
+    ["API", "/api/content/faqs", "FAQ content"],
+    ["API", "/api/:restricted", "Restricted API"],
+    ["PAGE", "/:restricted", "Restricted page"],
+  ]) {
+    const row = describeLiveBotEvent({ ...liveEvent, kind, endpoint });
+    assert.equal(row.destination, destination, endpoint);
+    assert.equal(row.status, "Allowed");
+    assert.equal(row.endpoint, endpoint);
+  }
+});
+
+test("live bot activity distinguishes missing and unidentified endpoints without exposing raw URLs", () => {
+  for (const endpoint of [null, undefined, ""]) {
+    assert.equal(describeLiveBotEvent({ ...liveEvent, endpoint }).destination, "Not recorded");
+  }
+  for (const endpoint of ["/not-catalogued?token=secret", "/guides/private-slug", "constructor"]) {
+    assert.equal(describeLiveBotEvent({ ...liveEvent, endpoint }).destination, "Not identified");
+  }
+  const denied = describeLiveBotEvent({ ...liveEvent, endpoint: "/:restricted", decision: "DENIED" });
+  assert.equal(denied.destination, "Restricted page");
+  assert.equal(denied.status, "Denied");
 });
