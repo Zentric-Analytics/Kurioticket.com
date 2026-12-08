@@ -148,6 +148,7 @@ test("verified Render requests use City Plus, then strict IPinfo, and retain the
           reject(new Error("fixture deadline"));
         }, { once: true }));
       }
+      if (ip === "208.67.220.223") return new Response(null, { status: 402 });
       return new Response(null, { status: 503 });
     }
     assert.equal(endpoint.host, "api.ipinfo.io");
@@ -177,10 +178,14 @@ test("verified Render requests use City Plus, then strict IPinfo, and retain the
   }
   assert.equal(aborted, true);
   assert.equal(await resolveNetworkLocation(evidence("208.67.220.222"), { allowMaxMind: true }), null);
+  for (const ip of ["208.67.220.223", "208.67.220.224"]) {
+    assert.equal((await resolveNetworkLocation(evidence(ip), options))?.source, "ipinfo-lite");
+  }
   assert.deepEqual(calls, [
     "geoip.maxmind.com/8.8.4.4", "geoip.maxmind.com/1.0.0.1",
     "geoip.maxmind.com/9.9.9.9", "api.ipinfo.io/9.9.9.9",
     "geoip.maxmind.com/208.67.220.220", "api.ipinfo.io/208.67.220.220",
     "geoip.maxmind.com/208.67.220.222",
+    "geoip.maxmind.com/208.67.220.223", "api.ipinfo.io/208.67.220.223", "api.ipinfo.io/208.67.220.224",
   ]);
 });

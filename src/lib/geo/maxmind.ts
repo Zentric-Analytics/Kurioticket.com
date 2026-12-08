@@ -128,7 +128,7 @@ function maxMindLookup<T>(credentials: Credentials, normalize: (payload: MaxMind
     if (response.status === 429) {
       return { value: null, outcome: "rate-limited" as const, backoffMs: rateLimitBackoffMs(response.headers.get("Retry-After")) };
     }
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401 || response.status === 402 || response.status === 403) {
       return { value: null, outcome: "failure" as const, backoffMs: 60_000 };
     }
     if (!response.ok) {
