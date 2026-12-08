@@ -4,12 +4,12 @@ import { randomUUID } from "node:crypto";
 import { getOptionalPrisma, isDatabaseConfigured } from "@/lib/prisma";
 import { onlinePresenceWindowSeconds, type OnlinePresenceSnapshot } from "@/lib/onlinePresence";
 import { hasConsistentWebsitePresenceOrigin, presenceSigningSecret } from "@/lib/onlinePresenceCredential";
-import type { OnlinePresenceHeartbeat } from "@/lib/onlinePresenceRoute";
+import type { AcceptedOnlinePresence, OnlinePresenceHeartbeat } from "@/lib/onlinePresenceRoute";
 import { guestFirstAccessPreviewEnabled } from "@/lib/guestFirstAccessObservation";
 import { guestLiveCountryEnabled } from "@/lib/guestLiveCountry";
 import { writeGuestPresenceDetails } from "@/lib/liveGuestPresenceWrite";
 import { writeOnlinePresence } from "@/lib/onlinePresenceWrite";
-import { fineLiveGuestLocationEnabled, writePresenceNetworkLocation } from "@/lib/presenceNetworkLocation";
+import { fineLiveGuestLocationEnabled, presenceLocationRetentionMs, writePresenceNetworkLocation } from "@/lib/presenceNetworkLocation";
 import { resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
 import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
 import { recheckGuestPresenceActivityIdentity } from "@/services/guestPresenceActivityIdentity";
@@ -28,6 +28,15 @@ export function reportOnlinePresenceIngestionFailure(environment: PublicEnvironm
   const failures = presenceHealth.onlinePresenceFailedThrough ??= {};
   // Keep the reported failure through the client's Retry-After and next attempt.
   failures[environment] = Date.now() + onlinePresenceWindowSeconds * 1000;
+}
+
+function missingLocationScopeColumn(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const failure = error as { code?: unknown; message?: unknown; meta?: { code?: unknown; message?: unknown } };
+  const undefinedColumn = failure.code === "42703" || (failure.code === "P2010" && failure.meta?.code === "42703");
+  const detail = failure.meta?.message ?? failure.message;
+  return undefinedColumn && typeof detail === "string" &&
+    /\bnetworkLocation(?:EpochStartedAt|HeartbeatAt|ObservedAt)?\b/u.test(detail);
 }
 
 async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
@@ -54,13 +63,17 @@ async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
   }
   try {
     const cutoff = new Date(+now - onlinePresenceWindowSeconds * 1000);
+    const oldestLocation = new Date(+now - presenceLocationRetentionMs);
     await db.$executeRaw`
       UPDATE "OnlinePresenceSession"
       SET "networkLocation" = NULL, "networkLocationObservedAt" = NULL
       WHERE ("environment", "sourceId") IN (
         SELECT "environment", "sourceId" FROM "OnlinePresenceSession"
         WHERE "environment" = ${environment} AND "networkLocationObservedAt" IS NOT NULL
-          AND ("networkLocationObservedAt" <> "lastSeenAt" OR "lastSeenAt" <= ${cutoff}
+          AND ("networkLocationHeartbeatAt" IS DISTINCT FROM "lastSeenAt"
+            OR "networkLocationObservedAt" < "networkLocationEpochStartedAt"
+            OR "networkLocationObservedAt" > "lastSeenAt"
+            OR "networkLocationObservedAt" <= ${oldestLocation} OR "lastSeenAt" <= ${cutoff}
             OR ("networkLocation"->>'scope' = 'guest'
               AND ("accountSessionId" IS NOT NULL OR ${!fineLiveGuestLocationEnabled(environment)}))
             OR ("networkLocation"->>'scope' = 'registered' AND "accountSessionId" IS NULL))
@@ -103,8 +116,11 @@ async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
           SELECT "environment", "sourceId" FROM "OnlinePresenceSession"
           WHERE "environment" = ${environment} AND "guestLiveCountryObservedAt" IS NOT NULL
             AND ("accountSessionId" IS NOT NULL
-              OR "guestLiveCountryObservedAt" <> "lastSeenAt"
-              OR "guestLiveCountryObservedAt" < ${cutoff}
+              OR "guestLiveCountryObservedAt" > "lastSeenAt"
+              OR ("guestLiveCountryObservedAt" <> "lastSeenAt" AND (
+                "networkLocationHeartbeatAt" IS DISTINCT FROM "lastSeenAt"
+                OR "guestLiveCountryObservedAt" < "networkLocationEpochStartedAt"))
+              OR "guestLiveCountryObservedAt" <= ${cutoff}
               OR ${!guestLiveCountryEnabled(environment)})
           ORDER BY "guestLiveCountryObservedAt" LIMIT 10000 FOR UPDATE SKIP LOCKED
         )
@@ -117,7 +133,13 @@ async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
       await db.$executeRaw`
         UPDATE "OnlinePresenceSession"
         SET "guestActivityKind" = NULL, "guestActivityId" = NULL,
-          "guestActivityObservedAt" = NULL, "guestActivityExpiresAt" = NULL
+          "guestActivityObservedAt" = NULL, "guestActivityExpiresAt" = NULL,
+          "guestLiveCountryCode" = CASE WHEN "accountSessionId" IS NOT NULL THEN "guestLiveCountryCode" END,
+          "guestLiveCountryObservedAt" = CASE WHEN "accountSessionId" IS NOT NULL THEN "guestLiveCountryObservedAt" END,
+          "networkLocation" = CASE WHEN "accountSessionId" IS NOT NULL THEN "networkLocation" END,
+          "networkLocationObservedAt" = CASE WHEN "accountSessionId" IS NOT NULL THEN "networkLocationObservedAt" END,
+          "networkLocationEpochStartedAt" = CASE WHEN "accountSessionId" IS NOT NULL THEN "networkLocationEpochStartedAt" END,
+          "networkLocationHeartbeatAt" = CASE WHEN "accountSessionId" IS NOT NULL THEN "networkLocationHeartbeatAt" END
         WHERE ("environment", "sourceId") IN (
           SELECT "environment", "sourceId" FROM "OnlinePresenceSession"
           WHERE "environment" = ${environment} AND "guestActivityObservedAt" IS NOT NULL
@@ -134,25 +156,33 @@ async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
   }
 }
 
-export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat) {
+export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat): Promise<AcceptedOnlinePresence | false> {
   const db = getOptionalPrisma();
   if (!db) throw new Error("Online presence storage unavailable");
   let accepted = 0;
+  let recordedGuestActivity: AcceptedOnlinePresence["guestActivity"] = null;
   if (heartbeat.environment === "staging") {
-    try {
-      accepted = await db.$transaction(async tx => {
-        const guestActivity = heartbeat.accountSessionId === null
-          ? await recheckGuestPresenceActivityIdentity(tx, heartbeat.guestActivity ?? null, heartbeat.now) : null;
-        return writeGuestPresenceDetails(tx, { ...heartbeat, guestActivity });
-      });
-    }
-    catch {
+    const writeStaging = (withLocationScope: boolean) => db.$transaction(async tx => {
+      const guestActivity = heartbeat.accountSessionId === null
+        ? await recheckGuestPresenceActivityIdentity(tx, heartbeat.guestActivity ?? null, heartbeat.now) : null;
+      const count = await writeGuestPresenceDetails(tx, { ...heartbeat, guestActivity }, withLocationScope);
+      return { count, guestActivity };
+    });
+    const result = await writeStaging(true).catch(error =>
+      missingLocationScopeColumn(error) ? writeStaging(false).catch(() => null) : null,
+    );
+    if (result) {
+      ({ count: accepted, guestActivity: recordedGuestActivity } = result);
+    } else {
       console.warn("[online-presence] optional guest observation unavailable");
-      // Advance the canonical observation even inside the normal throttle so
-      // an older optional tuple no longer matches the accepted heartbeat.
+      // A canonical-only recovery invalidates optional location continuity,
+      // including an equal-time owner change on a migrated database.
       accepted = await writeOnlinePresence(db, heartbeat, true);
     }
-  } else accepted = await writeOnlinePresence(db, heartbeat);
+  } else {
+    accepted = await writeOnlinePresence(db, heartbeat, false, true)
+      .catch(error => writeOnlinePresence(db, heartbeat, !missingLocationScopeColumn(error)));
+  }
   // Device context is an optional enhancement to an authenticated canonical
   // session. Guest ownership is separately verified above and never creates
   // a visitor, historical activity event, or new persistent credential.
@@ -179,7 +209,7 @@ export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat) {
     }
   }
   await pruneExpiredPresence(heartbeat.environment, heartbeat.now);
-  return accepted > 0;
+  return accepted > 0 ? { guestActivity: recordedGuestActivity } : false;
 }
 
 /** Only called after a canonical accepted heartbeat has been recorded. */
@@ -191,18 +221,22 @@ export async function recordOnlinePresenceNetworkLocation(heartbeat: OnlinePrese
   if (!db) return;
   const channel = registered ? "registered-access" : "guest-live";
   try {
+    // Save verified edge geography before waiting on optional enrichment.
+    // If another heartbeat wins, either write may safely decline publication.
+    const edge = evidence.observation;
+    const initial = edge ? await writePresenceNetworkLocation(db, heartbeat, edge) : null;
     const location = await resolveNetworkLocation(evidence, {
       allowMaxMind: true,
       // The existing gated live-country path already owns this fallback.
       allowIpinfo: registered ? process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" : !guestLiveCountryEnabled(environment),
     });
-    if (!location) {
+    if (!location && !edge) {
       recordNetworkLocationAvailability(channel, platform, null);
       return;
     }
-    const written = await writePresenceNetworkLocation(db, heartbeat, location);
-    const accepted = written?.history || written?.live;
-    recordNetworkLocationAvailability(channel, platform, accepted ? location : null, accepted ? "observed" : "write-conflict");
+    const completed = location && location.source !== "edge" ? await writePresenceNetworkLocation(db, heartbeat, location) : null;
+    const recorded = completed?.history || completed?.live ? location : initial?.history || initial?.live ? edge : null;
+    recordNetworkLocationAvailability(channel, platform, recorded, recorded ? "observed" : "write-conflict");
   } catch {
     recordNetworkLocationAvailability(channel, platform, null, "write-failed");
   }

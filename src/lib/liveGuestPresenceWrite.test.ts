@@ -29,10 +29,11 @@ test("PostgreSQL country writes are scoped to accepted guest heartbeats without 
     assert.equal((await read()).guestLiveCountryCode,"NG");
     await writeGuestPresenceDetails(db,{...heartbeat,now:new Date(+now+30000),guestLiveCountryCode:null});
     row=await read();
-    assert.equal(row.guestLiveCountryCode,null);
-    assert.equal(row.guestLiveCountryObservedAt,null);
+    assert.equal(row.guestLiveCountryCode,"NG");
+    assert.equal(+row.guestLiveCountryObservedAt!,+now);
+    assert.equal(+row.lastSeenAt,+now+30000);
     assert.equal(await writeGuestPresenceDetails(db,heartbeat),0);
-    assert.equal((await read()).guestLiveCountryCode,null);
+    assert.equal((await read()).guestLiveCountryCode,"NG");
     await writeGuestPresenceDetails(db,{...heartbeat,environment:"production"});
     assert.equal((await read("production")).guestLiveCountryCode,null);
     delete process.env.GUEST_LIVE_COUNTRY_ENABLED;

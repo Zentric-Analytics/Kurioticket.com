@@ -2,7 +2,7 @@ import { onlinePresenceWindowSeconds, type OnlinePresencePlatformCounts } from "
 import { liveGuestCountryName, safeLiveGuestAccess, safeLiveGuestReference, type LiveGuestAccess } from "./guestFirstAccessObservation";
 import { formatNetworkLocation } from "./networkLocationObservation";
 import { projectAccountSessionLocation } from "./accountSessionNetworkLocation";
-import { readPresenceNetworkLocation } from "./presenceNetworkLocation";
+import { readPresenceNetworkLocation, presenceLocationRetentionMs } from "./presenceNetworkLocation";
 
 export type OnlineIdentityRow = {
   id: string;
@@ -13,7 +13,6 @@ export type OnlineIdentityRow = {
   /** Latest verified approximate access location, for an account or live guest. */
   locationLabel: string | null;
   locationObservedAt?: string | null;
-  lastKnownLocation?: { label: string; observedAt: string | null };
   platforms: Array<"desktop_web" | "mobile_web" | "ios" | "android" | "unclassified">;
   lastSeenAt: string;
   liveReference?: string;
@@ -31,10 +30,12 @@ export type RawPresenceRow = {
   userId: string | null; name: string | null; email: string | null; role: string | null;
   locationLabel: string | null; lastSeenAt: Date;
   networkLocation?: unknown;
+  networkLocationEpochStartedAt?: Date | null;
   lastKnownNetworkLocation?: unknown;
   lastKnownNetworkLocationObservedAt?: Date | null;
-  /** Independently verified country on this exact guest heartbeat; server-only. */
+  /** Country and its original observation time in the verified guest source. */
   liveCountryCode?: string | null;
+  liveCountryObservedAt?: Date | null;
   liveReference?: string;
   liveAccess?: LiveGuestAccess;
 };
@@ -44,28 +45,29 @@ function normalizePlatform(value: string | null): Platform {
 }
 const roles = new Set(["USER", "SUPPORT", "ADMIN"]);
 
-type LocationFields = Pick<OnlineIdentityRow, "locationLabel" | "locationObservedAt" | "lastKnownLocation">;
+type LocationFields = Pick<OnlineIdentityRow, "locationLabel" | "locationObservedAt">;
 
-function accountLocation(row: RawPresenceRow, now: Date): LocationFields {
-  const current = readPresenceNetworkLocation(row.networkLocation, "registered", row.lastSeenAt);
-  if (current) return { locationLabel: formatNetworkLocation(current), locationObservedAt: current.observedAt };
-  if (row.lastKnownNetworkLocationObservedAt instanceof Date && +row.lastKnownNetworkLocationObservedAt > +now) {
-    return { locationLabel: null, locationObservedAt: null };
-  }
+function accountLocation(row: RawPresenceRow): LocationFields {
+  const observed = readPresenceNetworkLocation(row.networkLocation, "registered", row.lastSeenAt, row.networkLocationEpochStartedAt ?? undefined);
   const lastKnown = projectAccountSessionLocation({
     locationLabel: row.locationLabel,
     networkLocation: row.lastKnownNetworkLocation,
     networkLocationObservedAt: row.lastKnownNetworkLocationObservedAt,
   });
-  return { locationLabel: null, locationObservedAt: null, ...(lastKnown.locationLabel ? {
-    lastKnownLocation: { label: lastKnown.locationLabel, observedAt: lastKnown.locationObservedAt?.toISOString() ?? null },
-  } : {}) };
+  const historicalAt = lastKnown.locationObservedAt;
+  const sameSessionHistory = lastKnown.locationLabel && (!historicalAt || +historicalAt <= +row.lastSeenAt);
+  if (observed && (!historicalAt || !sameSessionHistory || Date.parse(observed.observedAt) >= +historicalAt)) {
+    return { locationLabel: formatNetworkLocation(observed), locationObservedAt: observed.observedAt };
+  }
+  return { locationLabel: sameSessionHistory ? lastKnown.locationLabel : null,
+    locationObservedAt: sameSessionHistory ? historicalAt?.toISOString() ?? null : null };
 }
 
 export function buildAdminOnlineUsersSnapshot(
   observations: RawPresenceRow[], now: Date,
 ): Extract<AdminOnlineUsersSnapshot, { status: "ok" }> {
   const cutoff = now.getTime() - onlinePresenceWindowSeconds * 1000;
+  const oldestLocation = +now - presenceLocationRetentionMs;
   const accounts = new Map<string, {
     row: OnlineIdentityRow;
     platforms: Set<Platform>;
@@ -80,10 +82,15 @@ export function buildAdminOnlineUsersSnapshot(
       // NOT a linked visitor ID; never reveal it or invent a customer identity.
       const reference = safeLiveGuestReference(observation.liveReference);
       const access = safeLiveGuestAccess(observation.liveAccess, observation.lastSeenAt);
-      const countryLabel = reference ? liveGuestCountryName(observation.liveCountryCode) : null;
-      const current = reference ? readPresenceNetworkLocation(observation.networkLocation, "guest", observation.lastSeenAt) : null;
-      const label = formatNetworkLocation(current) ?? countryLabel;
-      const location = { locationLabel: label, locationObservedAt: label ? observation.lastSeenAt.toISOString() : null };
+      const countryAt = observation.liveCountryObservedAt ?? observation.lastSeenAt;
+      const epochTime = observation.networkLocationEpochStartedAt ?? observation.lastSeenAt;
+      const countryLabel = reference && +countryAt <= at && +countryAt >= +epochTime && +countryAt > oldestLocation
+        ? liveGuestCountryName(observation.liveCountryCode) : null;
+      const fine = reference ? readPresenceNetworkLocation(observation.networkLocation, "guest", observation.lastSeenAt,
+        epochTime) : null;
+      const location = fine && Date.parse(fine.observedAt) > oldestLocation && (!countryLabel || Date.parse(fine.observedAt) >= +countryAt)
+        ? { locationLabel: formatNetworkLocation(fine), locationObservedAt: fine.observedAt }
+        : { locationLabel: countryLabel, locationObservedAt: countryLabel ? countryAt.toISOString() : null };
       const verifiedAccess = reference && access?.reference === reference
         ? safeLiveGuestAccess({...access, countryCode:countryLabel ? observation.liveCountryCode ?? null : null}, observation.lastSeenAt) : null;
       const prior = guests.get(observation.sourceId);
@@ -105,9 +112,7 @@ export function buildAdminOnlineUsersSnapshot(
     if (existing) {
       existing.platforms.add(platform);
       if (at > Date.parse(existing.row.lastSeenAt)) {
-        const { locationLabel, locationObservedAt, lastKnownLocation } = accountLocation(observation, now);
-        existing.row = { ...existing.row, lastSeenAt: observation.lastSeenAt.toISOString(), locationLabel,
-          locationObservedAt, lastKnownLocation };
+        existing.row = { ...existing.row, lastSeenAt: observation.lastSeenAt.toISOString(), ...accountLocation(observation) };
       }
     } else {
       accounts.set(observation.userId, {
@@ -115,7 +120,7 @@ export function buildAdminOnlineUsersSnapshot(
           id: observation.userId, kind: "registered",
           name: observation.name?.trim() || "Unnamed user",
           email: observation.email, role: observation.role as "USER" | "SUPPORT" | "ADMIN",
-          ...accountLocation(observation, now),
+          ...accountLocation(observation),
           platforms: [], lastSeenAt: observation.lastSeenAt.toISOString(),
         },
         platforms: new Set([platform]),

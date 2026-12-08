@@ -94,7 +94,8 @@ test("presence captures only verified canonical sessions and no raw user agents 
   assert.match(service, /expiresAt: \{ gt: heartbeat\.now \}/);
   assert.doesNotMatch(service, /rawIp|userAgent:|tokenHash:/);
   const locationWriter = readFileSync("src/lib/presenceNetworkLocation.ts", "utf8");
-  assert.match(locationWriter, /p\."lastSeenAt" = \$\{now\}/);
+  assert.match(locationWriter, /p\."lastSeenAt" >= \$\{now\}/);
+  assert.match(locationWriter, /p\."networkLocationEpochStartedAt" <= \$\{now\}/);
   assert.match(locationWriter, /s\."networkLocationObservedAt" < \$\{now\}/);
   assert.doesNotMatch(locationWriter, /publicIp|ipAddress|userAgent|tokenHash/);
 });

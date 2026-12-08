@@ -4,30 +4,33 @@ import { guestFirstAccessPreviewEnabled } from "./guestFirstAccessObservation";
 import { guestLiveCountryEnabled, safeGuestLiveCountry } from "./guestLiveCountry";
 import { onlinePresenceWindowSeconds } from "./onlinePresence";
 import { safeGuestPresenceActivityIdentity } from "./guestPresenceActivityIdentity";
+import { presenceLocationContinuitySql } from "./presenceLocationContinuitySql";
 const writeThrottleMs = 20_000;
 
 /** Atomically tie optional country/device/owner fields to the accepted heartbeat.
  * Account transitions clear guest fields; older writes cannot restore them.
  * Never use the legacy preview's less strictly verified country. */
-export async function writeGuestPresenceDetails(db: Prisma.TransactionClient, heartbeat: OnlinePresenceHeartbeat) {
+export async function writeGuestPresenceDetails(db: Prisma.TransactionClient, heartbeat: OnlinePresenceHeartbeat, withLocationScope = true) {
   const { environment, sourceId, platform, now, accountSessionId } = heartbeat;
   const preview = accountSessionId === null && guestFirstAccessPreviewEnabled(environment) ? heartbeat.guestAccess : undefined;
-  const country = accountSessionId === null && guestLiveCountryEnabled(environment)
-    ? safeGuestLiveCountry(heartbeat.guestLiveCountryCode) : null;
+  const keepGuestCountry = guestLiveCountryEnabled(environment) && accountSessionId === null;
+  const country = keepGuestCountry ? safeGuestLiveCountry(heartbeat.guestLiveCountryCode) : null;
   const activity = accountSessionId === null
     ? safeGuestPresenceActivityIdentity(heartbeat.guestActivity, environment, now) : null;
   const writeBefore = new Date(+now - writeThrottleMs);
   const liveCutoff = new Date(+now - onlinePresenceWindowSeconds * 1000);
+  const location = presenceLocationContinuitySql(now, withLocationScope, true);
+  const retainCountry = keepGuestCountry && country === null;
   return db.$executeRaw`
     INSERT INTO "OnlinePresenceSession" AS current
       ("environment", "sourceId", "platform", "accountSessionId", "lastSeenAt",
        "guestFirstSeenAt", "guestObservedAt", "guestCountryCode", "guestDeviceLabel", "guestBrowser", "guestOs",
        "guestLiveCountryCode", "guestLiveCountryObservedAt",
-       "guestActivityKind", "guestActivityId", "guestActivityObservedAt", "guestActivityExpiresAt")
+       "guestActivityKind", "guestActivityId", "guestActivityObservedAt", "guestActivityExpiresAt"${location.columns})
     VALUES (${environment}, ${sourceId}, ${platform}, ${accountSessionId}, ${now},
        ${preview ? now : null}, ${preview ? now : null}, NULL, ${preview?.deviceLabel ?? null},
        ${preview?.browser ?? null}, ${preview?.os ?? null}, ${country}, ${country ? now : null},
-       ${activity?.kind ?? null}, ${activity?.id ?? null}, ${activity ? now : null}, ${activity?.expiresAt ?? null})
+       ${activity?.kind ?? null}, ${activity?.id ?? null}, ${activity ? now : null}, ${activity?.expiresAt ?? null}${location.values})
     ON CONFLICT ("environment", "sourceId") DO UPDATE SET
       "platform" = EXCLUDED."platform",
       "accountSessionId" = EXCLUDED."accountSessionId",
@@ -43,12 +46,15 @@ export async function writeGuestPresenceDetails(db: Prisma.TransactionClient, he
       "guestDeviceLabel" = EXCLUDED."guestDeviceLabel",
       "guestBrowser" = EXCLUDED."guestBrowser",
       "guestOs" = EXCLUDED."guestOs",
-      "guestLiveCountryCode" = EXCLUDED."guestLiveCountryCode",
-      "guestLiveCountryObservedAt" = EXCLUDED."guestLiveCountryObservedAt",
+      "guestLiveCountryCode" = CASE WHEN ${retainCountry} AND ${location.continued}
+        THEN current."guestLiveCountryCode" ELSE EXCLUDED."guestLiveCountryCode" END,
+      "guestLiveCountryObservedAt" = CASE WHEN ${retainCountry} AND ${location.continued}
+        THEN current."guestLiveCountryObservedAt" ELSE EXCLUDED."guestLiveCountryObservedAt" END,
       "guestActivityKind" = EXCLUDED."guestActivityKind",
       "guestActivityId" = EXCLUDED."guestActivityId",
       "guestActivityObservedAt" = EXCLUDED."guestActivityObservedAt",
       "guestActivityExpiresAt" = EXCLUDED."guestActivityExpiresAt"
+      ${location.update}
     WHERE (current."lastSeenAt" < EXCLUDED."lastSeenAt"
       OR (current."lastSeenAt" = EXCLUDED."lastSeenAt" AND (
         (current."accountSessionId" IS NULL AND EXCLUDED."accountSessionId" IS NOT NULL)

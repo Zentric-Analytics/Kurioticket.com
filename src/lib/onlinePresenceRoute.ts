@@ -32,6 +32,8 @@ export type OnlinePresenceHeartbeat = {
   guestActivity?: GuestPresenceActivityIdentity | null;
 };
 
+export type AcceptedOnlinePresence = { guestActivity: GuestPresenceActivityIdentity | null };
+
 type Dependencies = {
   environment: () => PublicEnvironment;
   secret: () => string | undefined;
@@ -42,7 +44,7 @@ type Dependencies = {
   admit?: (request: Request, sourceId: string, newSource: boolean) => boolean;
   resolveGuestCountry?: typeof resolveGuestLiveCountry;
   resolveGuestActivity?: (request: Request, platform: OnlinePresencePlatform, environment: PublicEnvironment, now: Date) => Promise<GuestPresenceActivityIdentity | null>;
-  record: (heartbeat: OnlinePresenceHeartbeat) => Promise<boolean | void>;
+  record: (heartbeat: OnlinePresenceHeartbeat) => Promise<AcceptedOnlinePresence | boolean | void>;
   recordNetworkLocation?: (heartbeat: OnlinePresenceHeartbeat, evidence: NetworkLocationEvidence) => Promise<void>;
   deferLocation?: (task: () => Promise<void>) => void;
   onFailure?: (environment: PublicEnvironment) => void;
@@ -178,9 +180,10 @@ export function createOnlinePresenceHandler(transport: PresenceTransport, depend
           try {
             const evidence = getNetworkLocationEvidence(request, now);
             const publish = dependencies.recordNetworkLocation;
+            const recorded = typeof accepted === "object" ? { ...heartbeat, guestActivity: accepted.guestActivity } : heartbeat;
             dependencies.deferLocation(async () => {
               try {
-                await publish(heartbeat, evidence);
+                await publish(recorded, evidence);
               } catch {
                 // Optional observation work stays isolated from accepted presence.
               }

@@ -97,6 +97,35 @@ test("deferred location only follows an accepted authenticated heartbeat or inde
   }
 });
 
+test("deferred live location binds to the guest proof rechecked by canonical heartbeat storage", async () => {
+  const flag = process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+  process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "true";
+  const deferred: Array<() => Promise<void>> = [];
+  const locationOwners: Array<OnlinePresenceHeartbeat["guestActivity"]> = [];
+  const candidate: GuestPresenceActivityIdentity = { kind: "visitor", id: "guest-fixture", expiresAt: new Date(+now + 60_000) };
+  try {
+    const handler = createOnlinePresenceHandler("web", {
+      environment: () => "staging", secret: () => secret, automationSecret: () => undefined,
+      now: () => now, admit: () => true, authenticate: async () => null,
+      resolveGuestActivity: async () => candidate,
+      record: async heartbeat => {
+        assert.equal(heartbeat.guestActivity, candidate);
+        return { guestActivity: null };
+      },
+      deferLocation: task => { deferred.push(task); },
+      recordNetworkLocation: async heartbeat => { locationOwners.push(heartbeat.guestActivity); },
+    });
+    const bootstrap = await handler(web());
+    assert.equal((await handler(web({ [tokenHeader]: bootstrap.headers.get(tokenHeader)! }))).status, 204);
+    assert.equal(deferred.length, 1);
+    await deferred[0]();
+    assert.deepEqual(locationOwners, [null]);
+  } finally {
+    if (flag === undefined) delete process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+    else process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = flag;
+  }
+});
+
 test("existing guest ownership is resolved only for accepted anonymous staging heartbeats", async () => {
   const records: OnlinePresenceHeartbeat[] = [];
   const calls: string[] = [];
@@ -344,7 +373,7 @@ test("independent live-country capture requires an authenticated edge and return
       const isNative=platform==="ios"||platform==="android";
       const post=handler(isNative?"native":"web","staging");
       const send=(headers:Record<string,string>)=>post(isNative?native({"x-mobile-platform":platform,...headers}):web({"sec-ch-ua-mobile":platform==="mobile_web"?"?1":"?0",cookie:"kt_analytics_consent=declined",...headers}));
-      const edge={"cf-ipcountry":"NG","cf-ipcity":"Lagos","cf-connecting-ip":"203.0.113.10","x-kurioticket-edge-auth":process.env.BOT_EDGE_SECRET!};
+      const edge={"cf-ipcountry":"NG","cf-ipcity":"Lagos","cf-connecting-ip":"8.8.4.4","x-kurioticket-edge-auth":process.env.BOT_EDGE_SECRET!};
       const count=records.length;
       const first=await send(edge);
       assert.equal(first.status,202);
@@ -357,7 +386,7 @@ test("independent live-country capture requires an authenticated edge and return
       assert.equal(records.at(-1)?.platform,platform);
       assert.equal(records.at(-1)?.guestLiveCountryCode,"NG");
       assert.equal(records.at(-1)?.guestAccess,undefined);
-      assert.doesNotMatch(JSON.stringify(records.at(-1)),/Lagos|203\.0\.113|qa-only-country-edge/);
+      assert.doesNotMatch(JSON.stringify(records.at(-1)),/Lagos|8\.8\.4\.4|qa-only-country-edge/);
       await send({"cf-ipcountry":"NG",[tokenHeader]:token});
       assert.equal(records.at(-1)?.guestLiveCountryCode,null);
       await send({...edge,"cf-ipcountry":"XX",[tokenHeader]:token});
