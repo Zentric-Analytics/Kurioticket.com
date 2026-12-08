@@ -2,6 +2,8 @@ import { trustedNetworkLocationEdge } from "./botEdge";
 import { publicVisitorIp, resolveIpinfoLiteCountryContext } from "./geo/ipinfo";
 import { createLocationLookupCache } from "./geo/locationLookupCache";
 import { adminMaxMindAvailable, resolveAdminMaxMindLocation } from "./geo/maxmind";
+import { recordNetworkLocationIngress } from "./networkLocationDiagnostics";
+import { verifiedStagingRenderLocationIp } from "./renderNetworkLocationIngress";
 import {
   createNetworkLocationObservation,
   networkGeographyKey,
@@ -15,18 +17,26 @@ export type NetworkLocationEvidence = Readonly<{
   observation: NetworkLocationObservation | null;
   publicIp: string | null;
   observedAt: string;
+  ingress?: "authenticated-edge" | "verified-render";
 }>;
 
 type Providers = { allowMaxMind?: boolean; allowIpinfo?: boolean };
 
 export function getNetworkLocationEvidence(request: Request, observedAt: Date): NetworkLocationEvidence {
-  if (!Number.isFinite(+observedAt)) return { observation: null, publicIp: null, observedAt: "" };
+  if (!Number.isFinite(+observedAt)) {
+    recordNetworkLocationIngress("unavailable");
+    return { observation: null, publicIp: null, observedAt: "" };
+  }
   const time = observedAt.toISOString();
   const edge = trustedNetworkLocationEdge(request);
+  const publicIp = edge ? edge.publicIp : verifiedStagingRenderLocationIp(request);
+  const ingress = edge ? "authenticated-edge" : publicIp ? "verified-render" : undefined;
+  recordNetworkLocationIngress(ingress ?? "unavailable");
   return {
-    publicIp: edge?.publicIp ?? null,
+    publicIp,
     observation: edge ? createNetworkLocationObservation({ ...edge, source: "edge", observedAt: time }) : null,
     observedAt: time,
+    ...(ingress ? { ingress } : {}),
   };
 }
 

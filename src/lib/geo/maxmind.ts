@@ -89,16 +89,21 @@ export function adminMaxMindAvailable() {
 type Credentials = NonNullable<ReturnType<typeof maxMindCredentials>>;
 type AdminMaxMindLocation = { countryCode: string; city: string | null; subdivisionCode: string | null; subdivisionName: string | null };
 
+function readAdminName(names: unknown): string | null {
+  return names && typeof names === "object" && !Array.isArray(names)
+    ? getLocalizedName(names as Record<string, string>) || null : null;
+}
+
 function normalizeAdminLocation(payload: MaxMindCityResponse): AdminMaxMindLocation | null {
   // Registration of an address block does not establish its country of use.
-  const countryCode = normalizeCountryCode(payload.country?.iso_code);
+  const countryCode = normalizeCountryCode(readString(payload.country?.iso_code));
   if (!countryCode) return null;
-  const subdivision = payload.subdivisions?.[0];
+  const subdivision = Array.isArray(payload.subdivisions) ? payload.subdivisions[0] : undefined;
   return {
     countryCode,
-    city: getLocalizedName(payload.city?.names) || null,
+    city: readAdminName(payload.city?.names),
     subdivisionCode: readString(subdivision?.iso_code) || null,
-    subdivisionName: getLocalizedName(subdivision?.names) || null,
+    subdivisionName: readAdminName(subdivision?.names),
   };
 }
 

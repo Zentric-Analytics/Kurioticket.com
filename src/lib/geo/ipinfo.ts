@@ -1,6 +1,6 @@
 import { BlockList, isIP } from "node:net";
 
-import { normalizeCountryCode } from "@/lib/geo/context";
+import { countryCodeToCountryName, isIsoCountryCode, normalizeCountryCode } from "@/lib/geo/context";
 
 export type CountryContext = {
   countryCode: string;
@@ -139,29 +139,32 @@ type IpinfoLiteLookupResult =
   | { type: "invalid_json" }
   | { type: "missing_country" };
 
-const buildIpinfoLiteEndpoint = (token: string, mode: IpinfoLiteEndpointMode, visitorIp?: string) => {
+const buildIpinfoLiteEndpoint = (token: string, mode: IpinfoLiteEndpointMode, strict: boolean, visitorIp?: string) => {
   const path = mode === "ip" && visitorIp ? encodeURIComponent(visitorIp) : "me";
-
-  return `${DEFAULT_BASE_URL}/${path}?token=${encodeURIComponent(token)}`;
+  const endpoint = `${DEFAULT_BASE_URL}/${path}`;
+  return strict ? endpoint : `${endpoint}?token=${encodeURIComponent(token)}`;
 };
 
 const fetchIpinfoLiteCountryContext = async ({
   token,
   visitorIp,
   mode,
+  strict,
   signal,
 }: {
   token: string;
   visitorIp?: string;
   mode: IpinfoLiteEndpointMode;
+  strict: boolean;
   signal: AbortSignal;
 }): Promise<IpinfoLiteLookupResult> => {
-  const response = await fetch(buildIpinfoLiteEndpoint(token, mode, visitorIp), {
+  const response = await fetch(buildIpinfoLiteEndpoint(token, mode, strict, visitorIp), {
     method: "GET",
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`,
     },
+    redirect: strict ? "error" : undefined,
     signal,
     cache: "no-store",
   });
@@ -178,9 +181,9 @@ const fetchIpinfoLiteCountryContext = async ({
   }
 
   const countryCode = normalizeCountryCode(readString(payload.country_code));
-  const country = readString(payload.country);
+  const country = readString(payload.country) || (strict ? countryCodeToCountryName(countryCode) : undefined);
 
-  if (!countryCode || !country) {
+  if (!countryCode || !country || (strict && !isIsoCountryCode(countryCode))) {
     return { type: "missing_country" };
   }
 
@@ -228,9 +231,12 @@ const logLookupFailure = ({
 export const resolveIpinfoLiteCountryContext = async (
   visitorIp?: string | null, options: { allowMeFallback?: boolean; timeoutMs?: number } = {},
 ): Promise<CountryContext | null> => {
+  const strict = options.allowMeFallback === false;
+  const address = strict ? publicVisitorIp(visitorIp ?? null) : visitorIp;
+  if (strict && !address) return null;
   const token = process.env.IPINFO_TOKEN?.trim();
-  const hasVisitorIp = Boolean(visitorIp);
-  const initialMode: IpinfoLiteEndpointMode = visitorIp ? "ip" : "me";
+  const hasVisitorIp = Boolean(address);
+  const initialMode: IpinfoLiteEndpointMode = address ? "ip" : "me";
   let activeMode = initialMode;
   let retriedMe = false;
 
@@ -248,8 +254,9 @@ export const resolveIpinfoLiteCountryContext = async (
   try {
     const initialResult = await fetchIpinfoLiteCountryContext({
       token,
-      visitorIp: visitorIp || undefined,
+      visitorIp: address || undefined,
       mode: initialMode,
+      strict,
       signal: controller.signal,
     });
 
@@ -257,7 +264,7 @@ export const resolveIpinfoLiteCountryContext = async (
       return initialResult.context;
     }
 
-    if (options.allowMeFallback !== false && visitorIp && initialResult.type === "non_ok_status" && initialResult.status === 403) {
+    if (!strict && address && initialResult.type === "non_ok_status" && initialResult.status === 403) {
       logFallback({
         reason: "ip_lookup_forbidden_retrying_me",
         status: initialResult.status,
@@ -272,6 +279,7 @@ export const resolveIpinfoLiteCountryContext = async (
       const meResult = await fetchIpinfoLiteCountryContext({
         token,
         mode: "me",
+        strict,
         signal: controller.signal,
       });
 

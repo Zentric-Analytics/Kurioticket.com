@@ -9,9 +9,13 @@ test("search country lookup never falls back to the origin server's /me location
   const originalToken = process.env.IPINFO_TOKEN;
   const calls: string[] = [];
   process.env.IPINFO_TOKEN = "integration-test-only";
-  globalThis.fetch = async (input) => {
+  globalThis.fetch = async (input, init) => {
     const uri = String(input);
     calls.push(uri);
+    if (!new URL(uri).search) {
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer integration-test-only");
+      assert.equal(init?.redirect, "error");
+    }
     if (uri.includes("/me?")) return Response.json({ country_code: "US", country: "United States" });
     return new Response(null, { status: 403 });
   };
@@ -19,8 +23,11 @@ test("search country lookup never falls back to the origin server's /me location
     const strict = await resolveIpinfoLiteCountryContext("8.8.8.8", { allowMeFallback: false });
     assert.equal(strict, null, "403 cannot become the server's country");
     assert.equal(calls.length, 1);
-    assert.match(calls[0], /\/8\.8\.8\.8\?/);
-    assert.ok(!calls[0].includes("/me?"));
+    assert.equal(calls[0], "https://api.ipinfo.io/lite/8.8.8.8");
+    for (const address of [undefined, null, "", "127.0.0.1", "not-an-ip", "2001:db8::1"]) {
+      assert.equal(await resolveIpinfoLiteCountryContext(address, { allowMeFallback: false }), null);
+    }
+    assert.equal(calls.length, 1, "strict lookups never make an origin lookup for invalid or absent addresses");
 
     calls.length = 0;
     const ordinary = await resolveIpinfoLiteCountryContext("8.8.8.8");
