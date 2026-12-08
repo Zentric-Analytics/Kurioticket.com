@@ -122,8 +122,8 @@ export const NativeCarResultOfferPicker = memo(function NativeCarResultOfferPick
   const recordRatePreview = () => {
     const context = ratePreviewContext.current;
     ratePreviewContext.current = null;
-    if (!selectedChoice || context === null || context !== journeyEvents.captureContext() || hasDisplayOnlyInventory(result)) return;
-    journeyEvents.workflowDecision("RATE_DETAILS_OPENED", journeyRequestId ?? undefined, "/car-results", { offerId: selectedChoice.offer.id });
+    if (!selectedChoice || hasDisplayOnlyInventory(result)) return;
+    journeyEvents.workflowDecision("RATE_DETAILS_OPENED", journeyRequestId ?? undefined, "/car-results", { offerId: selectedChoice.offer.id }, context);
   };
   if (!choices.length) return null;
 

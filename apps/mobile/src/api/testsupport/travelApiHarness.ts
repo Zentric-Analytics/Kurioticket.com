@@ -10,7 +10,15 @@ import { previewSoftwareHeaders } from "../../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../../src/lib/resultHandoffAuthorizationWire";
 import { createNativeHotelPerformance } from "../../../../../src/shared/search/nativeHotelPerformance";
-export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:{headers: (path: string) => Promise<Record<string, string>>;trackingContext: () => number | null;snapshot?: () => {loaded:boolean;choice:"unknown"|"declined"|"granted";tracking:boolean}}}={}) {
+type VisitorFixture = {
+  headers: (path: string) => Promise<Record<string, string>>;
+  trackingContext: () => number | null;
+  trackingContextForHeaders?: (headers: Record<string, string>) => number | null;
+  sessionUnavailable?: () => void;
+  snapshot?: () => { loaded: boolean; choice: "unknown" | "declined" | "granted"; tracking: boolean };
+};
+
+export function nativeTravelApiHarness(platform = "android", version = "0.3.0", baseUrl = "https://staging.kurioticket.com", respond?: (url:string,init:RequestInit)=>Promise<Response>,options:{registered?:boolean;signedSearchCredential?:string;abortController?:typeof AbortController;beforeSessionRead?:()=>Promise<void>;performanceSink?:(event:Record<string,unknown>)=>void;visitor?:VisitorFixture}={}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const journeyResponses:unknown[]=[];
   const journeyContexts: Array<number | null> = [];
@@ -18,6 +26,23 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
   type HarnessSession = { user: { id: string }; token: string } | null;
   let session: HarnessSession = options.registered === false ? null : { user: { id: "test-user" }, token: "test-session" };
   const sessionListeners = new Set<(next: HarnessSession) => void>();
+  const contexts = new WeakMap<object, number>();
+  const trackingContext = options.visitor?.trackingContext ?? (() => null);
+  const visitorIdentity = {
+    sessionUnavailable: options.visitor?.sessionUnavailable ?? (() => undefined),
+    snapshot: options.visitor?.snapshot ?? (() => ({ loaded: false, choice: "unknown", tracking: false })),
+    trackingContext,
+    async headers(path: string) {
+      const headers = await options.visitor?.headers(path) ?? {};
+      const context = trackingContext();
+      if ("x-kt-visitor" in headers && context !== null) contexts.set(headers, context);
+      return headers;
+    },
+    trackingContextForHeaders: options.visitor?.trackingContextForHeaders ?? ((headers: Record<string, string>) => {
+      const context = trackingContext();
+      return contexts.get(headers) === context ? context : null;
+    }),
+  };
   const dependencies: Record<string, unknown> = {
     "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: (requestId: string, operation: "results" | "details" | "request", signal?: AbortSignal) => createNativeHotelPerformance(requestId, { platform, apiBaseUrl: baseUrl, operation, active: Boolean(options.performanceSink), sink: options.performanceSink, signal }) },
     "../diagnostics/softwareReport": { previewSoftwareHeaders },
@@ -33,7 +58,7 @@ export function nativeTravelApiHarness(platform = "android", version = "0.3.0", 
     "expo-crypto": { randomUUID: () => "00000000-0000-4000-8000-000000000001" },
     "./exploreCatalogueContract": { parseMobileExploreCatalogue: () => null },
     "../features/search/flightSearchDiagnostics": { logFlightSearchCheckpoint: () => {} },
-    "../features/privacy/visitorIdentity": { visitorIdentity: { headers: async () => ({}), trackingContext: () => null, snapshot: () => ({ loaded: false, choice: "unknown", tracking: false }), ...options.visitor } },
+    "../features/privacy/visitorIdentity": { visitorIdentity },
     "../features/privacy/journeyResponseContext": { rememberJourneyResponseContext: (data:unknown, context: number | null) => {
       journeyResponses.push(data);
       journeyContexts.push(context);

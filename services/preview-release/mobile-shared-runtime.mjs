@@ -53,6 +53,7 @@ export const mobileSharedRuntime = new Set([
   "src/services/travel/airportTimeZones.ts",
   "src/services/travel/hotelInventorySource.ts",
   "src/services/travel/kayakSandboxPublic.ts",
+  "src/shared/activityDiagnostics.ts",
   "src/shared/airports/index.ts",
   "src/shared/cars/carSearchFeedback.ts",
   "src/shared/cars/rentalLocationClock.ts",

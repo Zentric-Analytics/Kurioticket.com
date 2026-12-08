@@ -1,6 +1,7 @@
 import { createProviderHandoffMetadata } from "../../../../../src/lib/providerHandoffClient";
 import { changedJourneySearchFields } from "../../../../../src/lib/journeySearchEdit";
 import type { ClientJourneyDecisionType, JourneyFilterGroup, JourneySortMode, JourneySortChoice, JourneyFilterSelection, JourneyObservedResult, JourneySearchEditField } from "../../../../../src/lib/search-journey";
+import type { ActivityDiagnostic } from "../../../../../src/shared/activityDiagnostics";
 
 type JourneyDecision = {
   filterGroup?: JourneyFilterGroup;
@@ -23,9 +24,11 @@ export type JourneyEventResponse = { accepted: boolean; retryable?: boolean };
 
 type Dependencies = {
   context: () => number | null;
+  referenceEpoch: () => number;
   createId: () => string;
   send: (event: JourneyEvent, context: number, signal: AbortSignal) => Promise<JourneyEventResponse>;
   schedule?: (callback: () => void, delayMs: number) => () => void;
+  diagnose?: ActivityDiagnostic;
 };
 type PendingEvent = {
   event: JourneyEvent;
@@ -71,8 +74,9 @@ function retryableFailure(error: unknown) {
 /** Optional, in-memory delivery only: no events survive a refusal or account change. */
 export class JourneyEventCoordinator {
   private context: number | null = null;
+  private referenceEpoch: number | undefined;
   private searches = new Set<string>();
-  private events = new Map<string, PendingEvent>();
+  private events = new Map<string, PendingEvent | string>();
   private decisionSequence = 0;
   // Only in-memory promises for the current consent/account generation.
   // Never store analytics payloads on disk or transmit them after withdrawal.
@@ -87,20 +91,26 @@ export class JourneyEventCoordinator {
 
   contextChanged = () => {
     const next = this.dependencies.context();
-    if (next === this.context) return;
-    this.clear();
-    this.context = next;
-  };
-
-  private clear() {
-    for (const pending of this.events.values()) {
+    const epoch = this.dependencies.referenceEpoch();
+    const authorityChanged = epoch !== this.referenceEpoch;
+    if (next === this.context && !authorityChanged) return;
+    for (const [key, pending] of this.events) {
+      if (typeof pending === "string") continue;
       pending.cancelRetry?.();
       pending.controller.abort();
+      // A focus callback may re-observe visible results on recovery. Keep its
+      // bounded marker, and drop every queued payload and user action.
+      if (!authorityChanged && pending.event.type === "RESULTS_VIEWED") this.events.set(key, pending.event.eventId);
+      else this.events.delete(key);
     }
-    this.events.clear();
     this.deliveries.clear();
-    this.searches.clear();
-  }
+    if (authorityChanged) {
+      this.events.clear();
+      this.searches.clear();
+      this.referenceEpoch = epoch;
+    }
+    this.context = next;
+  };
 
   /** Register only the actual response ID, under the consent context that started its search. */
   rememberSearch(requestId: unknown, context: number | null) {
@@ -112,7 +122,7 @@ export class JourneyEventCoordinator {
 
   hasSearch(requestId: string | undefined) {
     this.contextChanged();
-    return validRequestId(requestId) && this.searches.has(requestId);
+    return this.context !== null && validRequestId(requestId) && this.searches.has(requestId);
   }
 
   resultsViewed(requestId: string | undefined, sourcePage: string, displayedCount: number) {
@@ -146,21 +156,34 @@ export class JourneyEventCoordinator {
 
   /** Each committed action is distinct; retries keep the same eventId. */
   workflowDecision(type: ClientJourneyDecisionType, requestId: string | undefined, sourcePage: string,
-    detail: JourneyDecision & { offerId?: string } = {}) {
+    detail: JourneyDecision & { offerId?: string } = {}, occurrenceContext?: number | null) {
+    if (occurrenceContext !== undefined && (occurrenceContext === null || occurrenceContext !== this.captureContext())) {
+      this.dependencies.diagnose?.("skipped", occurrenceContext === null ? "identity_unavailable" : "identity_changed");
+      return;
+    }
     const requiresReference = type === "RESULT_DETAILS_OPENED" || type === "RATE_DETAILS_OPENED";
-    if (requiresReference && !/^[A-Za-z0-9._:+~=-]{1,128}$/.test(detail.offerId ?? "")) return;
-    if (type === "SEARCH_FILTER_APPLIED" ? !detail.filterGroup : Boolean(detail.filterGroup)) return;
-    if (type === "SEARCH_SORT_CHANGED" ? !detail.sortMode : Boolean(detail.sortMode)) return;
-    if (type !== "SEARCH_EDIT_APPLIED" && detail.editFields) return;
+    const invalidFilter = type === "SEARCH_FILTER_APPLIED" ? !detail.filterGroup : Boolean(detail.filterGroup);
+    const invalidSort = type === "SEARCH_SORT_CHANGED" ? !detail.sortMode : Boolean(detail.sortMode);
+    if (invalidFilter || invalidSort || (type !== "SEARCH_EDIT_APPLIED" && detail.editFields)) {
+      this.dependencies.diagnose?.("skipped", "invalid_request");
+      return;
+    }
     return this.enqueue(type, requestId, sourcePage, detail.offerId ?? "", undefined, requiresReference, detail, true);
   }
 
   prepareHandoff(requestId: string | undefined) {
     const context = this.captureContext();
+    const epoch = this.referenceEpoch;
+    let reportedUnavailable = false;
     return createProviderHandoffMetadata(() => {
       this.contextChanged();
-      return context !== null && context === this.context && validRequestId(requestId) && this.searches.has(requestId)
-        ? requestId : null;
+      if (context !== null && context === this.context && epoch === this.referenceEpoch
+        && validRequestId(requestId) && this.searches.has(requestId)) return requestId;
+      if (!reportedUnavailable) {
+        reportedUnavailable = true;
+        this.dependencies.diagnose?.("unavailable", this.context === null ? "identity_unavailable" : "search_reference_unavailable");
+      }
+      return null;
     }, this.dependencies.createId);
   }
 
@@ -169,13 +192,23 @@ export class JourneyEventCoordinator {
     decision: JourneyDecision = {}, allowRepeat = false) {
     this.contextChanged();
     const sourcePath = journeySourcePath(sourcePage);
-    if (this.context === null || !validRequestId(requestId) || !this.searches.has(requestId) || !sourcePath) return;
-    if (includeOfferReference && !/^[A-Za-z0-9._:+~=-]{1,128}$/.test(offerId)) return;
+    if (this.context === null) {
+      this.dependencies.diagnose?.("skipped", "identity_unavailable");
+      return;
+    }
+    if (!validRequestId(requestId) || !this.searches.has(requestId)) {
+      this.dependencies.diagnose?.("unavailable", "search_reference_unavailable");
+      return;
+    }
+    if (!sourcePath || (includeOfferReference && !/^[A-Za-z0-9._:+~=-]{1,128}$/.test(offerId))) {
+      this.dependencies.diagnose?.("skipped", sourcePath ? "result_reference_invalid" : "invalid_request");
+      return;
+    }
     // Re-renders, reopening cached details and repeated presses on the same offer
     // do not create duplicate funnel steps. Delivery retries retain this UUID.
     const key = JSON.stringify([type, requestId, sourcePath, offerId, provider ?? null, allowRepeat ? ++this.decisionSequence : null]);
     const existing = this.events.get(key);
-    if (existing) return existing.event.eventId;
+    if (existing) return typeof existing === "string" ? existing : existing.event.eventId;
     let eventId: string;
     try { eventId = this.dependencies.createId(); }
     catch { return; }
@@ -198,8 +231,10 @@ export class JourneyEventCoordinator {
     this.events.set(key, pending);
     if (this.events.size > maximumEvents) {
       const oldest = this.events.entries().next().value!;
-      oldest[1].cancelRetry?.();
-      oldest[1].controller.abort();
+      if (typeof oldest[1] !== "string") {
+        oldest[1].cancelRetry?.();
+        oldest[1].controller.abort();
+      }
       this.events.delete(oldest[0]);
     }
     this.startDelivery(pending);
@@ -230,7 +265,7 @@ export class JourneyEventCoordinator {
     const deadline = Date.now() + Math.max(0, Math.min(maxWaitMs, 500));
     while (this.context === current && Date.now() < deadline) {
       for (const pending of this.events.values()) {
-        if (pending.context !== current || pending.event.requestId !== requestId
+        if (typeof pending === "string" || pending.context !== current || pending.event.requestId !== requestId
           || !pending.cancelRetry || !pending.immediateRetryAllowed) continue;
         pending.cancelRetry();
         pending.cancelRetry = undefined;
@@ -259,21 +294,29 @@ export class JourneyEventCoordinator {
     this.contextChanged();
     if (pending.controller.signal.aborted || this.context !== pending.context) return;
     pending.attempts += 1;
-    let retry = false;
+    let retryReason: "retryable_response" | "network_error" | "rate_limited" | undefined;
     pending.immediateRetryAllowed = false;
     try {
       const response = await this.dependencies.send(pending.event, pending.context, pending.controller.signal);
-      retry = !response.accepted && response.retryable === true;
+      if (!response.accepted && response.retryable === true) retryReason = "retryable_response";
+      else if (!response.accepted) this.dependencies.diagnose?.("rejected", "response_rejected");
       // The server explicitly requested a retry (usually a deferred
       // SearchHistory write); it is safe to expedite once before clickout.
-      pending.immediateRetryAllowed = retry;
+      pending.immediateRetryAllowed = retryReason !== undefined;
     } catch (error) {
       // Retain normal backoff for rate limiting, outages and network errors.
-      retry = retryableFailure(error);
+      const failure = error as { status?: number; code?: string } | null;
+      if (retryableFailure(error)) retryReason = failure?.status === 429 ? "rate_limited" : "network_error";
+      else this.dependencies.diagnose?.("rejected", failure?.code === "cancelled" ? "identity_changed" : "invalid_request");
     }
     this.contextChanged();
     const delay = retryDelays[pending.attempts - 1];
-    if (!retry || delay === undefined || pending.controller.signal.aborted || this.context !== pending.context) return;
+    if (!retryReason || pending.controller.signal.aborted || this.context !== pending.context) return;
+    if (delay === undefined) {
+      this.dependencies.diagnose?.("rejected", "retry_exhausted");
+      return;
+    }
+    this.dependencies.diagnose?.("retry", retryReason);
     const schedule = this.dependencies.schedule ?? ((callback: () => void, delayMs: number) => {
       const timer = setTimeout(callback, delayMs);
       return () => clearTimeout(timer);

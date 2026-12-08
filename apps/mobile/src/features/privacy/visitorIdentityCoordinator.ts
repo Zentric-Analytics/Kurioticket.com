@@ -1,7 +1,8 @@
 import type { AccountAnalyticsPreference } from "../../../../../src/lib/accountAnalyticsPreference";
 
 export type AnalyticsChoice = "unknown" | "granted" | "declined";
-export type IdentitySession = { token: string; user: { id: string } } | null;
+export type IdentitySession = { token: string; user: { id: string }; expires?: string } | null;
+export class AccountAnalyticsAuthorityRejected extends Error {}
 export type StoredVisitorIdentity = {
   choice: AnalyticsChoice;
   visitorToken: string | null;
@@ -29,6 +30,7 @@ type Dependencies = {
   write: (value: StoredVisitorIdentity) => Promise<void>;
   grant: (token: string | null, session: IdentitySession) => Promise<string>;
   merge: (token: string, session: NonNullable<IdentitySession>) => Promise<{ merged: boolean; visitorToken?: string }>;
+  verifyVisitor?: (token: string, session: IdentitySession) => Promise<boolean>;
   withdraw: (token: string) => Promise<void>;
   now?: () => number;
   /** Required presentation version, independent of the storage key. */
@@ -89,7 +91,14 @@ export class VisitorIdentityCoordinator {
   private loadTask?: Promise<void>;
   private session: IdentitySession = null;
   private sessionKnown = false;
+  private sessionUnconfirmed = false;
+  private sessionExpiryObserved = false;
   private revision = 0;
+  private referenceEpoch = 0;
+  private deliveryGeneration = 0;
+  private deliveryRevision: number | null = null;
+  private deliveryReferenceEpoch = 0;
+  private headerContexts = new WeakMap<object, number>();
   private task?: Promise<void>;
   private rerun = false;
   private lastAttempt = -Infinity;
@@ -100,6 +109,8 @@ export class VisitorIdentityCoordinator {
   private failed = false;
   private listeners = new Set<() => void>();
   private accountPreference: AccountAnalyticsPreference | null = null;
+  private accountPreferenceConfirmed = false;
+  private visitorRevalidationRequired = false;
   private accountMutation: { session: NonNullable<IdentitySession>; revision: number; choice: "granted" | "declined" } | null = null;
   private accountMutationTask?: Promise<void>;
   private get accountSyncEnabled() { return Boolean(this.dependencies.readAccountPreference && this.dependencies.writeAccountPreference); }
@@ -110,21 +121,59 @@ export class VisitorIdentityCoordinator {
     // With account sync, loading local storage alone does not establish whether
     // this is a guest or a returning signed-in user with a saved preference.
     if (this.accountSyncEnabled && !this.sessionKnown) return false;
-    if (this.accountSyncEnabled && this.session && !this.accountPreference && !this.accountMutation) return false;
+    if (this.accountSyncEnabled && this.session && !this.accountPreferenceConfirmed && !this.accountMutation) return false;
     return this.state.choice === "unknown" || Boolean(this.dependencies.reviewVersion && this.state.reviewVersion !== this.dependencies.reviewVersion);
   }
 
   snapshot = (): AnalyticsSnapshot => ({
     loaded: this.loaded,
-    choice: this.accountSyncEnabled && this.session && !this.accountPreference && !this.accountMutation ? "unknown" : this.state.choice,
-    tracking: this.loaded && (!this.accountSyncEnabled || !this.session || (this.accountPreference?.accountId === this.session.user.id && this.accountPreference.choice === "granted" && !this.accountMutation)) && !this.reviewRequired() && (!this.dependencies.reviewVersion || (!this.storageDirty && this.state.confirmedReviewVersion === this.dependencies.reviewVersion)) && this.state.choice === "granted" && Boolean(this.state.visitorToken) && this.sessionKnown && this.state.userId === (this.session?.user.id ?? null),
+    choice: this.accountSyncEnabled && this.session && !this.accountPreferenceConfirmed && !this.accountMutation ? "unknown" : this.state.choice,
+    tracking: this.loaded && this.sessionKnown && !this.sessionUnconfirmed && !this.observeSessionExpiry()
+      && !this.visitorRevalidationRequired
+      && (!this.accountSyncEnabled || !this.session || (this.accountPreferenceConfirmed
+        && this.accountPreference?.accountId === this.session.user.id && this.accountPreference.choice === "granted" && !this.accountMutation))
+      && !this.reviewRequired() && (!this.dependencies.reviewVersion || (!this.storageDirty && this.state.confirmedReviewVersion === this.dependencies.reviewVersion))
+      && this.state.choice === "granted" && Boolean(this.state.visitorToken) && this.state.userId === (this.session?.user.id ?? null),
     pending: Boolean(this.task || this.accountMutation) || this.state.pendingWithdrawals.length > 0,
     error: this.failed,
     reviewRequired: this.reviewRequired(),
   });
 
-  /** Local generation only; never an identity credential or a value sent to the server. */
-  trackingContext = () => this.snapshot().tracking ? this.revision : null;
+  private sessionExpired(session: IdentitySession) {
+    return session?.expires !== undefined && !(Date.parse(session.expires) > (this.dependencies.now?.() ?? Date.now()));
+  }
+
+  private observeSessionExpiry() {
+    if (!this.sessionExpiryObserved && this.sessionExpired(this.session)) {
+      this.sessionExpiryObserved = true;
+      this.referenceEpoch += 1;
+    }
+    return this.sessionExpiryObserved;
+  }
+
+  /** References may survive unavailable authority only while this epoch stays the same. */
+  journeyReferenceEpoch = () => {
+    this.observeSessionExpiry();
+    return this.referenceEpoch;
+  };
+
+  /** Every eligible interval has its own delivery generation, even after same-authority recovery. */
+  trackingContext = () => {
+    const revision = this.snapshot().tracking ? this.revision : null;
+    const referenceEpoch = this.journeyReferenceEpoch();
+    if (revision !== this.deliveryRevision || referenceEpoch !== this.deliveryReferenceEpoch) {
+      this.deliveryRevision = revision;
+      this.deliveryReferenceEpoch = referenceEpoch;
+      this.deliveryGeneration += 1;
+    }
+    return revision === null ? null : this.deliveryGeneration;
+  };
+
+  /** Bind an actual prepared Visitor header to the exact eligible interval that issued it. */
+  trackingContextForHeaders(headers: Record<string, string>) {
+    const context = this.trackingContext();
+    return context !== null && this.headerContexts.get(headers) === context ? context : null;
+  }
 
   /** Read an already-confirmed guest identity without loading, granting,
    * refreshing, merging, or extending analytics activity from a heartbeat. */
@@ -132,7 +181,10 @@ export class VisitorIdentityCoordinator {
     && this.state.userId === null && this.snapshot().tracking ? this.state.visitorToken : null;
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  private publish() { this.listeners.forEach(listener => listener()); }
+  private publish() {
+    this.trackingContext();
+    this.listeners.forEach(listener => listener());
+  }
 
   async load() {
     if (this.loaded) return;
@@ -169,18 +221,44 @@ export class VisitorIdentityCoordinator {
     if (token && !this.state.pendingWithdrawals.includes(token)) this.state.pendingWithdrawals.push(token);
   }
 
-  private adoptSession(session: IdentitySession) {
+  /** A failed session read is uncertainty, distinct from a confirmed guest session. */
+  sessionUnavailable() {
+    if (this.sessionUnconfirmed) return;
+    this.sessionUnconfirmed = true;
+    this.revision += 1;
+    this.suspendPreference();
+  }
+
+  private suspendPreference() {
+    this.accountPreferenceConfirmed = false;
+    this.visitorRevalidationRequired = true;
+    this.publish();
+  }
+
+  private adoptSession(candidate: IdentitySession) {
+    const expired = this.observeSessionExpiry();
+    const repeatsExpiredSession = expired && candidate?.token === this.session?.token && candidate?.expires === this.session?.expires;
+    const session = repeatsExpiredSession || this.sessionExpired(candidate) ? null : candidate;
     const previousUserId = this.session?.user.id;
-    const changed = !this.sessionKnown || this.session?.user.id !== session?.user.id;
+    const changed = !this.sessionKnown || expired || previousUserId !== session?.user.id;
     const refreshed = this.session?.token !== session?.token;
+    const recovered = this.sessionUnconfirmed;
     this.session = session;
     this.sessionKnown = true;
+    this.sessionUnconfirmed = false;
+    this.sessionExpiryObserved = false;
+    if (!changed && refreshed && session && this.accountMutation) {
+      this.accountMutation = { ...this.accountMutation, session };
+    }
     if (changed) {
       this.revision += 1;
+      this.referenceEpoch += 1;
+      if (expired) this.visitorRevalidationRequired = true;
       if (this.accountSyncEnabled) {
         const target = session?.user.id;
         const priorOwner = this.state.accountChoiceOwner ?? this.state.userId ?? this.state.pendingUserId ?? undefined;
         this.accountPreference = null;
+        this.accountPreferenceConfirmed = false;
         this.accountMutation = null;
         if (priorOwner !== target) {
           // Keep the anonymous choice distinct from any account decision. A
@@ -218,7 +296,7 @@ export class VisitorIdentityCoordinator {
       }
       this.publish();
     }
-    return changed || refreshed;
+    return changed || refreshed || recovered;
   }
 
   async transition(session: IdentitySession) {
@@ -228,13 +306,21 @@ export class VisitorIdentityCoordinator {
   }
 
   private async applyAccountPreference(session: NonNullable<IdentitySession>, preference: AccountAnalyticsPreference) {
-    if (preference.accountId !== session.user.id || this.session?.token !== session.token) return false;
-    if (this.accountPreference && preference.revision < this.accountPreference.revision) return false;
+    if (this.session?.token !== session.token || this.sessionUnconfirmed || this.observeSessionExpiry()) return false;
     const next = preference.choice ?? "unknown";
+    const previousRevision = this.accountPreference?.revision ?? (this.state.accountChoiceOwner === session.user.id ? this.state.accountChoiceRevision : undefined);
+    const previousChoice = this.accountPreference ? this.accountPreference.choice ?? "unknown" : this.state.choice;
+    if (preference.accountId !== session.user.id || (previousRevision !== undefined
+      && (preference.revision < previousRevision || (preference.revision === previousRevision && next !== previousChoice)))) {
+      this.suspendPreference();
+      return false;
+    }
     const changed = this.state.accountChoiceRevision !== preference.revision || this.state.accountChoiceOwner !== session.user.id || this.state.choice !== next || (Boolean(preference.choice) && this.state.reviewVersion !== this.dependencies.reviewVersion);
     this.accountPreference = preference;
+    this.accountPreferenceConfirmed = true;
     if (changed) {
       this.revision += 1;
+      this.referenceEpoch += 1;
       this.state.accountChoiceOwner = session.user.id;
       this.state.accountChoiceRevision = preference.revision;
       this.state.choice = next;
@@ -259,7 +345,8 @@ export class VisitorIdentityCoordinator {
     this.accountMutationTask = (async () => {
       try {
         const result = await this.dependencies.writeAccountPreference!(pending.session, pending.revision, pending.choice);
-        if (this.accountMutation !== pending || this.session?.token !== pending.session.token) return;
+      if (this.accountMutation !== pending || this.session?.token !== pending.session.token
+        || this.sessionUnconfirmed || this.observeSessionExpiry()) return;
         this.accountMutation = null;
         if (!(await this.applyAccountPreference(pending.session, result.preference))) throw new Error("Account changed.");
         // A conflicting decision is not automatically replayed on a newer revision.
@@ -276,33 +363,44 @@ export class VisitorIdentityCoordinator {
   async choose(enabled: boolean) {
     await this.load();
     if (!this.loaded) throw new Error("Unable to read existing analytics preferences.");
-    if (this.accountSyncEnabled && !this.sessionKnown) throw new Error("Account preferences are still loading.");
+    if (this.observeSessionExpiry() || (this.accountSyncEnabled && !this.sessionKnown)) throw new Error("Account preferences are still loading.");
     if (this.accountSyncEnabled && this.session) {
       const session = this.session;
+      const choice = enabled ? "granted" : "declined";
       if (this.accountMutation) {
-        if (this.accountMutation.choice !== (enabled ? "granted" : "declined")) throw new Error("Resolve the pending account preference first.");
-        await this.commitAccountChoice();
-        await this.refresh();
-        return;
+        if (this.accountMutation.choice !== choice) throw new Error("Resolve the pending account preference first.");
+      } else {
+        // A previously confirmed revision can carry a refusal while a refresh
+        // is unavailable. The server still checks that revision before changing it.
+        if (!this.accountPreferenceConfirmed && (enabled || !this.accountPreference)) await this.refresh();
+        if (!this.accountPreference || (enabled && !this.accountPreferenceConfirmed) || this.session?.token !== session.token) {
+          throw new Error("Account preferences unavailable.");
+        }
+        const unchangedGrant = enabled && this.accountPreference.choice === "granted" && !this.reviewRequired();
+        this.revision += 1;
+        if (!enabled) this.referenceEpoch += 1;
+        this.visitorRevalidationRequired = true;
+        this.accountMutation = { session, revision: this.accountPreference.revision, choice };
+        this.state.choice = choice;
+        if (!unchangedGrant) this.state.confirmedReviewVersion = undefined;
+        this.publish();
       }
-      if (!this.accountPreference) await this.refresh();
-      if (!this.accountPreference || this.session?.token !== session.token) throw new Error("Account preferences unavailable.");
-      this.revision += 1;
-      this.accountMutation = { session, revision: this.accountPreference.revision, choice: enabled ? "granted" : "declined" };
-      this.state.choice = enabled ? "granted" : "declined";
-      this.state.confirmedReviewVersion = undefined;
-      this.publish();
+      if (this.sessionUnconfirmed) throw new Error("Account preferences are still loading.");
       await this.commitAccountChoice();
       await this.refresh();
       return;
     }
+    if (enabled && this.sessionUnconfirmed) throw new Error("Account preferences are still loading.");
     this.revision += 1;
     const previousChoice = this.state.choice;
+    const unchangedGrant = enabled && previousChoice === "granted" && !this.reviewRequired();
+    if (!unchangedGrant) this.referenceEpoch += 1;
+    this.visitorRevalidationRequired = true;
     const version = this.dependencies.reviewVersion;
     this.state.choice = enabled ? "granted" : "declined";
     if (version) {
       this.state.reviewVersion = version;
-      this.state.confirmedReviewVersion = undefined;
+      if (!unchangedGrant) this.state.confirmedReviewVersion = undefined;
     }
     this.failed = false;
     if (!enabled) {
@@ -333,10 +431,10 @@ export class VisitorIdentityCoordinator {
     await this.refresh();
   }
 
-  async headers(path: string, session: IdentitySession, accountActivity = false): Promise<Record<string, string>> {
+  async headers(path: string, session: IdentitySession, accountActivity = false, currentSession = () => true): Promise<Record<string, string>> {
     if (!isVisitorTrackedPath(path) && !(accountActivity && session && nativeAccountActivityPath.test(path))) return {};
     await this.load();
-    if (!this.loaded) return {};
+    if (!this.loaded || !currentSession()) return {};
     const changed = this.adoptSession(session);
     const pendingSearchIdentity = nativeJourneySearchPaths.has(path)
       && this.state.choice === "granted" && !this.reviewRequired() && !this.snapshot().tracking;
@@ -360,8 +458,11 @@ export class VisitorIdentityCoordinator {
     }
     // A different account may have signed in while this request waited.
     // Never attach its visitor credential to the previous account's request.
-    return this.snapshot().tracking && this.session?.token === session?.token
-      ? { "x-kt-visitor": this.state.visitorToken! } : {};
+    const context = this.trackingContext();
+    if (context === null || this.session?.token !== session?.token || !currentSession()) return {};
+    const headers = { "x-kt-visitor": this.state.visitorToken! };
+    this.headerContexts.set(headers, context);
+    return headers;
   }
 
   refresh(force = true): Promise<void> {
@@ -386,6 +487,7 @@ export class VisitorIdentityCoordinator {
   private async synchronize() {
     await this.load();
     if (!this.loaded) throw new Error("Unable to read existing analytics preferences.");
+    if (this.sessionUnconfirmed || this.observeSessionExpiry()) return;
     if (this.accountSyncEnabled && this.session) {
       const session = this.session;
       if (this.accountMutation) await this.commitAccountChoice();
@@ -394,11 +496,14 @@ export class VisitorIdentityCoordinator {
       let preference: AccountAnalyticsPreference;
       try { preference = await this.dependencies.readAccountPreference!(session); }
       catch (error) {
-        if (generation === this.revision && this.session?.token === session.token) { this.accountPreference = null; this.publish(); }
+        if (generation === this.revision && this.session?.token === session.token) {
+          if (error instanceof AccountAnalyticsAuthorityRejected) this.referenceEpoch += 1;
+          this.suspendPreference();
+        }
         throw error;
       }
       if (generation !== this.revision || this.session?.token !== session.token || this.accountMutation) return;
-      if (!(await this.applyAccountPreference(session, preference))) return;
+      if (!(await this.applyAccountPreference(session, preference))) throw new Error("Account preferences unavailable.");
     }
     // Save a local refusal as soon as storage recovers, even while the server is
     // offline. A storage failure must not prevent attempted remote withdrawal.
@@ -409,16 +514,42 @@ export class VisitorIdentityCoordinator {
       await this.persist();
     }
     if (this.storageDirty) throw new Error("The analytics choice is not saved yet.");
-    if (this.state.choice !== "granted" || this.reviewRequired() || !this.sessionKnown || (this.accountSyncEnabled && this.session && this.accountPreference?.choice !== "granted")) { this.failed = false; return; }
+    if (this.state.choice !== "granted" || this.reviewRequired() || !this.sessionKnown || (this.accountSyncEnabled && this.session
+      && (!this.accountPreferenceConfirmed || this.accountPreference?.choice !== "granted"))) { this.failed = false; return; }
     if (this.snapshot().tracking) { this.failed = false; return; }
 
     const revision = this.revision;
     const session = this.session;
+    const current = () => revision === this.revision && this.state.choice === "granted" && !this.sessionUnconfirmed
+      && this.session?.token === session?.token && !this.observeSessionExpiry();
+    const existingToken = this.state.visitorToken;
+    if (this.visitorRevalidationRequired && this.dependencies.verifyVisitor && existingToken
+      && this.state.userId === (session?.user.id ?? null)
+      && this.state.confirmedReviewVersion === this.dependencies.reviewVersion) {
+      const confirmed = await this.dependencies.verifyVisitor(existingToken, session);
+      if (!current()) return;
+      if (confirmed) {
+        this.visitorRevalidationRequired = false;
+        this.failed = false;
+        return;
+      }
+      // A definitive denial ends this authority even if a fresh Visitor can
+      // later be created under the same account preference.
+      this.referenceEpoch += 1;
+      this.state.visitorToken = null;
+      this.state.userId = null;
+      this.state.pendingToken = null;
+      this.state.pendingUserId = null;
+      this.publish();
+      await this.persist();
+      this.rerun = true;
+      return;
+    }
     let token = await this.dependencies.grant(this.state.pendingToken ?? this.state.visitorToken, session);
     if (!isMobileVisitorToken(token)) throw new Error("Invalid visitor response.");
     this.inFlightToken = token;
     try {
-      if (revision !== this.revision || this.state.choice !== "granted") {
+      if (!current()) {
         if (this.state.choice !== "granted") { this.queueWithdrawal(token); await this.persist(); }
         this.rerun = true;
         return;
@@ -428,30 +559,32 @@ export class VisitorIdentityCoordinator {
       this.state.pendingToken = token;
       this.state.pendingUserId = session?.user.id ?? null;
       await this.persist();
-      if (revision === this.revision && this.state.choice === "granted" && session) {
+      if (current() && session) {
         const merged = await this.dependencies.merge(token, session);
         if (!merged.merged) throw new Error("Visitor connection is pending.");
         if (merged.visitorToken) {
           if (!isMobileVisitorToken(merged.visitorToken)) throw new Error("Invalid visitor response.");
           token = merged.visitorToken;
           this.inFlightToken = token;
-          if (revision === this.revision && this.state.choice === "granted") {
+          if (current()) {
             this.state.pendingToken = token;
             await this.persist();
           }
         }
       }
-      if (revision !== this.revision || this.state.choice !== "granted") {
+      if (!current()) {
         if (this.state.choice !== "granted") { this.queueWithdrawal(token); await this.persist(); }
         this.rerun = true;
         return;
       }
+      if (this.state.visitorToken && this.state.visitorToken !== token) this.referenceEpoch += 1;
       this.state.visitorToken = token;
       this.state.userId = session?.user.id ?? null;
       this.state.pendingToken = null;
       this.state.pendingUserId = null;
       if (this.dependencies.reviewVersion) this.state.confirmedReviewVersion = this.dependencies.reviewVersion;
       await this.persist();
+      if (current()) this.visitorRevalidationRequired = false;
       this.failed = false;
     } finally {
       if (this.state.choice !== "granted") { this.queueWithdrawal(token); await this.persist(); this.rerun = true; }

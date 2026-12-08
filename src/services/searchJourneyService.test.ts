@@ -3,6 +3,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { createSearchJourneyService, type SearchJourneyDatabase, type SearchHistoryInput } from "./searchJourneyService";
 import { getPublicEnvironment } from "../lib/stagingSafety";
+import type { ActivityDiagnostic } from "../shared/activityDiagnostics";
 
 import {
   getJourneyActivityCutoff,
@@ -25,7 +26,7 @@ type History = { id: string; visitorId: string | null; userId: string | null; re
 type Journey = { id: string; visitorId: string; startedAt: Date; lastActivityAt: Date };
 type Event = { journeyId: string; eventKey: string; type: string; searchHistoryId: string | null; redirectLogId: string | null; provider: string | null; metadata?: unknown };
 
-function fixture(countryLookup?: (ip: string) => Promise<string | null>) {
+function fixture(countryLookup?: (ip: string) => Promise<string | null>, diagnose?: ActivityDiagnostic) {
   const visitors: Visitor[] = [];
   const histories: History[] = [];
   const journeys: Journey[] = [];
@@ -132,13 +133,30 @@ function fixture(countryLookup?: (ip: string) => Promise<string | null>) {
     histories.push(row);
     return row;
   }
-  return { service: createSearchJourneyService(() => db as unknown as SearchJourneyDatabase, () => currentTime, countryLookup),
+  return { service: createSearchJourneyService(() => db as unknown as SearchJourneyDatabase, () => currentTime, countryLookup, diagnose),
     visitor, search, visitors, histories, journeys, events,
     setTime: (value: Date) => { currentTime = value; }, onLock: (value: () => void) => { onLock = value; } };
 }
 function client(visitorId: string, requestId: string) {
   return { visitorId, userId: null, eventId: randomUUID(), requestId, type: "RESULTS_VIEWED" as const };
 }
+
+test("journey persistence distinguishes pending history, rejected ownership, commit and replay", async () => {
+  const outcomes: string[][] = [];
+  const f = fixture(undefined, (outcome, reason) => outcomes.push([outcome, reason]));
+  const visitor = f.visitor();
+  const event = client(visitor.id, randomUUID());
+  assert.deepEqual(await f.service.recordClientJourneyEvent(event), { accepted: false, retryable: true });
+  f.search(visitor.id, event.requestId);
+  assert.deepEqual(await f.service.recordClientJourneyEvent({ ...event, visitorId: f.visitor().id }), { accepted: false });
+  assert.deepEqual(await f.service.recordClientJourneyEvent(event), { accepted: true });
+  assert.deepEqual(await f.service.recordClientJourneyEvent(event), { accepted: true });
+  assert.equal(f.events.length, 1);
+  assert.deepEqual(outcomes, [
+    ["unavailable", "history_pending"], ["rejected", "ownership_mismatch"],
+    ["persisted", "accepted"], ["persisted", "replay"],
+  ]);
+});
 
 test("a valid visitor may retry deferred history, but no event is persisted before ownership exists", async () => {
   const f = fixture();

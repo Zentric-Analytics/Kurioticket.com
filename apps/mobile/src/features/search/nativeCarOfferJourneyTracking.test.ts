@@ -16,6 +16,7 @@ test("native car rate information stays a preview, not an offer selection", () =
   assert.match(source, /onPress=\{\(\) => \{\s*ratePreviewContext\.current = journeyEvents\.captureContext\(\);\s*setSelectedKey\(key\);/);
   assert.match(source, /onShow=\{recordRatePreview\}/);
   assert.match(source, /hasDisplayOnlyInventory\(result\)\) return;\s*journeyEvents\.workflowDecision\("RATE_DETAILS_OPENED"/);
+  assert.match(source, /workflowDecision\("RATE_DETAILS_OPENED", journeyRequestId \?\? undefined, "\/car-results", \{ offerId: selectedChoice\.offer\.id \}, context\)/);
   assert.doesNotMatch(source, /onPress=\{\(\) => \{ journeyEvents\.offerSelected[^}]*setSelectedKey/);
   assert.match(source, /if \(dealOpeningRef\.current\) return;[\s\S]*?void travelApi\.recordCarHandoff[\s\S]*?\.catch\(\(\) => undefined\);\s*void openProviderInApp\(url\)/);
 });

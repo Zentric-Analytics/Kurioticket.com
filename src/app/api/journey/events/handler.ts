@@ -7,6 +7,7 @@ import { isNativeVisitorRequest, isSameOriginRequest } from "@/lib/visitor-ident
 import { customerObservedPlatform } from "@/lib/activityTrackingContract";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 import { recordClientJourneyEvent } from "@/services/searchJourneyService";
+import { createActivityDiagnostics, type ActivityDiagnostic } from "@/shared/activityDiagnostics";
 
 const clientEventSchema = z.object({
   eventId: z.string().uuid(),
@@ -68,47 +69,66 @@ type Dependencies = {
   record: typeof recordClientJourneyEvent;
   rateLimit: typeof checkRateLimit;
   pause: (milliseconds: number) => Promise<void>;
+  diagnose?: ActivityDiagnostic;
 };
+const diagnoseJourneyApi = createActivityDiagnostics("journey_api");
 const defaults: Dependencies = {
   identity: resolveObservedActivityIdentity,
   record: recordClientJourneyEvent,
   rateLimit: checkRateLimit,
   pause: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+  diagnose: diagnoseJourneyApi,
 };
 function response(body: JourneyEventReceipt | { error: string }, status = 202) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
 export function createJourneyEventHandler(dependencies: Dependencies = defaults) {
+  const diagnose = dependencies.diagnose;
   return async function POST(request: Request) {
-    if (!isSameOriginRequest(request)) return response({ error: "Invalid request origin." }, 403);
+    if (!isSameOriginRequest(request)) {
+      diagnose?.("rejected", "invalid_request");
+      return response({ error: "Invalid request origin." }, 403);
+    }
     const rate = dependencies.rateLimit(`journey-event:${getClientIp(request)}`, 60, 60_000);
     if (!rate.allowed) {
+      diagnose?.("unavailable", "rate_limited");
       const limited = response({ error: "Too many requests. Please try again shortly." }, 429);
       limited.headers.set("Retry-After", String(Math.max(1, Math.ceil((rate.resetAt - Date.now()) / 1000))));
       return limited;
     }
 
     const parsed = clientEventSchema.safeParse(await readBoundedJsonBody(request, 2048).catch(() => null));
-    if (!parsed.success) return response({ error: "Invalid journey event." }, 400);
+    if (!parsed.success) {
+      diagnose?.("rejected", "invalid_request");
+      return response({ error: "Invalid journey event." }, 400);
+    }
     try {
       const native = isNativeVisitorRequest(request);
       const identity = await dependencies.identity(request);
-      if (!identity.visitorId) return response({ accepted: false });
+      if (!identity.visitorId) {
+        diagnose?.("skipped", "identity_unavailable");
+        return response({ accepted: false });
+      }
       const platform = customerObservedPlatform(request, native, identity.applicationSource);
       let receipt = await dependencies.record({ ...parsed.data, ...identity, platform });
       if (receipt.retryable) {
+        diagnose?.("retry", "retryable_response");
         // Bridge the usual after()-history race here without delaying a travel
         // response or retaining unverified event payloads in a server queue.
         await dependencies.pause(120);
         const currentIdentity = await dependencies.identity(request);
         if (!currentIdentity.visitorId || currentIdentity.visitorId !== identity.visitorId
-          || currentIdentity.userId !== identity.userId) return response({ accepted: false });
+          || currentIdentity.userId !== identity.userId) {
+          diagnose?.("rejected", "identity_changed");
+          return response({ accepted: false });
+        }
         receipt = await dependencies.record({ ...parsed.data, ...currentIdentity, platform: customerObservedPlatform(request, native, currentIdentity.applicationSource) });
       }
       return response(receipt);
     } catch {
       // Failure to establish a valid consented identity is never permission to retry tracking.
+      diagnose?.("unavailable", "processing_unavailable");
       return response({ accepted: false });
     }
   };

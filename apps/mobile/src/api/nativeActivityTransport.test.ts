@@ -38,6 +38,24 @@ test("optional native transport requires the actual consented Visitor header", a
   assert.equal(h.calls.length, 0);
 });
 
+test("a failed native session read suspends Analytics without adopting a guest identity", async () => {
+  let suspended = 0;
+  let preparations = 0;
+  const h = nativeTravelApiHarness("android", "0.3.0", base, undefined, {
+    beforeSessionRead: async () => { throw Error("SecureStore unavailable"); },
+    visitor: {
+      headers: async () => { preparations++; return { "x-kt-visitor": token }; },
+      trackingContext: () => 7,
+      sessionUnavailable: () => { suspended++; },
+    },
+  });
+  await h.api.searchCars({}, { requestId });
+  assert.equal(suspended, 1);
+  assert.equal(preparations, 0);
+  assert.equal(new Headers(h.calls[0].init.headers).get("x-kt-visitor"), null);
+  assert.deepEqual(h.journeyContexts, [null]);
+});
+
 test("optional native transport abandons an event when the account changes during Visitor lookup", async () => {
   let release!: (headers: Record<string, string>) => void;
   let start!: () => void;
