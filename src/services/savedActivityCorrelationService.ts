@@ -131,8 +131,8 @@ type LinkOutcome = "linked" | "wait_for_publication" | "rejected";
 
 async function linkActivity(tx: Prisma.TransactionClient, actor: Actor, audit: Audit, eventId: string, requestId: string,
   observation: Observed, search: Extract<SearchState, { state: "linked" }>,
-  { environment, deadline, clock, mayWaitForPublication }: {
-    environment: Environment; deadline: Date; clock: () => Date; mayWaitForPublication: boolean;
+  { environment, deadline, clock }: {
+    environment: Environment; deadline: Date; clock: () => Date;
   }): Promise<LinkOutcome> {
   const now = clock();
   if (deadline <= now) return "rejected";
@@ -144,7 +144,7 @@ async function linkActivity(tx: Prisma.TransactionClient, actor: Actor, audit: A
         handoffBindingId: search.handoffBindingId, resultId: audit.resultId, occurredAt: audit.occurredAt, now: clock() }));
   if (deadline <= clock()) return "rejected";
   if (!published) {
-    if (mayWaitForPublication && await hasUnfinishedSavedSearchResultPublication(tx, { ...scope, now: clock() }) && deadline > clock()) {
+    if (await hasUnfinishedSavedSearchResultPublication(tx, { ...scope, occurredAt: audit.occurredAt, now: clock() }) && deadline > clock()) {
       return "wait_for_publication";
     }
     return "rejected";
@@ -209,10 +209,12 @@ export async function recordConfirmedSavedInteraction(db: Database, actor: Actor
         observedResult: pending.observedResult ?? undefined } : observation;
       const outcome = await linkActivity(tx, actor, audit, input.eventId, input.requestId, recorded, search, {
         environment, deadline: pending && pending.expiresAt < deadline ? pending.expiresAt : deadline,
-        clock, mayWaitForPublication: Boolean(pending),
+        clock,
       });
-      if (pending && outcome !== "wait_for_publication") await tx.savedActivityPending.delete({ where: { auditId: audit.id } });
-      return outcome !== "rejected";
+      if (outcome !== "wait_for_publication") {
+        if (pending) await tx.savedActivityPending.delete({ where: { auditId: audit.id } });
+        return outcome === "linked";
+      }
     }
     // The original command receipt commits to this exact request. Only the
     // server's asynchronous publication/completion can supply membership.
@@ -264,7 +266,7 @@ export async function drainPendingSavedInteractions(db: Database, completion: Co
           const deadline = authorizationDeadline(audit, witness.expiresAt);
           outcome = await linkActivity(tx, actor, audit, item.eventId, requestId, { applicationSource: item.applicationSource,
             platform: item.platform, observedResult: item.observedResult ?? undefined }, search, {
-            environment, deadline: item.expiresAt < deadline ? item.expiresAt : deadline, clock, mayWaitForPublication: true,
+            environment, deadline: item.expiresAt < deadline ? item.expiresAt : deadline, clock,
           });
         }
       }

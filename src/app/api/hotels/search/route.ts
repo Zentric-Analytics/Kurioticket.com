@@ -210,7 +210,7 @@ export async function POST(request: Request) {
       latencyMs: aggregate.latencyMs,
       status,
       ...(userId && visitorId ? { savedResultPublication: {
-        results: returnedResults.filter(result => result.searchPolicy.action.enabled), publishedAt,
+        results: returnedResults.filter(result => !("sandboxDisplayOnly" in result && result.sandboxDisplayOnly === true)), publishedAt,
       } } : {}),
     }),
     ...(crawler || !visitorId ? [] : [trackAnalyticsEvent({ ...application,

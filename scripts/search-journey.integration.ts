@@ -294,37 +294,40 @@ test("progressive Saved receipts link once after the original search completes b
   }
 });
 
-test("a delayed earlier Hotel publication links a queued receipt after its terminal batch commits first", async t => {
-  savedSigningFixture(t);
-  const f = await savedFixture();
-  const generation = randomUUID();
-  const earlyPublication = { ...f.searchInput.savedResultPublication, generation, batchIndex: 0 };
-  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
-    savedCommand(f.actor.accountSessionId, f.interaction.requestId));
-  const receipt = saved.mutationReceipt;
-  assert.ok(receipt);
-  const event = { ...f.interaction, mutationReceipt: receipt };
-  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event), true);
-  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } });
-  const delayed = () => new Date(audit.createdAt.getTime() + 90_000);
-  const later = createSearchJourneyService(() => db, delayed);
-  const terminalPublication = { ...savedPublication("terminal-rate-" + randomUUID(), delayed()), generation, batchIndex: 1 };
-  const history = await later.recordSearchHistory({ ...f.searchInput, resultCount: 2, progressive: true,
-    completed: true, savedResultPublication: terminalPublication });
-  assert.ok(history);
-  const eventKey = "saved-audit:" + receipt;
-  await drainReadySavedActivity(db, delayed());
-  assert.equal(await db.journeyEvent.count({ where: { eventKey } }), 0);
-  assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 1);
+for (const observedBeforeCompletion of [true, false]) {
+  test(`a delayed earlier Hotel publication links a receipt observed ${observedBeforeCompletion ? "before" : "after"} the terminal callback`, async t => {
+    savedSigningFixture(t);
+    const f = await savedFixture();
+    const generation = randomUUID();
+    const earlyPublication = { ...f.searchInput.savedResultPublication, generation, batchIndex: 0 };
+    const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+      savedCommand(f.actor.accountSessionId, f.interaction.requestId));
+    const receipt = saved.mutationReceipt;
+    assert.ok(receipt);
+    const event = { ...f.interaction, mutationReceipt: receipt };
+    if (observedBeforeCompletion) assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event), true);
+    const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } });
+    const delayed = () => new Date(audit.createdAt.getTime() + 90_000);
+    const later = createSearchJourneyService(() => db, delayed);
+    const terminalPublication = { ...savedPublication("terminal-rate-" + randomUUID(), delayed()), generation, batchIndex: 1 };
+    const history = await later.recordSearchHistory({ ...f.searchInput, resultCount: 2, progressive: true,
+      completed: true, savedResultPublication: terminalPublication });
+    assert.ok(history);
+    if (!observedBeforeCompletion) assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event, delayed), true);
+    const eventKey = "saved-audit:" + receipt;
+    await drainReadySavedActivity(db, delayed());
+    assert.equal(await db.journeyEvent.count({ where: { eventKey } }), 0);
+    assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 1);
 
-  const early = await later.recordSearchHistory({ ...f.searchInput, progressive: true, completed: false, savedResultPublication: earlyPublication });
-  assert.equal(early?.id, history.id);
-  const link = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey } });
-  assert.equal(link.searchHistoryId, history.id);
-  assert.equal(link.createdAt.toISOString(), audit.createdAt.toISOString());
-  assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: history.id, type: "SEARCH_COMPLETED" } }), 1);
-  assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 0);
-});
+    const early = await later.recordSearchHistory({ ...f.searchInput, progressive: true, completed: false, savedResultPublication: earlyPublication });
+    assert.equal(early?.id, history.id);
+    const link = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey } });
+    assert.equal(link.searchHistoryId, history.id);
+    assert.equal(link.createdAt.toISOString(), audit.createdAt.toISOString());
+    assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: history.id, type: "SEARCH_COMPLETED" } }), 1);
+    assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 0);
+  });
+}
 
 test("the same result in two counted searches cannot move a scoped receipt or link an account removal", async t => {
   savedSigningFixture(t);

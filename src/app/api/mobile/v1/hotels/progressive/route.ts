@@ -206,7 +206,7 @@ export async function POST(request: Request) {
         checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
         query: { ...recordedSearch(userId), hotelResultAccounting }, resultCount: returnedCumulative.length, latencyMs: Date.now() - startedAt,
         ...(publicationBatch !== undefined && userId && visitorId ? { savedResultPublication: {
-          results: classified.results.filter(result => result.searchPolicy.action.enabled),
+          results: classified.results.filter(result => !("sandboxDisplayOnly" in result && result.sandboxDisplayOnly === true)),
           publishedAt, generation: snapshot, batchIndex: publicationBatch,
         } } : {}),
         status: nextCursor ? "PARTIAL" : "SUCCESS" });

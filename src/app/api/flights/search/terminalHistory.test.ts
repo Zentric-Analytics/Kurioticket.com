@@ -385,6 +385,7 @@ for (const anonymous of [true, false]) {
     assert.equal(fixture.histories[0].userId, anonymous ? null : "verified-account");
     assert.equal(fixture.lookups(), 1, "binding and history reuse the same resolved identity");
     assert.equal(fixture.analyticsEvents.length, anonymous ? 0 : 1);
+    assert.equal(fixture.histories[0].savedResultPublication?.results.length, anonymous ? undefined : 3);
   });
 }
 

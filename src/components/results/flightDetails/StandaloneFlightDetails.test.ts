@@ -252,7 +252,8 @@ test("registered Flight Details certifies only returned descendant fares indepen
   const upsell = fixture({ id: "saved-upsell-descendant", providerOfferId: "off_saved_upsell", fareBrandName: "Plus", price: 220 });
   await rememberFlights([selected], now, search, binding.requestId, binding);
   const original = await getFlightDetailsCacheContext(selected.id, now + 100);
-  assert.ok(original?.savedDetailsParents.has(selected.id));
+  assert.ok(original);
+  assert.ok(original.savedDetailsParents.has(selected.id));
   const details = await buildStandaloneFlightDetails({
     cachedSelected: original.flight,
     cachedAlternatives: [],

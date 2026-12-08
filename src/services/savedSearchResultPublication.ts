@@ -25,7 +25,7 @@ type Scope = {
   visitorId: string;
 };
 
-type Progressive = { generation: string; batches: number[]; finalBatch?: number };
+type Progressive = { generation: string; batches: number[]; finalBatch?: number; finalPublishedAt?: number };
 type Publication = { owner: string; members: Record<string, number>; progressive?: Progressive; unfinished?: boolean };
 
 function digest(value: string) {
@@ -90,7 +90,10 @@ export async function writeSavedSearchResultPublication(
     const batches = [...new Set([...(existing?.progressive?.batches ?? []), batchIndex])];
     const previousFinal = existing?.progressive?.finalBatch;
     const finalBatch = options.completed ? Math.max(batchIndex, previousFinal ?? -1) : previousFinal;
-    payload.progressive = { generation: generationKey, batches, ...(finalBatch === undefined ? {} : { finalBatch }) };
+    const priorFinalTime = existing?.progressive?.finalPublishedAt;
+    const finalPublishedAt = options.completed ? Math.min(publishedAt, priorFinalTime ?? publishedAt) : priorFinalTime;
+    payload.progressive = { generation: generationKey, batches,
+      ...(finalBatch === undefined ? {} : { finalBatch, finalPublishedAt }) };
     if (finalBatch !== undefined) payload.unfinished = batches.filter(index => index <= finalBatch).length < finalBatch + 1;
   }
   const expiresAt = row && row.expiresAt < cutoff ? row.expiresAt : cutoff;
@@ -115,15 +118,17 @@ export async function hasSavedSearchResultPublication(
 }
 
 /** A terminal progressive callback can commit before one of its earlier pages.
- * Only already pending claims may wait while those known batches are missing. */
+ * Only a mutation that preceded the terminal response can wait. */
 export async function hasUnfinishedSavedSearchResultPublication(
-  tx: Prisma.TransactionClient, scope: Scope & { now: Date },
+  tx: Prisma.TransactionClient, scope: Scope & { occurredAt: Date; now: Date },
 ): Promise<boolean> {
-  const [row] = await tx.$queryRaw<Array<{ unfinished: boolean }>>`
-    SELECT ("normalizedResult"->'unfinished' = 'true'::jsonb) AS unfinished
+  if (scope.product !== "HOTEL") return false;
+  const [row] = await tx.$queryRaw<Array<{ finalPublishedAt: number | null }>>`
+    SELECT "normalizedResult"->'progressive'->'finalPublishedAt' AS "finalPublishedAt"
     FROM "ProviderResultCache"
     WHERE "cacheKey" = ${rowKey(scope.searchHistoryId)} AND "expiresAt" > ${scope.now}
       AND "normalizedResult"->>'owner' = ${ownerKey(scope)}
+      AND "normalizedResult"->'unfinished' = 'true'::jsonb
   `;
-  return row?.unfinished === true;
+  return typeof row?.finalPublishedAt === "number" && scope.occurredAt.getTime() <= row.finalPublishedAt;
 }
