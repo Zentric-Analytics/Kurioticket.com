@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { resolveApplicationSource } from "@/lib/application-source";
 import { getMobileSession } from "@/lib/mobile-auth";
-import { parseSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader, savedMutationCommandHeader } from "@/shared/savedMutationProtocol";
+import { nativeAnalyticsChoiceHeader } from "@/lib/visitor-consent-constants";
+import { parseSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader, savedMutationCommandHeader, savedMutationSearchHeader, savedMutationSearchReference } from "@/shared/savedMutationProtocol";
 import {
   createSavedItemInputSchema,
   createUserSavedItem,
@@ -38,7 +39,10 @@ function savedCommand(request: Request, accountSessionId?: string) {
       headers: { [savedMutationClockHeader]: String(now) },
     });
   }
-  return { ...command, accountSessionId };
+  const searchRequestId = savedMutationSearchReference(request.headers.get(savedMutationSearchHeader));
+  return { ...command, accountSessionId, ...(searchRequestId ? {
+    searchRequestId, searchScopeAllowed: request.headers.get(nativeAnalyticsChoiceHeader) !== "declined",
+  } : {}) };
 }
 
 export function createSavedHandlers(deps: Dependencies = {

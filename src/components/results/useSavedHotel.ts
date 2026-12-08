@@ -75,22 +75,24 @@ export function useSavedHotel({ hotelId, getSnapshot, searchRequestId, selection
     }
     if (sessionStatus === "authenticated") {
       saving.current = true;
-      const recordSavedResult = beginSavedResult();
+      const intent = beginSavedResult();
       try {
         const result = await fetchBackendSavedHotels();
         const savedHotel = result.items?.find((item) => getSavedHotelResultId(item) === hotelId);
 
         if (savedHotel) {
-          const deleteResult = await deleteBackendHotel(savedHotel.id, accountSessionId);
+          const activity = intent.prepare();
+          const deleteResult = await deleteBackendHotel(savedHotel.id, accountSessionId, activity);
           if (deleteResult.ok) {
             setIsSaved(false);
-            recordSavedResult({ action: "saved_item_removed", product: "HOTEL", resultId: hotelId,
+            activity.record({ action: "saved_item_removed", product: "HOTEL", resultId: hotelId,
               mutationReceipt: deleteResult.mutationReceipt, observedResult: observedResult() });
           }
           return;
         }
 
         const snapshot = getSnapshot();
+        const activity = intent.prepare();
         const saveResult = await saveBackendHotel({
           provider: snapshot.provider,
           hotelName: snapshot.hotelName,
@@ -100,9 +102,9 @@ export function useSavedHotel({ hotelId, getSnapshot, searchRequestId, selection
           totalPrice: snapshot.totalPrice,
           currency: snapshot.currency,
           payload: { ...snapshot, hotelResultId: hotelId },
-        }, accountSessionId);
+        }, accountSessionId, activity);
         if (saveResult.ok || saveResult.duplicate) setIsSaved(true);
-        if (saveResult.ok && !saveResult.duplicate) recordSavedResult({
+        if (saveResult.ok && !saveResult.duplicate) activity.record({
           action: "saved_item_confirmed", product: "HOTEL", resultId: hotelId,
           mutationReceipt: saveResult.mutationReceipt, observedResult: observedResult(),
         });

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";import test from "node:test";import { Du
 
 import { Prisma } from "@/generated/prisma/client";
 import type { createUserSavedItem } from "@/services/savedRecentService";
-import { savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader, savedMutationCommandHeader, savedMutationCommandKey } from "@/shared/savedMutationProtocol";
+import { savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader, savedMutationCommandHeader, savedMutationCommandKey, savedMutationSearchHeader } from "@/shared/savedMutationProtocol";
+import { nativeAnalyticsChoiceHeader } from "@/lib/visitor-consent-constants";
 const createFixture: typeof createUserSavedItem = async (userId, input) => {
   const base = { id: "1", userId, createdAt: new Date("2026-09-12T00:00:00Z") };
   if (input.type === "flight") return { ...base, ...input, payload: {}, flightNumber: input.flightNumber ?? null, departureTime: new Date(input.departureTime), arrivalTime: new Date(input.arrivalTime), price: new Prisma.Decimal(input.price) };
@@ -18,7 +19,7 @@ test("native advertises keyed mutations and uses only the canonical bearer sessi
   const key = savedMutationCommandKey("3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b");
   const deleteKey = savedMutationCommandKey("d425eef9-263a-4c89-9fe9-f61ae2f356a8");
   const receipt = "5e83380d-d866-407d-a053-b103870e8cbb";
-  const seen: string[][] = [];
+  const seen: unknown[][] = [];
   let id: string | undefined = "session-a";
   const handlers = createSavedHandlers({
     session: async () => ({ id, ...(await active()) }),
@@ -26,11 +27,11 @@ test("native advertises keyed mutations and uses only the canonical bearer sessi
     create: createFixture,
     remove: async () => undefined,
     createWithReceipt: async (user, input, _attribution, command) => {
-      seen.push([user, command.key, command.accountSessionId]);
+      seen.push([user, command.key, command.accountSessionId, command.searchRequestId, command.searchScopeAllowed]);
       return { item: await createFixture(user, input), mutationReceipt: receipt };
     },
     removeWithReceipt: async (user, _input, _attribution, command) => {
-      seen.push([user, command.key, command.accountSessionId]);
+      seen.push([user, command.key, command.accountSessionId, command.searchRequestId, command.searchScopeAllowed]);
       return { mutationReceipt: receipt };
     },
   });
@@ -63,11 +64,17 @@ test("native advertises keyed mutations and uses only the canonical bearer sessi
   assert.deepEqual(await (await handlers.DELETE(req("DELETE", { type: "hotel", id: "1" }))).json(), { success: true });
 
   id = "session-a";
-  const saved = await handlers.POST(keyed("POST", key));
+  const searchRequest = "3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b";
+  const save = keyed("POST", key);
+  save.headers.set(savedMutationSearchHeader, searchRequest.toUpperCase());
+  const saved = await handlers.POST(save);
   assert.equal(saved.status, 201);
   assert.equal((await saved.json()).mutationReceipt, receipt);
-  const removed = await handlers.DELETE(keyed("DELETE", deleteKey));
+  const remove = keyed("DELETE", deleteKey);
+  remove.headers.set(savedMutationSearchHeader, searchRequest);
+  remove.headers.set(nativeAnalyticsChoiceHeader, "declined");
+  const removed = await handlers.DELETE(remove);
   assert.equal(removed.status, 200);
   assert.deepEqual(await removed.json(), { success: true, mutationReceipt: receipt });
-  assert.deepEqual(seen, [["u1", key, "session-a"], ["u1", deleteKey, "session-a"]]);
+  assert.deepEqual(seen, [["u1", key, "session-a", searchRequest, true], ["u1", deleteKey, "session-a", searchRequest, false]]);
 });

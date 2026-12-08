@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isSavedMutationReceipt } from "@/shared/savedMutationProtocol";
+import { savedMutationReceiptMatchesSearch } from "./savedMutationSearchScope";
 import { createSavedItemWriter, createSavedItemRemover, createSavedItemReceiptWriter, createSavedItemReceiptRemover,
   SavedItemNotFoundError, SavedMutationConflictError,
   createSavedItemInputSchema } from "./savedRecentService";
@@ -128,6 +129,39 @@ test("repeat Unsaves do not produce duplicate records", async () => {
 
 const commandExpiry = new Date(Date.now() + 60_000);
 const command = (key: string, accountSessionId = "session-a") => ({ key, expiresAt: commandExpiry, accountSessionId });
+
+test("an optional search is fixed at mutation time without recording it in the essential audit", async t => {
+  const previous = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "test-only-saved-receipt-scope-fixture-secret";
+  t.after(() => {
+    if (previous === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previous;
+  });
+  const fixture = makeDatabase();
+  const write = createSavedItemReceiptWriter(fixture.db, true);
+  const remove = createSavedItemReceiptRemover(fixture.db);
+  const searchRequestId = "3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b";
+  const otherRequestId = "d425eef9-263a-4c89-9fe9-f61ae2f356a8";
+  const scoped = { ...command("save"), searchRequestId };
+  const saved = await write("user-a", hotel, {}, scoped);
+  const scope = fixture.get().commands[0];
+  assert.ok(saved.mutationReceipt);
+  assert.equal(savedMutationReceiptMatchesSearch(scope, saved.mutationReceipt, searchRequestId), true);
+  assert.equal(savedMutationReceiptMatchesSearch(scope, saved.mutationReceipt, otherRequestId), false);
+  assert.equal(savedMutationReceiptMatchesSearch({ ...scope, accountSessionId: "session-b" }, saved.mutationReceipt, searchRequestId), false);
+  assert.ok(!JSON.stringify(fixture.get()).includes(searchRequestId));
+  await assert.rejects(() => write("user-a", hotel, {}, command("save")), SavedMutationConflictError);
+  await assert.rejects(() => write("user-a", hotel, {}, { ...scoped, searchRequestId: otherRequestId }), SavedMutationConflictError);
+  assert.deepEqual(await write("user-a", hotel, {}, { ...scoped, searchScopeAllowed: false }), saved);
+
+  const deletion = { type: "hotel", id: saved.item.id } as const;
+  const denied = { ...command("remove"), searchRequestId, searchScopeAllowed: false };
+  const unsaved = await remove("user-a", deletion, {}, denied);
+  assert.ok(unsaved.mutationReceipt);
+  assert.equal(savedMutationReceiptMatchesSearch(fixture.get().commands[1], unsaved.mutationReceipt, searchRequestId), false);
+  assert.deepEqual(await remove("user-a", deletion, {}, { ...denied, searchScopeAllowed: true }), unsaved);
+  assert.equal(fixture.get().audit.length, 2);
+});
 
 test("each keyed result mutation returns its exact commit receipt and replays without duplicating it", async () => {
   for (const input of [flight, hotel, car]) {

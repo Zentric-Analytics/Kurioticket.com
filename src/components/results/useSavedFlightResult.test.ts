@@ -7,7 +7,7 @@ const source = readFileSync("src/components/results/useSavedFlightResult.ts", "u
 test("desktop Flight result save state uses the existing canonical flight backend", () => {
   assert.match(source, /useSession/);
   assert.match(source, /\/api\/dashboard\/saved\?type=flight/);
-  assert.match(source, /requestSavedItemMutation\("DELETE", \{ type: "flight", id: previous\.id \}, accountSessionId\)/);
+  assert.match(source, /requestSavedItemMutation\("DELETE", \{ type: "flight", id: previous\.id \}, accountSessionId, activity\)/);
   assert.match(source, /requestSavedItemMutation\("POST", \{\s+type: "flight"/);
   assert.match(source, /type: "flight"/);
   assert.match(source, /provider: flight\.provider/);

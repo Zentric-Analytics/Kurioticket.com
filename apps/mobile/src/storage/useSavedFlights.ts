@@ -31,7 +31,7 @@ export function useSavedFlights() {
     if (repository.readSnapshot().pendingFlightKeys.has(key)) return;
     const operation = repository.readSnapshot().flights.has(key) ? "remove" : "save";
     try {
-      const acknowledgment = await repository.toggleFlight(flight, searchParams);
+      const acknowledgment = await repository.toggleFlight(flight, searchParams, intent);
       if (!acknowledgment) return;
       void recordNativeSavedInteraction({
         ...acknowledgment,

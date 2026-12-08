@@ -21,6 +21,9 @@ test("interactions always validate origin, identity and consent on the server", 
   const saved = read("src/services/savedActivityCorrelationService.ts");
   assert.match(route, /if \(isConfirmedAccountAction && \(!event\.mutationReceipt \|\| !event\.requestId\)\)/);
   assert.match(saved, /savedMutationCommand\.findUnique\(\{ where: \{ auditId: id \}/);
+  assert.match(saved, /if \(!savedMutationReceiptMatchesSearch\(\{ key: command\.key,[\s\S]*?\}, id, requestId\)\) return null/);
+  assert.match(saved, /await hasSavedSearchResultPublication\(tx, \{[\s\S]*?resultId: audit\.resultId, occurredAt: audit\.occurredAt, now/);
+  assert.match(saved, /audit\.product === "FLIGHT" && search\.handoffBindingId !== undefined[\s\S]*?await hasSavedFlightDetailsPublication\(tx,/);
   assert.match(saved, /eventKey: `saved-audit:\$\{audit\.id\}`/);
   assert.doesNotMatch(saved, /analyticsEvent\.update/);
   assert.match(route, /metadata: \{ path: \["environment"\], equals: environment \}/);

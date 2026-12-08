@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireWebApiSession } from "@/lib/web-api-auth";
 import { resolveApplicationSource } from "@/lib/application-source";
-import { parseSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader, savedMutationCommandHeader, savedMutationSessionHeader } from "@/shared/savedMutationProtocol";
+import { visitorTrackingDenied } from "@/lib/visitor-identity";
+import { parseSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader, savedMutationCommandHeader, savedMutationSearchHeader, savedMutationSearchReference, savedMutationSessionHeader } from "@/shared/savedMutationProtocol";
 import { ZodError } from "zod";
 
 import {
@@ -34,7 +35,10 @@ function savedCommand(request: Request, accountSessionId?: string) {
       headers: { [savedMutationClockHeader]: String(now) },
     });
   }
-  return { ...command, accountSessionId };
+  const searchRequestId = savedMutationSearchReference(request.headers.get(savedMutationSearchHeader));
+  return { ...command, accountSessionId, ...(searchRequestId ? {
+    searchRequestId, searchScopeAllowed: !visitorTrackingDenied(request, "web"),
+  } : {}) };
 }
 
 export async function GET(request: Request) {

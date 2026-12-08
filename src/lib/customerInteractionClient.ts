@@ -18,14 +18,31 @@ type SavedResultInteraction = ResultInteraction & { action: SavedAction; mutatio
 /** Capture the already eligible search before the account mutation starts. */
 export function beginSavedResultInteraction(readRequestId: () => string | null | undefined) {
   const consent = beginCustomerInteraction();
-  let requestId: string | null = null;
-  try {
-    if (consent) requestId = journeyRequestId(readRequestId());
-  } catch { /* Optional browser state may be unavailable. */ }
-  return ({ mutationReceipt, ...input }: SavedResultInteraction) => {
-    if (!requestId || !isSavedMutationReceipt(mutationReceipt)) return;
-    recordResultInteraction(consent, { ...input, requestId, mutationReceipt },
-      () => journeyRequestId(readRequestId()) === requestId);
+  function currentRequestId() {
+    if (!consent || consent.aborted || beginCustomerInteraction() !== consent) return null;
+    try { return journeyRequestId(readRequestId()); }
+    catch { return null; }
+  }
+  const originalRequestId = currentRequestId();
+  let invalidated = originalRequestId === null;
+  const isCurrentSearch = () => {
+    if (!invalidated && currentRequestId() !== originalRequestId) invalidated = true;
+    return !invalidated;
+  };
+  return {
+    prepare() {
+      // Resolve immediately before sending the mutation. A lookup performed by
+      // the business operation may have outlived this exact search or consent.
+      const searchRequestId = isCurrentSearch() ? originalRequestId : null;
+      return {
+        searchRequestId,
+        isCurrentSearch,
+        record({ mutationReceipt, ...input }: SavedResultInteraction) {
+          if (!searchRequestId || !isSavedMutationReceipt(mutationReceipt)) return;
+          recordResultInteraction(consent, { ...input, requestId: searchRequestId, mutationReceipt }, isCurrentSearch);
+        },
+      };
+    },
   };
 }
 

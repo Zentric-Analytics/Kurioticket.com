@@ -191,6 +191,7 @@ export async function POST(request: Request) {
   const status = hotelSearchRecordedStatus(aggregate.providerStatuses, returnedResults.length);
   bot?.outcome(returnedResults.length === 0 && status === "SUCCESS" ? "EMPTY" : status);
 
+  const publishedAt = new Date();
   after(async () => {
     const { userId, visitorId, ...application } = await resolveSearchIdentity();
     await Promise.all([
@@ -208,6 +209,9 @@ export async function POST(request: Request) {
       resultCount: returnedResults.length,
       latencyMs: aggregate.latencyMs,
       status,
+      ...(userId && visitorId ? { savedResultPublication: {
+        results: returnedResults.filter(result => result.searchPolicy.action.enabled), publishedAt,
+      } } : {}),
     }),
     ...(crawler || !visitorId ? [] : [trackAnalyticsEvent({ ...application,
       userId,

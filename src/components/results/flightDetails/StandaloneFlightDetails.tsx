@@ -310,13 +310,13 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
         return;
       }
       if (sessionStatus === "authenticated") {
-        const recordSavedResult = beginSavedResult();
+        const activity = beginSavedResult().prepare();
         if (savedFlightBackendId) {
-          const response = await requestSavedItemMutation("DELETE", { type: "flight", id: savedFlightBackendId }, accountSessionId);
+          const response = await requestSavedItemMutation("DELETE", { type: "flight", id: savedFlightBackendId }, accountSessionId, activity);
           if (response.ok) {
             setSavedFlightBackendId(null);
             invalidateSavedFlightsClientCache();
-            void response.json().then(data => recordSavedResult({ action: "saved_item_removed", product: "FLIGHT",
+            void response.json().then(data => activity.record({ action: "saved_item_removed", product: "FLIGHT",
               resultId: savedFlightKey, mutationReceipt: readSavedMutationReceipt(data) })).catch(() => undefined);
           }
           return;
@@ -339,13 +339,13 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
             flightTime: times.flightTime,
             detailsHref: window.location.pathname + window.location.search,
           },
-        }, accountSessionId);
+        }, accountSessionId, activity);
 
         if (response.ok) {
           const data = await response.json() as { item?: { id?: string } };
           setSavedFlightBackendId(data.item?.id ?? selectedOffer.id);
           invalidateSavedFlightsClientCache();
-          if (data.item?.id) recordSavedResult({ action: "saved_item_confirmed", product: "FLIGHT",
+          if (data.item?.id) activity.record({ action: "saved_item_confirmed", product: "FLIGHT",
             resultId: savedFlightKey, mutationReceipt: readSavedMutationReceipt(data) });
         } else if (response.status === 409) {
           const existing = await fetch("/api/dashboard/saved?type=flight", {

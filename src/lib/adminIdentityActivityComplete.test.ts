@@ -1036,6 +1036,7 @@ async function essentialWriterLinkerScenario() {
   const saved: Row[] = [];
   const alerts: Row[] = [];
   const commands: Row[] = [];
+  const publications: Row[] = [];
   const account = { id: userId, email: "synthetic@example.test", role: "USER", status: "ACTIVE", emailVerified: now };
   const mutationDelegate = (rows: Row[], prefix: string) => ({
     async findMany({ where }: Row) { return rows.filter(row => matches(row, where)); },
@@ -1059,6 +1060,11 @@ async function essentialWriterLinkerScenario() {
       if (sql.includes('FROM "AccountSession"')) {
         return values[0] === accountSessionId && values[1] === userId ? [{ client: "WEB", expiresAt, consentRevision: 1 }] : [];
       }
+      if (sql.includes('FROM "ProviderResultCache"') && sql.includes('"publishedAt"')) {
+        const [reference, cacheKey, asOf, owner] = values as [string, string, Date, string];
+        const row = publications.find(row => row.cacheKey === cacheKey && row.expiresAt > asOf && row.normalizedResult.owner === owner);
+        return row ? [{ publishedAt: row.normalizedResult.members[reference] ?? null }] : [];
+      }
       if (sql.includes('FROM "User"')) return values[0] === userId ? [account] : [];
       if (sql.includes('FROM "Visitor"')) return values[0] === visitor.id ? [{ id: visitor.id }] : [];
       throw new Error("Unexpected writer/linker SQL");
@@ -1074,6 +1080,10 @@ async function essentialWriterLinkerScenario() {
     savedMutationCommand: {
       async findUnique({ where }: Row) { return commands.find(row => matches(row, where.userId_environment_key ?? where)) ?? null; },
       async create({ data }: Row) { commands.push(data); return data; },
+    },
+    providerResultCache: {
+      async findUnique({ where }: Row) { return publications.find(row => matches(row, where)) ?? null; },
+      async create({ data }: Row) { publications.push(data); return data; },
     },
     savedActivityPending: { async findUnique() { return null; } },
     analyticsEvent: {
@@ -1111,6 +1121,7 @@ async function essentialWriterLinkerScenario() {
   };
   const overrides = {
     "server-only": {}, "node:crypto": crypto, "node:async_hooks": runtimeRequire("node:async_hooks"),
+    "node:util": runtimeRequire("node:util"),
     zod: runtimeRequire("zod"),
     "@/lib/prisma": { getOptionalPrisma: () => db, getPrisma: () => db },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging",
@@ -1119,21 +1130,29 @@ async function essentialWriterLinkerScenario() {
   };
   const savedService = loadProduction("src/services/savedRecentService.ts", overrides);
   const { recordConfirmedSavedInteraction } = loadProduction("src/services/savedActivityCorrelationService.ts", overrides);
+  const { writeSavedSearchResultPublication } = loadProduction("src/services/savedSearchResultPublication.ts", overrides);
+  const resultId = "synthetic-flight-offer";
+  assert.equal(await writeSavedSearchResultPublication(db, {
+    searchHistoryId: search.id, requestId, environment: "staging", product: "FLIGHT", userId, visitorId: visitor.id,
+  }, { results: [{ id: resultId }], publishedAt: search.createdAt }, { initialize: true, completed: true, now }), true);
   const input = savedService.createSavedItemInputSchema.parse({ type: "flight", provider: "synthetic-partner",
     airlineName: "Synthetic Air", originAirport: "LOS", destinationAirport: "LHR",
     departureTime: "2026-12-12T10:00:00Z", arrivalTime: "2026-12-12T17:00:00Z", price: 100, currency: "USD",
-    payload: { flightResultId: "synthetic-flight-offer" } });
+    payload: { flightResultId: resultId } });
   const attribution = { applicationSource: "WEB" };
-  const createCommand = () => ({ key: crypto.randomUUID(), expiresAt, accountSessionId });
+  const createCommand = () => ({ key: crypto.randomUUID(), expiresAt, accountSessionId, searchRequestId: requestId });
   const created = await savedService.createSavedItemReceiptWriter(() => db, true)(userId, input, attribution, createCommand());
   const removed = await savedService.createSavedItemReceiptRemover(() => db)(userId,
     { type: "flight", id: created.item.id }, attribution, createCommand());
   for (const [index, mutation] of [created, removed].entries()) {
     assert.equal(mutation.mutationReceipt, scenario.audits[index].id);
-    assert.equal(await recordConfirmedSavedInteraction(db, { userId, visitorId: visitor.id, accountSessionId }, {
+    const actor = { userId, visitorId: visitor.id, accountSessionId };
+    const event = {
       mutationReceipt: mutation.mutationReceipt, action: essentialActions[index].name, product: "FLIGHT",
-      resultId: "synthetic-flight-offer", requestId, eventId: crypto.randomUUID(), platform: "web", ...attribution,
-    }), true);
+      resultId, requestId, eventId: crypto.randomUUID(), platform: "web", ...attribution,
+    };
+    assert.equal(await recordConfirmedSavedInteraction(db, actor, { ...event, requestId: crypto.randomUUID() }), false);
+    assert.equal(await recordConfirmedSavedInteraction(db, actor, event), true);
   }
   const alertService = loadProduction("src/services/priceTrackingService.ts", overrides);
   const alert = await alertService.createPriceAlert({ userId, type: "FLIGHT", origin: "LOS", destination: "LHR",
@@ -1153,7 +1172,13 @@ async function essentialWriterLinkerScenario() {
   return scenario;
 }
 
-test("essential audit from the real save/remove/alert writers and linkers survives withdrawal exactly once", async () => {
+test("essential audit from the real save/remove/alert writers and linkers survives withdrawal exactly once", async t => {
+  const originalSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "synthetic-admin-activity-saved-scope-test-key";
+  t.after(() => {
+    if (originalSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = originalSecret;
+  });
   const scenario = await essentialWriterLinkerScenario();
   for (const withdrawn of [false, true]) {
     if (withdrawn) Object.assign(scenario.visitor, { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date(), currentUserId: null, identityLinks: [] });

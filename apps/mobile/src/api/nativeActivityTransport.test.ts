@@ -3,7 +3,7 @@ import test from "node:test";
 import { nativeTravelApiHarness } from "./testsupport/travelApiHarness";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import { parseSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader,
-  savedMutationCommandHeader } from "../../../../src/shared/savedMutationProtocol";
+  savedMutationCommandHeader, savedMutationSearchHeader } from "../../../../src/shared/savedMutationProtocol";
 
 const requestId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const eventId = "78e1de9e-6dfe-494f-9fdb-83726d83bf65";
@@ -23,13 +23,17 @@ for (const platform of ["android", "ios"]) {
       return Response.json({ items: [item], summary: {} }, { headers: { [savedMutationCapabilityHeader]: savedMutationCapability } });
     }, { randomUUID: () => keys.shift()!, visitor: { headers: async () => ({ "x-kt-visitor": token }), trackingContext: () => 7 } });
 
-    const created = await h.api.createSavedItem(input, "test-user");
+    const created = await h.api.createSavedItem(input, "test-user", { context: 7, requestId });
     assert.deepEqual(created, { item, mutationReceipt: requestId });
-    assert.deepEqual(await h.api.deleteSavedItem("hotel", item.id, "test-user"), { success: true, mutationReceipt: eventId });
+    assert.deepEqual(await h.api.deleteSavedItem("hotel", item.id, "test-user", { context: 7, requestId: eventId }), { success: true, mutationReceipt: eventId });
     assert.deepEqual(h.calls.map(({ init }) => init.method ?? "GET"), ["POST", "GET", "POST", "DELETE"]);
     const [first, read, replay, removal] = h.calls.map(({ init }) => new Headers(init.headers));
     assert.ok(parseSavedMutationCommandKey(first.get(savedMutationCommandHeader)!));
     assert.equal(read.get(savedMutationCommandHeader), null);
+    assert.equal(first.get(savedMutationSearchHeader), requestId);
+    assert.equal(read.get(savedMutationSearchHeader), null);
+    assert.equal(replay.get(savedMutationSearchHeader), requestId);
+    assert.equal(removal.get(savedMutationSearchHeader), eventId);
     assert.equal(replay.get(savedMutationCommandHeader), first.get(savedMutationCommandHeader));
     assert.notEqual(removal.get(savedMutationCommandHeader), first.get(savedMutationCommandHeader));
     assert.equal(h.calls[0].init.body, h.calls[2].init.body);
@@ -50,6 +54,32 @@ test("Saved never repeats a mutation on an older server without the protocol", a
   });
   await assert.rejects(h.api.createSavedItem({ type: "search", searchType: "package" }), { code: "network" });
   assert.deepEqual(h.calls.map(({ init }) => init.method ?? "GET"), ["POST", "GET"]);
+});
+
+test("a stale or absent Saved intent and a Saved Search never attach search scope", async () => {
+  let context: number | null = null;
+  let writes = 0;
+  const h = nativeTravelApiHarness("android", "0.3.0", base, async (_url, init) => {
+    if (!init.method) return Response.json({ items: [] }, { headers: { [savedMutationCapabilityHeader]: savedMutationCapability } });
+    if (++writes === 1) { context = 7; throw Error("reply lost"); }
+    return Response.json({ item: { id: "item" }, success: true });
+  }, { visitor: { headers: async () => ({ "x-kt-visitor": token }), trackingContext: () => context } });
+  await h.api.createSavedItem({ type: "flight" }, "test-user", { context: 7, requestId });
+  await h.api.deleteSavedItem("hotel", "standalone", "test-user");
+  await h.api.createSavedItem({ type: "search", searchType: "package" }, "test-user", { context: 7, requestId });
+  assert.deepEqual(h.calls.map(({ init }) => init.method ?? "GET"), ["POST", "GET", "POST", "DELETE", "POST"]);
+  assert.ok(h.calls.every(({ init }) => new Headers(init.headers).get(savedMutationSearchHeader) === null));
+});
+
+test("a scoped Saved replay stops when its original consent generation ends", async () => {
+  let context: number | null = 7;
+  const h = nativeTravelApiHarness("ios", "0.3.0", base, async (_url, init) => {
+    if (init.method === "DELETE") { context = 8; throw Error("reply lost"); }
+    return Response.json({ items: [] }, { headers: { [savedMutationCapabilityHeader]: savedMutationCapability } });
+  }, { visitor: { headers: async () => ({ "x-kt-visitor": token }), trackingContext: () => context } });
+  await assert.rejects(h.api.deleteSavedItem("flight", "fixture", "test-user", { context: 7, requestId }), { code: "cancelled" });
+  assert.deepEqual(h.calls.map(({ init }) => init.method ?? "GET"), ["DELETE", "GET"]);
+  assert.deepEqual(h.calls.map(({ init }) => new Headers(init.headers).get(savedMutationSearchHeader)), [requestId, null]);
 });
 
 test("an acknowledged legacy Saved response and an explicit HTTP failure finish without a replay or probe", async () => {
@@ -84,15 +114,16 @@ test("Saved retries one definite clock-skew rejection with the same command UUID
       status: 400, headers: { [savedMutationClockHeader]: String(clock) },
     });
     return Response.json({ item, mutationReceipt: eventId }, { status: 201 });
-  }, { randomUUID: () => requestId });
+  }, { randomUUID: () => requestId, visitor: { headers: async () => ({ "x-kt-visitor": token }), trackingContext: () => 7 } });
 
-  assert.deepEqual(await h.api.createSavedItem({ type: "flight" }, "test-user"), { item, mutationReceipt: eventId });
+  assert.deepEqual(await h.api.createSavedItem({ type: "flight" }, "test-user", { context: 7, requestId: eventId }), { item, mutationReceipt: eventId });
   assert.deepEqual(h.calls.map(({ init }) => init.method), ["POST", "POST"]);
   const commands = h.calls.map(({ init }) => new Headers(init.headers).get(savedMutationCommandHeader));
   assert.notEqual(commands[0], commands[1]);
   assert.equal(commands[1], `${clock}.${requestId}`);
   assert.equal(h.calls[0].init.body, h.calls[1].init.body);
   assert.ok(h.calls.every(({ init }) => new Headers(init.headers).get("authorization") === "Bearer test-session"));
+  assert.ok(h.calls.every(({ init }) => new Headers(init.headers).get(savedMutationSearchHeader) === eventId));
 });
 
 test("Saved does not correct ordinary validation or change a key after an ambiguous loss", async () => {

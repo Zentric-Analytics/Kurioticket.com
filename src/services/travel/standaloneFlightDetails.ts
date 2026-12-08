@@ -349,6 +349,7 @@ export async function buildStandaloneFlightDetails({
   search,
   handoffSearchBinding,
   cachedGenerations,
+  savedDetailsParents,
   resultAuthorization,
   now = Date.now(),
   refresh = refreshExactFlightOffer,
@@ -359,6 +360,7 @@ export async function buildStandaloneFlightDetails({
   search: FlightSearchParams;
   handoffSearchBinding?: HandoffSearchBinding;
   cachedGenerations?: ReadonlyMap<string, TravelResultGeneration>;
+  savedDetailsParents?: ReadonlySet<string>;
   resultAuthorization?: {
     verifyParents: (parentIds: readonly string[]) => Promise<ReadonlySet<string>>;
     issue: (scope: string, expiresAt: number) => ResultHandoffAuthorizationResponse;
@@ -448,8 +450,19 @@ export async function buildStandaloneFlightDetails({
     }
   }
   const authorization = authorizedResultIds.size ? { scope: randomUUID(), resultIds: authorizedResultIds } : undefined;
+  // A returned fare can descend from original search results independently
+  // of whether the operational handoff protocol is issuing grants.
+  const savedDetailsResultIds = new Set<string>();
+  if (handoffSearchBinding?.userId && savedDetailsParents?.has(cachedSelected.id)) {
+    for (const { choice } of fareChoices) {
+      for (const resultId of [choice.offer.id, ...choice.deals.map(({ offerId }) => offerId)]) {
+        const parent = refreshParents.get(resultId);
+        if (parent && savedDetailsParents.has(parent.resultId)) savedDetailsResultIds.add(resultId);
+      }
+    }
+  }
   const publication = await rememberFlights(replacements.map(({ offer }) => offer), now, search,
-    handoffSearchBinding?.requestId, handoffSearchBinding, { parents: refreshParents, authorization });
+    handoffSearchBinding?.requestId, handoffSearchBinding, { parents: refreshParents, authorization, savedDetailsResultIds });
   if (handoffSearchBinding && !publication.persisted) return { status: "unavailable", error: unavailableMessage };
   const grant = authorization && publication.handoffAuthorizationExpiresAt
     ? resultAuthorization?.issue(authorization.scope, publication.handoffAuthorizationExpiresAt) : undefined;

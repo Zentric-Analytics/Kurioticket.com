@@ -6,6 +6,7 @@ import { getPrisma } from "@/lib/prisma";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { writeOperationalAccountAudit } from "@/services/operationalAccountAuditService";
 import { confirmedSavedActivityMetadata } from "@/lib/savedActivityMetadata";
+import { scopedSavedMutationReceipt } from "@/services/savedMutationSearchScope";
 import type { ApplicationAttribution } from "@/lib/application-source";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 
@@ -90,20 +91,30 @@ function savedActivityEventMetadata(input: CreateSavedItemInput, itemId: string,
     resultId: input.type === "car" ? input.resultId : undefined,
   }, attribution);
 }
-type SavedMutationCommand = { key: string; expiresAt: Date; accountSessionId: string };
+type SavedMutationCommand = {
+  key: string;
+  expiresAt: Date;
+  accountSessionId: string;
+  searchRequestId?: string;
+  searchScopeAllowed?: boolean;
+};
 
 async function lockSavedMutationCommand(tx: Prisma.TransactionClient, userId: string, command: SavedMutationCommand,
   method: "POST" | "DELETE", input: CreateSavedItemInput | DeleteSavedItemInput) {
   const identity = { userId, environment: getPublicEnvironment(), key: command.key };
   const lockKey = JSON.stringify([identity.userId, identity.environment, identity.key]);
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('saved-mutation-command'), hashtext(${lockKey}))`;
-  const fingerprint = createHash("sha256").update(stableSavedValue([method, input])).digest("hex");
+  const searchRequestId = input.type !== "search" ? command.searchRequestId : undefined;
+  const fingerprint = createHash("sha256").update(stableSavedValue(
+    searchRequestId ? [method, input, searchRequestId] : [method, input],
+  )).digest("hex");
   const previous = await tx.savedMutationCommand.findUnique({ where: { userId_environment_key: identity } });
   if (command.expiresAt <= new Date()) throw new SavedMutationConflictError("Saved mutation key expired.");
   if (previous && (previous.fingerprint !== fingerprint || previous.accountSessionId !== command.accountSessionId)) {
     throw new SavedMutationConflictError("Saved mutation key already used.");
   }
-  return { data: { ...identity, fingerprint, expiresAt: command.expiresAt, accountSessionId: command.accountSessionId }, previous };
+  return { data: { ...identity, fingerprint, expiresAt: command.expiresAt, accountSessionId: command.accountSessionId },
+    previous, searchRequestId: command.searchScopeAllowed === false ? undefined : searchRequestId };
 }
 
 function findSavedItem(tx: Prisma.TransactionClient, type: SavedItemType, where: { id: string; userId: string }) {
@@ -150,7 +161,8 @@ export function createSavedItemReceiptWriter(database: () => Pick<PrismaClient, 
           : equivalent.type === "search" ? await tx.savedSearch.findFirst({ where: equivalent.where })
             : await tx.savedCar.findFirst({ where: equivalent.where });
       const item = existing ?? await createSavedItemInTransaction(tx, userId, input);
-      const auditId = audit && !existing && command ? randomUUID() : undefined;
+      const auditId = audit && !existing && operation
+        ? scopedSavedMutationReceipt(operation.data, operation.searchRequestId) ?? randomUUID() : undefined;
       if (audit && !existing) await writeOperationalAccountAudit(tx, {
         userId, type: "SAVE", name: "saved_item_confirmed", auditId,
         metadata: savedActivityEventMetadata(input, item.id, attribution),
@@ -206,7 +218,7 @@ export function createSavedItemReceiptRemover(database: () => Pick<PrismaClient,
       }
       const product = input.type === "search" ? (existing as { type: string }).type as "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE"
         : input.type.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR";
-      const auditId = command ? randomUUID() : undefined;
+      const auditId = operation ? scopedSavedMutationReceipt(operation.data, operation.searchRequestId) ?? randomUUID() : undefined;
       await writeOperationalAccountAudit(tx, {
         userId, type: "SAVE", name: "saved_item_removed", auditId,
         metadata: confirmedSavedActivityMetadata({

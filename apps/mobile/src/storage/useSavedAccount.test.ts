@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import type { CreateMobileSavedItemResponse, DeleteMobileSavedItemResponse, MobileSavedItem } from "../api/travelApi";
+import type { CreateMobileSavedItemResponse, DeleteMobileSavedItemResponse, MobileSavedItem, NativeSavedSearchIntent } from "../api/travelApi";
 import { isSavedMutationReceipt } from "../../../../src/shared/savedMutationProtocol";
 import { createNativeActivityDelivery } from "../features/privacy/nativeActivityDelivery";
 import { SavedRepository } from "./savedRepositoryCore";
@@ -108,6 +108,7 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
   const saveReceipt = "6c8e883c-fd40-4505-96c5-50bd76b97dd8";
   const removeReceipt = "6c8e883c-fd40-4505-96c5-50bd76b97dd9";
   const receipts: Array<{ action: string; eventId: string; requestId: string; mutationReceipt: string; resultId: string }> = [];
+  const commands: Array<NativeSavedSearchIntent | undefined> = [];
   let eventSequence = 0;
   const identity = { trackingContext: () => context };
   const tracker = load<typeof import("../features/privacy/nativeSavedTracking")>("../features/privacy/nativeSavedTracking", {
@@ -135,11 +136,13 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
       if (getCalls === 3) throw new Error("Offline after write");
       return { items: remote, summary: {} };
     },
-    create: () => {
+    create: (_value, intent) => {
+      commands.push(intent);
       writes++;
       return new Promise<CreateMobileSavedItemResponse>(resolve => { acknowledge = result => { remote = [result.item]; resolve(result); }; });
     },
-    remove: async (): Promise<DeleteMobileSavedItemResponse> => {
+    remove: async (_type, _id, intent): Promise<DeleteMobileSavedItemResponse> => {
+      commands.push(intent);
       writes++;
       remote = [];
       if (missingDelete) throw Object.assign(new Error("Saved item was not found"), { status: 404 });
@@ -165,6 +168,8 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
   await toggle();
   assert.equal(writes, 1);
   assert.equal(receipts.length, 0);
+  assert.equal(commands[0]?.requestId, searchId);
+  assert.equal(commands[0]?.context, 1);
   acknowledge({ item, mutationReceipt: saveReceipt });
   await turn();
   assert.deepEqual(receipts.map(row => row.action), ["saved_item_confirmed"], "the read is still held");
@@ -180,6 +185,8 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
   assert.match(owner.snapshot().error, /saved changes remain available/);
   await toggle();
   assert.deepEqual(receipts.map(row => row.action), ["saved_item_confirmed", "saved_item_removed"]);
+  assert.equal(commands[1]?.requestId, searchId);
+  assert.equal(commands[1]?.context, 1);
   assert.equal(receipts[1].mutationReceipt, removeReceipt);
   assert.notEqual(receipts[0].eventId, receipts[1].eventId);
 
@@ -200,8 +207,10 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
   acknowledge({ item, mutationReceipt: saveReceipt });
   await unavailableAtTap;
   assert.equal(receipts.length, 2, "a reference learned after tap cannot be retroactively attached");
+  assert.equal(commands.at(-1), undefined);
   await actions.remove("hotel", item.id);
   assert.equal(receipts.length, 2, "an independent Saved-screen removal never attaches to a search");
+  assert.equal(commands.at(-1), undefined);
 
   const consentPending = toggle();
   context = null;

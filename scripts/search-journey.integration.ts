@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import test, { after, before } from "node:test";
+import test, { after, before, type TestContext } from "node:test";
 import { Client } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 
@@ -20,6 +20,10 @@ import { getPublicEnvironment } from "../src/lib/stagingSafety";
 import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
 import { createHotelOperationalBindingStore } from "../src/services/travel/hotelOperationalBinding";
 import { resolveRecordedHotelSnapshotRequest } from "../src/services/travel/hotelHandoffSnapshotEvidence";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata } from "../src/services/handoffSearchBinding";
+import { getHotelHandoffResult, rememberHotelSearchCohort } from "../src/services/travel/providerResultCache";
+import { getPrisma } from "../src/lib/prisma";
+import type { NormalizedHotelResult } from "../src/lib/types";
 import { issueNativePackageContinuity, issuePackageContinuity, readNativePackageContinuity, readPackageContinuity } from "../src/lib/deals/packageContinuity";
 import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader, packageContinuityHeader } from "../src/lib/resultHandoffAuthorizationWire";
 import { getGuidedDealsProductOrder } from "../src/lib/deals/dealsGuidedJourneyOrder";
@@ -41,6 +45,7 @@ assert.equal(target.hash, "");
 const setupTarget = new URL(target);
 setupTarget.pathname = "/postgres";
 let createdDatabase = false;
+let usedSharedInventoryClient = false;
 // Minimal formatting preserves constraint codes under the TS runtime without
 // evaluating source-mapped callsite formatting on deliberate database failures.
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: target.href }), errorFormat: "minimal" });
@@ -67,7 +72,7 @@ before(async () => {
 });
 
 after(async () => {
-  await db.$disconnect();
+  await Promise.all([db.$disconnect(), ...(usedSharedInventoryClient ? [getPrisma().$disconnect()] : [])]);
   if (!createdDatabase) return;
   const setup = new Client({ connectionString: setupTarget.href });
   await setup.connect();
@@ -107,78 +112,273 @@ const savedSession = (userId: string) => db.accountSession.create({ data: {
   userId, client: "MOBILE", platform: "android", authMethod: "PASSWORD", assuranceLevel: "PRIMARY",
   sessionVersion: 0, expiresAt: new Date(Date.now() + 3_600_000),
 } });
-const savedCommand = (accountSessionId: string) => {
+const savedCommand = (accountSessionId: string, searchRequestId?: string) => {
   const key = parseSavedMutationCommandKey(savedMutationCommandKey(randomUUID()));
   assert.ok(key);
-  return { ...key, accountSessionId };
+  return { ...key, accountSessionId, searchRequestId };
 };
 
-async function savedFixture() {
+const savedPublication = (resultId: string, publishedAt = new Date()) => ({ results: [{ id: resultId }], publishedAt });
+
+type SavedProduct = "FLIGHT" | "HOTEL" | "CAR";
+
+async function savedFixture(resultId = "hotel-" + randomUUID(), product: SavedProduct = "HOTEL") {
   const user = await account();
   assert.equal((await preferences.setAccountAnalyticsPreference(user.id, 0, "granted")).status, "ok");
   const registered = await identity.registerAnalyticsVisitor({ userId: user.id, policyVersion: "saved-activity-fixture" });
   const session = await savedSession(user.id);
   const actor = { userId: user.id, visitorId: registered.id, accountSessionId: session.id };
-  const resultId = "hotel-" + randomUUID();
-  const input = createSavedItemInputSchema.parse({
+  const common = { provider: "Fixture Partner", currency: "USD", payload: { result: { id: resultId } } };
+  const input = createSavedItemInputSchema.parse(product === "FLIGHT" ? {
+    ...common, type: "flight", airlineName: "Fixture Airline", originAirport: "LHR", destinationAirport: "JFK",
+    departureTime: "2026-12-16T10:00:00Z", arrivalTime: "2026-12-16T18:00:00Z", price: 120,
+  } : product === "CAR" ? {
+    ...common, type: "car", resultId, modelName: "Fixture Car", categoryLabel: "Economy",
+    pickupLocation: "Fixture City", dropoffLocation: "Fixture City", pickupDate: "2026-12-16", dropoffDate: "2026-12-17",
+    pickupTime: "10:00", dropoffTime: "10:00", driverAge: 30, totalPrice: 120,
+  } : {
+    ...common,
     type: "hotel", provider: "Provider", hotelName: "Fixture Hotel", destination: "Fixture City",
     checkIn: "2026-12-16T00:00:00.000Z", checkOut: "2026-12-17T00:00:00.000Z",
-    currency: "USD", totalPrice: 120, payload: { result: { id: resultId } },
+    totalPrice: 120,
   });
   const requestId = randomUUID();
   const interaction = {
-    action: "saved_item_confirmed" as const, product: "HOTEL" as const, resultId, requestId,
+    action: "saved_item_confirmed" as const, product, resultId, requestId,
     eventId: randomUUID(), applicationSource: "ANDROID" as const, platform: "android",
   };
   const searchInput = {
-    userId: actor.userId, visitorId: actor.visitorId, type: "HOTEL" as const,
+    userId: actor.userId, visitorId: actor.visitorId, type: product, applicationSource: "ANDROID" as const,
     resultCount: 1, latencyMs: 1, requestId, query: {}, status: "SUCCESS" as const,
+    savedResultPublication: savedPublication(resultId),
   };
   return { actor, registered, input, interaction, searchInput };
 }
 
-test("progressive Saved receipts link once after the original search completes beyond client retry time", async () => {
-  const f = await savedFixture();
-  const history = await journey.recordSearchHistory({ ...f.searchInput, progressive: true, completed: false });
-  assert.ok(history);
-  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, savedCommand(f.actor.accountSessionId));
+function savedSigningFixture(t: TestContext) {
+  const oldSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = "synthetic-saved-correlation-integration-secret";
+  t.after(() => {
+    if (oldSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = oldSecret;
+  });
+}
+
+function hotelInventoryFixture(t: TestContext) {
+  savedSigningFixture(t);
+  const oldMode = process.env.TRAVEL_PROVIDER_MODE;
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
+  t.after(() => {
+    if (oldMode === undefined) delete process.env.TRAVEL_PROVIDER_MODE;
+    else process.env.TRAVEL_PROVIDER_MODE = oldMode;
+  });
+  usedSharedInventoryClient = true;
+  const request = new Request("https://staging.kurioticket.com/api/mobile/v1/hotels/progressive", {
+    method: "POST", headers: { "x-mobile-platform": "android" },
+  });
+  const session = prepareOperationalSearchSession(request);
+  assert.ok(session);
+  const criteria = { destination: `Fixture ${randomUUID()}`, checkIn: "2026-12-16", checkOut: "2026-12-17", guests: 1, rooms: 1 };
+  return async (snapshot: string, requestId: string, actor: { userId: string }) => {
+    const offer: NormalizedHotelResult = {
+      id: hotelRateId(snapshot), propertyGroupId: `${snapshot}:hotel`, name: "Fixture Hotel", provider: "KAYAK sandbox",
+      inventoryKind: "bookable", pricePerNight: 120, totalPrice: 120, currency: "USD",
+      bookingUrl: "https://supplier.example.test/rate", partnerRedirectUrl: "https://supplier.example.test/rate",
+      rating: 4, location: "Fixture City", amenities: [], roomType: "Room", cancellationInfo: "Fixture terms",
+      valueScore: 80, travelConfidenceScore: 80, arrivalSuitabilityScore: 80, recommendationReasons: [], badges: [],
+    };
+    const binding = createHandoffSearchBinding({ requestId, originProduct: "hotel", identity: actor, session, request });
+    assert.ok(binding);
+    const origin = { binding, legacyExpiresAt: session.reference.expiresAt.getTime() };
+    const publishedAt = new Date();
+    assert.equal(await rememberHotelSearchCohort([offer], criteria, publishedAt.getTime(), { snapshot, origin }), true);
+    assert.equal((await getHotelHandoffResult(offer.id))?.authorization?.binding.requestId, requestId);
+    return { query: { ...operationalSessionMetadata(session.reference), ...handoffSearchHistoryMetadata(binding),
+      operationalHotelSnapshotId: snapshot, operationalHotelSnapshotOwner: "registered" }, savedResultPublication: savedPublication(offer.id, publishedAt) };
+  };
+}
+
+function hotelRateId(snapshot: string) {
+  return `kayak-sandbox:${snapshot}:rate`;
+}
+
+test("a Saved receipt must not link to a completed search that did not return the exact Hotel rate", async t => {
+  const publish = hotelInventoryFixture(t);
+  const snapshot = randomUUID();
+  const f = await savedFixture(hotelRateId(snapshot));
+  const original = await journey.recordSearchHistory({ ...f.searchInput, ...await publish(snapshot, f.interaction.requestId, f.actor) });
+  const otherId = randomUUID();
+  const unrelated = await journey.recordSearchHistory({ ...f.searchInput, requestId: otherId, ...await publish(randomUUID(), otherId, f.actor) });
+  assert.ok(original && unrelated);
+
+  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, savedCommand(f.actor.accountSessionId, f.interaction.requestId));
   const receipt = saved.mutationReceipt;
   assert.ok(receipt);
   const event = { ...f.interaction, mutationReceipt: receipt };
-  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } });
-  assert.deepEqual(await Promise.all([
-    recordConfirmedSavedInteraction(db, f.actor, event),
-    recordConfirmedSavedInteraction(db, f.actor, event),
-  ]), [true, true]);
-  assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 1);
-  assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + receipt } }), 0);
-  const delayed = () => new Date(audit.createdAt.getTime() + 75_000);
-  const later = createSearchJourneyService(() => db, delayed);
-  assert.equal((await later.recordSearchHistory({ ...f.searchInput, progressive: true, completed: true }))?.id, history.id);
+  await recordConfirmedSavedInteraction(db, f.actor, { ...event, requestId: otherId });
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + receipt, searchHistoryId: unrelated.id } }), 0,
+    "same account, Visitor, platform, product, criteria and environment do not prove the rate belonged to this search");
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event), true);
   const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: "saved-audit:" + receipt } });
-  assert.equal(linked.searchHistoryId, history.id);
-  assert.equal(linked.createdAt.toISOString(), audit.createdAt.toISOString());
-  assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 0);
-  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event, delayed), true);
-  assert.deepEqual((await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } })).metadata, audit.metadata);
+  assert.equal(linked.searchHistoryId, original.id);
+  assert.equal(await db.analyticsEvent.count({ where: { id: receipt, userId: f.actor.userId, visitorId: null } }), 1);
+
+  const unsaved = await removeSavedItem(f.actor.userId, { type: "hotel", id: saved.item.id }, { applicationSource: "ANDROID" },
+    savedCommand(f.actor.accountSessionId, otherId));
+  assert.ok(unsaved.mutationReceipt);
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...event, eventId: randomUUID(), requestId: otherId,
+    action: "saved_item_removed", mutationReceipt: unsaved.mutationReceipt }), false, "the correct receipt scope does not establish result membership");
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + unsaved.mutationReceipt } }), 0);
+  assert.equal(await db.analyticsEvent.count({ where: { id: unsaved.mutationReceipt, userId: f.actor.userId, visitorId: null } }), 1);
 });
 
-test("same-session replays preserve exact receipts and cannot overwrite another device's save or removal", async () => {
+test("future inventory and completion cannot retroactively authorize an earlier Saved mutation", async t => {
+  const publish = hotelInventoryFixture(t);
+  const snapshot = randomUUID();
+  const f = await savedFixture(hotelRateId(snapshot));
+  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, savedCommand(f.actor.accountSessionId, f.interaction.requestId));
+  const receipt = saved.mutationReceipt;
+  assert.ok(receipt);
+  const event = { ...f.interaction, mutationReceipt: receipt };
+  await recordConfirmedSavedInteraction(db, f.actor, event);
+  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } });
+  const publication = await publish(snapshot, f.interaction.requestId, f.actor);
+  assert.ok(publication.savedResultPublication.publishedAt > audit.createdAt);
+  assert.ok(await journey.recordSearchHistory({ ...f.searchInput, ...publication }));
+  await drainReadySavedActivity(db);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + receipt } }), 0,
+    "a future matching result cannot create a search interaction for a previously committed audit");
+  assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 0);
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event), false);
+  assert.equal(await db.analyticsEvent.count({ where: { id: receipt, userId: f.actor.userId, visitorId: null } }), 1);
+});
+
+test("progressive Saved receipts link once after the original search completes beyond client retry time", async t => {
+  savedSigningFixture(t);
+  for (const hasInitialHistory of [true, false]) {
+    const f = await savedFixture();
+    const generation = randomUUID();
+    const initialPublication = { ...f.searchInput.savedResultPublication, generation, batchIndex: 0 };
+    const history = hasInitialHistory
+      ? await journey.recordSearchHistory({ ...f.searchInput, progressive: true, completed: false, savedResultPublication: initialPublication })
+      : null;
+    if (hasInitialHistory) assert.ok(history);
+    else assert.equal(await db.searchHistory.count({ where: { requestId: f.interaction.requestId } }), 0);
+    const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+      savedCommand(f.actor.accountSessionId, f.interaction.requestId));
+    const receipt = saved.mutationReceipt;
+    assert.ok(receipt);
+    const event = { ...f.interaction, mutationReceipt: receipt };
+    const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } });
+    assert.deepEqual(await Promise.all([
+      recordConfirmedSavedInteraction(db, f.actor, event),
+      recordConfirmedSavedInteraction(db, f.actor, event),
+    ]), [true, true]);
+    assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 1);
+    assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + receipt } }), 0);
+    const delayed = () => new Date(audit.createdAt.getTime() + 75_000);
+    const later = createSearchJourneyService(() => db, delayed);
+    const finalPublication = hasInitialHistory
+      ? { ...savedPublication("later-rate-" + randomUUID(), delayed()), generation, batchIndex: 1 }
+      : initialPublication;
+    const completed = await later.recordSearchHistory({ ...f.searchInput, resultCount: hasInitialHistory ? 2 : 1,
+      progressive: true, completed: true, savedResultPublication: finalPublication });
+    assert.ok(completed);
+    if (history) assert.equal(completed.id, history.id);
+    const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: "saved-audit:" + receipt } });
+    assert.equal(linked.searchHistoryId, completed.id);
+    assert.equal(linked.createdAt.toISOString(), audit.createdAt.toISOString());
+    assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 0);
+    assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event, delayed), true);
+    assert.deepEqual((await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } })).metadata, audit.metadata);
+  }
+});
+
+test("a delayed earlier Hotel publication links a queued receipt after its terminal batch commits first", async t => {
+  savedSigningFixture(t);
+  const f = await savedFixture();
+  const generation = randomUUID();
+  const earlyPublication = { ...f.searchInput.savedResultPublication, generation, batchIndex: 0 };
+  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+    savedCommand(f.actor.accountSessionId, f.interaction.requestId));
+  const receipt = saved.mutationReceipt;
+  assert.ok(receipt);
+  const event = { ...f.interaction, mutationReceipt: receipt };
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event), true);
+  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } });
+  const delayed = () => new Date(audit.createdAt.getTime() + 90_000);
+  const later = createSearchJourneyService(() => db, delayed);
+  const terminalPublication = { ...savedPublication("terminal-rate-" + randomUUID(), delayed()), generation, batchIndex: 1 };
+  const history = await later.recordSearchHistory({ ...f.searchInput, resultCount: 2, progressive: true,
+    completed: true, savedResultPublication: terminalPublication });
+  assert.ok(history);
+  const eventKey = "saved-audit:" + receipt;
+  await drainReadySavedActivity(db, delayed());
+  assert.equal(await db.journeyEvent.count({ where: { eventKey } }), 0);
+  assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 1);
+
+  const early = await later.recordSearchHistory({ ...f.searchInput, progressive: true, completed: false, savedResultPublication: earlyPublication });
+  assert.equal(early?.id, history.id);
+  const link = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey } });
+  assert.equal(link.searchHistoryId, history.id);
+  assert.equal(link.createdAt.toISOString(), audit.createdAt.toISOString());
+  assert.equal(await db.journeyEvent.count({ where: { searchHistoryId: history.id, type: "SEARCH_COMPLETED" } }), 1);
+  assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 0);
+});
+
+test("the same result in two counted searches cannot move a scoped receipt or link an account removal", async t => {
+  savedSigningFixture(t);
+  const f = await savedFixture();
+  const designated = await journey.recordSearchHistory(f.searchInput);
+  const otherId = randomUUID();
+  const other = await journey.recordSearchHistory({ ...f.searchInput, requestId: otherId });
+  assert.ok(designated && other);
+  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+    savedCommand(f.actor.accountSessionId, f.interaction.requestId));
+  assert.ok(saved.mutationReceipt);
+  const event = { ...f.interaction, mutationReceipt: saved.mutationReceipt };
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...event, requestId: otherId }), false);
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event), true);
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...event, eventId: randomUUID(), requestId: otherId }), false);
+  const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: "saved-audit:" + saved.mutationReceipt } });
+  assert.equal(linked.searchHistoryId, designated.id);
+
+  const unsaved = await removeSavedItem(f.actor.userId, { type: "hotel", id: saved.item.id }, { applicationSource: "ANDROID" },
+    savedCommand(f.actor.accountSessionId));
+  assert.ok(unsaved.mutationReceipt);
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...event, eventId: randomUUID(), action: "saved_item_removed",
+    mutationReceipt: unsaved.mutationReceipt }), false);
+  assert.equal(await db.analyticsEvent.count({ where: { id: unsaved.mutationReceipt, userId: f.actor.userId, visitorId: null } }), 1);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + unsaved.mutationReceipt } }), 0);
+  assert.equal(await db.savedActivityPending.count({ where: { auditId: unsaved.mutationReceipt } }), 0);
+
+  const optedOut = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+    { ...savedCommand(f.actor.accountSessionId, f.interaction.requestId), searchScopeAllowed: false });
+  assert.ok(optedOut.mutationReceipt);
+  assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...event, mutationReceipt: optedOut.mutationReceipt, eventId: randomUUID() }), false);
+  assert.equal(await db.analyticsEvent.count({ where: { id: optedOut.mutationReceipt, userId: f.actor.userId, visitorId: null } }), 1);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + optedOut.mutationReceipt } }), 0);
+});
+
+test("same-session replays preserve exact receipts and cannot overwrite another device's save or removal", async t => {
+  savedSigningFixture(t);
   const f = await savedFixture();
   const other = await savedSession(f.actor.userId);
-  const firstCommand = savedCommand(f.actor.accountSessionId);
+  const firstCommand = savedCommand(f.actor.accountSessionId, f.interaction.requestId);
   const [first, replay] = await Promise.all([
     writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, firstCommand),
     writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, firstCommand),
   ]);
   assert.ok(first.mutationReceipt);
   assert.equal(first.mutationReceipt, replay.mutationReceipt);
+  await assert.rejects(writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+    { ...firstCommand, searchRequestId: randomUUID() }), SavedMutationConflictError);
   const noOp = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, savedCommand(other.id));
   assert.equal(noOp.mutationReceipt, undefined);
   assert.equal(noOp.item.id, first.item.id);
 
   const removal = { type: "hotel" as const, id: first.item.id };
-  const removeCommand = savedCommand(other.id);
+  const removeCommand = savedCommand(other.id, f.interaction.requestId);
   const unsaved = await removeSavedItem(f.actor.userId, removal, { applicationSource: "ANDROID" }, removeCommand);
   assert.ok(unsaved.mutationReceipt);
   assert.deepEqual(await removeSavedItem(f.actor.userId, removal, { applicationSource: "ANDROID" }, removeCommand), unsaved);
@@ -215,10 +415,12 @@ test("simultaneous equivalent saves from two devices produce one mutation even w
   assert.equal(await db.analyticsEvent.count({ where: { userId: f.actor.userId, type: "SAVE" } }), 1);
 });
 
-test("expiry, withdrawal and session revocation keep abandoned Saved receipts out of completed search activity", async () => {
+test("expiry, withdrawal and session revocation keep abandoned Saved receipts out of completed search activity", async t => {
+  savedSigningFixture(t);
   for (const invalidation of ["expiry", "withdrawal", "session"] as const) {
     const f = await savedFixture();
-    const result = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, savedCommand(f.actor.accountSessionId));
+    const result = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+      savedCommand(f.actor.accountSessionId, f.interaction.requestId));
     const receipt = result.mutationReceipt;
     assert.ok(receipt);
     const event = { ...f.interaction, mutationReceipt: receipt };
@@ -235,18 +437,19 @@ test("expiry, withdrawal and session revocation keep abandoned Saved receipts ou
   }
 });
 
-test("failed searches, another Visitor and Package parent searches cannot satisfy an open Saved receipt", async () => {
-  for (const searchKind of ["failed", "foreign", "package"] as const) {
+test("failed searches and another Visitor cannot satisfy an open Saved receipt", async t => {
+  savedSigningFixture(t);
+  for (const searchKind of ["failed", "foreign"] as const) {
     const f = await savedFixture();
-    const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, savedCommand(f.actor.accountSessionId));
+    const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+      savedCommand(f.actor.accountSessionId, f.interaction.requestId));
     const receipt = saved.mutationReceipt;
     assert.ok(receipt);
     const event = { ...f.interaction, mutationReceipt: receipt };
     assert.equal(await recordConfirmedSavedInteraction(db, f.actor, event), true);
     const input = searchKind === "foreign"
       ? { ...f.searchInput, visitorId: (await visitor()).id, userId: null }
-      : searchKind === "package" ? { ...f.searchInput, type: "PACKAGE" as const }
-        : { ...f.searchInput, status: "FAILED" as const, resultCount: 0 };
+      : { ...f.searchInput, status: "FAILED" as const, resultCount: 0 };
     await journey.recordSearchHistory(input);
     await drainReadySavedActivity(db);
     assert.equal(await db.journeyEvent.count({ where: { eventKey: "saved-audit:" + receipt } }), 0);
@@ -254,20 +457,81 @@ test("failed searches, another Visitor and Package parent searches cannot satisf
   }
 });
 
-test("a ready receipt survives an interrupted completion drain and is recovered by the maintenance sweep", async () => {
+test("all four Package modes keep exact component Saves in account activity without moving them onto the parent", async t => {
+  savedSigningFixture(t);
+  for (const mode of dealsPackageModes) {
+    const products = getGuidedDealsProductOrder(mode);
+    const stageIndex = mode === "hotel-flight-car" ? 0 : products.length - 1;
+    const stage = products[stageIndex];
+    const f = await savedFixture(`${stage}-package-${randomUUID()}`, stage.toUpperCase() as SavedProduct);
+    const parentId = randomUUID();
+    const sessionId = randomUUID();
+    const childId = f.interaction.requestId;
+    const parent = await journey.recordSearchHistory({ ...f.searchInput, requestId: parentId, type: "PACKAGE", resultCount: stageIndex + 1,
+      savedResultPublication: undefined, status: stageIndex === products.length - 1 ? "SUCCESS" : "PARTIAL", query: {
+        mode, packageScope: "staged", operationalSessionId: sessionId,
+        packageComponents: Object.fromEntries(products.map((product, index) => [product, index <= stageIndex
+          ? { destination: "Fixture City", outcome: "success", resultCount: 1, requestId: product === stage ? childId : randomUUID(), observedAtMs: Date.now() }
+          : { destination: "Fixture City", outcome: "not_run", resultCount: null }])),
+      } });
+    assert.ok(parent, mode);
+    const relation = { parentRequestId: parentId, parentSearchHistoryId: parent.id, stage };
+    const child = await journey.recordSearchHistory({ ...f.searchInput, countAsSearch: false, packageComponent: relation,
+      query: { operationalSessionId: sessionId, handoffBindingId: randomUUID() } });
+    assert.ok(child, mode);
+    const childHistory = await db.searchHistory.findUniqueOrThrow({ where: { id: child.id } });
+    assert.equal(childHistory.countAsSearch, false);
+    assert.deepEqual((childHistory.query as Record<string, unknown>).packageComponent, relation);
+
+    const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+      savedCommand(f.actor.accountSessionId, childId));
+    assert.ok(saved.mutationReceipt);
+    const savedEvent = { ...f.interaction, mutationReceipt: saved.mutationReceipt };
+    assert.equal(await recordConfirmedSavedInteraction(db, f.actor, savedEvent), false, mode);
+    assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...savedEvent, requestId: parentId }), false, mode);
+    const removed = await removeSavedItem(f.actor.userId, { type: stage, id: saved.item.id }, { applicationSource: "ANDROID" },
+      savedCommand(f.actor.accountSessionId, parentId));
+    assert.ok(removed.mutationReceipt);
+    assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...savedEvent, action: "saved_item_removed", eventId: randomUUID(),
+      mutationReceipt: removed.mutationReceipt, requestId: parentId }), false, mode);
+    assert.equal(await db.analyticsEvent.count({ where: { id: { in: [saved.mutationReceipt, removed.mutationReceipt] }, visitorId: null } }), 2);
+    assert.equal(await db.savedActivityPending.count({ where: { auditId: { in: [saved.mutationReceipt, removed.mutationReceipt] } } }), 0);
+
+    const standaloneId = randomUUID();
+    const standalone = await journey.recordSearchHistory({ ...f.searchInput, requestId: standaloneId });
+    assert.ok(standalone, mode);
+    const resaved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+      savedCommand(f.actor.accountSessionId, standaloneId));
+    assert.ok(resaved.mutationReceipt);
+    assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...savedEvent, eventId: randomUUID(), requestId: standaloneId,
+      mutationReceipt: resaved.mutationReceipt }), true, mode);
+    const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: "saved-audit:" + resaved.mutationReceipt } });
+    assert.equal(linked.searchHistoryId, standalone.id);
+    const packageActivity = await db.journeyEvent.findMany({ where: { searchHistoryId: { in: [parent.id, child.id] } }, select: { type: true } });
+    assert.deepEqual(packageActivity, [{ type: "SEARCH_COMPLETED" }], mode);
+  }
+});
+
+test("a ready receipt survives an interrupted completion drain and is recovered by the maintenance sweep", async t => {
+  savedSigningFixture(t);
   const f = await savedFixture();
-  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" }, savedCommand(f.actor.accountSessionId));
+  const partial = await journey.recordSearchHistory({ ...f.searchInput, progressive: true, completed: false,
+    savedResultPublication: { ...f.searchInput.savedResultPublication, generation: randomUUID(), batchIndex: 0 } });
+  assert.ok(partial);
+  const saved = await writeSavedItem(f.actor.userId, f.input, { applicationSource: "ANDROID" },
+    savedCommand(f.actor.accountSessionId, f.interaction.requestId));
   const receipt = saved.mutationReceipt;
   assert.ok(receipt);
   assert.equal(await recordConfirmedSavedInteraction(db, f.actor, { ...f.interaction, mutationReceipt: receipt }), true);
-  const history = await search(f.actor.visitorId, f.interaction.requestId, f.actor.userId);
+  const history = await journey.recordSearchHistory({ ...f.searchInput, progressive: true, completed: true, savedResultPublication: undefined }, () => undefined);
+  assert.equal(history?.id, partial.id);
   await journey.recordJourneyEvent({
     visitorId: f.actor.visitorId, userId: f.actor.userId, type: "SEARCH_COMPLETED",
-    product: "HOTEL", searchHistoryId: history.id, eventKey: "search:" + history.id,
+    product: "HOTEL", searchHistoryId: partial.id, eventKey: "search:" + partial.id,
   });
   await drainReadySavedActivity(db);
   const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: "saved-audit:" + receipt } });
-  assert.equal(linked.searchHistoryId, history.id);
+  assert.equal(linked.searchHistoryId, partial.id);
   assert.equal(await db.savedActivityPending.count({ where: { auditId: receipt } }), 0);
 });
 

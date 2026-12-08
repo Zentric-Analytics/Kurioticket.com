@@ -4,6 +4,9 @@ import { customerPageProvenance, essentialAccountAuditPurpose, optionalAnalytics
 import { journeyEventKey, type JourneyObservedResult } from "@/lib/search-journey";
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { matchesInteractionSearch } from "@/lib/verifiedInteractionSearch";
+import { hasSavedFlightDetailsPublication } from "@/services/savedFlightResultPublication";
+import { savedMutationReceiptMatchesSearch } from "@/services/savedMutationSearchScope";
+import { hasSavedSearchResultPublication, hasUnfinishedSavedSearchResultPublication, savedSearchResultPublicationVertical } from "@/services/savedSearchResultPublication";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 
 const receiptLifetimeMs = 5 * 60_000;
@@ -35,12 +38,14 @@ function eventType(action: Action) {
   return action === "saved_item_confirmed" ? "RESULT_SAVED" : "RESULT_UNSAVED";
 }
 
-async function readAudit(tx: Prisma.TransactionClient, id: string, actor: Actor, environment: Environment, now: Date) {
+async function readAudit(tx: Prisma.TransactionClient, id: string, actor: Actor, requestId: string, environment: Environment, now: Date) {
   const command = await tx.savedMutationCommand.findUnique({ where: { auditId: id }, select: {
-    userId: true, accountSessionId: true, environment: true, expiresAt: true,
+    key: true, userId: true, accountSessionId: true, environment: true, expiresAt: true,
   } });
   if (!command || command.userId !== actor.userId || command.accountSessionId !== actor.accountSessionId
     || command.environment !== environment || command.expiresAt <= now) return null;
+  if (!savedMutationReceiptMatchesSearch({ key: command.key, userId: actor.userId,
+    accountSessionId: actor.accountSessionId, environment }, id, requestId)) return null;
   const audit = await tx.analyticsEvent.findUnique({ where: { id }, select: {
     id: true, userId: true, visitorId: true, type: true, name: true, createdAt: true, metadata: true,
   } });
@@ -96,7 +101,9 @@ function observe(input: ConfirmedInteraction, audit: Audit, client: "WEB" | "MOB
   return { applicationSource: observed, platform: input.platform, observedResult: input.observedResult };
 }
 
-type SearchState = { state: "pending" | "invalid" } | { state: "linked"; searchHistoryId: string; journeyId: string };
+type SearchState = { state: "pending" | "invalid" } | {
+  state: "linked"; searchHistoryId: string; journeyId: string; handoffBindingId?: string;
+};
 
 async function findSearch(tx: Prisma.TransactionClient, id: string, actor: Pick<Actor, "userId" | "visitorId">, product: Product, environment: Environment, now: Date): Promise<SearchState> {
   const search = await tx.searchHistory.findUnique({ where: { requestId: id }, select: {
@@ -115,12 +122,34 @@ async function findSearch(tx: Prisma.TransactionClient, id: string, actor: Pick<
   } });
   if (!canonical || canonical.searchHistoryId !== search.id || canonical.journeyId !== candidates[0].journeyId
     || canonical.type !== "SEARCH_COMPLETED" || metadataRecord(canonical.metadata).environment !== environment) return { state: "invalid" };
-  return { state: "linked", journeyId: canonical.journeyId, searchHistoryId: search.id };
+  const bindingId = metadataRecord(search.query).handoffBindingId;
+  return { state: "linked", journeyId: canonical.journeyId, searchHistoryId: search.id,
+    handoffBindingId: typeof bindingId === "string" ? bindingId : undefined };
 }
 
-function linkActivity(tx: Prisma.TransactionClient, actor: Actor, audit: Audit, eventId: string, requestId: string,
-  observation: Observed, search: Extract<SearchState, { state: "linked" }>) {
-  return tx.journeyEvent.create({ data: {
+type LinkOutcome = "linked" | "wait_for_publication" | "rejected";
+
+async function linkActivity(tx: Prisma.TransactionClient, actor: Actor, audit: Audit, eventId: string, requestId: string,
+  observation: Observed, search: Extract<SearchState, { state: "linked" }>,
+  { environment, deadline, clock, mayWaitForPublication }: {
+    environment: Environment; deadline: Date; clock: () => Date; mayWaitForPublication: boolean;
+  }): Promise<LinkOutcome> {
+  const now = clock();
+  if (deadline <= now) return "rejected";
+  const scope = { searchHistoryId: search.searchHistoryId, requestId, product: audit.product, environment,
+    userId: actor.userId, visitorId: actor.visitorId };
+  const published = await hasSavedSearchResultPublication(tx, { ...scope, resultId: audit.resultId, occurredAt: audit.occurredAt, now })
+    || (audit.product === "FLIGHT" && search.handoffBindingId !== undefined && deadline > clock()
+      && await hasSavedFlightDetailsPublication(tx, { requestId, userId: actor.userId, environment,
+        handoffBindingId: search.handoffBindingId, resultId: audit.resultId, occurredAt: audit.occurredAt, now: clock() }));
+  if (deadline <= clock()) return "rejected";
+  if (!published) {
+    if (mayWaitForPublication && await hasUnfinishedSavedSearchResultPublication(tx, { ...scope, now: clock() }) && deadline > clock()) {
+      return "wait_for_publication";
+    }
+    return "rejected";
+  }
+  await tx.journeyEvent.create({ data: {
     eventKey: `saved-audit:${audit.id}`, type: eventType(audit.action), product: audit.product,
     createdAt: audit.occurredAt, journeyId: search.journeyId, searchHistoryId: search.searchHistoryId,
     metadata: withEnvironmentMetadata({
@@ -130,6 +159,7 @@ function linkActivity(tx: Prisma.TransactionClient, actor: Actor, audit: Audit, 
       ...(observation.observedResult ? { observedResult: observation.observedResult, observedSource: "customer_display" } : {}),
     }) as Prisma.InputJsonValue,
   } });
+  return "linked";
 }
 
 /** Replayed events can acknowledge only the original verified search and occurrence. */
@@ -141,7 +171,8 @@ async function existingLink(tx: Prisma.TransactionClient, actor: Actor, audit: A
   const metadata = metadataRecord(prior.metadata);
   return prior.type === eventType(audit.action) && prior.product === audit.product && Boolean(prior.searchHistoryId)
     && prior.journey.visitorId === actor.visitorId && metadata.environment === environment
-    && metadata.auditEventId === audit.id && metadata.requestId === requestId && metadata.interactionEventId === eventId;
+    && metadata.auditEventId === audit.id && metadata.resultId === audit.resultId
+    && metadata.requestId === requestId && metadata.interactionEventId === eventId;
 }
 
 export async function recordConfirmedSavedInteraction(db: Database, actor: Actor, input: ConfirmedInteraction, clock = () => new Date()) {
@@ -149,7 +180,7 @@ export async function recordConfirmedSavedInteraction(db: Database, actor: Actor
   return db.$transaction(async tx => {
     if (!await lockConsentedVisitor(tx, actor.visitorId, actor.userId, { requireExclusiveLink: true })) return false;
     const now = clock();
-    const audit = await readAudit(tx, input.mutationReceipt, actor, environment, now);
+    const audit = await readAudit(tx, input.mutationReceipt, actor, input.requestId, environment, now);
     if (!audit || audit.action !== input.action || audit.product !== input.product || audit.resultId !== input.resultId) return false;
     const witness = await consentWitness(tx, actor, audit, clock);
     if (!witness) return false;
@@ -169,14 +200,22 @@ export async function recordConfirmedSavedInteraction(db: Database, actor: Actor
     }
     const search = await findSearch(tx, input.requestId, actor, audit.product, environment, now);
     const deadline = authorizationDeadline(audit, witness.expiresAt);
-    if (search.state === "invalid" || deadline <= clock()) return false;
+    if (search.state === "invalid" || deadline <= clock()) {
+      if (pending) await tx.savedActivityPending.delete({ where: { auditId: audit.id } });
+      return false;
+    }
     if (search.state === "linked") {
       const recorded = pending ? { applicationSource: pending.applicationSource, platform: pending.platform,
         observedResult: pending.observedResult ?? undefined } : observation;
-      await linkActivity(tx, actor, audit, input.eventId, input.requestId, recorded, search);
-      if (pending) await tx.savedActivityPending.delete({ where: { auditId: audit.id } });
-      return true;
+      const outcome = await linkActivity(tx, actor, audit, input.eventId, input.requestId, recorded, search, {
+        environment, deadline: pending && pending.expiresAt < deadline ? pending.expiresAt : deadline,
+        clock, mayWaitForPublication: Boolean(pending),
+      });
+      if (pending && outcome !== "wait_for_publication") await tx.savedActivityPending.delete({ where: { auditId: audit.id } });
+      return outcome !== "rejected";
     }
+    // The original command receipt commits to this exact request. Only the
+    // server's asynchronous publication/completion can supply membership.
     if (pending) return true;
     const active = await tx.savedActivityPending.findMany({ where: { environment, userId: actor.userId, expiresAt: { gt: now } },
       select: { auditId: true }, take: pendingLimit });
@@ -216,29 +255,34 @@ export async function drainPendingSavedInteractions(db: Database, completion: Co
     if (search.state !== "linked" || search.searchHistoryId !== searchHistoryId) return;
     for (const item of pending) {
       const actor = { userId, visitorId, accountSessionId: item.accountSessionId };
-      const audit = await readAudit(tx, item.auditId, actor, environment, now);
+      const audit = await readAudit(tx, item.auditId, actor, requestId, environment, now);
+      let outcome: LinkOutcome = "rejected";
       if (audit && audit.product === product) {
         const witness = await consentWitness(tx, actor, audit, clock);
         if (witness?.consentRevision === item.consentRevision && witness.consentGrantId === item.consentGrantId
-          && await existingLink(tx, actor, audit, item.eventId, requestId, environment) === null
-          && item.expiresAt > clock() && authorizationDeadline(audit, witness.expiresAt) > clock()) {
-          await linkActivity(tx, actor, audit, item.eventId, requestId, { applicationSource: item.applicationSource,
-            platform: item.platform, observedResult: item.observedResult ?? undefined }, search);
+          && await existingLink(tx, actor, audit, item.eventId, requestId, environment) === null) {
+          const deadline = authorizationDeadline(audit, witness.expiresAt);
+          outcome = await linkActivity(tx, actor, audit, item.eventId, requestId, { applicationSource: item.applicationSource,
+            platform: item.platform, observedResult: item.observedResult ?? undefined }, search, {
+            environment, deadline: item.expiresAt < deadline ? item.expiresAt : deadline, clock, mayWaitForPublication: true,
+          });
         }
       }
-      await tx.savedActivityPending.delete({ where: { auditId: item.auditId } });
+      if (outcome !== "wait_for_publication") await tx.savedActivityPending.delete({ where: { auditId: item.auditId } });
     }
   }, transactionBounds);
 }
 
 /** Bounded recovery for a committed search whose post-commit drain failed or
- * never ran. Unready or retired receipt rows cannot crowd out ready searches. */
+ * never ran. In unfinished progressive generations, only already published
+ * members may take periodic recovery slots. The write rechecks all proofs. */
 export async function drainReadySavedActivity(db: Database, now = new Date(), limit = 4) {
   const environment = getPublicEnvironment();
   const take = Number.isSafeInteger(limit) ? Math.max(1, Math.min(limit, pendingLimit)) : 4;
   const ready = await db.$transaction(tx => tx.$queryRaw<CompletedSearch[]>`
     SELECT pending."requestId", search."id" AS "searchHistoryId", pending."userId", pending."visitorId", search."type"::text AS product
     FROM "SavedActivityPending" AS pending
+    JOIN "AnalyticsEvent" AS audit ON audit."id" = pending."auditId"
     JOIN "SearchHistory" AS search ON search."requestId" = pending."requestId" AND search."visitorId" = pending."visitorId"
     JOIN "JourneyEvent" AS complete ON complete."eventKey" = 'search:' || search."id" AND complete."searchHistoryId" = search."id"
     JOIN "SearchJourney" AS journey ON journey."id" = complete."journeyId" AND journey."visitorId" = pending."visitorId"
@@ -246,6 +290,11 @@ export async function drainReadySavedActivity(db: Database, now = new Date(), li
     JOIN "VisitorIdentityLink" AS link ON link."visitorId" = pending."visitorId" AND link."userId" = pending."userId"
     JOIN "User" AS account ON account."id" = pending."userId" AND account."analyticsConsentRevision" = pending."consentRevision"
     JOIN "AccountSession" AS session ON session."id" = pending."accountSessionId" AND session."userId" = pending."userId"
+    LEFT JOIN "ProviderResultCache" AS publication ON publication."cacheKey" = ${savedSearchResultPublicationVertical} || ':' || search."id"
+      AND publication."vertical" = ${savedSearchResultPublicationVertical} AND publication."expiresAt" > ${now}
+    LEFT JOIN LATERAL (
+      SELECT publication."normalizedResult"->'members'->encode(sha256(convert_to(audit."metadata"->>'resultId', 'UTF8')), 'hex') AS "issuedAt"
+    ) AS publication_match ON TRUE
     WHERE pending."environment" = ${environment} AND pending."expiresAt" > ${now}
       AND visitor."consentStatus" = 'GRANTED' AND visitor."trackingDisabledAt" IS NULL
       AND NOT EXISTS (SELECT 1 FROM "VisitorIdentityLink" AS other WHERE other."visitorId" = pending."visitorId" AND other."userId" <> pending."userId")
@@ -255,6 +304,9 @@ export async function drainReadySavedActivity(db: Database, now = new Date(), li
       AND (search."userId" IS NULL OR search."userId" = pending."userId")
       AND search."query"->>'environment' = ${environment}
       AND complete."type" = 'SEARCH_COMPLETED' AND complete."metadata"->>'environment' = ${environment}
+      AND (publication."normalizedResult"->>'unfinished' IS DISTINCT FROM 'true'
+        OR (jsonb_typeof(publication_match."issuedAt") = 'number'
+          AND publication_match."issuedAt" <= to_jsonb(EXTRACT(EPOCH FROM audit."createdAt") * 1000)))
     GROUP BY pending."requestId", search."id", pending."userId", pending."visitorId", search."type"
     ORDER BY min(pending."createdAt"), pending."requestId"
     LIMIT ${take}

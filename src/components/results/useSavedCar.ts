@@ -97,15 +97,15 @@ export function useSavedCar(car: NormalizedCarResult, search: CarSearchParams, r
     if (status !== "authenticated") { await signIn(undefined, { callbackUrl: window.location.href }); return; }
     const previous = savedItem;
     saving.current = true;
-    const recordSavedResult = beginSavedResult();
+    const activity = beginSavedResult().prepare();
     setPending(true);
     if (previous) setSavedItem(null);
     try {
       if (previous) {
-        const response = await deleteBackendCar(previous.id, accountSessionId);
+        const response = await deleteBackendCar(previous.id, accountSessionId, activity);
         if (response.ok) {
           publishSavedCars((savedCarsCache ?? []).filter((item) => item.id !== previous.id));
-          recordSavedResult({ action: "saved_item_removed", product: "CAR", resultId: car.id,
+          activity.record({ action: "saved_item_removed", product: "CAR", resultId: car.id,
             mutationReceipt: response.mutationReceipt, observedResult });
         }
         else setSavedItem(previous);
@@ -127,11 +127,11 @@ export function useSavedCar(car: NormalizedCarResult, search: CarSearchParams, r
         totalPrice: offer.totalPrice,
         currency: offer.currency,
         payload: { result: car, searchParams: search },
-      }, accountSessionId);
+      }, accountSessionId, activity);
       if (response.ok && response.item) {
         const item = { ...response.item, type: "car" as const, resultId: car.id };
         publishSavedCars([...(savedCarsCache ?? []), item]);
-        recordSavedResult({ action: "saved_item_confirmed", product: "CAR", resultId: car.id,
+        activity.record({ action: "saved_item_confirmed", product: "CAR", resultId: car.id,
           mutationReceipt: response.mutationReceipt, observedResult });
       }
       else if (response.duplicate) {

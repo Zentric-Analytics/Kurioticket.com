@@ -79,9 +79,12 @@ async function runHandler(surface: typeof surfaces[number], mode: "quota" | "blo
       setSavedFlightBackendId(value: unknown) { state = value ? [key] : []; },
       setBackendSavedItemIds() {}, invalidateSavedFlightsClientCache() {}, publishSavedFlights() {},
       journeyEvents: { interactionRequestId: () => null }, searchRequestId: null, observedResult: undefined,
-      beginSavedResult: () => (value: { action: string; mutationReceipt?: string }) => {
-        if (analyticsConsent && value.mutationReceipt) actions.push(value.action);
-      },
+      beginSavedResult: () => ({ prepare: () => ({
+        searchRequestId: null,
+        record(value: { action: string; mutationReceipt?: string }) {
+          if (analyticsConsent && value.mutationReceipt) actions.push(value.action);
+        },
+      }) }),
       readSavedMutationReceipt: (data: { mutationReceipt?: string }) => data.mutationReceipt,
       requestSavedItemMutation: async (method: string, input: { id: string }, session: string) => {
         assert.equal(method, "DELETE");

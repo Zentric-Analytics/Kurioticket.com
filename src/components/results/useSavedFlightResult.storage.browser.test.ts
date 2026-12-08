@@ -15,7 +15,7 @@ const mount = (saved: boolean, signedIn = false) => `
   window.fixtureSignedIn=${signedIn};
   window.fixtureStorage=new Map([['kurioticket:analytics-consent:v1','granted'],['kurioticket_saved_items_v1',${JSON.stringify(JSON.stringify(saved ? ["fixture-flight"] : []))}]]);
   window.fixtureBlocked=false; window.fixtureQuota=false; window.fixtureActions=[]; window.fixtureSignIns=[]; window.fixtureStorageWrites=0;
-  window.fixtureReports=[]; window.fixtureFinishMutation=null;
+  window.fixtureReports=[]; window.fixtureSearchHeaders=[]; window.fixtureFinishMutation=null;
   window.fixtureSearch=${JSON.stringify(originalSearch)}; window.fixtureReceipt=${JSON.stringify(genuineReceipt)};
   Object.defineProperty(window,'localStorage',{configurable:true,get(){
     if(window.fixtureBlocked)throw new DOMException('Fixture storage denied','SecurityError');
@@ -29,6 +29,7 @@ const mount = (saved: boolean, signedIn = false) => `
   window.fetch=async(url,init)=>{
     if(url==='/api/dashboard/saved?type=flight')return Response.json({items:[]});
     if(url==='/api/dashboard/saved'){
+      window.fixtureSearchHeaders.push(new Headers(init.headers).get('x-kurioticket-saved-mutation-search'));
       return new Promise(resolve=>{window.fixtureFinishMutation=()=>{
         window.fixtureFinishMutation=null;
         resolve(Response.json({...(init.method==='POST'?{item:{id:'fixture-saved',payload:{flightResultId:'fixture-flight'}}}:{}),mutationReceipt:window.fixtureReceipt}));
@@ -62,6 +63,7 @@ type Fixture = {
   fixtureFinishMutation: () => void;
   fixtureSetSearch: (requestId: string | null) => void;
   fixtureReceipt: string | null;
+  fixtureSearchHeaders: Array<string | null>;
   fixtureReports: Array<{ event: { action: string; resultId: string; requestId: string; mutationReceipt: string }; context: string }>;
 };
 
@@ -102,6 +104,7 @@ test("a confirmed business mutation reports only under the browser confirmation 
     });
     await expect(remove).toBeEnabled();
     assert.deepEqual(await page.evaluate(() => (window as unknown as Fixture).fixtureReports), []);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as Fixture).fixtureSearchHeaders), [null]);
 
     await remove.click();
     await page.evaluate(() => (window as unknown as Fixture).fixtureFinishMutation());
@@ -113,6 +116,7 @@ test("a confirmed business mutation reports only under the browser confirmation 
     assert.equal(reports[0].event.requestId, originalSearch);
     assert.equal(reports[0].event.mutationReceipt, genuineReceipt);
     assert.equal(reports[0].context, "a".repeat(64));
+    assert.deepEqual(await page.evaluate(() => (window as unknown as Fixture).fixtureSearchHeaders), [null, originalSearch]);
 
     await save.click();
     await page.evaluate(() => {
@@ -168,5 +172,7 @@ test("an acknowledged save changes the button without a report when its receipt 
     const [report] = await page.evaluate(() => (window as unknown as Fixture).fixtureReports);
     assert.equal(report.event.requestId, laterSearch);
     assert.equal(report.event.mutationReceipt, genuineReceipt);
+    assert.deepEqual(await page.evaluate(() => (window as unknown as Fixture).fixtureSearchHeaders),
+      [null, originalSearch, originalSearch, laterSearch]);
   });
 });

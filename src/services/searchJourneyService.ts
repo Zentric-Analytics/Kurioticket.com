@@ -2,7 +2,7 @@ import { packageSearchStatus, readPackageComponents } from "@/lib/deals/packageS
 import type { PackageHistoryContinuity } from "@/lib/deals/packageContinuity";
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import { advanceHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient, SearchHistory } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
 import {
   clientJourneyDecisionTypes,
@@ -30,6 +30,7 @@ import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { customerPageProvenance, optionalAnalyticsPurpose, type customerObservedPlatform } from "@/lib/activityTrackingContract";
 import { customerJourneySourcePath } from "@/lib/pageViewCatalog";
 import { createActivityDiagnostics, type ActivityDiagnostic } from "@/shared/activityDiagnostics";
+import { writeSavedSearchResultPublication, type SavedResultPublication } from "@/services/savedSearchResultPublication";
 
 export { clientJourneyEventTypes, journeyEventKey, type ClientJourneyEventType };
 export type SearchJourneyDatabase = Pick<PrismaClient, "$transaction">;
@@ -88,7 +89,38 @@ export type SearchHistoryInput = ApplicationAttribution & {
   packageContinuity?: PackageHistoryContinuity;
   progressive?: boolean;
   completed?: boolean;
+  savedResultPublication?: SavedResultPublication;
 };
+
+/** Keep optional evidence off the response and outside the operational history
+ * transaction. Serialize accepted pages on the original history request. */
+async function publishSavedResults(
+  db: SearchJourneyDatabase, history: SearchHistory, input: SearchHistoryInput, initial: boolean, clock: () => Date,
+) {
+  const { id: searchHistoryId, requestId, type: product, userId, visitorId } = history;
+  const publication = input.savedResultPublication;
+  if (!publication || !requestId || !userId || !visitorId || !history.countAsSearch || product === "PACKAGE"
+    || userId !== input.userId || visitorId !== input.visitorId || input.status === "FAILED"
+    || Boolean(publication.generation) !== Boolean(input.progressive)) return false;
+  const environment = getPublicEnvironment();
+  return db.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('search-history-request'), hashtext(${requestId}))`;
+    if (!await lockConsentedVisitor(tx, visitorId, userId, { requireExclusiveLink: true })) return false;
+    const canonical = await tx.searchHistory.findUnique({ where: { id: searchHistoryId }, select: {
+      requestId: true, userId: true, visitorId: true, type: true, status: true, countAsSearch: true, query: true,
+    } });
+    if (!canonical || canonical.userId !== userId || canonical.visitorId !== visitorId || canonical.type !== product
+      || canonical.requestId !== requestId || canonical.status === "FAILED" || !canonical.countAsSearch
+      || !canonical.query || typeof canonical.query !== "object" || Array.isArray(canonical.query)
+      || canonical.query.environment !== environment) return false;
+    // A snapshot already verified by the existing writer may initialize the
+    // same optional generation while its first callback is still in flight.
+    const sameSnapshot = publication.generation !== undefined && canonical.query.operationalHotelSnapshotId === publication.generation
+      && input.query.operationalHotelSnapshotId === publication.generation;
+    return writeSavedSearchResultPublication(tx, { searchHistoryId, requestId, product, environment, userId, visitorId },
+      publication, { initialize: initial || sameSnapshot, completed: input.completed !== false, now: clock() });
+  }, { maxWait: 400, timeout: 1_500 }).catch(() => false);
+}
 
 function matchesPackageContinuitySource(proof: PackageHistoryContinuity, source: unknown, originalSessionId: unknown) {
   if (!proof.native) return source === "WEB";
@@ -463,6 +495,7 @@ export function createSearchJourneyService(
       const db = getDatabase();
       if (!db) return null;
       const userId = input.userId ?? null;
+      let initial = false;
       const history = await db.$transaction(async tx => {
         // The request key is unique globally. A duplicate may never overwrite a
         // different identity's search; progressive pages update the same row.
@@ -559,7 +592,7 @@ export function createSearchJourneyService(
           }
         }
         const packageComponent = await verifiedPackageComponent(tx, input, userId, now().getTime());
-        return tx.searchHistory.create({ data: {
+        const created = await tx.searchHistory.create({ data: {
           userId,
           visitorId,
           requestId: input.requestId || undefined,
@@ -574,11 +607,15 @@ export function createSearchJourneyService(
           latencyMs: input.latencyMs,
           status: input.completed === false ? "PARTIAL" : input.status,
         } });
+        initial = true;
+        return created;
       }, deferCompletion ? { maxWait: 500, timeout: 1_000 } : undefined);
       if (!history) return null;
       const complete = async () => {
+        const published = await publishSavedResults(db, history, input, initial, now);
+        let completed: Awaited<ReturnType<typeof recordJourneyEvent>> = null;
         if (history.visitorId && input.countAsSearch !== false && input.completed !== false) {
-          const completed = await recordJourneyEvent({
+          completed = await recordJourneyEvent({
             visitorId: history.visitorId,
             userId,
             type: "SEARCH_COMPLETED",
@@ -587,10 +624,12 @@ export function createSearchJourneyService(
             searchHistoryId: history.id,
             metadata: { requestId: input.requestId || undefined, resultCount: history.resultCount, status: history.status, ...applicationMetadata(input) },
           });
-          if (completed && userId && history.requestId && history.type !== "PACKAGE" && history.status !== "FAILED") {
-            await drainPendingSavedInteractions(db, { requestId: history.requestId, searchHistoryId: history.id,
-              userId, visitorId: history.visitorId, product: history.type }, now).catch(() => undefined);
-          }
+        }
+        // A prior page's deferred callback may supply the missing membership
+        // after the terminal callback has published the completed journey.
+        if ((completed || published) && userId && history.visitorId && history.requestId && history.type !== "PACKAGE" && history.status !== "FAILED") {
+          await drainPendingSavedInteractions(db, { requestId: history.requestId, searchHistoryId: history.id,
+            userId, visitorId: history.visitorId, product: history.type }, now).catch(() => undefined);
         }
         await enrichRecordedSearchCountry(db, history, countryLookup);
         if (input.countAsSearch !== false && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);

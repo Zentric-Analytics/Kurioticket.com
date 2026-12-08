@@ -24,7 +24,7 @@ import { reconcileOrdinarySession } from "../features/auth/authApi";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import { correctedSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader,
-  savedMutationCommandHeader, savedMutationCommandKey } from "../../../../src/shared/savedMutationProtocol";
+  savedMutationCommandHeader, savedMutationCommandKey, savedMutationSearchHeader } from "../../../../src/shared/savedMutationProtocol";
 import { nativePackageOriginalSessionHeader, nativePackageProtocol, nativePackageProtocolHeader,
   packageContinuityHeader, packageContinuityPattern, readResultHandoffAuthorization, resultHandoffAuthorizationHeader,
   resultHandoffProtocol, resultHandoffProtocolHeader, type NativePackageStagingHandoff } from "../../../../src/lib/resultHandoffAuthorizationWire";
@@ -97,6 +97,7 @@ export type TravelPreferencesPatch = Partial<Pick<TravelPreferences, "homeAirpor
 export type MobileSavedItem = { id: string; type: "flight" | "hotel" | "car" | "search"; [key: string]: unknown };
 export type CreateMobileSavedItem = { type: "flight" | "hotel" | "car" | "search"; [key: string]: unknown };
 export type SavedMutationReceipt = { mutationReceipt?: string };
+export type NativeSavedSearchIntent = { context: number; requestId: string };
 export type CreateMobileSavedItemResponse = { item: MobileSavedItem } & SavedMutationReceipt;
 export type DeleteMobileSavedItemResponse = { success: true } & SavedMutationReceipt;
 export type MobileRecentSearch = { id: string; type: "flight" | "hotel" | "car" | "package"; label: string; subtitle: string; href: string; params: unknown; createdAt: string; updatedAt: string };
@@ -351,7 +352,26 @@ export function captureNativeAccountActivity(): NativeAccountActivityIntent | un
 type HandoffTransport = { body: unknown; searchCredential?: string | null; serverClockOffsetMs?: number };
 type HandoffIdentity = { current: boolean; registered: boolean };
 const mobileSavedPath = "/api/mobile/v1/saved";
-type SavedRequestBinding = { owner?: { userId: string; epoch: number }; canReplay?: boolean; clockHint?: string | null };
+type SavedRequestBinding = {
+  owner?: { userId: string; epoch: number };
+  canReplay?: boolean;
+  clockHint?: string | null;
+  searchIntent?: NativeSavedSearchIntent;
+  submittedSearch?: string | null;
+};
+
+function bindSavedMutationSearch(binding: SavedRequestBinding) {
+  const intent = binding.searchIntent;
+  const current = intent && visitorIdentity.trackingContext() === intent.context && operationalRequestPattern.test(intent.requestId)
+    ? intent.requestId.toLowerCase() : null;
+  if (binding.submittedSearch === undefined) binding.submittedSearch = current;
+  if (binding.submittedSearch && binding.submittedSearch !== current) {
+    // Changing the scope of an already submitted command would replace its
+    // original intent. A stale consent generation cannot replay that command.
+    throw new TravelApiError("Request cancelled.", 0, "cancelled");
+  }
+  return binding.submittedSearch;
+}
 
 async function request<T>(path: string, init: RequestInit = {}, options: { signal?: AbortSignal; timeoutMs?: number; requestId?: string; diagnosticRequestId?: string; sandboxDisplay?: boolean; visitorContext?: number; accountActivity?: NativeAccountActivityIntent; handoff?: (identity: HandoffIdentity) => HandoffTransport; continuationRequestId?: string | null; expectedUserId?: string; session?: StoredSession; flightDetailsResultId?: string; nativePackageStage?: boolean; nativePackageStaging?: boolean; savedBinding?: SavedRequestBinding } = {}) {
   const requestStartedAt = Date.now();
@@ -473,6 +493,8 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
       : null;
     detailsObservation?.mark("fetch-start", "hotel-details");
     if (savedBinding && actor && currentIdentity()) savedBinding.owner ??= { userId: actor, epoch };
+    const savedSearch = savedBinding?.owner && (init.method === "POST" || init.method === "DELETE") && currentIdentity()
+      ? bindSavedMutationSearch(savedBinding) : null;
     const response = await fetch(`${base.baseUrl}${path}`, {
       ...init,
       ...(handoff ? { body: JSON.stringify(handoff.body) } : {}),
@@ -498,6 +520,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
         ...(sentOperationalCredential ? { "X-Kt-Search-Session": sentOperationalCredential } : {}),
         ...(observedChoice ? { "X-Kt-Analytics-Choice": observedChoice } : {}),
         ...(options.requestId ? { "X-Search-Request-Id": options.requestId } : {}),
+        ...(savedSearch ? { [savedMutationSearchHeader]: savedSearch } : {}),
         ...init.headers,
       },
     });
@@ -631,13 +654,14 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   } finally { detailsObservation?.dispose(); clearTimeout(timeout); options.signal?.removeEventListener("abort", onAbort); trace("timer-stop", { durationMs: performance.now() - timerStartedAt }); }
 }
 
-async function requestSavedMutation<T>(method: "POST" | "DELETE", payload: unknown, expectedUserId?: string) {
+async function requestSavedMutation<T>(method: "POST" | "DELETE", payload: CreateMobileSavedItem,
+  expectedUserId?: string, searchIntent?: NativeSavedSearchIntent) {
   let key: string | undefined;
   if (Platform.OS === "ios" || Platform.OS === "android") {
     try { key = savedMutationCommandKey(randomUUID()) || undefined; }
     catch { /* A command key is optional on a working legacy mutation. */ }
   }
-  const savedBinding: SavedRequestBinding | undefined = key ? {} : undefined;
+  const savedBinding: SavedRequestBinding | undefined = key ? { searchIntent: payload.type === "search" ? undefined : searchIntent } : undefined;
   const body = JSON.stringify(payload);
   const attempt = (command?: string) => request<T>(mobileSavedPath, {
     method, body, ...(command ? { headers: { [savedMutationCommandHeader]: command } } : {}),
@@ -861,8 +885,10 @@ export const travelApi = {
   travelPreferences: () => request<{ hasPreferences: boolean; preferences: TravelPreferences }>("/api/mobile/v1/travel-preferences"),
   updateTravelPreferences: (preferences: TravelPreferencesPatch) => request<{ preferences: TravelPreferences }>("/api/mobile/v1/travel-preferences", { method: "PATCH", body: JSON.stringify(preferences) }, { accountActivity: captureNativeAccountActivity() }),
   savedItems: (expectedUserId?: string) => request<{ items: MobileSavedItem[]; summary: Record<string, number> }>(mobileSavedPath, {}, { expectedUserId }),
-  createSavedItem: (input: CreateMobileSavedItem, expectedUserId?: string) => requestSavedMutation<CreateMobileSavedItemResponse>("POST", input, expectedUserId),
-  deleteSavedItem: (type: MobileSavedItem["type"], id: string, expectedUserId?: string) => requestSavedMutation<DeleteMobileSavedItemResponse>("DELETE", { type, id }, expectedUserId),
+  createSavedItem: (input: CreateMobileSavedItem, expectedUserId?: string, intent?: NativeSavedSearchIntent) =>
+    requestSavedMutation<CreateMobileSavedItemResponse>("POST", input, expectedUserId, intent),
+  deleteSavedItem: (type: MobileSavedItem["type"], id: string, expectedUserId?: string, intent?: NativeSavedSearchIntent) =>
+    requestSavedMutation<DeleteMobileSavedItemResponse>("DELETE", { type, id }, expectedUserId, intent),
   recentSearches: () => request<{ items: MobileRecentSearch[] }>("/api/mobile/v1/recent-searches"),
   createRecentSearch: (input: CreateMobileRecentSearch) => request<{ item: MobileRecentSearch }>("/api/mobile/v1/recent-searches", { method: "POST", body: JSON.stringify(input) }),
   deleteRecentSearch: (id: string) => request<{ success: true }>("/api/mobile/v1/recent-searches", { method: "DELETE", body: JSON.stringify({ id }) }),

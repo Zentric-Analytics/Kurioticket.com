@@ -79,7 +79,8 @@ export async function POST(request: Request) {
     ? Promise.resolve({ userId: null, visitorId: null, applicationSource: "BOT" as const })
     : resolveRequestActivityIdentity(request, undefined, operationalSession);
   let handoffSearchBinding: ReturnType<typeof createHandoffSearchBinding>;
-  const recordSearch = (resultCount: number, status: "SUCCESS" | "PARTIAL" | "FAILED") => {
+  const recordSearch = (resultCount: number, status: "SUCCESS" | "PARTIAL" | "FAILED", admitted?: ReturnType<typeof classifyCars>["results"]) => {
+    const publishedAt = new Date();
     after(async () => {
       try {
         const { userId, visitorId, ...application } = await requestActivityIdentity();
@@ -89,6 +90,9 @@ export async function POST(request: Request) {
             origin: search.pickupLocation, destination: search.dropoffLocation,
             query: { ...recordedSearch, ...handoffSearchHistoryMetadata(handoffSearchBinding) },
             resultCount, latencyMs: Math.max(0, Math.round(performance.now() - started)), status,
+            ...(admitted && userId && visitorId ? { savedResultPublication: {
+              results: admitted.filter(result => !("sandboxDisplayOnly" in result && result.sandboxDisplayOnly === true)), publishedAt,
+            } } : {}),
           }),
           ...(crawler || !visitorId ? [] : [trackAnalyticsEvent({ ...application,
             userId, visitorId, type: "SEARCH", name: "car_search",
@@ -163,7 +167,7 @@ export async function POST(request: Request) {
     }
     const searchStatus = providerStatuses.some((provider) => provider.status === "failed") ? "PARTIAL" : "SUCCESS";
     bot?.outcome(results.length === 0 && searchStatus === "SUCCESS" ? "EMPTY" : searchStatus);
-    recordSearch(results.length, searchStatus);
+    recordSearch(results.length, searchStatus, response.results);
     after(async () => {
       try {
         const application = applicationMetadata(await requestActivityIdentity());

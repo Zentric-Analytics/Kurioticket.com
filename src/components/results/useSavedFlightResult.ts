@@ -132,14 +132,14 @@ export function useSavedFlightResult(
         return;
       }
       if (status === "authenticated") {
-        const recordSavedResult = beginSavedResult();
+        const activity = beginSavedResult().prepare();
         const previous = savedItem;
         if (previous) {
           setSavedItem(null);
-          const response = await requestSavedItemMutation("DELETE", { type: "flight", id: previous.id }, accountSessionId);
+          const response = await requestSavedItemMutation("DELETE", { type: "flight", id: previous.id }, accountSessionId, activity);
           if (response.ok) {
             publishSavedFlights((savedFlightsCache ?? []).filter((item) => item.id !== previous.id));
-            void response.json().then(data => recordSavedResult({ action: "saved_item_removed", product: "FLIGHT",
+            void response.json().then(data => activity.record({ action: "saved_item_removed", product: "FLIGHT",
               resultId: flight.id, mutationReceipt: readSavedMutationReceipt(data), observedResult })).catch(() => undefined);
           } else {
             setSavedItem(previous);
@@ -164,13 +164,13 @@ export function useSavedFlightResult(
             flightTime: times.flightTime,
             detailsHref,
           },
-        }, accountSessionId);
+        }, accountSessionId, activity);
 
         if (response.ok) {
           const data = await response.json() as { item?: SavedFlightItem };
           if (data.item) {
             publishSavedFlights([...(savedFlightsCache ?? []), data.item]);
-            recordSavedResult({ action: "saved_item_confirmed", product: "FLIGHT", resultId: flight.id,
+            activity.record({ action: "saved_item_confirmed", product: "FLIGHT", resultId: flight.id,
               mutationReceipt: readSavedMutationReceipt(data), observedResult });
           }
         } else if (response.status === 409) {

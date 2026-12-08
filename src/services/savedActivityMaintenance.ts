@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { drainReadySavedActivity } from "@/services/savedActivityCorrelationService";
+import { savedSearchResultPublicationVertical } from "@/services/savedSearchResultPublication";
 
 const intervalMs = 30_000;
 
@@ -34,6 +35,14 @@ export async function pruneSavedActivityEvidence(tx: Prisma.TransactionClient, n
       ORDER BY "expiresAt" LIMIT 200 FOR UPDATE SKIP LOCKED
     ) expired
     WHERE c."userId" = expired."userId" AND c."environment" = expired."environment" AND c."key" = expired."key"
+  `;
+  await tx.$executeRaw`
+    DELETE FROM "ProviderResultCache" cache USING (
+      SELECT "cacheKey" FROM "ProviderResultCache"
+      WHERE "vertical" = ${savedSearchResultPublicationVertical} AND "expiresAt" <= ${now}
+      ORDER BY "expiresAt" LIMIT 200 FOR UPDATE SKIP LOCKED
+    ) expired
+    WHERE cache."cacheKey" = expired."cacheKey"
   `;
 }
 

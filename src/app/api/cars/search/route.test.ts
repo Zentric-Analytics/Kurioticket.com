@@ -21,7 +21,7 @@ const query = {
   dropoffDate: "2099-05-02", dropoffTime: "10:00", driverAge: "30",
 };
 
-function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "available" | "unavailable"; consent?: boolean; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location"; updatedClient?: boolean; committedExpiry?: number } = {}) {
+function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "available" | "unavailable"; consent?: boolean; registered?: true; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location"; updatedClient?: boolean; committedExpiry?: number } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const histories: Array<Record<string, unknown>> = [];
   const analytics: Array<Record<string, unknown>> = [];
@@ -53,7 +53,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
   };
   const provider = { provider: "fixture-provider", status: options.unsupported ? "skipped" : options.status === "unavailable" ? "failed" : "success", latencyMs: 12, ...(options.unsupported ? { errorReason: options.unsupported, error: "private provider diagnostic" } : {}) };
   const fakeSearch = {
-    results: options.unsupported || options.status === "unavailable" ? [] : [{ id: "car-offer" }],
+    results: options.unsupported || options.status === "unavailable" ? [] : [{ id: "car-offer" }, ...(options.registered ? [{ id: "provider-only" }] : [])],
     status: options.unsupported ? "unavailable" : options.status ?? "available", warnings: [], providerStatuses: [provider], unsupported: Boolean(options.unsupported),
     handoffAuthorizationExpiresAt: options.committedExpiry,
   };
@@ -105,7 +105,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
     "@/services/requestActivityIdentity": { resolveRequestActivityIdentity: async (value: Request) => {
       check(value === request && identityCalls === 0, "resolve identity once for the actual request");
       identityCalls++;
-      return options.consent === false ? { userId: null, visitorId: null, applicationSource: options.applicationSource ?? "UNKNOWN" } : { userId: null, visitorId: "consented-guest", applicationSource: "WEB" };
+      return options.consent === false ? { userId: null, visitorId: null, applicationSource: options.applicationSource ?? "UNKNOWN" } : { userId: options.registered ? "account-a" : null, visitorId: "consented-visitor", applicationSource: "WEB" };
     } },
     "@/services/operationalActivityService": {
       logSearchHistory: async (value: Record<string, unknown>) => {
@@ -127,7 +127,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
     } },
     "@/lib/travel/searchContract": { classifyCars: (results: unknown, search: unknown, id: string, warnings: unknown) => {
       check(results === fakeSearch.results && warnings === fakeSearch.warnings && id === requestId && JSON.stringify(search) === JSON.stringify(query), "classify the actual provider result and request");
-      return { results: fakeSearch.results, requestId };
+      return { results: options.registered ? [{ id: "car-offer" }, { id: "display-only", sandboxDisplayOnly: true }] : fakeSearch.results, requestId };
     } },
     "@/lib/feature-controls/service": { isFeatureEnabled: async (name: string) => {
       check(name === "CAR_SEARCH_ENABLED", "check the Cars feature flag");
@@ -234,7 +234,8 @@ test("car search records a consented history after returning provider results", 
   await f.flush();
   assert.equal(f.histories.length, 1);
   assert.equal(f.histories[0].type, "CAR");
-  assert.equal(f.histories[0].visitorId, "consented-guest");
+  assert.equal(f.histories[0].visitorId, "consented-visitor");
+  assert.equal(f.histories[0].savedResultPublication, undefined);
   assert.equal(f.histories[0].requestId, requestId);
   assert.equal(f.histories[0].resultCount, 1);
   assert.equal(f.histories[0].status, "SUCCESS");
@@ -247,6 +248,18 @@ test("car search records a consented history after returning provider results", 
   assert.equal(f.providerLogs[0].status, "SUCCESS");
   assert.equal((f.providerLogs[0].metadata as Record<string, unknown>).requestId, requestId);
   assert.ok(!JSON.stringify([f.histories, f.analytics, f.providerLogs]).includes(f.session!.credential), "never persist a session credential in diagnostics");
+});
+
+test("deferred registered Car history captures only the eligible results actually returned", async (t) => {
+  const f = fixture(t, { registered: true });
+  const before = new Date();
+  const response = await f.post();
+  assert.deepEqual((await response.json()).results.map((result: { id: string }) => result.id), ["car-offer", "display-only"]);
+  assert.equal(f.histories.length, 0);
+  await f.flush();
+  const publication = f.histories[0].savedResultPublication as { results: { id: string }[]; publishedAt: Date };
+  assert.deepEqual(Array.from(publication.results, result => result.id), ["car-offer"]);
+  assert.ok(publication.publishedAt >= before);
 });
 
 test("unconsented car searches never invent a visitor identity", async (t) => {

@@ -1,4 +1,4 @@
-import { readSavedMutationReceipt, requestSavedItemMutation } from "@/lib/saved-mutation-client";
+import { readSavedMutationReceipt, requestSavedItemMutation, type SavedMutationSearchScope } from "@/lib/saved-mutation-client";
 
 export type SavedHotelApiItem = {
   type: "hotel";
@@ -96,18 +96,20 @@ export async function fetchBackendSavedCars(signal?: AbortSignal): Promise<Saved
   }
 }
 
-export async function saveBackendCar(input: Omit<SavedCarApiItem, "type" | "id" | "createdAt">, accountSessionId?: string): Promise<SavedCarApiResult> {
+export async function saveBackendCar(input: Omit<SavedCarApiItem, "type" | "id" | "createdAt">,
+  accountSessionId?: string, scope?: SavedMutationSearchScope,
+): Promise<SavedCarApiResult> {
   try {
-    const response = await requestSavedItemMutation("POST", { type: "car", ...input }, accountSessionId);
+    const response = await requestSavedItemMutation("POST", { type: "car", ...input }, accountSessionId, scope);
     const payload = await readJson(response);
     if (!response.ok) return { ok: false, status: response.status, duplicate: response.status === 409, error: getError(payload, "Unable to save car.") };
     return { ok: true, status: response.status, item: payload && typeof payload === "object" && "item" in payload ? payload.item as SavedCarApiItem : undefined, ...savedMutationAcknowledgement(payload) };
   } catch { return { ok: false, status: 0, error: "Unable to save car." }; }
 }
 
-export async function deleteBackendCar(id: string, accountSessionId?: string): Promise<SavedCarApiResult> {
+export async function deleteBackendCar(id: string, accountSessionId?: string, scope?: SavedMutationSearchScope): Promise<SavedCarApiResult> {
   try {
-    const response = await requestSavedItemMutation("DELETE", { type: "car", id }, accountSessionId);
+    const response = await requestSavedItemMutation("DELETE", { type: "car", id }, accountSessionId, scope);
     const payload = await readJson(response);
     return response.ok ? { ok: true, status: response.status, ...savedMutationAcknowledgement(payload) } : { ok: false, status: response.status, error: getError(payload, "Unable to delete saved car.") };
   } catch { return { ok: false, status: 0, error: "Unable to delete saved car." }; }
@@ -237,9 +239,9 @@ export async function saveBackendHotel(input: {
   totalPrice: number;
   currency: string;
   payload: Record<string, unknown>;
-}, accountSessionId?: string): Promise<SavedHotelApiResult> {
+}, accountSessionId?: string, scope?: SavedMutationSearchScope): Promise<SavedHotelApiResult> {
   try {
-    const response = await requestSavedItemMutation("POST", { type: "hotel", ...input }, accountSessionId);
+    const response = await requestSavedItemMutation("POST", { type: "hotel", ...input }, accountSessionId, scope);
     const payload = await readJson(response);
 
     if (!response.ok) {
@@ -258,9 +260,9 @@ export async function saveBackendHotel(input: {
   }
 }
 
-export async function deleteBackendHotel(backendId: string, accountSessionId?: string): Promise<SavedHotelApiResult> {
+export async function deleteBackendHotel(backendId: string, accountSessionId?: string, scope?: SavedMutationSearchScope): Promise<SavedHotelApiResult> {
   try {
-    const response = await requestSavedItemMutation("DELETE", { type: "hotel", id: backendId }, accountSessionId);
+    const response = await requestSavedItemMutation("DELETE", { type: "hotel", id: backendId }, accountSessionId, scope);
     const payload = await readJson(response);
 
     if (!response.ok) {

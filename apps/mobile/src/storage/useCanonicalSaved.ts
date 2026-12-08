@@ -38,7 +38,7 @@ export function useSavedActions() {
         return;
       }
       const intent = captureNativeSavedInteraction(journeyRequestId);
-      const acknowledgment = await repository.toggleHotel(hotel, params);
+      const acknowledgment = await repository.toggleHotel(hotel, params, intent);
       if (!acknowledgment) return;
       void recordNativeSavedInteraction({ ...acknowledgment,
         product: "HOTEL", resultId: hotel.id,
@@ -51,7 +51,7 @@ export function useSavedActions() {
         return;
       }
       const intent = captureNativeSavedInteraction(journeyRequestId);
-      const acknowledgment = await repository.toggleCar(car, params);
+      const acknowledgment = await repository.toggleCar(car, params, intent);
       if (!acknowledgment) return;
       void recordNativeSavedInteraction({ ...acknowledgment,
         product: "CAR", resultId: car.id,

@@ -18,14 +18,21 @@ const setup = (product: "hotel" | "car") => `
   const product=${JSON.stringify(product)};
   const requestId=${JSON.stringify(requestId)};
   window.fixtureObserved=[]; window.fixtureRequests=[]; window.fixtureCurrentSearch=requestId;
+  window.fixtureHoldLookup=false; window.fixtureReleaseLookup=null;
   let sequence=0, saved=null;
   Object.defineProperty(window.crypto,'randomUUID',{configurable:true,value:()=> '00000000-0000-4000-8000-'+String(++sequence).padStart(12,'0')});
   window.fetch=async(url,init)=>{
-    if(url==='/api/dashboard/saved?type='+product) return Response.json({items:saved?[saved]:[]});
+    if(url==='/api/dashboard/saved?type='+product){
+      if(window.fixtureHoldLookup){
+        window.fixtureHoldLookup=false;
+        return new Promise(resolve=>{window.fixtureReleaseLookup=()=>resolve(Response.json({items:saved?[saved]:[]}));});
+      }
+      return Response.json({items:saved?[saved]:[]});
+    }
     if(url==='/api/dashboard/saved'){
       const body=JSON.parse(init.body);
       const headers=new Headers(init.headers);
-      window.fixtureRequests.push({type:body.type,method:init.method,command:headers.get('x-kurioticket-saved-mutation'),session:headers.get('x-kurioticket-saved-mutation-session')});
+      window.fixtureRequests.push({type:body.type,method:init.method,command:headers.get('x-kurioticket-saved-mutation'),session:headers.get('x-kurioticket-saved-mutation-session'),search:headers.get('x-kurioticket-saved-mutation-search')});
       if(init.method==='POST'){
         saved={...body,id:'fixture-saved'};
         return Response.json({item:saved,mutationReceipt:${JSON.stringify(saveReceipt)}},{status:201});
@@ -60,8 +67,10 @@ const setup = (product: "hotel" | "car") => `
 
 type Fixture = {
   fixtureObserved: Array<{ action: string; product: string; resultId: string; requestId: string; mutationReceipt: string }>;
-  fixtureRequests: Array<{ type: string; method: string; session: string; command: string }>;
+  fixtureRequests: Array<{ type: string; method: string; session: string; command: string; search: string | null }>;
   fixtureClearSearch: () => void;
+  fixtureHoldLookup: boolean;
+  fixtureReleaseLookup: (() => void) | null;
 };
 
 for (const [product, width] of [["hotel", 1280], ["car", 390]] as const) {
@@ -81,8 +90,19 @@ for (const [product, width] of [["hotel", 1280], ["car", 390]] as const) {
         { action: "saved_item_removed", product: product.toUpperCase(), resultId: `fixture-${product}`, requestId, mutationReceipt: removeReceipt },
       ]);
 
-      await page.evaluate(() => (window as unknown as Fixture).fixtureClearSearch());
-      await save.click();
+      if (product === "hotel") {
+        await page.evaluate(() => { (window as unknown as Fixture).fixtureHoldLookup = true; });
+        await save.click();
+        await expect.poll(() => page.evaluate(() => Boolean((window as unknown as Fixture).fixtureReleaseLookup))).toBe(true);
+        await page.evaluate(() => {
+          const fixture = window as unknown as Fixture;
+          fixture.fixtureClearSearch();
+          fixture.fixtureReleaseLookup!();
+        });
+      } else {
+        await page.evaluate(() => (window as unknown as Fixture).fixtureClearSearch());
+        await save.click();
+      }
       await expect(unsave).toBeVisible();
       await unsave.click();
       await expect(save).toBeVisible();
@@ -90,6 +110,7 @@ for (const [product, width] of [["hotel", 1280], ["car", 390]] as const) {
 
       const requests = await page.evaluate(() => (window as unknown as Fixture).fixtureRequests);
       assert.deepEqual(requests.map(request => request.method), ["POST", "DELETE", "POST", "DELETE"]);
+      assert.deepEqual(requests.map(request => request.search), [requestId, requestId, null, null]);
       assert.ok(requests.every(request => request.type === product && request.session === "fixture-session"));
       assert.equal(new Set(requests.map(request => request.command)).size, 4);
     }, width);
@@ -121,7 +142,7 @@ test("all web Package Saved Searches and an account removal use keyed mutations 
       if(url!=='/api/dashboard/saved')throw Error('Unexpected fixture request '+url);
       if(!init.method) return Response.json({items:[{id:'fixture-saved',type:'search',label:'Existing package'}]});
       const headers=new Headers(init.headers);
-      window.fixtureRequests.push({method:init.method,body:JSON.parse(init.body),session:headers.get('x-kurioticket-saved-mutation-session'),command:headers.get('x-kurioticket-saved-mutation')});
+      window.fixtureRequests.push({method:init.method,body:JSON.parse(init.body),session:headers.get('x-kurioticket-saved-mutation-session'),command:headers.get('x-kurioticket-saved-mutation'),search:headers.get('x-kurioticket-saved-mutation-search')});
       return Response.json({success:true,mutationReceipt:${JSON.stringify(saveReceipt)}},{status:init.method==='POST'?201:200});
     };
     const root=createRoot(document.getElementById('root'));
@@ -140,13 +161,14 @@ test("all web Package Saved Searches and an account removal use keyed mutations 
     await remove.click();
     await expect(remove).toHaveCount(0);
     const results = await page.evaluate(() => (window as unknown as {
-      fixtureRequests: Array<{ method: string; body: { type: string; searchType?: string; query?: { mode: string } }; command: string; session: string }>;
+      fixtureRequests: Array<{ method: string; body: { type: string; searchType?: string; query?: { mode: string } }; command: string; session: string; search: string | null }>;
     }).fixtureRequests);
     assert.deepEqual(results.slice(0, 4).map(result => result.body.query?.mode), modes);
     assert.ok(results.slice(0, 4).every(result => result.method === "POST" && result.body.type === "search" && result.body.searchType === "package"));
     assert.equal(results[4]?.method, "DELETE");
     assert.deepEqual(results[4]?.body, { type: "search", id: "fixture-saved" });
     assert.ok(results.every(result => result.session === "fixture-session"));
+    assert.ok(results.every(result => result.search === null));
     assert.equal(new Set(results.map(result => result.command)).size, 5);
   });
 });

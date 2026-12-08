@@ -5,6 +5,7 @@ import test from "node:test";
 import ts from "typescript";
 import * as saved from "@/services/savedRecentService";
 import * as protocol from "@/shared/savedMutationProtocol";
+import { visitorTrackingDenied } from "@/lib/visitor-identity";
 import { createSavedHandlers } from "@/app/api/mobile/v1/saved/route";
 import { ZodError } from "zod";
 
@@ -13,6 +14,7 @@ function webSavedRoute(modules: Record<string, unknown>) {
   const dependencies: Record<string, unknown> = {
     "next/server": { NextResponse: { json: Response.json } },
     "@/lib/application-source": { resolveApplicationSource: () => ({ applicationSource: "WEB" }) },
+    "@/lib/visitor-identity": { visitorTrackingDenied },
     "@/shared/savedMutationProtocol": protocol,
     zod: { ZodError },
     ...modules,
@@ -90,7 +92,7 @@ test("keyed web saved mutations verify the canonical browser session before writ
   const key = protocol.savedMutationCommandKey("3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b");
   const deleteKey = protocol.savedMutationCommandKey("d425eef9-263a-4c89-9fe9-f61ae2f356a8");
   const receipt = "5e83380d-d866-407d-a053-b103870e8cbb";
-  const seen: { key: string; accountSessionId: string }[] = [];
+  const seen: { key: string; accountSessionId: string; searchRequestId?: string; searchScopeAllowed?: boolean }[] = [];
   const item = { id: "hotel-1" };
   const web = webSavedRoute({
     "@/lib/web-api-auth": { requireWebApiSession: async () => ({ session: { user: { id: "user-a" } }, accountSession: { id: "session-a" } }) },
@@ -137,7 +139,14 @@ test("keyed web saved mutations verify the canonical browser session before writ
   assert.equal(seen.length, 0);
   assert.deepEqual(await (await web.POST(request("POST"))).json(), { item });
   assert.deepEqual(await (await web.DELETE(request("DELETE"))).json(), { success: true });
-  assert.deepEqual(await (await web.POST(request("POST", key, "session-a"))).json(), { item, mutationReceipt: receipt });
-  assert.deepEqual(await (await web.DELETE(request("DELETE", deleteKey, "session-a"))).json(), { success: true, mutationReceipt: receipt });
+  const searchRequest = "3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b";
+  const save = request("POST", key, "session-a");
+  save.headers.set(protocol.savedMutationSearchHeader, searchRequest.toUpperCase());
+  assert.deepEqual(await (await web.POST(save)).json(), { item, mutationReceipt: receipt });
+  const remove = request("DELETE", deleteKey, "session-a");
+  remove.headers.set(protocol.savedMutationSearchHeader, searchRequest);
+  remove.headers.set("cookie", "kt_analytics_denied=1");
+  assert.deepEqual(await (await web.DELETE(remove)).json(), { success: true, mutationReceipt: receipt });
   assert.deepEqual(seen.map(command => [command.key, command.accountSessionId]), [[key, "session-a"], [deleteKey, "session-a"]]);
+  assert.deepEqual(seen.map(command => [command.searchRequestId, command.searchScopeAllowed]), [[searchRequest, true], [searchRequest, false]]);
 });
