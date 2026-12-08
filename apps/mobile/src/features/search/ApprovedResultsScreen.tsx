@@ -163,6 +163,7 @@ import { HotelFilterSheet, type HotelFilterSectionName } from "./HotelFilterShee
 import { useHotelFilterOptions } from "./useHotelFilterOptions";
 import { useHotelFilterState } from "./useHotelFilterState";
 import { useHotelOptionsRollout } from "./useHotelOptionsRollout";
+import { useHotelDetailsNavigation } from "./useHotelDetailsNavigation";
 import { useHotelPresentation, type HotelPresentationObservation } from "./useHotelPresentation";
 import { useHotelFacetSnapshot } from "./useHotelFacetSnapshot";
 import { activeHotelFilterCount, buildHotelFilterOptions, createHotelPriceEvaluator, emptyHotelFilters, filterHotels, type HotelFilterOptions, type HotelFilters } from "./hotelFilters";
@@ -269,6 +270,7 @@ export function ApprovedResultsScreen({ product }: { product: Product }) {
   return product === "flight" ? <FlightResultsPresentationProvider><ResultsScreen product={product} /></FlightResultsPresentationProvider> : <ResultsScreen product={product} />;
 }
 function ResultsScreen({ product }: { product: Product }) {
+  const openHotelDetails = useHotelDetailsNavigation();
   const recordNativeResultsPage = useNativeResultsPage();
   const { theme } = useAppTheme();
   const { locale } = useMobileLocalization();
@@ -1468,6 +1470,7 @@ function ResultsScreen({ product }: { product: Product }) {
                 <View style={s0.hotelResultsCardBody}>
                   <HotelCard
                     result={item}
+                    openHotelDetails={openHotelDetails}
                     requestId={resultsRequestId}
                     showCheapestBadge={item.id === cheapestHotelId}
                     params={params}
@@ -1975,6 +1978,7 @@ function FlightJourneyRow({ label, leg, locale }: { label: string; leg: FlightCa
 }
 const HotelCard = memo(function HotelCard({
   result,
+  openHotelDetails,
   requestId,
   showCheapestBadge,
   params,
@@ -1982,6 +1986,7 @@ const HotelCard = memo(function HotelCard({
   displayCurrencyContext,
 }: {
   result: HotelResult;
+  openHotelDetails: ReturnType<typeof useHotelDetailsNavigation>;
   requestId?: string;
   showCheapestBadge: boolean;
   params: Record<string, string | string[]>;
@@ -2007,36 +2012,35 @@ const HotelCard = memo(function HotelCard({
   const mealPlan=result.catalogueProfile?.mealPlan?.trim();
   const policy=[result.catalogueProfile?.cancellationPolicy,result.catalogueProfile?.paymentPolicy].filter((value):value is string=>Boolean(value?.trim()));
   const openHotel = () => {
+    if (hasDisplayOnlyInventory(result)) return;
     const observation = nativeHotelPerformance(requestId, "details");
     observation.mark("handler-entry", "hotel-details");
     observation.dispose();
-    if (result.searchPolicy.action.kind !== "provider") journeyEvents.workflowDecision("RESULT_DETAILS_OPENED", requestId, "/hotel-results", {
+    if (result.searchPolicy.action.kind === "provider") {
+      void Linking.openURL(result.searchPolicy.action.href);
+      return;
+    }
+    openHotelDetails(() => ({
+      ...Object.fromEntries(
+        Object.entries(params).map(([k, v]) => [k, one(v) || ""]),
+      ),
+      result: JSON.stringify(result),
+      journeyRequestId: requestId ?? "",
+      hotelResultsStack: "1",
+      hotelDisplayPrices: displayPrices ? JSON.stringify(displayPrices) : "",
+      displayCurrencyContext: displayCurrencyContext ? JSON.stringify(displayCurrencyContext) : "",
+    }), {
+      requestId,
+      sourcePage: "/hotel-results",
       offerId: result.id,
       ...(typeof result.pricePerNight === "number" && result.pricePerNight > 0
         && typeof result.currency === "string" && /^[A-Z]{3}$/.test(result.currency) ? {
           observedResult: {
             label: result.name, provider: result.provider,
-            amount: result.pricePerNight, currency: result.currency, priceBasis: "per_night" as const,
+            amount: result.pricePerNight, currency: result.currency, priceBasis: "per_night",
             ...(typeof result.totalPrice === "number" && result.totalPrice > 0 ? { totalAmount: result.totalPrice } : {}),
           },
         } : {}),
-    });
-    if (result.searchPolicy.action.kind === "provider") {
-      void Linking.openURL(result.searchPolicy.action.href);
-      return;
-    }
-    router.push({
-      pathname: "/hotel-details",
-      params: {
-        result: JSON.stringify(result),
-        ...Object.fromEntries(
-          Object.entries(params).map(([k, v]) => [k, one(v) || ""]),
-        ),
-        journeyRequestId: requestId ?? "",
-        hotelResultsStack: "1",
-        hotelDisplayPrices: displayPrices ? JSON.stringify(displayPrices) : "",
-        displayCurrencyContext: displayCurrencyContext ? JSON.stringify(displayCurrencyContext) : "",
-      },
     });
   };
   const shareHotel = () => {

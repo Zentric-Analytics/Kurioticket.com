@@ -6,6 +6,7 @@ import test from "node:test";
 const read = (path: string) => readFileSync(resolve(path), "utf8").replace(/\r\n/g, "\n");
 const results = read("src/features/search/ApprovedResultsScreen.tsx");
 const details = read("src/features/search/HotelDetailsScreen.tsx");
+const openDetails = read("src/features/search/useHotelDetailsNavigation.ts");
 
 const resultsHotelDetailsPush = results.slice(
   results.indexOf("const openHotel = () => {"),
@@ -21,8 +22,8 @@ const returnToHotelResults = details.slice(
 );
 
 test("Hotel Results pushes Details with Results-stack provenance and its current context", () => {
-  assert.match(resultsHotelDetailsPush, /router\.push\(\{/);
-  assert.match(resultsHotelDetailsPush, /pathname: "\/hotel-details"/);
+  assert.match(resultsHotelDetailsPush, /openHotelDetails\(\(\) => \(\{/);
+  assert.match(openDetails, /push: params => router\.push\(\{ pathname: "\/hotel-details", params \}\)/);
   assert.match(resultsHotelDetailsPush, /result: JSON\.stringify\(result\)/);
   assert.match(resultsHotelDetailsPush, /Object\.entries\(params\)/);
   assert.match(resultsHotelDetailsPush, /hotelResultsStack: "1"/);
@@ -59,12 +60,13 @@ test("direct-entry back retains the canonical Hotel Results fallback", () => {
 });
 
 test("related Details inherit Results-stack provenance only when present", () => {
-  assert.match(relatedHotelPush, /router\.push\(\{\s*pathname: "\/hotel-details"/);
+  assert.match(relatedHotelPush, /openHotelDetails\(\(\) => \(\{/);
   assert.match(relatedHotelPush, /\.\.\.\(hotelResultsStack \? \{ hotelResultsStack: "1" \} : \{\}\)/);
 });
 
 test("opening related hotel details records a details view with the original search reference", () => {
-  assert.match(relatedHotelPush, /workflowDecision\("RESULT_DETAILS_OPENED", journeyRequestId, "\/hotel-details", \{ offerId: item\.result\.id \}\)/);
+  assert.match(relatedHotelPush, /requestId: journeyRequestId,\s*sourcePage: "\/hotel-details",\s*offerId: item\.result\.id/);
+  assert.match(openDetails, /navigation\.open\(buildParams, \(\) => \{\s*journeyEvents\.workflowDecision\("RESULT_DETAILS_OPENED", requestId, activity\.sourcePage/);
   assert.doesNotMatch(relatedHotelPush, /offerSelected\(/);
 });
 
