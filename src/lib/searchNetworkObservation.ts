@@ -1,6 +1,6 @@
 import { isIsoCountryCode, normalizeCountryCode } from "@/lib/geo/context";
 import { publicVisitorIp } from "@/lib/geo/ipinfo";
-import { readNetworkLocationObservation, type NetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { networkLocationTimestamp, readNetworkLocationObservation, type NetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { getNetworkLocationEvidence, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
 import { customerObservedPlatform } from "@/lib/activityTrackingContract";
 import type { DealsProduct } from "@/lib/deals/dealsSearchParams";
@@ -90,9 +90,19 @@ export function withPackageStageLocation(
 }
 
 /** Raw addresses remain in the established private field of counted searches. */
+export function retainedSearchNetworkIp(evidence: NetworkLocationEvidence, countAsSearch: boolean) {
+  return countAsSearch && evidence.ingress !== "verified-render" ? publicVisitorIp(evidence.publicIp) : null;
+}
+
 export function searchNetworkMetadata(evidence: NetworkLocationEvidence, countAsSearch: boolean) {
   const observation = searchEvidenceLocation(evidence);
-  const ipAddress = countAsSearch ? publicVisitorIp(evidence.publicIp) : null;
+  const ipAddress = retainedSearchNetworkIp(evidence, countAsSearch);
+  if (!observation && evidence.ingress === "verified-render") {
+    const observedAt = networkLocationTimestamp(evidence.observedAt);
+    // Mark the exact accepted capture while resolution is pending without keeping
+    // the Render address. This field is never read as a successful observation.
+    return observedAt ? { pendingNetworkObservationAt: observedAt } : {};
+  }
   if (!ipAddress && !observation) return {};
   return {
     searchNetwork: { ipAddress, countryCode: observation?.countryCode ?? null },

@@ -395,6 +395,70 @@ const firstNetworkEvidence = { publicIp: "8.8.4.4", observation: firstLocation, 
 const finerLocation = createNetworkLocationObservation({
   ...firstLocation, city: "Lagos", subdivisionName: "Lagos State", resolvedAt: "2026-10-22T10:00:01.000Z", source: "edge-maxmind",
 })!;
+const renderEvidence = { publicIp: "8.8.4.4", observation: null, observedAt: firstObservedAt, ingress: "verified-render" as const };
+
+test("deferred Render-only Flight, Hotel and Car observations preserve the event time without retaining their addresses", async () => {
+  for (const example of [
+    { type: "FLIGHT", status: "SUCCESS", resultCount: 5, applicationSource: "WEB", userId: "account-desktop", observation: "maxmind" },
+    { type: "HOTEL", status: "SUCCESS", resultCount: 0, applicationSource: "IOS", userId: "account-ios", observation: "ipinfo-lite" },
+    { type: "CAR", status: "FAILED", resultCount: 0, applicationSource: "ANDROID", userId: null, observation: "maxmind" },
+  ] as const) {
+    const { observation: source, ...search } = example;
+    const resolved = createNetworkLocationObservation({
+      countryCode: "NG", city: "Ikeja", subdivisionName: "Lagos State", observedAt: firstObservedAt,
+      resolvedAt: "2026-10-22T10:00:03.000Z", source,
+    })!;
+    let calls = 0;
+    let complete!: () => Promise<void>;
+    const f = fixture(async evidence => { calls++; assert.equal(evidence, renderEvidence); return resolved; });
+    const visitorId = example.type === "HOTEL" ? f.visitor("consented-ios", search.userId).id : null;
+    const input: SearchHistoryInput = {
+      ...search, visitorId, requestId: randomUUID(), query: { destination: "Travel destination" },
+      latencyMs: 31, searchNetworkEvidence: renderEvidence,
+    };
+    assert.ok(await f.service.recordSearchHistory(input, work => { complete = work; }));
+    assert.equal(calls, 0);
+    assert.equal(recordedSearchLocation(f.histories[0].query), null);
+    assert.doesNotMatch(JSON.stringify(f.histories), /8\.8\.4\.4/);
+    await complete();
+    const [history] = f.histories;
+    assert.equal(calls, 1);
+    assert.equal(history.status, search.status);
+    assert.equal(history.resultCount, search.resultCount);
+    assert.deepEqual(recordedSearchLocation(history.query), resolved);
+    assert.deepEqual(recordedSearchNetwork(history.query), { ipAddress: null, countryCode: "NG" });
+    assert.equal(f.events.length, visitorId ? 1 : 0);
+    assert.doesNotMatch(JSON.stringify(history.query), /8\.8\.4\.4|pendingNetworkObservationAt/);
+    await f.service.recordSearchHistory(input);
+    assert.equal(calls, 1, "duplicates cannot perform a second or retrospective lookup");
+  }
+});
+
+test("Render enrichment cannot replace event identity, and Render-only bot searches do not trigger a lookup", async () => {
+  let calls = 0;
+  const resolved = createNetworkLocationObservation({ countryCode: "NG", observedAt: firstObservedAt,
+    resolvedAt: "2026-10-22T10:00:03.000Z", source: "ipinfo-lite" })!;
+  const f = fixture(async () => { calls++; return resolved; });
+  const base = { requestId: randomUUID(), type: "FLIGHT" as const, query: {}, latencyMs: 1,
+    status: "SUCCESS" as const, resultCount: 1, searchNetworkEvidence: renderEvidence };
+  let finish!: () => Promise<void>;
+  assert.ok(await f.service.recordSearchHistory({ ...base, userId: "original-user", applicationSource: "WEB" }, work => { finish = work; }));
+  f.histories[0].userId = "different-user";
+  await finish();
+  assert.equal(calls, 1);
+  assert.equal(recordedSearchLocation(f.histories[0].query), null);
+
+  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "WEB" }, work => { finish = work; }));
+  (f.histories[1].query as Record<string, unknown>).pendingNetworkObservationAt = "2026-10-22T10:00:01.000Z";
+  await finish();
+  assert.equal(calls, 2);
+  assert.equal(recordedSearchLocation(f.histories[1].query), null);
+
+  assert.ok(await f.service.recordSearchHistory({ ...base, requestId: randomUUID(), applicationSource: "BOT" }));
+  assert.equal(calls, 2);
+  assert.equal(recordedSearchLocation(f.histories[2].query), null);
+  assert.doesNotMatch(JSON.stringify(f.histories[2].query), /pendingNetworkObservationAt|8\.8\.4\.4/);
+});
 
 test("a known country can be refined after the exact search and journey event are committed", async () => {
   let calls = 0;

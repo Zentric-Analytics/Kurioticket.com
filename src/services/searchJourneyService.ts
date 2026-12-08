@@ -29,7 +29,7 @@ import { applicationMetadata, type ApplicationAttribution } from "@/lib/applicat
 import { publicVisitorIp } from "@/lib/geo/ipinfo";
 import {
   hasPackageStageLocationCapture, recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork,
-  searchNetworkMetadata, withPackageStageLocation, type PackageStageLocationCapture,
+  retainedSearchNetworkIp, searchNetworkMetadata, withPackageStageLocation, type PackageStageLocationCapture,
 } from "@/lib/searchNetworkObservation";
 import { resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
 import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
@@ -205,11 +205,14 @@ async function enrichRecordedSearchLocation(
       const currentLocation = recordedSearchLocation(current.query);
       const enriched = { ...evidence, observation };
       let query: Record<string, unknown> = current.query;
+      const renderCapture = evidence.ingress === "verified-render";
       if (searchAccepted && !currentLocation?.resolvedAt &&
+          (!renderCapture || current.query.pendingNetworkObservationAt === evidence.observedAt) &&
           currentLocation?.observedAt === evidence.observation?.observedAt &&
-          currentNetwork.ipAddress === (history.countAsSearch ? evidence.publicIp : null) &&
+          currentNetwork.ipAddress === retainedSearchNetworkIp(evidence, history.countAsSearch) &&
           currentNetwork.countryCode === (evidence.observation?.countryCode ?? null)) {
         query = { ...query, ...searchNetworkMetadata(enriched, history.countAsSearch) };
+        if (renderCapture) delete query.pendingNetworkObservationAt;
       }
       if (stage && hasPackageStageLocationCapture(current.query, stage) && !recordedPackageStageLocation(current.query, stage.product)?.resolvedAt) {
         query = withPackageStageLocation(query, stage, enriched);
@@ -528,7 +531,9 @@ export function createSearchJourneyService(
       let initial = false;
       let searchLocationAccepted = false;
       let acceptedStageLocation: PackageStageLocationCapture | undefined;
-      const { searchNetworkEvidence, packageStageLocation, progressiveContinuationStartedAt } = input;
+      const { packageStageLocation, progressiveContinuationStartedAt } = input;
+      const searchNetworkEvidence = input.applicationSource === "BOT" && input.searchNetworkEvidence?.ingress === "verified-render"
+        ? undefined : input.searchNetworkEvidence;
       const history = await db.$transaction(async tx => {
         // The request key is unique globally. A duplicate may never overwrite a
         // different identity's search; progressive pages update the same row.

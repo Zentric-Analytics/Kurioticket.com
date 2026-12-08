@@ -201,7 +201,7 @@ export async function recordProviderHandoffActivity(
           try {
             const previous = locationEvidence.observation;
             const resolved = await resolveNetworkLocation(locationEvidence, locationProviders);
-            if (!resolved || resolved.source === "edge") return;
+            if (!resolved?.resolvedAt || resolved.observedAt !== locationEvidence.observedAt) return;
             const changed = await enrichRecordedHandoffLocation(receipt, environment, previous, resolved);
             recordNetworkLocationAvailability("handoff", platform, resolved, changed ? "observed" : "write-conflict");
           } catch {

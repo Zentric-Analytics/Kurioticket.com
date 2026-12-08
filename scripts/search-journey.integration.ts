@@ -22,7 +22,8 @@ import { retireAccountVisitors } from "../src/services/visitorAccountRetirement"
 import { lockVisitorAccount } from "../src/services/visitorActivityIdentity";
 import { prepareOperationalSearchSession, operationalSessionMetadata, operationalSessionCookieName } from "../src/lib/operationalSearchSession";
 import { getPublicEnvironment } from "../src/lib/stagingSafety";
-import { createNetworkLocationObservation } from "../src/lib/networkLocationObservation";
+import { createNetworkLocationObservation, readNetworkLocationObservation } from "../src/lib/networkLocationObservation";
+import { getNetworkLocationEvidence } from "../src/lib/networkLocationResolution";
 import { recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork } from "../src/lib/searchNetworkObservation";
 import { handoffEvidenceForActivitySql } from "../src/services/adminHandoffEvidence";
 import { createHotelOperationalBindingStore } from "../src/services/travel/hotelOperationalBinding";
@@ -1300,15 +1301,20 @@ test("guided Package generations retain their parent across only an authorized o
   assert.equal(continued.countAsSearch, false);
 });
 
-test("iOS and Android keep exact stage geography and one counted parent in all guided Package modes after rollover", async () => {
-  const previous = process.env.AUTH_SECRET;
-  process.env.AUTH_SECRET = "isolated-native-package-rollover-fixture-auth-secret";
-  const writer = createSearchJourneyService(() => db, undefined, async evidence => evidence.observation);
+test("iOS and Android keep exact Render-only stage geography and one counted parent in all guided Package modes after rollover", async () => {
+  const staging = "https://staging.kurioticket.com";
+  const config = { AUTH_SECRET: "isolated-native-package-rollover-fixture-auth-secret", RENDER: "true",
+    RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60", TRAVEL_PROVIDER_MODE: "staging", NEXT_PUBLIC_APP_URL: staging,
+    NEXTAUTH_URL: staging, ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true", BOT_REQUIRE_EDGE: "false" };
+  const previous = [...Object.keys(config), "BOT_EDGE_SECRET"].map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, config);
+  delete process.env.BOT_EDGE_SECRET;
   try {
     for (const platform of ["ios", "android"] as const) for (const mode of dealsPackageModes) {
       const applicationSource: "IOS" | "ANDROID" = platform === "ios" ? "IOS" : "ANDROID";
-      const request = (extra: Record<string, string> = {}) => new Request("https://staging.kurioticket.com/api/packages/search", { headers: {
-        "X-Mobile-Platform": platform, "X-Kt-Search-Protocol": "v2", [nativePackageProtocolHeader]: nativePackageProtocol, ...extra,
+      const request = (extra: Record<string, string> = {}) => new Request(staging + "/api/packages/search", { method: "POST", headers: {
+        "X-Mobile-Platform": platform, "X-Kt-Search-Protocol": "v2", [nativePackageProtocolHeader]: nativePackageProtocol,
+        "rndr-id": "render-package-fixture", ...extra,
       } });
       const now = Date.now();
       const start = now - 31 * 60_000;
@@ -1318,13 +1324,25 @@ test("iOS and Android keep exact stage geography and one counted parent in all g
       assert.notEqual(original.reference.id, replacement.reference.id);
       const parentId = randomUUID();
       const products = getGuidedDealsProductOrder(mode);
-      const [firstProduct, secondProduct] = products;
+      const [firstProduct, secondProduct, thirdProduct] = products;
       const generation = randomUUID();
       const firstObservedAt = new Date(start).toISOString();
       const observedAt = new Date(now).toISOString();
-      const firstLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", observedAt: firstObservedAt, source: "edge" })!;
-      const nextLocation = createNetworkLocationObservation({ countryCode: "GB", city: "London", observedAt, source: "edge" })!;
-      const nextNetwork = { publicIp: "2001:4860:4860::8844", observation: nextLocation, observedAt };
+      const thirdObservedAt = new Date(now + 1).toISOString();
+      const firstLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Ikeja", subdivisionName: "Lagos State",
+        observedAt: firstObservedAt, resolvedAt: observedAt, source: "maxmind" })!;
+      const nextLocation = createNetworkLocationObservation({ countryCode: "GB", observedAt, resolvedAt: observedAt, source: "ipinfo-lite" })!;
+      const thirdLocation = createNetworkLocationObservation({ countryCode: "PT", city: "Lisbon", observedAt: thirdObservedAt,
+        resolvedAt: new Date(now + 2).toISOString(), source: "maxmind" })!;
+      const firstNetwork = getNetworkLocationEvidence(request({ "cf-connecting-ip": "8.8.4.4" }), new Date(start));
+      const nextNetwork = getNetworkLocationEvidence(request({ "cf-connecting-ip": "2001:4860:4860::8844" }), new Date(now));
+      assert.equal(firstNetwork.ingress, "verified-render");
+      assert.equal(nextNetwork.ingress, "verified-render");
+      assert.equal(nextNetwork.observation, null);
+      const writer = createSearchJourneyService(() => db, undefined, async evidence => {
+        assert.equal(evidence.ingress, "verified-render");
+        return evidence.observedAt === firstObservedAt ? firstLocation : evidence.observedAt === observedAt ? nextLocation : thirdLocation;
+      });
       const components = Object.fromEntries(products.map(product => [product, {
         destination: "Example", outcome: product === firstProduct ? "success" : "not_run", resultCount: product === firstProduct ? 1 : null,
         ...(product === firstProduct ? { requestId: generation, observedAtMs: start } : {}),
@@ -1333,9 +1351,18 @@ test("iOS and Android keep exact stage geography and one counted parent in all g
       assert.ok(invitation);
       const parent = { requestId: parentId, type: "PACKAGE" as const, applicationSource, resultCount: 1, latencyMs: 11,
         status: "PARTIAL" as const, query: { mode, packageScope: "staged", operationalSessionId: original.reference.id, packageComponents: components },
-        searchNetworkEvidence: { publicIp: "8.8.4.4", observation: firstLocation, observedAt: firstObservedAt },
+        searchNetworkEvidence: firstNetwork,
         packageStageLocation: { product: firstProduct, captureId: generation },
       };
+      const groupedId = randomUUID();
+      const grouped = await writer.recordSearchHistory({ ...parent, requestId: groupedId, packageStageLocation: undefined,
+        query: { ...parent.query, packageScope: "all" } });
+      assert.ok(grouped);
+      const groupedRow = await db.searchHistory.findUniqueOrThrow({ where: { id: grouped.id } });
+      assert.equal(groupedRow.countAsSearch, true);
+      assert.deepEqual(recordedSearchLocation(groupedRow.query), firstLocation);
+      assert.equal(recordedPackageStageLocation(groupedRow.query, firstProduct), null);
+      assert.doesNotMatch(JSON.stringify(groupedRow.query), /8\.8\.4\.4|pendingNetworkObservationAt/);
       const persistedParent = await writer.recordSearchHistory({ ...parent, packageContinuity: invitation.history });
       assert.ok(persistedParent?.continuityIssued);
       const continuationRequest = request({ [packageContinuityHeader]: invitation.credential, [nativePackageOriginalSessionHeader]: original.credential });
@@ -1371,14 +1398,88 @@ test("iOS and Android keep exact stage geography and one counted parent in all g
       assert.deepEqual(recordedPackageStageLocation(before, firstProduct), firstLocation);
       assert.deepEqual(recordedPackageStageLocation(before, secondProduct), nextLocation);
       assert.deepEqual(recordedSearchLocation(after), nextLocation);
-      assert.deepEqual(recordedSearchNetwork(before), { ipAddress: "8.8.4.4", countryCode: "NG" });
+      assert.deepEqual(recordedSearchNetwork(before), { ipAddress: null, countryCode: "NG" });
       assert.deepEqual(recordedSearchNetwork(after), { ipAddress: null, countryCode: "GB" });
+      assert.doesNotMatch(JSON.stringify(rows), /8\.8\.4\.4|2001:4860|pendingNetworkObservationAt/);
       assert.equal(JSON.stringify(rows).includes(original.credential), false);
       assert.equal(JSON.stringify(rows).includes(invitation.credential), false);
+      if (thirdProduct) {
+        const thirdId = randomUUID();
+        const thirdNetwork = getNetworkLocationEvidence(request({ "cf-connecting-ip": "9.9.9.10" }), new Date(thirdObservedAt));
+        assert.equal((await writer.recordSearchHistory({ ...next, resultCount: 3, packageContinuity: proof,
+          query: { ...next.query, packageComponents: { ...next.query.packageComponents,
+            [secondProduct]: { destination: "Example", outcome: "not_run", resultCount: null },
+            [thirdProduct]: { destination: "Example", outcome: "empty", resultCount: 0, requestId: thirdId, observedAtMs: now + 1 },
+          } }, searchNetworkEvidence: thirdNetwork, packageStageLocation: { product: thirdProduct, captureId: thirdId },
+        }))?.id, persistedParent.id);
+        const completedParent = await db.searchHistory.findUniqueOrThrow({ where: { id: persistedParent.id } });
+        assert.equal(completedParent.countAsSearch, true);
+        assert.deepEqual(recordedSearchLocation(completedParent.query), firstLocation);
+        assert.deepEqual(recordedPackageStageLocation(completedParent.query, firstProduct), firstLocation);
+        assert.deepEqual(recordedPackageStageLocation(completedParent.query, secondProduct), nextLocation);
+        assert.deepEqual(recordedPackageStageLocation(completedParent.query, thirdProduct), thirdLocation);
+        assert.doesNotMatch(JSON.stringify(completedParent.query), /9\.9\.9\.10|pendingNetworkObservationAt/);
+      }
     }
   } finally {
-    if (previous === undefined) delete process.env.AUTH_SECRET;
-    else process.env.AUTH_SECRET = previous;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("a verified Render handoff persists the IPinfo country at the original observation time without an address", async () => {
+  const staging = "https://staging.kurioticket.com";
+  const config = { RENDER: "true", RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60", TRAVEL_PROVIDER_MODE: "staging",
+    NEXT_PUBLIC_APP_URL: staging, NEXTAUTH_URL: staging, ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true",
+    ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED: "true", ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "false",
+    IPINFO_TOKEN: "render-location-test-fixture-token", BOT_REQUIRE_EDGE: "false" };
+  const previous = [...Object.keys(config), "BOT_EDGE_SECRET"].map(key => [key, process.env[key]] as const);
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, config);
+  delete process.env.BOT_EDGE_SECRET;
+  usedSharedInventoryClient = true;
+  let lookups = 0;
+  globalThis.fetch = async url => {
+    assert.equal(new URL(String(url)).pathname, "/lite/9.9.9.11");
+    lookups++;
+    return Response.json({ country_code: "NG" });
+  };
+  try {
+    const request = new Request(staging + "/api/redirect", { method: "POST", headers: {
+      "rndr-id": "render-handoff-fixture", "cf-connecting-ip": "9.9.9.11", "cf-ipcountry": "US",
+    } });
+    const provider = "Render handoff fixture " + randomUUID();
+    const acceptedAt = Date.now() - 20;
+    const deferred: Array<() => Promise<void>> = [];
+    await recordProviderHandoffActivity(request, { type: "hotel", provider, resultId: randomUUID(),
+      destinationUrl: "https://provider.example/offer", route: "Travel destination", currency: "USD", sourcePage: "hotel-details" }, {
+      identity: async () => ({ userId: null, visitorId: null, applicationSource: "WEB" }),
+      redirect: handoffs.recordRedirect,
+      event: async () => {},
+    }, { references: [], requestedAt: acceptedAt, acceptedAt }, work => deferred.push(work));
+    const stored = await db.redirectLog.findFirstOrThrow({ where: { provider } });
+    assert.equal(lookups, 0);
+    assert.equal((stored.metadata as Record<string, unknown>).networkLocation, undefined);
+    assert.equal(deferred.length, 1);
+    await deferred[0]();
+    assert.equal(lookups, 1);
+    const enriched = await db.redirectLog.findUniqueOrThrow({ where: { id: stored.id } });
+    const observation = readNetworkLocationObservation((enriched.metadata as Record<string, unknown>).networkLocation);
+    assert.equal(observation?.countryCode, "NG");
+    assert.equal(observation?.source, "ipinfo-lite");
+    assert.equal(observation?.observedAt, new Date(acceptedAt).toISOString());
+    assert.ok(observation?.resolvedAt);
+    assert.equal(enriched.userId, null);
+    assert.equal(enriched.visitorId, null);
+    assert.doesNotMatch(JSON.stringify(enriched.metadata), /9\.9\.9\.11|"countryCode":"US"/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
 

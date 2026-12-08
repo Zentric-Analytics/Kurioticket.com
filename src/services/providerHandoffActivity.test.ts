@@ -70,6 +70,56 @@ test("handoff geography is independently gated, excludes IP, and enriches only a
   }
 });
 
+test("verified staging Render handoffs enqueue a country lookup without a Worker or an address in the write", async () => {
+  const staging = "https://staging.kurioticket.com";
+  const config = {
+    RENDER: "true", RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60", TRAVEL_PROVIDER_MODE: "staging",
+    NEXT_PUBLIC_APP_URL: staging, NEXTAUTH_URL: staging, ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true",
+    ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED: "true", ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "false",
+    IPINFO_TOKEN: "render-handoff-fixture-token", BOT_REQUIRE_EDGE: "false",
+  };
+  const previous = [...Object.keys(config), "BOT_EDGE_SECRET", "DATABASE_URL"].map(key => [key, process.env[key]] as const);
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, config);
+  delete process.env.BOT_EDGE_SECRET;
+  delete process.env.DATABASE_URL;
+  let lookups = 0;
+  globalThis.fetch = async url => {
+    assert.equal(new URL(String(url)).pathname, "/lite/9.9.9.11");
+    lookups++;
+    return Response.json({ country_code: "NG" });
+  };
+  try {
+    const incoming = new Request(staging + "/api/redirect", { method: "POST", headers: {
+      "rndr-id": "render-request-fixture", "cf-connecting-ip": "9.9.9.11", "cf-ipcountry": "US",
+    } });
+    const acceptedAt = Date.now();
+    const writes: AttributedHandoff[] = [];
+    const jobs: Array<() => Promise<void>> = [];
+    await recordProviderHandoffActivity(incoming, handoff, {
+      identity: async () => ({ userId: null, visitorId: null, applicationSource: "ANDROID" }),
+      redirect: async (value) => {
+        writes.push(value);
+        return { id: "render-handoff-fixture", created: true, userId: null, visitorId: null, correlation: "unavailable" };
+      },
+      event: async () => {},
+    }, { references: [], requestedAt: acceptedAt, acceptedAt }, complete => jobs.push(complete));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].networkLocation, undefined);
+    assert.doesNotMatch(JSON.stringify(writes), /9\.9\.9\.11|"countryCode":"US"/);
+    assert.equal(lookups, 0);
+    assert.equal(jobs.length, 1);
+    await jobs[0]();
+    assert.equal(lookups, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("guest handoffs persist the same visitor identity in the canonical log and analytics event", async () => {
   let redirect: unknown;
   let event: unknown;
