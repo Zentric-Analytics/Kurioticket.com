@@ -15,6 +15,7 @@ const jiti = createJiti(import.meta.url, { alias: {
   "@": path.join(repo, "src"),
 } });
 const { loadAdminGuestRecordedLocations, guestRecordedLocationKey } = await jiti.import(path.join(repo, "src/services/adminGuestRecordedLocationsService.ts"));
+const { loadAdminFullDeviceHistory } = await jiti.import(path.join(repo, "src/services/adminDeviceSessionsService.ts"));
 const { guestLatestRecordedLocationsSql } = await jiti.import(path.join(repo, "src/lib/adminGuestAccessSql.ts"));
 const { Prisma } = await jiti.import(path.join(repo, "src/generated/prisma/client.ts"));
 const { getOptionalPrisma } = await jiti.import(path.join(qa, "old-drawer-fixture.js"));
@@ -26,6 +27,31 @@ const withStructuredLocation = "42345678-1234-4123-8123-123456789abc";
 const now = new Date();
 const all = { range: "all", page: 1 };
 const key = id => guestRecordedLocationKey(id, "operational");
+
+test("registered device history preserves owner, range, pagination and an independent location date", async () => {
+  const load = async (query, id = "qa-registered-0001") => {
+    const result = await loadAdminFullDeviceHistory(id, query, "UTC", now);
+    assert.equal(result.status, "ok");
+    return result;
+  };
+  const allHistory = await load(all);
+  assert.equal(allHistory.total, 5);
+  assert.deepEqual(allHistory.sessions.map(row => row.id), ["qa-device-3", "qa-device-2", "qa-device-1", "qa-device-0", "qa-device-yesterday"]);
+  const today = await load({ range: "today", page: 1 });
+  assert.equal(today.total, 4);
+  const locationRow = today.sessions.find(row => row.id === "qa-device-2");
+  assert.equal(locationRow.locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.ok(locationRow.locationObservedAt > locationRow.lastSeenAt);
+  assert.equal(locationRow.locationObservedAt.toISOString().slice(0, 10), now.toISOString().slice(0, 10));
+  assert.notEqual(locationRow.lastSeenAt.toISOString().slice(0, 10), now.toISOString().slice(0, 10));
+  assert.deepEqual((await load({ ...all, platform: "ios" })).sessions.map(row => row.id), ["qa-device-3", "qa-device-1"]);
+  const emptyPage = await load({ ...all, page: 2 });
+  assert.equal(emptyPage.total, 5);
+  assert.deepEqual(emptyPage.sessions, []);
+  const otherAccount = await load(all, "qa-registered-unavailable-0001");
+  assert.equal(otherAccount.total, 0);
+  assert.deepEqual(otherAccount.sessions, []);
+});
 
 test("the real guest location query receives typed, dated operational evidence", async () => {
   const rows = await db.$queryRaw(guestLatestRecordedLocationsSql([owner], all, "staging", now));

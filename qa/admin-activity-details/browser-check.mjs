@@ -490,6 +490,12 @@ try {
   await page.getByRole("button",{name:"Apply filters",exact:true}).click();
   await expect(page).toHaveURL(/range=today/);
   await expect(page.locator('[data-testid="device-history-row"]:visible')).toHaveCount(4);
+  const datedLocation = page.locator('[data-users-refresh-anchor="qa-device-2"]:visible');
+  const observation = datedLocation.getByTitle("Approximate IP-based location");
+  await expect(observation).toContainText("Lagos, Lagos State, Nigeria");
+  const observedAt = await observation.locator("time").getAttribute("datetime");
+  const lastSeen = await datedLocation.locator('td[data-label="Last seen"] time').getAttribute("datetime");
+  assert.ok(Date.parse(observedAt) > Date.parse(lastSeen), "Today's recorded geography keeps its own date and does not move the preceding session activity");
   await page.setViewportSize({width:320,height:800});
   await expect(page.locator('[data-testid="device-history-row"]:visible')).toHaveCount(4);
   await expect(page.locator('[data-testid="device-history-row"]:visible').filter({ hasText: "Status: Signed out" })).toHaveCount(2);

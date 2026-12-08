@@ -20,14 +20,24 @@ const journeyEvents = [
 // Synthetic same-day sessions validate the compact preview without live data.
 const currentDayUtc = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
 const dayStart = new Date(currentDayUtc).getTime();
+const registeredAccount = "qa-registered-0001";
+const locationObservedAt = new Date(dayStart + 3_000);
 const syntheticSessions = [
   ...Array.from({ length: 4 }, (_, index) => ({
     id: "qa-device-" + index, client: index % 2 ? "MOBILE" : "WEB",
     platform: index % 2 ? "ios" : null,
     deviceLabel: index % 2 ? "iOS device" : "Windows computer",
     browser: index % 2 ? null : "Firefox 160", os: index % 2 ? "iOS" : "Windows",
-    locationLabel: null, createdAt: new Date(dayStart + index * 1000),
-    lastSeenAt: new Date(dayStart + (index + 1) * 1000),
+    locationLabel: index === 2 ? "Lagos, Lagos State, Nigeria" : null,
+    createdAt: new Date(index === 2 ? dayStart - 60_000 : dayStart + index * 1000),
+    lastSeenAt: new Date(index === 2 ? dayStart - 1_000 : dayStart + (index + 1) * 1000),
+    ...(index === 2 ? {
+      networkLocationObservedAt: locationObservedAt,
+      networkLocation: {
+        version: 1, countryCode: "NG", city: "Lagos", subdivisionCode: "NG-LA", subdivisionName: "Lagos State",
+        observedAt: locationObservedAt.toISOString(), resolvedAt: null, source: "edge", precision: "city", accuracy: "approximate-ip",
+      },
+    } : {}),
     expiresAt: new Date(dayStart + 7 * 86_400_000),
     revokedAt: index === 1 || index === 3 ? new Date(dayStart + 5_000) : null,
     revokeReason: index === 1 ? "mobile_logout" : index === 3 ? "password_reset" : null,
@@ -48,6 +58,12 @@ function selectSyntheticSessions(where = {}) {
     && (!dates.gte || item.lastSeenAt >= dates.gte)
     && (!dates.lte || item.lastSeenAt <= dates.lte)
     && (!dates.lt || item.lastSeenAt < dates.lt));
+}
+
+function matchesWebPlatform(row, desktop) {
+  const name = row.deviceLabel;
+  const mobile = name === "Mobile device" || ["iPhone", "iPad", "Android"].some(label => name.includes(label));
+  return row.client === "WEB" && (desktop ? !mobile && (name === "Desktop device" || name.includes("computer") || name.endsWith("Mac")) : mobile);
 }
 // Raw-query fixtures retain the same result shapes as their production readers.
 // A device-presence response cannot stand in for a recorded guest location.
@@ -129,6 +145,33 @@ function syntheticQueryRows(statement) {
       guestId, guestSource, evidence, locationLabel, recordedCountryCode, at,
       ...(structuredProjection ? { networkLocation, sortAt, recordId } : {}),
     }));
+  }
+  if (text.includes('WITH matching AS MATERIALIZED (') && text.includes('SELECT page.*, totals."total"')) {
+    const userId = binding(text, /FROM "AccountSession" s WHERE s\."userId" = \$(\d+)/);
+    const limit = binding(text, /ORDER BY "accessAt" DESC, "id" DESC\s+LIMIT \$(\d+) OFFSET \$(\d+)/);
+    const skip = binding(text, /OFFSET \$(\d+)/);
+    const effectiveDate = String.raw`GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\)`;
+    const withLocation = text.includes('GREATEST(s."lastSeenAt", s."networkLocationObservedAt") AS "accessAt"');
+    const dateColumn = withLocation ? effectiveDate : String.raw`s\."lastSeenAt"`;
+    const bounds = [...text.matchAll(new RegExp(`${dateColumn}\\s*(>=|<=|<)\\s*\\$(\\d+)`, "g"))]
+      .map(([, operator, index]) => ({ operator, at: values[Number(index) - 1] }));
+    if (typeof userId !== "string" || !Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(skip) || skip < 0
+      || !bounds.some(bound => bound.operator === "<=") || bounds.some(bound => !(bound.at instanceof Date))) {
+      throw new Error("Unscoped synthetic account device history query");
+    }
+    const native = binding(text, /s\."client" = 'MOBILE' AND s\."platform" = \$(\d+)/);
+    const web = text.includes(`s."client" = 'WEB' AND `);
+    const desktop = text.includes(`s."client" = 'WEB' AND NOT `);
+    const matching = userId === registeredAccount ? syntheticSessions.flatMap(({ networkLocation, networkLocationObservedAt, ...row }) => {
+      if (native && (row.client !== "MOBILE" || row.platform !== native)) return [];
+      if (web && !matchesWebPlatform(row, desktop)) return [];
+      const accessAt = withLocation && networkLocationObservedAt > row.lastSeenAt ? networkLocationObservedAt : row.lastSeenAt;
+      const withinBounds = bounds.every(({ operator, at }) => operator === ">=" ? accessAt >= at : operator === "<=" ? accessAt <= at : accessAt < at);
+      return withinBounds ? [{ ...row, accessAt, ...(withLocation ? { networkLocation, networkLocationObservedAt } : {}) }] : [];
+    }) : [];
+    const total = BigInt(matching.length);
+    const page = matching.sort((a, b) => +b.accessAt - +a.accessAt || b.id.localeCompare(a.id)).slice(skip, skip + limit);
+    return page.length ? page.map(row => ({ ...row, total })) : [{ id: null, total }];
   }
   if (text.includes('COALESCE(BOOL_OR(p."accountSessionId" IS NOT NULL), FALSE) AS "online"')
     && text.includes('FROM "AccountSession" s')) {
