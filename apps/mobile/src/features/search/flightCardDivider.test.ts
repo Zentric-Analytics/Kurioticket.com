@@ -15,10 +15,9 @@ test("the flight card has one subtle theme-aware horizontal metadata divider", (
 });
 
 test("the whole flight card owns details navigation without a separate visual CTA", () => {
-  assert.match(flightCard, /const openDetails = \(\) => \{[\s\S]*?router\.push\(\{ pathname: "\/flight-details"/);
+  assert.match(flightCard, /const openDetails = \(\) => \{[\s\S]*?openFlightDetails\(\(\) => buildFlightDetailParams/);
   assert.doesNotMatch(flightCard, /Linking\.openURL\(result\.searchPolicy\.action\.href\)/);
   assert.match(flightCard, /<Pressable[\s\S]*?accessibilityRole="button"[\s\S]*?onPress=\{openDetails\}/);
-  assert.match(flightCard, /pathname: "\/flight-details"/);
   assert.match(flightCard, /accessibilityLabel=\{cardAccessibilityLabel\}/);
   assert.match(flightCard, /journeys\.map\(\(journey\) => flightCardJourneyAccessibility\(journey, clock\)\)\.join\(", "\)/);
   assert.doesNotMatch(flightCard, /View deal\b|labels\.viewDeal\b|flightDealAction/);

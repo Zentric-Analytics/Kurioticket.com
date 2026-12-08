@@ -78,7 +78,8 @@ export function JourneyEventHistory({ events, timeZone = "UTC" }: { events: Admi
                       : event.type === "OFFER_SELECTED" && event.product === "FLIGHT" && event.resultReference
                         && (event.sourcePage === "/flight-details" || event.sourcePage === "/flights/details")
                         ? "Fare selected"
-                      : readable(event.type)}</span>
+                      : event.flightDetailsRouteOpened ? "Flight details opened"
+                        : readable(event.type)}</span>
                 {event.product ? <p className="mt-1 text-xs text-[#64748B]">{readable(event.product)}</p> : null}
               </td>
               <td data-label="Search details" className="px-3 py-3 [overflow-wrap:anywhere]">
@@ -99,12 +100,12 @@ export function JourneyEventHistory({ events, timeZone = "UTC" }: { events: Admi
                 } as Record<string, string>)[event.sortChoice] ?? "Not recorded"}</p>
                   : event.sortMode ? <p className="mt-1 text-xs text-[#64748B]">Sort category: {readable(event.sortMode)}</p> : null}
                 {event.observedResult ? <div className="mt-2 space-y-1 rounded-lg border border-[#E7ECF5] px-2.5 py-2 text-xs text-[#334155]">
-                  <p className="font-medium text-[#020617]">Result shown when details opened</p>
+                  <p className="font-medium text-[#020617]">{event.flightDetailsRouteOpened ? "Quote shown on the Flight results card" : "Result shown when details opened"}</p>
                   <p>{event.observedResult.label} · {event.observedResult.provider}</p>
-                  <p>Displayed quote: {event.observedResult.currency} {event.observedResult.amount.toLocaleString("en", { maximumFractionDigits: 2 })}
+                  <p>{event.flightDetailsRouteOpened ? "Results card quote" : "Displayed quote:"} {event.observedResult.currency} {event.observedResult.amount.toLocaleString("en", { maximumFractionDigits: 2 })}
                     {event.observedResult.priceBasis === "per_night" ? " per night" : event.observedResult.priceBasis === "per_day" ? " per day" : " total"}</p>
                   {event.observedResult.totalAmount !== undefined ? <p>Displayed total: {event.observedResult.currency} {event.observedResult.totalAmount.toLocaleString("en", { maximumFractionDigits: 2 })}</p> : null}
-                  <p className="text-[#64748B]">Captured from the displayed result at this action; not independently confirmed by the provider.</p>
+                  {event.flightDetailsRouteOpened ? null : <p className="text-[#64748B]">Captured from the displayed result at this action; not independently confirmed by the provider.</p>}
                 </div> : null}
                 {event.alertDetails ? <div className="mt-2 space-y-1 text-xs text-[#475569]">
                   <p>Alert mode: {event.alertDetails.mode === "TARGET" ? "Target price" : "Automatic price tracking"}</p>

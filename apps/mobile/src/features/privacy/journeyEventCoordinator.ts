@@ -19,6 +19,7 @@ export type JourneyEvent = JourneyDecision & {
   /** Safe, bounded reference only on explicit new flight interactions. */
   offerId?: string;
   sourcePage: string;
+  flightDetailsRouteOpened?: true;
 };
 export type JourneyEventResponse = { accepted: boolean; retryable?: boolean };
 
@@ -139,9 +140,11 @@ export class JourneyEventCoordinator {
     return this.enqueue("OFFER_SELECTED", requestId, "/car-details", offerId, provider, true);
   }
 
-  /** Opening a result is not choosing an offer. */
-  flightDetailsViewed(requestId: string | undefined, offerId: string, provider?: string, observedResult?: JourneyObservedResult) {
-    return this.enqueue("FLIGHT_DETAILS_VIEWED", requestId, "/flight-results", offerId, provider, true, { observedResult });
+  /** Each committed opening is distinct; the observed quote belongs to the Results card. */
+  flightDetailsOpened(requestId: string | undefined, offerId: string, provider: string | undefined,
+    occurrenceContext: number | null, observedResult?: JourneyObservedResult) {
+    if (!this.matchesOccurrenceContext(occurrenceContext)) return;
+    return this.enqueue("FLIGHT_DETAILS_VIEWED", requestId, "/flight-results", offerId, provider, true, { observedResult }, true);
   }
 
   /** Explicit change to the fare choice, not an automatic initial selection. */
@@ -157,10 +160,7 @@ export class JourneyEventCoordinator {
   /** Each committed action is distinct; retries keep the same eventId. */
   workflowDecision(type: ClientJourneyDecisionType, requestId: string | undefined, sourcePage: string,
     detail: JourneyDecision & { offerId?: string } = {}, occurrenceContext?: number | null) {
-    if (occurrenceContext !== undefined && (occurrenceContext === null || occurrenceContext !== this.captureContext())) {
-      this.dependencies.diagnose?.("skipped", occurrenceContext === null ? "identity_unavailable" : "identity_changed");
-      return;
-    }
+    if (occurrenceContext !== undefined && !this.matchesOccurrenceContext(occurrenceContext)) return;
     const requiresReference = type === "RESULT_DETAILS_OPENED" || type === "RATE_DETAILS_OPENED";
     const invalidFilter = type === "SEARCH_FILTER_APPLIED" ? !detail.filterGroup : Boolean(detail.filterGroup);
     const invalidSort = type === "SEARCH_SORT_CHANGED" ? !detail.sortMode : Boolean(detail.sortMode);
@@ -169,6 +169,12 @@ export class JourneyEventCoordinator {
       return;
     }
     return this.enqueue(type, requestId, sourcePage, detail.offerId ?? "", undefined, requiresReference, detail, true);
+  }
+
+  private matchesOccurrenceContext(context: number | null) {
+    if (context !== null && context === this.captureContext()) return true;
+    this.dependencies.diagnose?.("skipped", context === null ? "identity_unavailable" : "identity_changed");
+    return false;
   }
 
   prepareHandoff(requestId: string | undefined) {
@@ -215,6 +221,7 @@ export class JourneyEventCoordinator {
     const pending: PendingEvent = {
       event: {
         eventId, type, requestId, sourcePage: sourcePath,
+        ...(type === "FLIGHT_DETAILS_VIEWED" ? { flightDetailsRouteOpened: true } : {}),
         ...(provider?.trim() ? { provider: provider.trim().slice(0, 100) } : {}),
         ...(includeOfferReference ? { offerId } : {}),
         ...(decision.filterGroup ? { filterGroup: decision.filterGroup } : {}),

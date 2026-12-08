@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JourneyEventCoordinator, type JourneyEvent } from "../privacy/journeyEventCoordinator";
-import { createHotelDetailsNavigation } from "./hotelDetailsNavigation";
+import { createResultDetailsNavigation } from "./resultDetailsNavigation";
 
 type Route = { key: string; name: string; openingId?: unknown; result?: unknown };
 type Observer = (route: Route | undefined) => void;
@@ -16,7 +16,7 @@ function harness(initialRoute: Route = resultsRoute) {
   const observers = new Set<Observer>();
   const pushes: Record<string, string>[] = [];
   const commits: string[] = [];
-  const navigation = createHotelDetailsNavigation({
+  const navigation = createResultDetailsNavigation({
     currentRoute: () => route,
     isFocused: () => focused,
     listen: callback => {
@@ -34,7 +34,7 @@ function harness(initialRoute: Route = resultsRoute) {
       onPush?.(accepted);
       return accepted;
     },
-  });
+  }, "hotel-details", "hotelDetailsOpeningId", "result");
 
   function publish(nextRoute: Route | undefined) {
     for (const observer of [...observers]) observer(nextRoute);

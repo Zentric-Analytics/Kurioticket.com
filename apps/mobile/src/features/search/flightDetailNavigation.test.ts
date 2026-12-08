@@ -16,12 +16,24 @@ test("Flight Results hands Details only the opaque authoritative identity", () =
 test("FlightCard never opens a provider URL before shared Flight Details", () => {
   const source=readFileSync(resolve("src/features/search/ApprovedResultsScreen.tsx"),"utf8");
   const card=source.slice(source.indexOf("function FlightCard"),source.indexOf("function HotelCard"));
-  assert.match(card,/router\.push\(\{ pathname: "\/flight-details", params: buildFlightDetailParams/);
+  assert.equal(source.match(/useFlightDetailsNavigation\(\)/g)?.length, 1, "all cards share one source-screen admission guard");
+  assert.match(source, /<FlightCard\s+result=\{item\}\s+openFlightDetails=\{openFlightDetails\}/);
+  assert.match(card, /openFlightDetails\(\(\) => buildFlightDetailParams/);
+  assert.doesNotMatch(card, /useFlightDetailsNavigation\(\)|router\.push\(\{ pathname: "\/flight-details"/);
   assert.doesNotMatch(card,/Linking\.openURL\(result\.searchPolicy\.action\.href\)/);
 });
 
+test("Flight Details uses the untouched stack ID for an admitted card opening", () => {
+  const source = readFileSync(resolve("src/features/search/ApprovedDetailScreen.tsx"), "utf8");
+  const opaque = { ...result, id: "opaque%2Fflight%25id" };
+  assert.equal(buildFlightDetailParams({ searchParams: {}, result: opaque }).id, opaque.id);
+  assert.match(source, /const \{ params: routeParams \} = useRoute/);
+  assert.match(source, /const rawId = routeParams\?\.flightDetailsOpeningId && typeof routeParams\.id === "string" \? routeParams\.id : undefined/);
+  assert.match(source, /<NativeFlightDetails params=\{rawId === undefined \? params : \{ \.\.\.params, id: rawId \}\}/);
+});
+
 test("Flight Details remains a native push/pop with a supported horizontal transition", () => {
-  const resultsSource = readFileSync(resolve("src/features/search/ApprovedResultsScreen.tsx"), "utf8");
+  const navigationSource = readFileSync(resolve("src/features/search/useFlightDetailsNavigation.ts"), "utf8");
   const detailsSource = readFileSync(resolve("src/features/search/NativeFlightDetails.tsx"), "utf8");
   const layoutSource = readFileSync(resolve("app/_layout.tsx"), "utf8");
   const nativeStackTypes = readFileSync(
@@ -29,7 +41,7 @@ test("Flight Details remains a native push/pop with a supported horizontal trans
     "utf8",
   );
 
-  assert.match(resultsSource, /router\.push\(\{ pathname: "\/flight-details"/);
+  assert.match(navigationSource, /useResultDetailsNavigation\("flight-details", "flightDetailsOpeningId", "id"\)/);
   assert.match(detailsSource, /onPress=\{\(\)=>router\.back\(\)\}/);
   assert.doesNotMatch(detailsSource, /router\.(?:replace|dismissTo)\([^)]*flight-results/);
   assert.match(nativeStackTypes, /["']ios_from_right["']/);

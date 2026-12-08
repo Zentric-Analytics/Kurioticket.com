@@ -8,6 +8,7 @@ import {
   clientJourneyDecisionTypes,
   clientJourneyEventTypes,
   getJourneyActivityCutoff,
+  isFlightDetailsRouteOpening,
   journeyDecisionSourceProduct,
   journeyEventKey,
   safeJourneySearchEditFields,
@@ -53,6 +54,8 @@ export type ClientJourneyEventInput = ApplicationAttribution & {
   requestId: string;
   provider?: string;
   sourcePage?: string;
+  /** A committed Flight route. Any observed quote came from its results card. */
+  flightDetailsRouteOpened?: true;
   platform?: ReturnType<typeof customerObservedPlatform>;
   /** Canonical offer reference from the validated search response. Not an arbitrary URL. */
   offerId?: string;
@@ -402,6 +405,8 @@ export function createSearchJourneyService(
         const sourcePage = input.sourcePage
           ? customerJourneySourcePath(input.sourcePage, "web") ?? customerJourneySourcePath(input.sourcePage, "native")
           : undefined;
+        const flightDetailsRouteOpened = isFlightDetailsRouteOpening(input.type, sourcePage, input.flightDetailsRouteOpened);
+        if (input.flightDetailsRouteOpened !== undefined && !flightDetailsRouteOpened) return "invalid_request";
         if ((clientJourneyDecisionTypes as readonly string[]).includes(input.type)
           && journeyDecisionSourceProduct(sourcePage) !== search.type) return "product_mismatch";
         const editFields = safeJourneySearchEditFields(input.editFields, search.type);
@@ -422,6 +427,7 @@ export function createSearchJourneyService(
           searchHistoryId: search.id,
           metadata: { recordPurpose: optionalAnalyticsPurpose, ...customerPageProvenance(input.userId ?? null),
             ...applicationMetadata(input), ...(sourcePage ? { sourcePage } : {}),
+            ...(flightDetailsRouteOpened ? { flightDetailsRouteOpened: true } : {}),
             ...(input.platform ? { platform: input.platform } : {}),
             ...(input.offerId ? { resultId: input.offerId } : {}),
             ...(input.filterGroup ? { filterGroup: input.filterGroup } : {}),

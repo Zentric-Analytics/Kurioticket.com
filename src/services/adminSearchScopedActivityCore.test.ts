@@ -215,6 +215,8 @@ test("verified recorded interactions include details and workflow actions with t
 test("a different action, product or external URL cannot become a selected fare reference", async () => {
   const instance = reader({
     events: [
+      eventRow({ id: "event_committed", type: "FLIGHT_DETAILS_VIEWED",
+        metadata: { resultId: "flight:112", sourcePage: "/flight-results", flightDetailsRouteOpened: true } }),
       eventRow({ id: "event_details", type: "FLIGHT_DETAILS_VIEWED", metadata: { resultId: "flight:112" } }),
       eventRow({ id: "event_fare", type: "OFFER_SELECTED", metadata: { resultId: "fare-2", sourcePage: "/flight-details" } }),
       eventRow({ id: "event_deal", type: "PROVIDER_DEAL_SELECTED", metadata: { resultId: "deal_003" } }),
@@ -225,8 +227,9 @@ test("a different action, product or external URL cannot become a selected fare 
   assert.equal(result.status, "ok");
   if (result.status !== "ok") return;
   assert.deepEqual(result.data.events.map(event => event.label),
-    ["Flight details viewed", "Fare selected", "Provider deal selected", "Offer selected"]);
-  assert.deepEqual(result.data.events.map(event => event.offerReference), ["flight:112", "fare-2", "deal_003", null]);
+    ["Flight details opened", "Flight details viewed", "Fare selected", "Provider deal selected", "Offer selected"]);
+  assert.deepEqual(result.data.events.map(event => event.offerReference), ["flight:112", "flight:112", "fare-2", "deal_003", null]);
+  assert.deepEqual(result.data.events.map(event => event.flightDetailsRouteOpened), [true, undefined, undefined, undefined, undefined]);
   assert.doesNotMatch(JSON.stringify(result), /secret\.test|private/);
 });
 

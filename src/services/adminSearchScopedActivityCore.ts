@@ -5,7 +5,7 @@ import { safeObservedResult } from "@/lib/adminObservedResult";
 import { toAdminPageView } from "@/lib/adminPageView";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { pageViewCanLink, pageViewCatalog } from "@/lib/pageViewCatalog";
-import { journeyFilterGroups, journeySearchEditFieldLabels, journeySortChoices, journeySortModes, safeJourneySearchEditFields } from "@/lib/search-journey";
+import { isFlightDetailsRouteOpening, journeyFilterGroups, journeySearchEditFieldLabels, journeySortChoices, journeySortModes, safeJourneySearchEditFields } from "@/lib/search-journey";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import { handoffEvidenceForSearchSql } from "./adminHandoffEvidence";
 
@@ -30,6 +30,7 @@ export type SearchScopedEvent = {
   offerReference: string | null;
   detail: string | null;
   observedResult: ReturnType<typeof safeObservedResult>;
+  flightDetailsRouteOpened?: true;
   handoff: { route: string | null; price: string | null; currency: string | null } | null;
 };
 
@@ -140,7 +141,9 @@ function optionalInteraction(event: EventRecord, search: SearchRecord): SearchSc
   const action = metadata?.action;
   const isExplicitFare = event.type === "OFFER_SELECTED" && search.type === "FLIGHT" && offerReference
     && (metadata?.sourcePage === "/flight-details" || metadata?.sourcePage === "/flights/details");
-  let label = isExplicitFare ? "Fare selected" : journeyActivityLabels[event.type];
+  const flightDetailsRouteOpened = isFlightDetailsRouteOpening(event.type, metadata?.sourcePage, metadata?.flightDetailsRouteOpened);
+  let label = isExplicitFare ? "Fare selected"
+    : flightDetailsRouteOpened ? "Flight details opened" : journeyActivityLabels[event.type];
   let detail: string | null = null;
   if (event.type === "RESULT_SHARED" && typeof action === "string" && Object.hasOwn(sharedJourneyActionLabels, action)) {
     label = sharedJourneyActionLabels[action as keyof typeof sharedJourneyActionLabels];
@@ -166,6 +169,7 @@ function optionalInteraction(event: EventRecord, search: SearchRecord): SearchSc
     id: "j-" + event.id, stage: event.type, label, evidence: "analytics", occurredAt: event.createdAt.toISOString(),
     provider: text(event.provider, 100), offerReference, detail, handoff: null,
     observedResult: detailsStage && metadata?.observedSource === "customer_display" ? safeObservedResult(metadata.observedResult) : null,
+    ...(flightDetailsRouteOpened ? { flightDetailsRouteOpened: true } : {}),
   };
 }
 

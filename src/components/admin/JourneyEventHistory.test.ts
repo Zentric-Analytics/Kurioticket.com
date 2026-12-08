@@ -88,3 +88,16 @@ test("journey history shows property and offer counts only when recorded", () =>
   assert.match(render([{ ...event, search: { ...search, resultCount: 1653, hotelPropertyCount: 422 } }]), /422 property groups · 1,653 offers/);
   assert.match(render([{ ...event, search: { ...search, resultCount: 0, hotelPropertyCount: 0 } }]), /0 property groups · 0 offers/);
 });
+
+test("committed Flight route history identifies results card prices and retains historical labels", () => {
+  const flight = { ...event, product: "FLIGHT", type: "FLIGHT_DETAILS_VIEWED", sourcePage: "/flight-results" } as const;
+  const observedResult = { label: "Flight", provider: "Carrier", currency: "USD", amount: 150,
+    priceBasis: "total", provenance: "customer_display" } as const;
+  const open = { ...flight, flightDetailsRouteOpened: true } as const;
+  assert.match(render([open]), /Flight details opened/);
+  assert.doesNotMatch(render([open]), /Results card quote/);
+  assert.match(render([{ ...open, observedResult }]), /Results card quote USD 150/);
+  assert.doesNotMatch(render([{ ...open, observedResult }]), /Result shown when details opened/);
+  assert.match(render([{ ...flight, observedResult }]), /Flight details viewed/);
+  assert.match(render([{ ...flight, observedResult }]), /Displayed quote: USD 150/);
+});

@@ -545,12 +545,12 @@
         "Change flight or hotel result sort"
       ],
       [
-        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
-        "journeyEvents.flightDetailsViewed(requestId",
-        "Open flight details from current results"
+        "apps/mobile/src/features/search/useFlightDetailsNavigation.ts",
+        "journeyEvents.flightDetailsOpened(requestId",
+        "Commit a flight details opening from current results"
       ],
       [
-        "apps/mobile/src/features/search/ApprovedResultsScreen.tsx",
+        "apps/mobile/src/features/search/useHotelDetailsNavigation.ts",
         "journeyEvents.workflowDecision(\"RESULT_DETAILS_OPENED\"",
         "Open hotel details from current results"
       ],

@@ -7,6 +7,7 @@ const read = (path: string) => readFileSync(resolve(path), "utf8").replace(/\r\n
 const results = read("src/features/search/ApprovedResultsScreen.tsx");
 const details = read("src/features/search/HotelDetailsScreen.tsx");
 const openDetails = read("src/features/search/useHotelDetailsNavigation.ts");
+const resultNavigation = read("src/features/search/useResultDetailsNavigation.ts");
 
 const resultsHotelDetailsPush = results.slice(
   results.indexOf("const openHotel = () => {"),
@@ -23,7 +24,8 @@ const returnToHotelResults = details.slice(
 
 test("Hotel Results pushes Details with Results-stack provenance and its current context", () => {
   assert.match(resultsHotelDetailsPush, /openHotelDetails\(\(\) => \(\{/);
-  assert.match(openDetails, /sourceNavigation\.push\("hotel-details", routeParams\)/);
+  assert.match(openDetails, /useResultDetailsNavigation\("hotel-details", "hotelDetailsOpeningId", "result"\)/);
+  assert.match(resultNavigation, /sourceNavigation\.push\(routeName, routeParams\)/);
   assert.match(resultsHotelDetailsPush, /result: JSON\.stringify\(result\)/);
   assert.match(resultsHotelDetailsPush, /Object\.entries\(params\)/);
   assert.match(resultsHotelDetailsPush, /hotelResultsStack: "1"/);

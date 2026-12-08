@@ -209,6 +209,22 @@ test("new flight stages are preserved separately from offer selection and expose
   assert.doesNotMatch(JSON.stringify(result), /private.invalid|token=secret/);
 });
 
+test("journey detail exposes route confirmation only on the matching Flight stage and source", async () => {
+  const opening = { ...event("opened"), type: "FLIGHT_DETAILS_VIEWED", redirectLogId: null,
+    sourcePage: "/flight-results", flightDetailsRouteOpened: true };
+  const f = fixture([[journey()], [
+    opening,
+    { ...opening, id: "old", flightDetailsRouteOpened: undefined },
+    { ...opening, id: "wrong-source", sourcePage: "/flight-details" },
+    { ...opening, id: "wrong-stage", type: "OFFER_SELECTED" },
+  ]]);
+  const result = await f.service.detail("journey-002");
+  assert.equal(result.status, "ok");
+  if (result.status === "ok") {
+    assert.deepEqual(result.data.events.map(row => row.flightDetailsRouteOpened), [true, undefined, undefined, undefined]);
+  }
+});
+
 test("detail continuation uses event timestamp and ID and is bound to the requested journey", async () => {
   const f = fixture([[journey()], [event(), event("event-002")]]);
   const result = await f.service.detail("journey-002", { limit: "1" });
