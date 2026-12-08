@@ -6,12 +6,14 @@ import { journeyResponseContext, rememberJourneyResponseContext } from "./journe
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
 function harness(initialContext: number | null = 1) {
   let context = initialContext;
+  let referenceEpoch = 0;
   let ids = 0;
   const calls: { event: JourneyEvent; context: number; signal: AbortSignal }[] = [];
   const timers: { callback: () => void; delay: number; cancelled: boolean }[] = [];
   const responses: Array<JourneyEventResponse | Error | Promise<JourneyEventResponse>> = [];
   const coordinator = new JourneyEventCoordinator({
     context: () => context,
+    referenceEpoch: () => referenceEpoch,
     createId: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, "0")}`,
     send: async (event, current, signal) => {
       calls.push({ event: structuredClone(event), context: current, signal });
@@ -28,7 +30,11 @@ function harness(initialContext: number | null = 1) {
   return {
     coordinator, calls, timers, responses,
     ids: () => ids,
-    setContext(next: number | null) { context = next; coordinator.contextChanged(); },
+    setContext(next: number | null) {
+      if (next !== context) referenceEpoch++;
+      context = next;
+      coordinator.contextChanged();
+    },
     remember(requestId = "server-search-1") { coordinator.rememberSearch(requestId, coordinator.captureContext()); return requestId; },
     async retry() {
       const timer = timers.find(candidate => !candidate.cancelled);
@@ -277,7 +283,7 @@ test("event payloads contain path-only source context and no selected offer IDs 
 });
 
 test("UUID failure cannot interrupt the selected travel action", () => {
-  const coordinator = new JourneyEventCoordinator({ context: () => 1, createId: () => { throw new Error("unavailable"); }, send: async () => ({ accepted: true }) });
+  const coordinator = new JourneyEventCoordinator({ context: () => 1, referenceEpoch: () => 1, createId: () => { throw new Error("unavailable"); }, send: async () => ({ accepted: true }) });
   coordinator.rememberSearch("search", coordinator.captureContext());
   assert.doesNotThrow(() => coordinator.offerSelected("search", "offer", "Provider", "/flight-results"));
 });

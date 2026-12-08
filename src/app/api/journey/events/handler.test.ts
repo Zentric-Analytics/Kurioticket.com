@@ -252,6 +252,24 @@ test("a longer history race remains explicitly retryable, with no unbounded serv
   assert.equal(f.pauses(), 1);
 });
 
+test("journey API diagnostics report categorical outcomes without changing the receipt", async () => {
+  const f = fixture();
+  const outcomes: string[][] = [];
+  const handler = createJourneyEventHandler({ ...f.dependencies, diagnose: (outcome, reason) => outcomes.push([outcome, reason]) });
+  assert.equal((await handler(request({ ...event, requestId: "untrusted request" }))).status, 400);
+  f.setEnabled(false);
+  assert.deepEqual(await (await handler(request())).json(), { accepted: false });
+
+  f.setEnabled(true);
+  f.respond(async () => ({ accepted: false, retryable: true }));
+  f.onPause(async () => { f.setUser("replacement-account"); });
+  assert.deepEqual(await (await handler(request())).json(), { accepted: false });
+  assert.deepEqual(outcomes, [
+    ["rejected", "invalid_request"], ["skipped", "identity_unavailable"],
+    ["retry", "retryable_response"], ["rejected", "identity_changed"],
+  ]);
+});
+
 test("withdrawal or account changes during a history retry stop the queued event", async () => {
   for (const changeAccount of [false, true]) {
     const f = fixture();

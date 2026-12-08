@@ -3,7 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { getApiBaseUrl } from "../../config/apiUrl";
 import { readSession, subscribeSession } from "../../storage/sessionStorage";
 import { parseAccountAnalyticsPreference } from "../../../../../src/lib/accountAnalyticsPreference";
-import { VisitorIdentityCoordinator, type IdentitySession, type StoredVisitorIdentity } from "./visitorIdentityCoordinator";
+import { AccountAnalyticsAuthorityRejected, VisitorIdentityCoordinator, type IdentitySession, type StoredVisitorIdentity } from "./visitorIdentityCoordinator";
 
 const STORAGE_KEY = "kurioticket.analytics-visitor.v1";
 // A new review is requested once on existing installations and new users.
@@ -25,7 +25,7 @@ async function writeIdentity(value: StoredVisitorIdentity) {
   } else await SecureStore.setItemAsync(STORAGE_KEY, encoded, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
 }
 
-async function identityRequest(path: "visitor" | "merge", method: "POST" | "DELETE", token: string | null, session: IdentitySession = null) {
+async function identityRequest(path: "visitor" | "merge", method: "GET" | "POST" | "DELETE", token: string | null, session: IdentitySession = null) {
   const base = getApiBaseUrl(Platform.OS, __DEV__);
   if (!base.ok) throw new Error("Analytics connection unavailable.");
   const controller = new AbortController();
@@ -45,7 +45,7 @@ async function identityRequest(path: "visitor" | "merge", method: "POST" | "DELE
       ...(path === "visitor" && method === "POST" ? { body: JSON.stringify({ analytics: true, policyVersion: POLICY_VERSION }) } : {}),
     });
     if (!response.ok) throw new Error("Analytics connection unavailable.");
-    return await response.json() as { visitorToken?: string; merged?: boolean; analyticsTracking?: string };
+    return await response.json() as { visitorToken?: string; merged?: boolean; analyticsTracking?: string; linked?: boolean };
   } finally { clearTimeout(timeout); }
 }
 
@@ -60,6 +60,9 @@ async function accountPreferenceRequest(session: NonNullable<IdentitySession>, m
       headers: { Accept: "application/json", "Content-Type": "application/json", "X-Mobile-Platform": Platform.OS, Authorization: `Bearer ${session.token}` },
       ...(mutation ? { body: JSON.stringify({ accountId: session.user.id, ...mutation }) } : {}),
     });
+    if (!mutation && (response.status === 401 || response.status === 404)) {
+      throw new AccountAnalyticsAuthorityRejected("Account preferences unavailable.");
+    }
     if (!response.ok && response.status !== 409) throw new Error("Account preferences unavailable.");
     const preference = parseAccountAnalyticsPreference(await response.json());
     if (!preference || preference.accountId !== session.user.id) throw new Error("Account preferences unavailable.");
@@ -73,6 +76,13 @@ export const visitorIdentity = new VisitorIdentityCoordinator({
   reviewVersion: POLICY_VERSION,
   read: readIdentity,
   write: writeIdentity,
+  verifyVisitor: async (token, session) => {
+    const result = await identityRequest("visitor", "GET", token, session);
+    if ((result.analyticsTracking !== "disabled" && result.analyticsTracking !== "enabled") || typeof result.linked !== "boolean") {
+      throw new Error("Analytics connection unavailable.");
+    }
+    return result.analyticsTracking === "enabled" && result.linked === Boolean(session);
+  },
   grant: async (token, session) => {
     const result = await identityRequest("visitor", "POST", token, session);
     if (result.analyticsTracking !== "enabled" || !result.visitorToken) throw new Error("Analytics connection unavailable.");
@@ -117,8 +127,16 @@ export function startVisitorIdentity() {
   const refresh = async (accountOnly = false) => {
     const revision = sessionEvents;
     let session: Awaited<ReturnType<typeof readSession>>;
-    try { session = await readSession(); } catch { return; }
-    if (!active || revision !== sessionEvents || (accountOnly && !session)) return;
+    try { session = await readSession(); }
+    catch {
+      if (active && revision === sessionEvents) visitorIdentity.sessionUnavailable();
+      return;
+    }
+    if (!active || revision !== sessionEvents) return;
+    if (accountOnly && !session) {
+      await visitorIdentity.transition(null);
+      return;
+    }
     await visitorIdentity.transition(session);
     await visitorIdentity.refresh();
   };

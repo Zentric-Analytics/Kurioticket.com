@@ -383,6 +383,7 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const session = restoredSession ?? null;
   const ordinarySession = session?.recovery ? null : session;
   const actor = ordinarySession?.user?.id ?? null;
+  if (restoredSession === undefined && startingEpoch === accountEpoch) visitorIdentity.sessionUnavailable();
   if (!options.session && restoredSession !== undefined && startingEpoch === accountEpoch) observeTravelSession(ordinarySession);
   const epoch = accountEpoch;
   const accountOwned = accountPath.test(path);
@@ -400,8 +401,12 @@ async function request<T>(path: string, init: RequestInit = {}, options: { signa
   const accountActivity = options.accountActivity;
   const prepareAccountActivity = Boolean(accountActivity && accountOwned && actor && startingEpoch === epoch
     && ordinarySession?.token === observedSessionToken && visitorIdentity.trackingContext() === accountActivity.context);
-  const visitorHeaders = await prepare("visitor-headers", () => visitorIdentity.headers(path, ordinarySession, prepareAccountActivity), {});
-  const requestVisitorContext = "x-kt-visitor" in visitorHeaders ? visitorIdentity.trackingContext() : null;
+  const preparedVisitorHeaders = currentIdentity()
+    ? await prepare("visitor-headers", () => visitorIdentity.headers(path, ordinarySession, prepareAccountActivity, currentIdentity), {})
+    : {};
+  const requestVisitorContext = "x-kt-visitor" in preparedVisitorHeaders && currentIdentity()
+    ? visitorIdentity.trackingContextForHeaders(preparedVisitorHeaders) : null;
+  const visitorHeaders = requestVisitorContext === null ? {} : preparedVisitorHeaders;
   const confirmedAccountActivity = accountActivity && prepareAccountActivity && epoch === accountEpoch && requestVisitorContext === accountActivity.context
     ? accountActivity.eventId : undefined;
   // Session/storage work may have changed consent or account ownership since an

@@ -30,14 +30,17 @@ test("native search separately measures session and visitor preparation before i
   assert.doesNotMatch(JSON.stringify(harness.diagnostics), /test-user|test-session|Bearer|x-kt-visitor/);
 });
 
-test("optional preparation fallback preserves normal search and diagnostics reveal no private exception", async () => {
-  const harness = nativeTravelApiHarness("ios", "0.3.0", undefined, undefined, {
-    beforeSessionRead: async () => { throw Error("private-secure-store-value"); },
-    visitor: { headers: async () => { throw Error("private-visitor-token"); }, trackingContext: () => null },
+for (const failedStage of ["session", "visitor-headers"] as const) {
+  test(`a ${failedStage} preparation failure preserves the search and redacts the exception`, async () => {
+    const harness = nativeTravelApiHarness("ios", "0.3.0", undefined, undefined, {
+      beforeSessionRead: async () => { if (failedStage === "session") throw Error("private-secure-store-value"); },
+      visitor: { headers: async () => { throw Error("private-visitor-token"); }, trackingContext: () => null },
+    });
+    const result = await harness.api.searchFlights({}, { requestId });
+    assert.equal(result.status, "empty"); assert.equal(harness.calls.length, 1);
+    const preparations = harness.diagnostics.filter(event => event.phase === "preparation-complete");
+    assert.deepEqual(preparations.map(event => [event.stage, event.category]), failedStage === "session"
+      ? [["session", "failed"]] : [["session", "success"], ["visitor-headers", "failed"]]);
+    assert.doesNotMatch(JSON.stringify(harness.diagnostics), /private|token|secure-store/);
   });
-  const result = await harness.api.searchFlights({}, { requestId });
-  assert.equal(result.status, "empty"); assert.equal(harness.calls.length, 1);
-  assert.equal(harness.diagnostics.filter(event => event.phase === "preparation-complete").length, 2);
-  assert.equal(harness.diagnostics.filter(event => event.phase === "preparation-complete").every(event => event.category === "failed"), true);
-  assert.doesNotMatch(JSON.stringify(harness.diagnostics), /private|token|secure-store/);
-});
+}

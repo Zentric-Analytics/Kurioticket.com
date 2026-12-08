@@ -27,9 +27,11 @@ import { completeSearchNetworkObservation, recordedSearchNetwork } from "@/lib/s
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { customerPageProvenance, optionalAnalyticsPurpose, type customerObservedPlatform } from "@/lib/activityTrackingContract";
 import { customerJourneySourcePath } from "@/lib/pageViewCatalog";
+import { createActivityDiagnostics, type ActivityDiagnostic } from "@/shared/activityDiagnostics";
 
 export { clientJourneyEventTypes, journeyEventKey, type ClientJourneyEventType };
 export type SearchJourneyDatabase = Pick<PrismaClient, "$transaction">;
+const diagnoseJourneyStore = createActivityDiagnostics("journey_store");
 
 type JourneyEventType = ClientJourneyEventType | "SEARCH_COMPLETED" | "PROVIDER_HANDOFF_STARTED";
 export type JourneyEventInput = {
@@ -338,6 +340,7 @@ export function createSearchJourneyService(
   getDatabase: () => SearchJourneyDatabase | null,
   now = () => new Date(),
   countryLookup?: (ip: string) => Promise<string | null>,
+  diagnoseClientEvent: ActivityDiagnostic = diagnoseJourneyStore,
 ) {
   async function recordJourneyEvent(input: JourneyEventInput) {
     const visitorId = input.visitorId;
@@ -374,35 +377,41 @@ export function createSearchJourneyService(
 
   async function recordClientJourneyEvent(input: ClientJourneyEventInput): Promise<JourneyEventReceipt> {
     const visitorId = input.visitorId;
-    if (!visitorId) return { accepted: false };
+    if (!visitorId) {
+      diagnoseClientEvent("skipped", "identity_unavailable");
+      return { accepted: false };
+    }
     try {
       const db = getDatabase();
-      if (!db) return { accepted: false, retryable: true };
-      return await db.$transaction(async tx => {
-        if (!(await lockConsentedVisitor(tx, visitorId, input.userId ?? null, { requireExclusiveLink: true }))) return { accepted: false };
+      if (!db) {
+        diagnoseClientEvent("unavailable", "storage_unavailable");
+        return { accepted: false, retryable: true };
+      }
+      const outcome = await db.$transaction(async tx => {
+        if (!(await lockConsentedVisitor(tx, visitorId, input.userId ?? null, { requireExclusiveLink: true }))) return "identity_unavailable";
         const search = await tx.searchHistory.findUnique({
           where: { requestId: input.requestId },
           select: { id: true, type: true, visitorId: true, userId: true, query: true },
         });
         // Search responses are deliberately sent before optional history writes.
         // Retry this race, but never retry an already-known ownership mismatch.
-        if (!search) return { accepted: false, retryable: true };
-        if (!ownsActivity(search, visitorId, input.userId ?? null)) return { accepted: false };
+        if (!search) return "history_pending";
+        if (!ownsActivity(search, visitorId, input.userId ?? null)) return "ownership_mismatch";
         const query = search.query;
-        if (!query || typeof query !== "object" || Array.isArray(query) || query.environment !== getPublicEnvironment()) return { accepted: false };
+        if (!query || typeof query !== "object" || Array.isArray(query) || query.environment !== getPublicEnvironment()) return "environment_mismatch";
         const sourcePage = input.sourcePage
           ? customerJourneySourcePath(input.sourcePage, "web") ?? customerJourneySourcePath(input.sourcePage, "native")
           : undefined;
         if ((clientJourneyDecisionTypes as readonly string[]).includes(input.type)
-          && journeyDecisionSourceProduct(sourcePage) !== search.type) return { accepted: false };
+          && journeyDecisionSourceProduct(sourcePage) !== search.type) return "product_mismatch";
         const editFields = safeJourneySearchEditFields(input.editFields, search.type);
-        if (input.editFields && editFields.length !== input.editFields.length) return { accepted: false };
+        if (input.editFields && editFields.length !== input.editFields.length) return "invalid_request";
         const filterSelections = safeJourneyFilterSelections(input.filterSelections, search.type);
-        if (search.type === "CAR" && input.filterSelections && !filterSelections) return { accepted: false };
+        if (search.type === "CAR" && input.filterSelections && !filterSelections) return "invalid_request";
         // These stages are specific to native flight navigation. Do not allow
         // other product searches to be recast as a flight action.
         if ((input.type === "FLIGHT_DETAILS_VIEWED" || input.type === "PROVIDER_DEAL_SELECTED")
-          && search.type !== "FLIGHT") return { accepted: false };
+          && search.type !== "FLIGHT") return "product_mismatch";
         const result = await appendEvent(tx, {
           visitorId,
           userId: input.userId,
@@ -422,9 +431,22 @@ export function createSearchJourneyService(
             ...(input.type === "SEARCH_EDIT_APPLIED" && editFields.length ? { editFields } : {}),
             ...(input.observedResult ? { observedResult: input.observedResult, observedSource: "customer_display" } : {}) },
         }, now());
-        return { accepted: Boolean(result) };
+        if (!result) return "event_conflict";
+        return result.created ? "accepted" : "replay";
       });
+      if (outcome === "accepted" || outcome === "replay") {
+        // A transaction callback can complete before its database commit fails.
+        diagnoseClientEvent("persisted", outcome);
+        return { accepted: true };
+      }
+      if (outcome === "history_pending") {
+        diagnoseClientEvent("unavailable", outcome);
+        return { accepted: false, retryable: true };
+      }
+      diagnoseClientEvent("rejected", outcome);
+      return { accepted: false };
     } catch {
+      diagnoseClientEvent("unavailable", "storage_unavailable");
       return { accepted: false, retryable: true };
     }
   }

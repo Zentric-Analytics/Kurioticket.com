@@ -46,7 +46,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
   const searchReplies: SearchReply[] = [];
   const credential = `v2.78e1de9e-6dfe-494f-9fdb-83726d83bf64.${now + 30 * 60_000}.staging.${platform}.${"a".repeat(43)}`;
   const calls: Array<{ url: string; body: Record<string, unknown>; headers: Record<string, string> }> = [];
-  const coordinator = new JourneyEventCoordinator({ context: () => context, createId: () => receipt, send: async () => ({ accepted: true }) });
+  const coordinator = new JourneyEventCoordinator({ context: () => context, referenceEpoch: () => context ?? 0, createId: () => receipt, send: async () => ({ accepted: true }) });
   coordinator.rememberSearch(searchId, coordinator.captureContext());
   const dependencies: Record<string, unknown> = {
     "../diagnostics/nativeHotelPerformance": { nativeHotelPerformance: () => createNativeHotelPerformance(undefined, { platform, apiBaseUrl: "", operation: "request" }) },
@@ -64,6 +64,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     "../features/privacy/visitorIdentity": { visitorIdentity: {
       headers: async () => { onIdentity(); return context === null ? {} : { "x-kt-visitor": "test-visitor" }; },
       trackingContext: () => context,
+      trackingContextForHeaders: () => context,
       snapshot: () => ({ loaded: true, choice: context === null ? "declined" : "granted", tracking: context !== null }),
     } },
     "../features/privacy/journeyResponseContext": { rememberJourneyResponseContext: () => undefined },

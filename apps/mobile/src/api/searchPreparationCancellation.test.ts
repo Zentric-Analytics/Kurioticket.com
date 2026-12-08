@@ -89,22 +89,27 @@ for (const stage of ["session", "visitor-headers"] as const) {
   });
 }
 
-test("ordinary preparation failures with a live signal retain fallback and remove listeners", async () => {
-  const h = nativeTravelApiHarness("ios", "0.3.0", undefined, undefined, {
-    beforeSessionRead: async () => { throw Error("private-store-value"); },
-    visitor: { headers: async () => { throw Error("private-visitor-value"); }, trackingContext: () => null },
+for (const sessionReadFails of [true, false]) {
+  test(`a ${sessionReadFails ? "session" : "Visitor"} preparation failure retains fallback and removes listeners`, async () => {
+    const h = nativeTravelApiHarness("ios", "0.3.0", undefined, undefined, {
+      beforeSessionRead: async () => { if (sessionReadFails) throw Error("private-store-value"); },
+      visitor: { headers: async () => { throw Error("private-visitor-value"); }, trackingContext: () => null },
+    });
+    const controller = new AbortController(); let removals = 0;
+    const remove = controller.signal.removeEventListener;
+    Object.defineProperty(controller.signal, "removeEventListener", { value(...args: unknown[]) {
+      removals++; return Reflect.apply(remove, controller.signal, args);
+    } });
+    const result = await h.api.searchFlights({}, { signal: controller.signal, requestId });
+    assert.equal(result.status, "empty"); assert.equal(h.calls.length, 1);
+    assert.equal(removals, sessionReadFails ? 2 : 3);
+    const headers = new Headers(h.calls[0].init.headers);
+    assert.equal(headers.has("Authorization"), !sessionReadFails);
+    assert.equal(headers.has("x-kt-visitor"), false);
+    assert.equal(h.diagnostics.filter(event => event.phase === "preparation-complete" && event.category === "failed").length, 1);
+    assert.doesNotMatch(JSON.stringify(h.diagnostics), /private-store-value|private-visitor-value/);
   });
-  const controller = new AbortController(); let removals = 0;
-  const remove = controller.signal.removeEventListener;
-  Object.defineProperty(controller.signal, "removeEventListener", { value(...args: unknown[]) {
-    removals++; return Reflect.apply(remove, controller.signal, args);
-  } });
-  const result = await h.api.searchFlights({}, { signal: controller.signal, requestId });
-  assert.equal(result.status, "empty"); assert.equal(h.calls.length, 1); assert.equal(removals, 3);
-  assert.equal(new Headers(h.calls[0].init.headers).has("Authorization"), false);
-  assert.equal(h.diagnostics.filter(event => event.phase === "preparation-complete" && event.category === "failed").length, 2);
-  assert.doesNotMatch(JSON.stringify(h.diagnostics), /private-store-value|private-visitor-value/);
-});
+}
 
 test("normal search completion removes preparation and transport listeners before a later abort", async () => {
   const h = nativeTravelApiHarness("android", "0.3.0");
