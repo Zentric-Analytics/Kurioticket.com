@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
 import test from "node:test";
 import { Client } from "pg";
@@ -15,9 +15,17 @@ import * as guestPresenceWrite from "../lib/liveGuestPresenceWrite";
 import * as presenceWrite from "../lib/onlinePresenceWrite";
 import * as guestIdentity from "../lib/guestPresenceActivityIdentity";
 import * as deviceHistory from "../lib/adminDeviceHistory";
-import * as devicePlatform from "../lib/adminDevicePlatform";
+import * as accessSql from "../lib/adminGuestAccessSql";
+import * as accountLocation from "../lib/accountSessionNetworkLocation";
+import * as presenceLocation from "../lib/presenceNetworkLocation";
+import * as roster from "../lib/adminOnlineUsersSnapshot";
+import * as liveGuestReference from "../lib/adminLiveGuestReference";
+import * as networkLocationResolution from "../lib/networkLocationResolution";
+import * as networkLocationDiagnostics from "../lib/networkLocationDiagnostics";
+import { createNetworkLocationObservation } from "../lib/networkLocationObservation";
 import type * as DeviceService from "./adminDeviceSessionsService";
 import type * as PresenceService from "./onlinePresenceService";
+import type * as OnlineUsersService from "./adminOnlineUsersService";
 
 const database = process.env.USER_ACCESS_TEST_DATABASE_URL;
 
@@ -26,7 +34,7 @@ const database = process.env.USER_ACCESS_TEST_DATABASE_URL;
  * This deliberately ordered replay does not claim to reproduce a past browser
  * incident or test the HTTP authentication boundary.
  */
-test("PostgreSQL keeps the latest account device when a heartbeat commits after the profile request starts", { skip: !database }, async () => {
+test("PostgreSQL preserves exact location ownership and independent access timestamps through heartbeat races", { skip: !database }, async () => {
   const target = new URL(database!);
   assert.equal(target.protocol, "postgresql:");
   assert.ok(["localhost", "127.0.0.1"].includes(target.hostname), "only a disposable local PostgreSQL server is allowed");
@@ -59,6 +67,9 @@ test("PostgreSQL keeps the latest account device when a heartbeat commits after 
       "@/lib/guestLiveCountry": liveCountry,
       "@/lib/liveGuestPresenceWrite": guestPresenceWrite,
       "@/lib/onlinePresenceWrite": presenceWrite,
+      "@/lib/presenceNetworkLocation": presenceLocation,
+      "@/lib/networkLocationResolution": networkLocationResolution,
+      "@/lib/networkLocationDiagnostics": networkLocationDiagnostics,
       "@/services/guestPresenceActivityIdentity": guestIdentity,
     });
     const reader = loadIsolatedModule<typeof DeviceService>("src/services/adminDeviceSessionsService.ts", {
@@ -69,10 +80,30 @@ test("PostgreSQL keeps the latest account device when a heartbeat commits after 
       "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
       "@/services/onlinePresenceService": presence,
       "@/lib/adminDeviceHistory": deviceHistory,
-      "@/lib/adminDevicePlatform": devicePlatform,
+      "@/lib/adminGuestAccessSql": accessSql,
+      "@/lib/accountSessionNetworkLocation": accountLocation,
     });
+    const onlineReader = loadIsolatedModule<typeof OnlineUsersService>("src/services/adminOnlineUsersService.ts", {
+      "server-only": {},
+      "@/lib/adminLiveGuestReference": liveGuestReference,
+      "@/generated/prisma/client": { Prisma },
+      "@/lib/onlinePresenceCredential": { presenceSigningSecret: () => "test-only-signed-presence-reference-material" },
+      "@/lib/guestFirstAccessObservation": firstAccess,
+      "@/lib/guestLiveCountry": liveCountry,
+      "@/lib/prisma": prismaPort,
+      "@/lib/onlinePresence": onlinePresence,
+      "@/lib/presenceNetworkLocation": presenceLocation,
+      "@/services/onlinePresenceService": { getOnlinePresenceSnapshot: async () => ({ status: "ok" }) },
+      "@/lib/adminOnlineUsersSnapshot": roster,
+    });
+    const onlineRows = async (at: Date) => {
+      const result = await onlineReader.readAdminOnlineUsers("staging", at);
+      assert.equal(result.status, "ok");
+      if (result.status !== "ok") throw new Error("Online roster unavailable");
+      return result.rows;
+    };
 
-    const requestedAt = new Date("2026-11-27T07:55:00.000Z");
+    const requestedAt = new Date("2026-11-27T23:59:00.000Z");
     const heartbeatAt = new Date(+requestedAt + 1_000);
     const beforeHeartbeat = new Date(+requestedAt - 70_000);
     const ownerId = randomUUID(), otherId = randomUUID();
@@ -102,7 +133,7 @@ test("PostgreSQL keeps the latest account device when a heartbeat commits after 
     // delayed profile reader resumes with its original request timestamp.
     const sourceId = randomUUID();
     await presence.recordOnlinePresence({ environment: "staging", sourceId, platform: "desktop_web", accountSessionId: currentId,
-      now: heartbeatAt, device: { deviceLabel: "Windows computer", browser: "Edge 157", os: "Windows", locationLabel: "Nigeria" } });
+      now: heartbeatAt, device: { deviceLabel: "Windows computer", browser: "Edge 157", os: "Windows" } });
     const saved = await db.accountSession.findUniqueOrThrow({ where: { id: currentId } });
     assert.equal(+saved.lastSeenAt, +heartbeatAt, "the real heartbeat writer advances the authenticated session");
     assert.equal(saved.revokedAt, null);
@@ -113,7 +144,107 @@ test("PostgreSQL keeps the latest account device when a heartbeat commits after 
     // timestamp must not hide the heartbeat or expose the older browser.
     assert.equal((await latest(requestedAt)).id, currentId, "latest access must retain the current device after the heartbeat commits");
     assert.equal((await latest(new Date(+heartbeatAt + 1_000))).id, currentId, "a subsequent request sees the still-present current session");
-    console.log("Verified PostgreSQL regression: current device before and after the concurrent heartbeat, with exact account isolation.");
+
+    const nativeId = randomUUID(), nativeSource = randomUUID();
+    await db.accountSession.create({ data: { ...session, id: nativeId, userId: ownerId, client: "MOBILE", platform: "android", lastSeenAt: requestedAt } });
+    const beatAt = (offset: number) => ({ environment: "staging" as const, sourceId: nativeSource,
+      platform: "android" as const, accountSessionId: nativeId, now: new Date(+heartbeatAt + offset) });
+    const edgeLocation = (observedAt: Date, countryCode: string, city?: string, subdivisionName?: string) => {
+      const value = createNetworkLocationObservation({ countryCode, city, subdivisionName, observedAt: observedAt.toISOString(), source: "edge" });
+      assert.ok(value);
+      return value;
+    };
+    const first = beatAt(30_000), second = beatAt(60_000), third = beatAt(90_000);
+    // Native bearer auth has already refreshed lastSeenAt. This must not
+    // suppress the separate location or let an older location move that clock.
+    const bearerSeenAt = new Date(+first.now + 500);
+    await db.accountSession.update({ where: { id: nativeId }, data: { lastSeenAt: bearerSeenAt } });
+    assert.equal(await presence.recordOnlinePresence(first), true);
+    const lagos = edgeLocation(first.now, "NG", "Lagos", "Lagos State");
+    assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, first, lagos, bearerSeenAt), { history: true, live: true });
+    assert.equal(+(await db.accountSession.findUniqueOrThrow({ where: { id: nativeId } })).lastSeenAt, +bearerSeenAt);
+    assert.equal((await latest(bearerSeenAt)).locationLabel, "Lagos, Lagos State, Nigeria");
+    const onlineCurrent = (await onlineRows(bearerSeenAt)).find(row => row.id === ownerId);
+    assert.equal(onlineCurrent?.locationLabel, "Lagos, Lagos State, Nigeria");
+    assert.equal(onlineCurrent?.locationObservedAt, first.now.toISOString());
+
+    assert.equal(await presence.recordOnlinePresence(second), true);
+    const live = () => db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId: nativeSource } } });
+    const secondRecord = await live();
+    assert.equal(presenceLocation.readPresenceNetworkLocation(secondRecord.networkLocation, "registered", secondRecord.lastSeenAt), null);
+    const onlineUnknown = (await onlineRows(second.now)).find(row => row.id === ownerId);
+    assert.equal(onlineUnknown?.locationLabel, null);
+    assert.deepEqual(onlineUnknown?.lastKnownLocation, { label: "Lagos, Lagos State, Nigeria", observedAt: first.now.toISOString() });
+    assert.equal((await reader.loadAdminAccountRecordedLocations([ownerId])).get(ownerId)?.locationLabel, "Lagos, Lagos State, Nigeria");
+    assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, first, lagos, second.now), { history: false, live: false });
+
+    assert.equal(await presence.recordOnlinePresence(third), true);
+    const abuja = edgeLocation(third.now, "NG", "Abuja");
+    const [written] = await Promise.all([
+      presenceLocation.writePresenceNetworkLocation(db, third, abuja, third.now),
+      presenceLocation.writePresenceNetworkLocation(db, second, edgeLocation(second.now, "GB"), third.now),
+    ]);
+    assert.deepEqual(written, { history: true, live: true });
+    const currentRecord = await live();
+    assert.equal(presenceLocation.readPresenceNetworkLocation(currentRecord.networkLocation, "registered", currentRecord.lastSeenAt)?.city, "Abuja");
+    await db.accountSession.update({ where: { id: currentId }, data: { lastSeenAt: new Date(+third.now - 1) } });
+    const latestSession = await latest(third.now);
+    assert.equal(latestSession.id, nativeId, "sort by the latest independent access observation");
+    assert.equal(latestSession.locationObservedAt?.toISOString(), third.now.toISOString());
+    const todayAndroid = await reader.loadAdminFullDeviceHistory(ownerId, { range: "today", platform: "android", page: 1 }, "UTC", third.now);
+    assert.equal(todayAndroid.status, "ok");
+    if (todayAndroid.status !== "ok") throw new Error("Today's device history unavailable");
+    assert.equal(todayAndroid.total, 1);
+    assert.equal(todayAndroid.sessions[0].id, nativeId);
+    assert.equal(todayAndroid.sessions[0].lastSeenAt.toISOString(), bearerSeenAt.toISOString(), "the displayed last-seen time is independent");
+    assert.equal(todayAndroid.sessions[0].locationObservedAt?.toISOString(), third.now.toISOString());
+    const priorAndroid = await reader.loadAdminFullDeviceHistory(ownerId, { range: "custom", from: "2026-11-27", to: "2026-11-27", platform: "android", page: 1 }, "UTC", third.now);
+    assert.equal(priorAndroid.status, "ok");
+    if (priorAndroid.status !== "ok") throw new Error("Prior-day device history unavailable");
+    assert.equal(priorAndroid.total, 0);
+    const outOfRange = await reader.loadAdminFullDeviceHistory(ownerId, { range: "today", page: 2 }, "UTC", third.now);
+    assert.equal(outOfRange.status, "ok");
+    if (outOfRange.status !== "ok") throw new Error("Paginated device history unavailable");
+    assert.equal(outOfRange.total, 2);
+    assert.deepEqual(outOfRange.sessions, []);
+    assert.equal(outOfRange.hasNext, false);
+
+    await db.accountSession.update({ where: { id: nativeId }, data: { revokedAt: third.now } });
+    const fourth = beatAt(120_000);
+    assert.equal(await presence.recordOnlinePresence(fourth), true);
+    assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, fourth, edgeLocation(fourth.now, "CA"), fourth.now), { history: false, live: false });
+    assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, { ...fourth, accountSessionId: otherSessionId },
+      edgeLocation(fourth.now, "GB"), fourth.now), { history: false, live: false });
+    const savedAfterRevocation = await db.accountSession.findUniqueOrThrow({ where: { id: nativeId } });
+    assert.equal(savedAfterRevocation.networkLocationObservedAt?.toISOString(), third.now.toISOString());
+    const expired = { ...fourth, sourceId: randomUUID(), accountSessionId: randomUUID() };
+    await db.accountSession.create({ data: { ...session, id: expired.accountSessionId, userId: ownerId, expiresAt: expired.now } });
+    assert.equal(await presence.recordOnlinePresence(expired), true);
+    assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, expired, edgeLocation(expired.now, "NG"), expired.now), { history: false, live: false });
+
+    const savedFlag = process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+    try {
+      const guest = { ...fourth, sourceId: randomBytes(32).toString("hex"), accountSessionId: null };
+      assert.equal(await presence.recordOnlinePresence(guest), true);
+      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "false";
+      assert.equal(await presenceLocation.writePresenceNetworkLocation(db, guest, edgeLocation(guest.now, "NG"), guest.now), null);
+      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "true";
+      assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, guest, edgeLocation(guest.now, "NG"), guest.now), { history: false, live: true });
+      assert.ok((await onlineRows(guest.now)).some(row => row.kind === "guest" && row.locationLabel === "Nigeria" && row.locationObservedAt === guest.now.toISOString()));
+      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "false";
+      assert.ok(!(await onlineRows(guest.now)).some(row => row.kind === "guest" && row.locationLabel === "Nigeria"));
+      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "true";
+      assert.equal(await presenceLocation.writePresenceNetworkLocation(db, { ...guest, environment: "production" }, edgeLocation(guest.now, "NG"), guest.now), null);
+      // The equal-time authenticated transition takes precedence without
+      // adopting the anonymous tuple even before a fresh lookup completes.
+      assert.equal(await presence.recordOnlinePresence({ ...guest, accountSessionId: currentId }), true);
+      const transitioned = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId: guest.sourceId } } });
+      assert.equal(transitioned.accountSessionId, currentId);
+      assert.equal(presenceLocation.readPresenceNetworkLocation(transitioned.networkLocation, "registered", transitioned.lastSeenAt), null);
+    } finally {
+      if (savedFlag === undefined) delete process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+      else process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = savedFlag;
+    }
   } finally {
     await db.$disconnect();
     if (created) await control.query('DROP DATABASE "' + name + '"');

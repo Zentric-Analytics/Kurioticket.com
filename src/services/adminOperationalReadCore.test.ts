@@ -287,7 +287,8 @@ test("authorized search detail returns crawler name and verification without inv
     id: "bot-search-123", requestId: null, userId: null, visitorId: null,
     type: "HOTEL", origin: null, destination: "Bangkok",
     checkIn: null, checkOut: null,
-    query: { environment: "staging", applicationSource: "BOT", verifiedCrawler: "GOOGLEBOT" },
+    query: { environment: "staging", applicationSource: "BOT", verifiedCrawler: "GOOGLEBOT",
+      searchNetwork: { countryCode: "NG", ipAddress: "2606:4700:4700::1111" } },
     resultCount: 0, latencyMs: 420, status: "FAILED",
     createdAt: new Date("2026-11-23T16:07:58.632Z"),
     visitor: null, journeyEvents: [],
@@ -315,12 +316,15 @@ test("authorized search detail returns crawler name and verification without inv
   assert.deepEqual(result.data.crawler, { name: "GOOGLEBOT", evidence: "VERIFIED_DNS" });
   assert.equal(result.data.identity.kind, "unattributed");
   assert.equal(result.data.searcher.activity, null);
+  assert.deepEqual(result.data.network, { observation: null, countryCode: "NG" });
+  assert.ok(!JSON.stringify(result).includes("2606:4700:4700::1111"));
 
   const activity = await service.searchActivity.detail("bot-search-123", new URLSearchParams("environment=staging"));
   assert.equal(activity.status, "ok");
   if (activity.status !== "ok") return;
   assert.deepEqual(activity.data.identity, { kind: "bot", userId: null, visitorId: null });
   assert.deepEqual(activity.data.crawler, result.data.crawler);
+  assert.deepEqual(activity.data.network, result.data.network);
   assert.equal(activity.data.searcher.activity, null);
 });
 
@@ -752,12 +756,15 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
   const redirectId = "redirect_00001";
   const searchId = "search_000001";
   const createdAt = new Date("2026-11-17T19:40:00.000Z");
+  const handoffLocation = { version: 1, countryCode: "NG", city: "Abuja", subdivisionName: null, subdivisionCode: null,
+    observedAt: createdAt.toISOString(), resolvedAt: null, source: "edge", precision: "city", accuracy: "approximate-ip" };
   const handoff = {
     id: redirectId, userId: null, visitorId: null, visitor: null,
     type: "FLIGHT", provider: "KAYAK sandbox", route: "ABV-JNB",
     price: null, currency: "USD", sourcePage: "/flight_details",
     destinationUrl: "https://affiliates.kayak.com/private?token=secret",
-    metadata: { environment: "staging", operationalSessionId: operationalSession, requestId: originalSearchRequest },
+    metadata: { environment: "staging", operationalSessionId: operationalSession, requestId: originalSearchRequest,
+      networkLocation: handoffLocation },
     createdAt, journeyEvents: [{ searchHistoryId: "contradictory-raw-search" }],
   };
   let listQuery: { sql: string; values: unknown[] } | undefined;
@@ -788,6 +795,13 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
           return handoff;
         },
       },
+      searchHistory: {
+        findFirst: async ({ where }: { where: { id: string; query: unknown } }) => {
+          assert.equal(where.id, searchId);
+          assert.deepEqual(where.query, { path: ["environment"], equals: "staging" });
+          return { query: { searchNetwork: { countryCode: "CA", ipAddress: "2606:4700:4700::1111" } } };
+        },
+      },
     }) as never,
   });
   const list = await service.handoffs.list(new URLSearchParams("limit=1&identity=guest&correlation=exact"));
@@ -803,6 +817,8 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
   assert.equal(item.destinationDomain, "affiliates.kayak.com");
   assert.equal(item.sourcePage, "/flight_details");
   assert.equal(item.identity.guestId, operationalSession);
+  assert.ok(!Object.hasOwn(item, "location"));
+  assert.ok(!Object.hasOwn(item, "associatedSearchLocation"));
   assert.deepEqual(item.identity.activity, { kind: "guest", id: operationalSession });
   assert.ok(!JSON.stringify(item).includes(originalSearchRequest), "handoff request IDs are not displayed");
   assert.ok(!JSON.stringify(item).includes("token=secret"), "the referral URL is redacted");
@@ -813,6 +829,9 @@ test("Provider Handoffs list and details agree on consent-independent guest iden
   if (detail.status !== "ok") return;
   assert.deepEqual(detail.data.identity, item.identity);
   assert.deepEqual(detail.data.searchCorrelation, item.searchCorrelation);
+  assert.deepEqual(detail.data.location, handoffLocation);
+  assert.deepEqual(detail.data.associatedSearchLocation, { countryCode: "CA", observation: null });
+  assert.ok(!JSON.stringify(detail).includes("2606:4700:4700::1111"));
   assert.ok(detailQuery?.values.includes(redirectId));
   assert.ok(detailQuery?.values.includes("staging"));
 });

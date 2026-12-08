@@ -399,7 +399,9 @@ try {
   await page.getByTestId("history-directory-row").getByRole("link",{name:/View history for/}).click();
   await expect(page.getByTestId("guest-access-row")).toHaveCount(1);
   await expect(page.getByTestId("guest-access-row")).toContainText("Operational");
-  await expect(page.getByTestId("guest-access-row").getByTestId("guest-access-location")).toHaveText("Nigeria");
+  const legacyGuestLocation = page.getByTestId("guest-access-row").getByTestId("guest-access-location");
+  await expect(legacyGuestLocation.getByText("Nigeria",{exact:true})).toBeVisible();
+  await expect(legacyGuestLocation.getByText("Observation time unavailable",{exact:true})).toBeVisible();
   await expect(page.getByTestId("guest-access-row")).toContainText("Android device");
   await expect(page.getByTestId("guest-access-row")).toContainText("Android · Native app");
   await page.getByRole("link",{name:"Back to Device & Access",exact:true}).click();
@@ -507,7 +509,7 @@ try {
   const countryAccess=page.getByRole("region",{name:"Latest device and access"});
   await expect(countryAccess).toContainText("Nigeria");
   await countryAccess.getByRole("link",{name:"Device & Access history"}).click();
-  await expect(page.getByTestId("guest-access-location")).toHaveText("Nigeria");
+  await expect(page.getByTestId("guest-access-location").getByText("Nigeria",{exact:true})).toBeVisible();
   await page.getByRole("link",{name:"Back to Activity",exact:true}).click();
   await expect(countryAccess).toContainText("Nigeria");
   await page.goto(operationalPath + "?range=all");

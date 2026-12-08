@@ -12,7 +12,7 @@ const search = { id: "search-1", requestId: null, product: "HOTEL" as const,
   status: "SUCCESS" as const, resultCount: 0, latencyMs: null };
 const event: AdminJourneyEvent = { id: "event-1", type: "RESULTS_VIEWED", createdAt: "2026-10-27T12:15:43.519Z",
   product: "HOTEL", provider: null, sourcePage: "/hotels/results", search, handoff: null };
-const render = (events: AdminJourneyEvent[]) => renderToStaticMarkup(createElement(JourneyEventHistory, { events }));
+const render = (events: AdminJourneyEvent[]) => renderToStaticMarkup(createElement(JourneyEventHistory, { events, environment: "staging" }));
 
 test("history keeps every repeated event in supplied order in one four-column table", () => {
   const html = render([event, { ...event, id: "event-2" }, { ...event, id: "event-3" }]);
@@ -40,13 +40,16 @@ test("provider and handoff relationships do not merge different recorded provide
     handoff: { id: "handoff-1", provider: "Handoff provider", route: "LOS → IST",
       destinationDomain: "example.invalid", searchCorrelation: "exact" } }]);
   for (const text of ["Selected provider", "Handoff provider", "example.invalid", "exact search link"]) assert.ok(html.includes(text));
+  assert.match(html, /href="\/admin\/searches\/search-1\?environment=staging"[^>]*>View associated search/);
+  assert.match(html, /href="\/admin\/redirects\/handoff-1\?environment=staging"[^>]*>View handoff record/);
 });
 test("missing details avoid dash-heavy cells and never invent search correlation", () => {
   const html = render([{ ...event, search: null, product: null, sourcePage: null,
     handoff: { id: "handoff-1", provider: "Provider", route: null, destinationDomain: null, searchCorrelation: "unavailable" } }]);
   assert.match(html, /Search details not recorded/);
   assert.match(html, /search link unavailable/);
-  assert.doesNotMatch(html, /exact search link|—|undefined|null/);
+  assert.match(html, /href="\/admin\/redirects\/handoff-1\?environment=staging"[^>]*>View handoff record/);
+  assert.doesNotMatch(html, /exact search link|View associated search|—|undefined|null/);
   assert.match(render([]), /No events recorded in this window/);
 });
 

@@ -9,8 +9,40 @@ const rows: OnlineIdentityRow[] = Array.from({ length: 60 }, (_, index) => {
   const guest = index >= 30;
   return { id: guest ? "guest-" + index : "qa-account-" + index, kind: guest ? "guest" : "registered",
     name: guest ? "Guest session" : "QA account " + index, email: guest ? null : `qa-${index}@example.invalid`,
-    role: guest ? null : "USER", locationLabel: "Nigeria", platforms: [guest ? "android" : "desktop_web"], lastSeenAt: at,
+    role: guest ? null : "USER", locationLabel: "Nigeria", locationObservedAt: at,
+    platforms: [guest ? "android" : "desktop_web"], lastSeenAt: at,
     ...(guest ? { liveReference: "x".repeat(41) + String(index) } : {}) };
+});
+
+test("Online roster dates the current observation and never presents an older account or expired guest location as current", async () => {
+  const oldLocationAt = new Date(Date.parse(at) - 7_200_000).toISOString();
+  const setup = mount("", true) + `
+    window.fixtureProps.initial.rows = [window.fixtureProps.initial.rows[0], window.fixtureProps.initial.rows[30], window.fixtureProps.initial.rows[31]];
+    Object.assign(window.fixtureProps.initial.rows[0], { locationLabel: null, locationObservedAt: null,
+      lastKnownLocation: { label: "Abuja, Federal Capital Territory, Nigeria", observedAt: ${JSON.stringify(oldLocationAt)} } });
+    Object.assign(window.fixtureProps.initial.rows[1], { locationLabel: "Lagos, Lagos State, Nigeria" });
+    Object.assign(window.fixtureProps.initial.rows[2], { locationLabel: "Kaduna, Kaduna State, Nigeria",
+      locationObservedAt: ${JSON.stringify(oldLocationAt)} });
+    Object.assign(window.fixtureProps.initial, { total: 3, registeredAccounts: 1, guestSessions: 2 });
+    window.fetch = async () => { throw new Error("Fixture offline"); };
+    `;
+  await withComponentBrowser(bundle(), setup, async page => {
+    await page.clock.install({ time: new Date(at) });
+    await page.evaluate(() => (window as unknown as { fixtureMount: () => void }).fixtureMount());
+    const cells = page.getByTestId("online-user-location");
+    await expect(cells).toHaveCount(3);
+    await expect(cells.nth(0)).toContainText("Current location: Unavailable");
+    await expect(cells.nth(0)).toContainText("Last known: Abuja, Federal Capital Territory, Nigeria");
+    await expect(cells.nth(0).locator("time")).toHaveAttribute("dateTime", oldLocationAt);
+    await expect(cells.nth(1)).toContainText("Lagos, Lagos State, Nigeria");
+    await expect(cells.nth(1).locator("time")).toHaveAttribute("dateTime", at);
+    await expect(cells.nth(2)).toContainText("Current location: Unavailable");
+    await expect(cells.nth(2)).not.toContainText("Kaduna");
+    await page.clock.runFor(91_000);
+    await expect(cells.nth(1)).toContainText("Current location: Unavailable");
+    await expect(cells.nth(1)).not.toContainText("Lagos");
+    await expect(cells.nth(0)).toContainText("Last known: Abuja");
+  }, 390);
 });
 const initial: AdminOnlineUsersSnapshot = { status: "ok", observedAt: at, windowSeconds: 90,
   total: rows.length, registeredAccounts: 30, guestSessions: 30, rows,
@@ -165,9 +197,10 @@ test("an open Online filter cannot extend the live claim past the snapshot's 90-
 test("an identity already 89 seconds old expires after one second while an open filter retains rows and sampled counts", async () => {
   const setup = mount("type=registered", true) + `
     window.fixtureRequests=0;
+    const olderObservation=new Date(Date.parse(window.fixtureProps.initial.observedAt)-89000).toISOString();
     window.fixtureProps.initial={...window.fixtureProps.initial,
       rows:window.fixtureProps.initial.rows.map((row,index)=>index===0?{...row,
-        lastSeenAt:new Date(Date.parse(window.fixtureProps.initial.observedAt)-89000).toISOString()}:row)};
+        lastSeenAt:olderObservation,locationObservedAt:olderObservation}:row)};
     window.fetch=async()=>{window.fixtureRequests++;return Response.json(window.fixtureProps.initial);};`;
   await withComponentBrowser(bundle(), setup, async page => {
     const observedTime = Date.parse(at);
@@ -177,7 +210,10 @@ test("an identity already 89 seconds old expires after one second while an open 
     await page.clock.pauseAt(observedTime);
     await page.evaluate(() => (window as unknown as { fixtureMount: () => void }).fixtureMount());
     await expect(page.getByTestId("online-user-row").getByText("Online", { exact: true })).toHaveCount(25);
-    const before = await page.getByTestId("online-user-row").allTextContents();
+    const sampledRows = () => page.getByTestId("online-user-row").evaluateAll(rows => rows.map(row =>
+      [...row.children].filter(cell => !["Location", "Status"].includes(cell.getAttribute("data-label") ?? ""))
+        .map(cell => cell.textContent)));
+    const before = await sampledRows();
     const url = page.url();
     await page.getByRole("combobox", { name: "Identity type", exact: true }).click();
     await page.getByRole("listbox").waitFor();
@@ -193,8 +229,11 @@ test("an identity already 89 seconds old expires after one second while an open 
     assert.match(await page.locator("body").innerText(), /Showing last observed counts and identities/);
     assert.equal(await page.evaluate(() => (window as unknown as { fixtureRequests: number }).fixtureRequests), 0);
     assert.equal(await page.getByTestId("online-user-row").count(), 25);
-    assert.deepEqual((await page.getByTestId("online-user-row").allTextContents()).map(text => text.replace("Last observed", "Online")), before,
-      "expiry changes only the current-status claim, not the identities, order or sampled fields");
+    assert.deepEqual(await sampledRows(), before, "expiry does not change identities, order or other sampled fields");
+    const location = page.getByTestId("online-user-location").first();
+    await expect(location).toContainText("Current location: Unavailable");
+    await expect(location).toContainText("Last known: Nigeria");
+    await expect(location.locator("time")).toHaveAttribute("datetime", new Date(observedTime - 89_000).toISOString());
     assert.equal(page.url(), url);
   });
 });

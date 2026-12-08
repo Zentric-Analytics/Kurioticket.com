@@ -13,11 +13,12 @@ const summary={searches:3,resultsViewed:0,offersSelected:2,providerHandoffs:1,jo
 const render=(props:ComponentProps<typeof AdminCustomerActivityWorkspace>) => new JSDOM(renderToStaticMarkup(createElement(AdminCustomerActivityWorkspace,props))).window.document;
 
 test("recorded identities show the six retained counts and keep their existing shortcuts",()=>{
+  const locationAt = new Date("2026-11-26T11:45:00Z");
   const document=render({...common,title:"QA customer",badge:"Registered account",accountStatus:"Account enabled",firstLabel:"Identity created",firstSeenAt:at,eventCount:11,
     summary:{...summary,searchProducts:{flights:1,hotels:0,cars:0,packages:2,other:0}},
     cookiePreferences:createElement("section",{"aria-label":"Cookie preferences"},"Saved choices"),
     accessContext:createElement(AdminActivityAccessSummary,{
-      access:{at,location:"Lagos, Nigeria",platform:"Desktop web",device:"Computer",os:"Windows",browser:"Chrome"},
+      access:{at,location:"Lagos, Lagos State, Nigeria",locationObservedAt:locationAt,platform:"Desktop web",device:"Computer",os:"Windows",browser:"Chrome"},
       timeZone:"UTC",href:"/admin/users/user/qa-account/devices",
     }),
     metricLinks:{searches:"/admin/users/user/qa-account/activity/all?range=all&tab=searches&stage=SEARCH_COMPLETED",pagesVisited:"/admin/users/user/qa-account/pages?range=all"}});
@@ -38,10 +39,10 @@ test("recorded identities show the six retained counts and keep their existing s
   const access=identityRow.nextElementSibling!;
   assert.equal(access.querySelector("h2")?.textContent,"Latest recorded access");
   assert.deepEqual(Array.from(access.querySelectorAll("dt, dd"),node=>node.textContent),[
-    "Location","Lagos, Nigeria","Platform","Desktop web","Device","Computer","Operating system","Windows","Browser","Chrome",
+    "Location","Lagos, Lagos State, NigeriaObserved Nov 26, 2026, 11:45 AM","Platform","Desktop web","Device","Computer","Operating system","Windows","Browser","Chrome",
     "Recorded at","26 Nov 2026, 12:00",
   ]);
-  assert.equal(access.querySelector("time")?.dateTime,at.toISOString());
+  assert.deepEqual(Array.from(access.querySelectorAll("time"), time => time.dateTime), [locationAt.toISOString(), at.toISOString()]);
   assert.equal(access.querySelector("a")?.getAttribute("href"),"/admin/users/user/qa-account/devices");
   assert.match(document.body.textContent ?? "",/Reporting period:? Today/);
   assert.ok(overview.compareDocumentPosition(document.querySelector('[data-testid="activity-page-card"] > p')!) & 4);

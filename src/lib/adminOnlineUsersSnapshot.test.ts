@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { buildAdminOnlineUsersSnapshot, resolveLiveGuestActivity, type RawPresenceRow } from "./adminOnlineUsersSnapshot";
+import { createNetworkLocationObservation } from "./networkLocationObservation";
 
 const now = new Date("2026-11-21T20:00:00.000Z");
 function observation(
@@ -88,13 +89,18 @@ test("per-platform totals preserve website union without double counting the sam
 
 test("the latest verified account heartbeat owns the displayed approximate location", () => {
   const account = { id: "u-location", role: "ADMIN", name: "Verified Example" };
+  const latest = observation("latest", "ios", 2, account, true, "Legacy label");
+  const location = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", subdivisionName: "Lagos State",
+    observedAt: latest.lastSeenAt.toISOString(), source: "edge" });
   const snapshot = buildAdminOnlineUsersSnapshot([
     observation("older", "desktop_web", 65, account, true, "New York, United States"),
-    observation("latest", "ios", 2, account, true, "Lagos, Nigeria"),
+    { ...latest, networkLocation: { scope: "registered", location } },
     observation("middle", "mobile_web", 35, account, true, "Accra, Ghana"),
   ], now);
   assert.equal(snapshot.total, 1);
-  assert.equal(snapshot.rows[0].locationLabel, "Lagos, Nigeria");
+  assert.equal(snapshot.rows[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(snapshot.rows[0].locationObservedAt, latest.lastSeenAt.toISOString());
+  assert.equal(snapshot.rows[0].lastKnownLocation, undefined);
   assert.deepEqual(snapshot.rows[0].platforms, ["desktop_web", "ios", "mobile_web"]);
 });
 
@@ -118,13 +124,43 @@ test("recorded location strings are trimmed and invalid characters or oversized 
   const good = buildAdminOnlineUsersSnapshot([
     observation("valid", "desktop_web", 1, account, true, "  Lagos, Nigeria  "),
   ], now);
-  assert.equal(good.rows[0].locationLabel, "Lagos, Nigeria");
-  for (const label of ["   ", "X".repeat(161), "Lagos" + String.fromCharCode(10) + "Nigeria"]) {
+  assert.equal(good.rows[0].locationLabel, null);
+  assert.deepEqual(good.rows[0].lastKnownLocation, { label: "Lagos, Nigeria", observedAt: null });
+  for (const label of ["   ", "X".repeat(161), "Lagos" + String.fromCharCode(10) + "Nigeria", "198.51.100.24, Nigeria"]) {
     const invalid = buildAdminOnlineUsersSnapshot([
       observation("invalid", "desktop_web", 1, account, true, label),
     ], now);
     assert.equal(invalid.rows[0].locationLabel, null);
+    assert.equal(invalid.rows[0].lastKnownLocation, undefined);
   }
+});
+
+test("a stale account location is last known, and a guest tuple cannot cross into authenticated presence", () => {
+  const account = { id: "u-location", role: "USER", name: "Verified Example" };
+  const row = observation("example", "android", 5, account);
+  const previousTime = new Date(+row.lastSeenAt - 30_000);
+  const previous = createNetworkLocationObservation({ countryCode: "NG", city: "Abuja",
+    observedAt: previousTime.toISOString(), source: "edge" });
+  const snapshot = buildAdminOnlineUsersSnapshot([{ ...row, networkLocation: { scope: "registered", location: previous },
+    lastKnownNetworkLocation: previous, lastKnownNetworkLocationObservedAt: previousTime }], now);
+  assert.equal(snapshot.rows[0].locationLabel, null);
+  assert.deepEqual(snapshot.rows[0].lastKnownLocation, { label: "Abuja, Nigeria", observedAt: previousTime.toISOString() });
+  const location = createNetworkLocationObservation({ countryCode: "GB", observedAt: row.lastSeenAt.toISOString(), source: "edge" });
+  const linked = buildAdminOnlineUsersSnapshot([{ ...row, networkLocation: { scope: "guest", location } }], now);
+  assert.equal(linked.rows[0].locationLabel, null);
+});
+
+test("temporary guest fine geography requires its exact active heartbeat and reference", () => {
+  const row = observation("example", "mobile_web", 5);
+  const location = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", subdivisionName: "Lagos State",
+    observedAt: row.lastSeenAt.toISOString(), source: "edge" });
+  const current = { ...row, liveReference: "B".repeat(43), networkLocation: { scope: "guest", location }, liveCountryCode: "NG" };
+  const snapshot = buildAdminOnlineUsersSnapshot([current], now);
+  assert.equal(snapshot.rows[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(snapshot.rows[0].locationObservedAt, location?.observedAt);
+  const changed = buildAdminOnlineUsersSnapshot([{ ...current, lastSeenAt: new Date(+row.lastSeenAt + 1000), liveCountryCode: "GB" }], now);
+  assert.equal(changed.rows[0].locationLabel, "United Kingdom");
+  assert.equal(buildAdminOnlineUsersSnapshot([{ ...current, liveReference: undefined }], now).rows[0].locationLabel, null);
 });
 
 test("live guest preview uses only a validated current observation and an opaque reference",()=>{

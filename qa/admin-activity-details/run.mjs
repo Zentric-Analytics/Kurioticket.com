@@ -110,7 +110,11 @@ await put("mocks/auth-guards.js", [
   'export async function getServerSession(){return {user:{id:"qa-admin",role:"ADMIN"}};}',
   'export const requireAdminSession = getServerSession;',
 ].join("\n"));
-await put("mocks/stagingSafety.js", 'export function getPublicEnvironment(){return "staging";}');
+await put("mocks/stagingSafety.js", [
+  'export function getPublicEnvironment(){return "staging";}',
+  'export function isStagingEnvironment(){return true;}',
+  'export function withEnvironmentMetadata(metadata){return {...metadata,environment:"staging"};}',
+].join("\n"));
 await put("mocks/activity.js", await readFile(path.join(qa, "activity-fixture.js"), "utf8"));
 // This visual fixture has no audit records. Its account and storage boundaries
 // are synthetic, and the PostgreSQL suite covers the real audit authorization.
@@ -150,7 +154,9 @@ execFileSync("tar", ["-xf", archive, "-C", baselineDir]);
 await put("app/before/page.tsx", [
   'import OldActivityPage from "../../baseline/src/app/admin/users/[kind]/[id]/activity/page";',
   'export default async function BeforeActivityPage({searchParams}){ const raw=await searchParams;',
-  '  return <OldActivityPage params={Promise.resolve({kind:raw.kind === "user" ? "user" : "guest",id:raw.kind === "user" ? "qa-realistic-identity-0001" : "qa-guest-activity-0001"})} searchParams={Promise.resolve({range:"all"})} />;',
+  '  const kind=raw.kind === "user" ? "user" : "guest";',
+  '  const id=kind === "user" ? "qa-realistic-identity-0001" : raw.kind === "network-location" ? "42345678-1234-4123-8123-123456789abc" : "qa-guest-activity-0001";',
+  '  return <OldActivityPage params={Promise.resolve({kind,id})} searchParams={Promise.resolve({range:"all"})} />;',
   '}',
 ].join("\n"));
 
@@ -170,6 +176,13 @@ try {
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   if (!running) throw new Error("QA Next app did not start");
+  const environment = { ...process.env, ADMIN_ACTIVITY_QA_URL: root, ADMIN_ACTIVITY_QA_OUTPUT: output };
+  try {
+    execFileSync(process.execPath, [path.join(qa, "location-check.mjs")], { cwd: repo, stdio: "inherit", env: environment });
+  } catch (error) {
+    process.exitCode = error.status ?? 1;
+    console.error("FAILED visual check: location-check.mjs", error.message);
+  }
   // Warm compiled fixture routes before Playwright inspects the real components.
   for (const route of ["/before", "/admin/users/guest/qa-guest-activity-0001/activity",
     "/admin/users/guest/qa-guest-activity-0001/activity/all?range=all",
@@ -192,7 +205,7 @@ try {
     const result = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [path.join(qa, check)], {
         cwd: repo, stdio: "inherit",
-        env: { ...process.env, ADMIN_ACTIVITY_QA_URL: root, ADMIN_ACTIVITY_QA_OUTPUT: output },
+        env: environment,
       });
       child.on("error", reject);
       child.on("exit", resolve);

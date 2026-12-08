@@ -56,8 +56,19 @@ const syntheticGuestLocations = [
   ...["desktop", "mobile", "ios", "android", "web"].map(platform => ({
     guestId: "22345678-1234-4123-8123-123456789abc", platform,
   })),
-].map(row => ({ ...row, guestSource: "operational", evidence: "search",
-  locationLabel: null, recordedCountryCode: "NG", at: new Date(dayStart), environment: "staging" }));
+  {
+    guestId: "42345678-1234-4123-8123-123456789abc", platform: "android",
+    networkLocation: {
+      version: 1, countryCode: "NG", city: "Lagos", subdivisionCode: "NG-LA", subdivisionName: "Lagos State",
+      observedAt: "2026-10-22T17:51:00.000Z", resolvedAt: null, source: "edge", precision: "city", accuracy: "approximate-ip",
+    },
+  },
+].map((row, index) => ({
+  ...row, recordId: "search:qa-network-" + index, guestSource: "operational", evidence: "search",
+  locationLabel: null, recordedCountryCode: "NG", networkLocation: row.networkLocation ?? null,
+  at: new Date(row.networkLocation?.observedAt ?? currentDayUtc),
+  sortAt: row.networkLocation?.observedAt ?? currentDayUtc, environment: "staging",
+}));
 
 function syntheticQueryRows(statement) {
   const text = statement?.text;
@@ -74,7 +85,7 @@ function syntheticQueryRows(statement) {
   if (/SELECT\s+DISTINCT\s+ON\s*\("guestId",\s*"guestSource"\)/.test(text) && text.includes(") location_records")) {
     // Match the observation's own typed country projection before locating
     // its source. The ownership CTE may also read SearchHistory.
-    const projection = text.match(/CASE WHEN jsonb_typeof\((\w+)\."query" #> '\{searchNetwork,countryCode\}'\) = 'string' THEN \1\."query" #>> '\{searchNetwork,countryCode\}' END AS "recordedCountryCode",\s+\1\."createdAt" AS "at"\s+FROM "SearchHistory" \1\b/);
+    const projection = text.match(/CASE WHEN jsonb_typeof\((\w+)\."query" #> '\{searchNetwork,countryCode\}'\) = 'string'\s+THEN \1\."query" #>> '\{searchNetwork,countryCode\}' END AS "recordedCountryCode",\s+(?:\1\."query"->'networkLocation' AS "networkLocation",\s+)?\1\."createdAt" AS "at"\s+FROM "SearchHistory" \1\b/);
     const alias = projection?.[1];
     const start = projection ? text.indexOf(`FROM "SearchHistory" ${alias}`, projection.index) : -1;
     const end = text.indexOf("UNION ALL", start);
@@ -103,12 +114,21 @@ function syntheticQueryRows(statement) {
       && (!platform || row.platform === platform)
       && bounds.every(bound => bound.operator === ">=" ? row.at >= bound.at : bound.operator === "<=" ? row.at <= bound.at : row.at < bound.at));
     const latest = new Map();
+    const before = binding(text, /AND \("sortAt" < \$(\d+) OR/);
+    const beforeId = binding(text, /AND "recordId" > \$(\d+)\)\)/);
+    const scopedSource = binding(text, /\sAND "guestSource" = \$(\d+)/);
     for (const row of selected) {
+      if (scopedSource && row.guestSource !== scopedSource) continue;
+      if (before && (row.sortAt > before || (row.sortAt === before && row.recordId <= beforeId))) continue;
       const key = row.guestSource + ":" + row.guestId;
-      if (!latest.has(key) || latest.get(key).at < row.at) latest.set(key, row);
+      const previous = latest.get(key);
+      if (!previous || previous.sortAt < row.sortAt || (previous.sortAt === row.sortAt && previous.recordId > row.recordId)) latest.set(key, row);
     }
-    return [...latest.values()].map(({ guestId, guestSource, evidence, locationLabel, recordedCountryCode, at }) =>
-      ({ guestId, guestSource, evidence, locationLabel, recordedCountryCode, at }));
+    const structuredProjection = projection[0].includes('AS "networkLocation"');
+    return [...latest.values()].map(({ guestId, guestSource, evidence, locationLabel, recordedCountryCode, networkLocation, at, sortAt, recordId }) => ({
+      guestId, guestSource, evidence, locationLabel, recordedCountryCode, at,
+      ...(structuredProjection ? { networkLocation, sortAt, recordId } : {}),
+    }));
   }
   if (text.includes('COALESCE(BOOL_OR(p."accountSessionId" IS NOT NULL), FALSE) AS "online"')
     && text.includes('FROM "AccountSession" s')) {
@@ -142,3 +162,5 @@ export async function withOptionalDb(work, fallback) {
 }
 
 export function getOptionalPrisma(){ return db; }
+export function getPrisma(){ return db; }
+export function isDatabaseConfigured(){ return true; }

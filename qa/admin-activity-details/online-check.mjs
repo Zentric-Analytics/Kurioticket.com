@@ -60,8 +60,10 @@ try {
     const guest=byPlatform("Desktop web"),missing=byPlatform("iOS");
     await expect(guest).toHaveCount(1);
     await expect(missing).toHaveCount(1);
-    await expect(guest.getByTestId("online-user-location")).toHaveText("Nigeria");
-    await expect(missing.getByTestId("online-user-location")).toHaveText("Unavailable");
+    const currentLocation=guest.getByTestId("online-user-location");
+    await expect(currentLocation.getByText("Nigeria",{exact:true})).toBeVisible();
+    await expect(currentLocation.locator("time")).toHaveAttribute("datetime",/^\d{4}-\d{2}-\d{2}T/);
+    await expect(missing.getByTestId("online-user-location")).toHaveText("Current location: Unavailable");
     await expect(byPlatform("Android")).toHaveCount(1);
     const byType=(candidates,label)=>candidates.filter({has:page.locator('td[data-label="Type"]').filter({hasText:new RegExp("^\\s*"+label+"\\s*$")})});
     const registeredHref=await byType(byPlatform("Mobile web"),"Customer").getByRole("link",{name:"User ID: qa-registered-0001"}).getAttribute("href");
@@ -85,7 +87,10 @@ try {
     await directorySelected();
     await expect(card.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
     await expect(card.getByTestId("live-guest-location")).toHaveCount(1);
-    await expect(card.getByTestId("live-guest-location")).toHaveText("Current location: Nigeria");
+    const liveLocation=card.getByTestId("live-guest-location");
+    await expect(liveLocation.getByText("Current location:",{exact:true})).toBeVisible();
+    await expect(liveLocation.getByText("Nigeria",{exact:true})).toBeVisible();
+    await expect(liveLocation.locator("time")).toHaveAttribute("datetime",/^\d{4}-\d{2}-\d{2}T/);
     await expect(page.getByRole("navigation",{name:"Breadcrumb"}).getByRole("link",{name:"Online Users",exact:true})).toHaveAttribute("href","/admin/users/online");
     await expect(card.getByRole("heading",{name:"Activity availability",exact:true})).toBeVisible();
     await expect(card.getByRole("heading",{name:"Recent activity",exact:true})).toHaveCount(0);

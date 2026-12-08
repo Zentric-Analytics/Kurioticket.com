@@ -11,6 +11,7 @@ import { guestSessionOwnersSql, type GuestSessionOwner } from "./adminGuestSessi
 import { visitorFreeAccountAnalyticsWhere } from "./adminAnalyticsVisibility";
 import { guestAccessHistorySql, guestLatestRecordedLocationsSql } from "./adminGuestAccessSql";
 import { recordedGuestAccessLocation, recordedGuestLocationSummary } from "./guestAccessObservation";
+import { createNetworkLocationObservation } from "./networkLocationObservation";
 import { operationalGuestDeviceObservation } from "./operationalGuestDeviceObservation";
 import { adminIdentityPageSql, adminRegisteredIdentityCountSql, type AdminIdentityDirectoryRow, type AdminIdentityPageRequest, type AdminIdentitySort } from "./adminIdentityDirectory";
 import { guestHandoffOwnershipChangesSql, handoffEvidenceDetailSql, type HandoffCorrelationEvidence } from "../services/adminHandoffEvidence";
@@ -55,8 +56,8 @@ test("saved search country reaches access history for the same operational guest
     const locations = await db.$queryRaw<Array<Row & {at: Date}>>(guestLatestRecordedLocationsSql(
       [owner, other], {range:"all",page:2,platform:"all"}, "staging", now));
     assert.equal(locations.length, 2);
-    assert.deepEqual(recordedGuestLocationSummary(locations.find(r=>r.guestId===owner)!, now), {label:"Nigeria",at});
-    assert.deepEqual(recordedGuestLocationSummary(locations.find(r=>r.guestId===other)!, now), {label:"United Kingdom",at});
+    assert.deepEqual(recordedGuestLocationSummary(locations.find(r=>r.guestId===owner)!, now), {label:"Nigeria",at,observedAt:null});
+    assert.deepEqual(recordedGuestLocationSummary(locations.find(r=>r.guestId===other)!, now), {label:"United Kingdom",at,observedAt:null});
     const none = await db.$queryRaw(guestLatestRecordedLocationsSql([], {range:"all",page:1}, "staging", now));
     assert.deepEqual(none, []);
     assert.doesNotMatch(JSON.stringify(result,(_,v)=>typeof v==="bigint"?String(v):v),/203\.0\.113\.1|ipAddress/);
@@ -65,6 +66,76 @@ test("saved search country reaches access history for the same operational guest
     await db.searchHistory.deleteMany({where:{id:{in:ids}}});
     await db.$disconnect();
     if(previous===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=previous;
+  }
+});
+
+test("exact consented guest operations and operational continuity share a history without duplicate or borrowed locations", { skip: !process.env.GUEST_COUNTRY_TEST_DATABASE_URL }, async () => {
+  const previous = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = process.env.GUEST_COUNTRY_TEST_DATABASE_URL!;
+  const db = getPrisma();
+  const visitorId = randomUUID(), other = randomUUID(), session = randomUUID();
+  const [searchId, linkedOperation, foreign, wrongEnvironment, withoutLocation, pageId, handoffId, malformed] = Array.from({ length: 8 }, () => randomUUID());
+  const at = new Date("2026-12-08T12:00:00.000Z"), now = new Date(+at + 60_000);
+  const query = { range: "all", page: 1 } as const;
+  const geography = (city: string, subdivisionName: string, secondsAgo: number) => createNetworkLocationObservation({
+    city, subdivisionName, countryCode: "NG", source: "edge", observedAt: new Date(+at - secondsAgo * 1000).toISOString(),
+  })!;
+  const proof = { operationalSessionId: session, operationalSessionExpiresAtMs: +at + 90_000, applicationSource: "WEB", environment: "staging" };
+  type Row = { recordId: string; guestId: string; guestSource: "consented" | "operational"; evidence: string;
+    networkLocation: unknown; at: Date; total: bigint; sortAt: string };
+  try {
+    await db.visitor.createMany({ data: [visitorId, other].map(id => ({ id, tokenHash: randomUUID(), consentStatus: "GRANTED" })) });
+    await db.searchHistory.createMany({ data: [
+      { id: searchId, visitorId, query: { ...proof, networkLocation: geography("Lagos", "Lagos State", 50) } },
+      { id: linkedOperation, visitorId: null, query: { ...proof, networkLocation: geography("Ikeja", "Lagos State", 10) } },
+      { id: foreign, visitorId: other, query: { environment: "staging", networkLocation: geography("Calabar", "Cross River State", 0) } },
+      { id: wrongEnvironment, visitorId, query: { environment: "production", networkLocation: geography("Ibadan", "Oyo State", 0) } },
+      { id: withoutLocation, visitorId, query: { ...proof } },
+    ].map(row => ({ ...row, type: "HOTEL" as const, createdAt: at })) });
+    await db.analyticsEvent.create({ data: { id: pageId, visitorId, type: "PAGE_VIEW", name: "page_viewed", createdAt: new Date(+at - 2500), metadata: {
+      environment: "staging", eventId: pageId, transport: "web", platform: "Desktop web (reported)", pageKey: "home",
+      guestAccess: { version: 1, networkLocation: geography("Abuja", "Federal Capital Territory", 5) },
+    } } });
+    await db.redirectLog.create({ data: { id: handoffId, visitorId, type: "HOTEL", provider: "QA", destinationUrl: "https://example.invalid", userType: "GUEST", sourcePage: "QA", createdAt: at,
+      metadata: { environment: "staging", networkLocation: geography("Abeokuta", "Ogun State", 20) } } });
+
+    const history = await db.$queryRaw<Row[]>(guestAccessHistorySql(visitorId, query, "staging", now));
+    const records = new Map(history.map(record => [record.recordId, record]));
+    assert.equal(history.length, 4);
+    assert.ok(history.every(record => record.guestId === visitorId && Number(record.total) === 4));
+    assert.equal(recordedGuestAccessLocation(records.get("search:" + searchId)!), "Lagos, Lagos State, Nigeria");
+    assert.equal(recordedGuestAccessLocation(records.get("search:" + linkedOperation)!), "Ikeja, Lagos State, Nigeria");
+    assert.equal(recordedGuestAccessLocation(records.get("handoff:" + handoffId)!), "Abeokuta, Ogun State, Nigeria");
+    assert.equal(recordedGuestAccessLocation(records.get("page:" + pageId)!), "Abuja, Federal Capital Territory, Nigeria");
+    assert.equal(records.get("search:" + searchId)?.guestSource, "consented");
+    assert.equal(records.get("search:" + linkedOperation)?.guestSource, "operational");
+
+    const latest = await db.$queryRaw<Row[]>(guestLatestRecordedLocationsSql([visitorId], query, "staging", now));
+    assert.equal(latest.find(record => record.guestSource === "consented")?.recordId, "page:" + pageId,
+      "latest location is based on the observed time, even though a different event was recorded later");
+    assert.equal(latest.find(record => record.guestSource === "operational")?.recordId, "search:" + linkedOperation);
+
+    await db.searchHistory.create({ data: { id: malformed, visitorId, type: "HOTEL", createdAt: at,
+      query: { environment: "staging", networkLocation: { ...geography("Calabar", "Cross River State", 0), city: null } } } });
+    const invalidCandidate = (await db.$queryRaw<Row[]>(guestLatestRecordedLocationsSql([visitorId], query, "staging", now)))
+      .find(record => record.guestSource === "consented")!;
+    assert.equal(invalidCandidate.recordId, "search:" + malformed);
+    assert.equal(recordedGuestLocationSummary(invalidCandidate, now), null);
+    const [previousLocation] = await db.$queryRaw<Row[]>(guestLatestRecordedLocationsSql([visitorId], query, "staging", now, "UTC", invalidCandidate));
+    assert.equal(previousLocation.recordId, "page:" + pageId);
+
+    await db.visitor.update({ where: { id: visitorId }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: now } });
+    assert.equal(Number((await db.$queryRaw<Row[]>(guestAccessHistorySql(visitorId, query, "staging", now)))[0].total), 0);
+    const retained = await db.$queryRaw<Row[]>(guestAccessHistorySql(session, query, "staging", now));
+    assert.deepEqual(new Set(retained.map(record => record.recordId)), new Set(["search:" + linkedOperation, "search:" + searchId, "search:" + withoutLocation]),
+      "only independently signed operational records survive withdrawal under the separate operational identity");
+  } finally {
+    await db.redirectLog.deleteMany({ where: { id: handoffId } });
+    await db.analyticsEvent.deleteMany({ where: { id: pageId } });
+    await db.searchHistory.deleteMany({ where: { id: { in: [searchId, linkedOperation, foreign, wrongEnvironment, withoutLocation, malformed] } } });
+    await db.visitor.deleteMany({ where: { id: { in: [visitorId, other] } } });
+    await db.$disconnect();
+    if (previous === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous;
   }
 });
 

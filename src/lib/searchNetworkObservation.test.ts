@@ -1,74 +1,50 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createNetworkLocationObservation } from "./networkLocationObservation";
+import { recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork, searchNetworkMetadata, searchNetworkObservation, withPackageStageLocation } from "./searchNetworkObservation";
 
-import { completeSearchNetworkObservation, recordedSearchNetwork, searchNetworkObservation } from "./searchNetworkObservation";
+const observedAt = "2026-11-25T12:00:00.000Z";
+const location = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", observedAt, source: "edge" })!;
 
-test("trusted Render ingress saves the exact public client IP and edge country", () => {
-  const request = new Request("https://kurioticket.test/api/flights/search", {
-    headers: { "cf-connecting-ip": "8.8.8.8", "cf-ipcountry": "NG", "x-forwarded-for": "1.1.1.1" },
-  });
-  const observation = searchNetworkObservation(request, true);
-  assert.deepEqual(observation, { searchNetwork: { ipAddress: "8.8.8.8", countryCode: "NG" } });
-  assert.deepEqual(recordedSearchNetwork(observation), { ipAddress: "8.8.8.8", countryCode: "NG" });
-  assert.deepEqual(searchNetworkObservation(request, false), {});
+test("unverified request headers do not record search geography or addresses", () => {
+  const request = new Request("https://kurioticket.test", { headers: {
+    "cf-ipcountry": "NG", "cf-ipcity": "Lagos", "cf-connecting-ip": "8.8.4.4", "x-forwarded-for": "8.8.8.8",
+  } });
+  assert.equal(searchNetworkObservation(request, new Date(observedAt)).searchNetworkEvidence, undefined);
 });
 
-test("untrusted XFF and invalid or private ingress IP never become search identity", () => {
-  const forged = new Request("https://kurioticket.test/api/flights/search", {
-    headers: { "x-forwarded-for": "1.1.1.1", "x-real-ip": "8.8.8.8", "cf-connecting-ip": "10.10.10.10", "cf-ipcountry": "ZZ" },
-  });
-  assert.deepEqual(searchNetworkObservation(forged, true), {});
-  assert.deepEqual(searchNetworkObservation(new Request("https://kurioticket.test", {
-    headers: { "cf-connecting-ip": "not-an-ip", "cf-ipcountry": "ZZ" },
-  }), true), {});
-  assert.deepEqual(recordedSearchNetwork({ market: "Nigeria" }), { ipAddress: null, countryCode: null });
-  assert.deepEqual(recordedSearchNetwork({ searchNetwork: { ipAddress: "bad", countryCode: "ZZ" } }), { ipAddress: null, countryCode: null });
-});
-
-test("a missing country is enriched only from the captured public search IP", async () => {
-  const query = {
-    destination: "ACC",
-    tripType: "one-way",
-    searchNetwork: { ipAddress: "8.8.8.8", countryCode: null },
-  };
-  const lookedUp: string[] = [];
-  const result = await completeSearchNetworkObservation(query, async ip => {
-    lookedUp.push(ip);
-    return "us";
-  });
-  assert.deepEqual(lookedUp, ["8.8.8.8"]);
-  assert.deepEqual(result, {
-    destination: "ACC",
-    tripType: "one-way",
-    searchNetwork: { ipAddress: "8.8.8.8", countryCode: "US" },
-  });
-  assert.deepEqual(query.searchNetwork, { ipAddress: "8.8.8.8", countryCode: null }, "do not mutate the original query");
-});
-
-test("an existing verified country never triggers an external lookup", async () => {
-  const query = { searchNetwork: { ipAddress: "8.8.8.8", countryCode: "NG" } };
-  const result = await completeSearchNetworkObservation(query, async () => {
-    throw new Error("no lookup expected");
-  });
-  assert.equal(result, query);
-});
-
-test("missing, private, or invalid IPs never trigger country lookup or adopt an account location", async () => {
-  const invalid = [
-    { locationLabel: "United States" },
-    { searchNetwork: { ipAddress: null, countryCode: null }, market: "Nigeria" },
-    { searchNetwork: { ipAddress: "10.0.0.1", countryCode: null } },
-  ];
-  for (const query of invalid) {
-    assert.equal(await completeSearchNetworkObservation(query, async () => {
-      throw new Error("untrusted request must not lookup");
-    }), query);
+test("legacy search network parsing validates public IPv4 and IPv6 without inventing geography or time", () => {
+  for (const ipAddress of ["8.8.4.4", "2001:4860:4860::8844"]) {
+    const legacy = { searchNetwork: { ipAddress, countryCode: " ng ", city: "Unverified" } };
+    assert.deepEqual(recordedSearchNetwork(legacy), { ipAddress, countryCode: "NG" });
+    assert.equal(recordedSearchLocation(legacy), null);
+  }
+  for (const ipAddress of ["invalid", "10.1.2.3", "::1", "::ffff:192.168.0.2"]) {
+    assert.deepEqual(recordedSearchNetwork({ searchNetwork: { ipAddress, countryCode: "ZZ" } }), { ipAddress: null, countryCode: null });
   }
 });
 
-test("failed or invalid IPinfo lookups never guess a country or block search storage", async () => {
-  const query = { searchNetwork: { ipAddress: "8.8.8.8", countryCode: null } };
-  assert.equal(await completeSearchNetworkObservation(query, async () => "ZZ"), query);
-  assert.equal(await completeSearchNetworkObservation(query, async () => { throw new Error("lookup unavailable"); }), query);
-  assert.equal(await completeSearchNetworkObservation(query, async () => null), query);
+test("geography is separate from the established private address field", () => {
+  const evidence = { observedAt, observation: location, publicIp: "8.8.4.4" };
+  const search = searchNetworkMetadata(evidence, true);
+  assert.deepEqual(recordedSearchNetwork(search), { ipAddress: "8.8.4.4", countryCode: "NG" });
+  assert.deepEqual(recordedSearchLocation(search), location);
+  const child = searchNetworkMetadata({ ...evidence,
+    observation: { ...location, privateIp: "8.8.4.4" } as typeof location,
+  }, false);
+  assert.deepEqual(recordedSearchNetwork(child), { ipAddress: null, countryCode: "NG" });
+  assert.deepEqual(recordedSearchLocation(child), location);
+  assert.doesNotMatch(JSON.stringify(child), /8\.8\.4\.4/);
+});
+
+test("a recorded stage location must still belong to the selected component execution", () => {
+  const component = { outcome: "empty", requestId: "stage-request", observedAtMs: Date.parse(observedAt) };
+  const query = { packageComponents: { hotel: component } };
+  const evidence = { observedAt, observation: location, publicIp: "8.8.4.4" };
+  const capture = { product: "hotel" as const, captureId: "capture-id" };
+  const recorded = withPackageStageLocation(query, capture, evidence);
+  assert.deepEqual(recordedPackageStageLocation(recorded, "hotel"), location);
+  assert.equal(recordedPackageStageLocation(recorded, "car"), null);
+  assert.equal(recordedPackageStageLocation(withPackageStageLocation(recorded, capture), "hotel"), null);
+  assert.equal(recordedPackageStageLocation({ ...recorded, packageComponents: { hotel: { ...component, observedAtMs: component.observedAtMs + 1 } } }, "hotel"), null);
 });

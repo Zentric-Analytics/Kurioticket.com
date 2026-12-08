@@ -56,6 +56,7 @@ const query = {
 function packageRouteFixture(options: { bot?: boolean; registered?: boolean; sandbox?: "enabled" | "revoked"; rejectParent?: boolean; availableStage?: "hotel" | "car"; authorizationExpiresAt?: number; rejectInvitation?: boolean; nativeStaging?: boolean } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const recorded: Array<import("@/services/searchJourneyService").SearchHistoryInput> = [];
+  const observedDevices: string[] = [];
   const logs: Array<Record<string, unknown>> = [];
   let reservations = 0;
   let policyReads = 0;
@@ -82,9 +83,18 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     "@/lib/operationalSearchSession": {
       ...operational, prepareOperationalSearchSession: (request: Request) => operational.prepareOperationalSearchSession(request, Date.now(), "staging"),
     },
-    "@/lib/operationalGuestDeviceObservation": { withOperationalGuestDevice: (_: unknown, input: unknown) => input },
+    "@/lib/operationalGuestDeviceObservation": { withOperationalGuestDevice: (_: unknown, input: typeof recorded[number]) => {
+      observedDevices.push(input.type);
+      return input;
+    } },
     "@/lib/kayak-client-ip": { getKayakClientIp: () => "203.0.113.1" },
-    "@/lib/searchNetworkObservation": { searchNetworkObservation: () => ({}) },
+    "@/lib/searchNetworkObservation": { searchNetworkObservation: (request: Request, observedAt: Date) => {
+      const countryCode = request.headers.get("x-fixture-network-country");
+      return countryCode ? { searchNetworkEvidence: {
+        observedAt: observedAt.toISOString(), publicIp: "8.8.4.4",
+        observation: { countryCode, observedAt: observedAt.toISOString(), source: "edge" },
+      } } : {};
+    } },
     "@/services/travel/packageOrchestrator": {
       searchPackage: async (search: searchParams.DealsSearch, id: string, _: unknown, scope: string,
         observe: (product: searchParams.DealsProduct, providers: packageRecord.PackageProviderEvidence[]) => void, _failure: unknown, _kayak: unknown, binding?: handoffBinding.HandoffSearchBinding,
@@ -143,7 +153,7 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
       return modules[name];
     },
   });
-  return { recorded, logs, reservations: () => reservations, async run(
+  return { recorded, observedDevices, logs, reservations: () => reservations, async run(
     mode: searchParams.DealsPackageMode, headers: Record<string, string> = {}, stage?: string,
   ) {
     const id = headers["x-search-request-id"] ?? crypto.randomUUID();
@@ -161,6 +171,28 @@ function packageRouteFixture(options: { bot?: boolean; registered?: boolean; san
     return { response, payload, id };
   } };
 }
+
+test("all four Package modes carry private network evidence for grouped and actually executed guided stages", async () => {
+  for (const mode of searchParams.dealsPackageModes) {
+    const grouped = packageRouteFixture();
+    const { payload } = await grouped.run(mode, { "x-fixture-network-country": "NG" });
+    assert.equal(grouped.recorded.length, 1);
+    assert.equal(grouped.recorded[0].searchNetworkEvidence?.observation?.countryCode, "NG");
+    assert.equal(grouped.recorded[0].packageStageLocation, undefined);
+    assert.doesNotMatch(JSON.stringify(payload), /8\.8\.4\.4|searchNetworkEvidence/);
+
+    for (const stage of searchParams.getIncludedProductList(mode)) {
+      const guided = packageRouteFixture();
+      await guided.run(mode, { "x-fixture-network-country": "US" }, stage);
+      const parent = guided.recorded[0];
+      assert.equal(parent.searchNetworkEvidence?.observation?.countryCode, "US");
+      assert.equal(parent.packageStageLocation?.product, stage);
+      const executed = packageRecord.readPackageComponents(parent.query.packageComponents).filter(part => part.outcome !== "not_run");
+      assert.deepEqual(executed.map(part => part.product), [stage]);
+      assert.equal(guided.recorded.length, 1, "the stage did not generate a duplicate search for its location");
+    }
+  }
+});
 
 test("every guided package stage returns the requested component only", async () => {
   for (const mode of searchParams.dealsPackageModes) {
@@ -265,13 +297,16 @@ test("guided handoff evidence uses an uncounted component record and leaves the 
   process.env.AUTH_SECRET = "package-route-test-handoff-secret-at-least-32-characters";
   try {
     const fixture = packageRouteFixture({ registered: true });
-    const { payload, id } = await fixture.run("hotel-flight", { "sec-fetch-site": "same-origin" }, "flight");
+    const { payload, id } = await fixture.run("hotel-flight", { "sec-fetch-site": "same-origin", "x-fixture-network-country": "NG" }, "flight");
     assert.equal(fixture.recorded.length, 2);
     assert.equal(fixture.recorded[0].requestId, id);
     assert.equal(fixture.recorded[0].countAsSearch, undefined);
     const component = fixture.recorded[1];
     assert.equal(component.countAsSearch, false);
     assert.equal(component.type, "FLIGHT");
+    assert.deepEqual(fixture.observedDevices, ["PACKAGE", "FLIGHT"]);
+    assert.equal(component.searchNetworkEvidence, fixture.recorded[0].searchNetworkEvidence);
+    assert.equal(component.searchNetworkEvidence?.observation?.countryCode, "NG");
     assert.notEqual(component.requestId, id);
     assert.equal(component.requestId, payload.components.flight.requestId);
     assert.match(payload.components.flight.correlationProof, /^[A-Za-z0-9_-]{43}$/);

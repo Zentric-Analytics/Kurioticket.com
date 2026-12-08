@@ -22,6 +22,7 @@ const db = getOptionalPrisma();
 const owner = "12345678-1234-4123-8123-123456789abc";
 const other = "22345678-1234-4123-8123-123456789abc";
 const absent = "32345678-1234-4123-8123-123456789abc";
+const withStructuredLocation = "42345678-1234-4123-8123-123456789abc";
 const now = new Date();
 const all = { range: "all", page: 1 };
 const key = id => guestRecordedLocationKey(id, "operational");
@@ -29,18 +30,31 @@ const key = id => guestRecordedLocationKey(id, "operational");
 test("the real guest location query receives typed, dated operational evidence", async () => {
   const rows = await db.$queryRaw(guestLatestRecordedLocationsSql([owner], all, "staging", now));
   assert.equal(rows.length, 1);
-  assert.deepEqual(Object.keys(rows[0]).sort(), ["guestId", "guestSource", "evidence", "locationLabel", "recordedCountryCode", "at"].sort());
+  assert.deepEqual(Object.keys(rows[0]).sort(), [
+    "guestId", "guestSource", "evidence", "locationLabel", "recordedCountryCode", "networkLocation", "at", "recordId", "sortAt",
+  ].sort());
   assert.equal(rows[0].guestId, owner);
   assert.equal(rows[0].guestSource, "operational");
   assert.equal(rows[0].evidence, "search");
   assert.equal(rows[0].recordedCountryCode, "NG");
+  assert.equal(rows[0].networkLocation, null);
   assert.equal(rows[0].locationLabel, null);
   assert.ok(rows[0].at instanceof Date && rows[0].at <= now);
   const result = await loadAdminGuestRecordedLocations([owner], all, "staging", now);
   assert.deepEqual([...result.keys()], [key(owner)]);
   assert.equal(result.get(key(owner)).label, "Nigeria");
   assert.equal(+result.get(key(owner)).at, +rows[0].at);
+  assert.equal(result.get(key(owner)).observedAt, null);
   assert.equal(result.has(guestRecordedLocationKey(owner, "consented")), false);
+});
+
+test("structured geography reaches the owner with its own observation time", async () => {
+  const [row] = await db.$queryRaw(guestLatestRecordedLocationsSql([withStructuredLocation], all, "staging", now));
+  const result = await loadAdminGuestRecordedLocations([withStructuredLocation], all, "staging", now);
+  assert.deepEqual([...result.keys()], [key(withStructuredLocation)]);
+  assert.equal(result.get(key(withStructuredLocation)).label, "Lagos, Lagos State, Nigeria");
+  assert.equal(result.get(key(withStructuredLocation)).observedAt?.toISOString(), row.networkLocation.observedAt);
+  assert.equal((await loadAdminGuestRecordedLocations([owner], all, "staging", now)).get(key(owner)).label, "Nigeria");
 });
 
 test("the fixture returns locations only for requested eligible identities", async () => {

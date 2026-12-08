@@ -84,7 +84,8 @@ test("device directory counts retained account sessions with the same date windo
   const sql = historyDirectorySql("devices", filters, "staging", now);
   const text = sql.strings.join("?");
   assert.match(text, /FROM "AccountSession" s JOIN "User" u ON u\."id" = s\."userId"/);
-  assert.match(text, /COUNT\(\*\)::bigint AS "count", MAX\(s\."lastSeenAt"\)/);
+  assert.match(text, /COUNT\(\*\)::bigint AS "count", MAX\(GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\)\)/);
+  assert.match(text, /AND GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\) >=/);
   assert.match(text, /GROUP BY u\."id", u\."name", u\."email"/);
   assert.match(text, /s\."client" = 'WEB' AND NOT/);
   assert.doesNotMatch(text, /OnlinePresenceSession|AnalyticsEvent|tokenHash|maskedIp|userAgent/);
@@ -161,6 +162,8 @@ test("guest access directory and detail use the identical consent and operationa
   assert.match(text, /NOT EXISTS \(SELECT 1 FROM "Visitor" existing/);
   assert.match(text, /'operational'::text AS "guestSource"/);
   assert.match(text, /'consented'::text AS "guestSource"/);
+  assert.match(text, /JOIN "Visitor" v ON v\."id" = r\."visitorId"\s+WHERE\s+r\."userId" IS NULL AND v\."currentUserId" IS NULL/);
+  assert.match(text, /r\."query"->'networkLocation' AS "networkLocation"/);
   assert.ok(sql.values.includes("ios"));
   assert.ok(sql.values.includes("iOS app (reported)"));
   const browser = historyDirectorySql("devices", query("devices", { tab: "guests", platform: "desktop" }), "staging", now);

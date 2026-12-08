@@ -42,6 +42,61 @@ function native(headers: HeadersInit = {}) {
   return new Request(origin + nativePath, { method: "POST", headers: { "x-mobile-platform": "android", ...headers } });
 }
 
+test("deferred location only follows an accepted authenticated heartbeat or independently enabled staging guest", async () => {
+  const savedFlag = process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+  try {
+    const cases = [
+      { transport: "web", platform: "desktop_web", environment: "production", registered: true, enabled: false, accepted: true, scheduled: true },
+      { transport: "web", platform: "mobile_web", environment: "staging", registered: true, enabled: false, accepted: true, scheduled: true },
+      { transport: "native", platform: "ios", environment: "production", registered: true, enabled: false, accepted: true, scheduled: true },
+      { transport: "native", platform: "android", environment: "staging", registered: true, enabled: false, accepted: true, scheduled: true },
+      { transport: "native", platform: "android", environment: "production", registered: true, enabled: false, accepted: false, scheduled: false },
+      { transport: "native", platform: "android", environment: "production", registered: false, enabled: true, accepted: true, scheduled: false },
+      { transport: "native", platform: "android", environment: "staging", registered: false, enabled: false, accepted: true, scheduled: false },
+      { transport: "native", platform: "android", environment: "staging", registered: false, enabled: true, accepted: true, scheduled: true },
+    ] as const;
+    for (const { transport, platform, environment, registered, enabled, accepted, scheduled } of cases) {
+      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = String(enabled);
+      const deferred: Array<() => Promise<void>> = [];
+      const published: Array<{ platform: string; observedAt: string }> = [];
+      const handler = createOnlinePresenceHandler(transport, {
+        environment: () => environment, secret: () => secret, automationSecret: () => undefined,
+        now: () => now, admit: () => true,
+        authenticate: async () => ({ id: "verified-account-session", platform }),
+        record: async heartbeat => {
+          assert.equal(heartbeat.accountSessionId !== null, registered);
+          assert.equal(heartbeat.platform, platform);
+          return accepted;
+        },
+        deferLocation: task => deferred.push(task),
+        recordNetworkLocation: async (heartbeat, evidence) => {
+          published.push({ platform: heartbeat.platform, observedAt: evidence.observedAt });
+          throw new Error("synthetic optional provider outage");
+        },
+      });
+      const request = (credential?: string) => {
+        const token: Record<string, string> = credential ? { [tokenHeader]: credential } : {};
+        return transport === "native" ? native({ ...token, "x-mobile-platform": platform,
+          ...(registered ? { authorization: "Bearer fixture" } : {}) }) : web({ ...token,
+          "sec-ch-ua-mobile": platform === "mobile_web" ? "?1" : "?0",
+          ...(registered ? { cookie: "next-auth.session-token=fixture" } : {}) });
+      };
+      const bootstrap = await handler(request());
+      assert.equal(bootstrap.status, 202);
+      assert.equal(deferred.length, 0);
+      const heartbeat = await handler(request(bootstrap.headers.get(tokenHeader)!));
+      assert.equal(heartbeat.status, 204);
+      assert.equal(deferred.length, scheduled ? 1 : 0);
+      assert.equal(published.length, 0, "optional location never starts before response");
+      await deferred[0]?.();
+      assert.deepEqual(published, scheduled ? [{ platform, observedAt: now.toISOString() }] : []);
+    }
+  } finally {
+    if (savedFlag === undefined) delete process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+    else process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = savedFlag;
+  }
+});
+
 test("existing guest ownership is resolved only for accepted anonymous staging heartbeats", async () => {
   const records: OnlinePresenceHeartbeat[] = [];
   const calls: string[] = [];
@@ -116,7 +171,7 @@ test("a guest uses a memory-only signed web credential independently of optional
   assert.deepEqual(records.map(record => record.accountSessionId), [null, "canonical-session"]);
   assert.equal(records[0].device, undefined, "anonymous activity never acquires a device identity");
   assert.equal(records[1].device?.deviceLabel, "Desktop device");
-  assert.equal(records[1].device?.locationLabel, null);
+  assert.ok(records[1].device && !("locationLabel" in records[1].device));
 
 });
 
