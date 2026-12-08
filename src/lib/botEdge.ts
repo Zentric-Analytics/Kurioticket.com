@@ -52,6 +52,28 @@ const nextBindHosts = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::]", "[::
 const cloudflareWorkerAddress = new BlockList();
 cloudflareWorkerAddress.addAddress("2a06:98c0:3600::103", "ipv6");
 
+function decodeEdgeGeography(value: string | null) {
+  try { return value && value.length <= 960 ? decodeURIComponent(value) : null; }
+  catch { return null; }
+}
+
+/** Require the explicit edge envelope and a public visitor address for Admin geolocation. */
+export function trustedNetworkLocationEdge(request: Request) {
+  // The signing Worker rejects upstream Worker address evidence before adding
+  // its own assertion. A downstream proxy may mark the Worker's outgoing fetch.
+  if (request.headers.get("x-kurioticket-edge-version") !== "1") return null;
+  const edge = trustedBotEdge(request);
+  const publicIp = publicVisitorIp(edge?.ip ?? null);
+  if (!publicIp || (isIP(publicIp) === 6 && cloudflareWorkerAddress.check(publicIp, "ipv6"))) return null;
+  return {
+    publicIp,
+    countryCode: edge?.country,
+    city: decodeEdgeGeography(request.headers.get("x-kurioticket-edge-city")),
+    subdivisionCode: request.headers.get("x-kurioticket-edge-subdivision-code"),
+    subdivisionName: decodeEdgeGeography(request.headers.get("x-kurioticket-edge-subdivision-name")),
+  };
+}
+
 function canonicalStagingUrl(value: string | undefined) {
   try {
     const url = new URL(value ?? "");
