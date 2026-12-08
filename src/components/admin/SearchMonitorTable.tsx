@@ -1,6 +1,6 @@
 "use client";
 import { hotelResultSummary } from "@/lib/hotels/hotelResultAccounting";
-import { adminSearchPalette } from "@/lib/adminSearchPalette";
+import { adminSearchLightPalette } from "@/lib/adminSearchPalette";
 
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -141,7 +141,7 @@ function SearchMonitorTableState({
                 <td data-label="Platform" className="break-words px-2 py-3 align-top">
                   <span className="inline-flex items-start gap-1.5">
                     <span aria-hidden="true" className="mt-[5px] size-2 shrink-0 rounded-full border border-slate-300"
-                      style={{ backgroundColor: adminSearchPalette[search.applicationSource ?? "UNKNOWN"] }} />
+                      style={{ backgroundColor: adminSearchLightPalette[search.applicationSource ?? "UNKNOWN"] }} />
                     <span>{search.product === "PACKAGE" && (!search.applicationSource || search.applicationSource === "UNKNOWN") ? "Not recorded" : searchActivityPlatformLabel(search.applicationSource, search.webPlatform)}</span>
                   </span>
                   {search.appVersion ? <span className="mt-0.5 block text-[11px] text-slate-500">v{search.appVersion}</span> : null}
@@ -225,7 +225,7 @@ function MonitorStatus({ status, label }: { label?: string; status: "SUCCESS" | 
   return (
     <span className="inline-flex items-center gap-1.5 font-semibold text-[#111827]">
       <span aria-hidden="true" className="size-2 shrink-0 rounded-full border border-slate-300"
-        style={{ backgroundColor: adminSearchPalette[status] }} />
+        style={{ backgroundColor: adminSearchLightPalette[status] }} />
       {label ?? labels[status]}
     </span>
   );
