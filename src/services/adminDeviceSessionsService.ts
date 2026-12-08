@@ -56,6 +56,24 @@ function projectDeviceSession({ networkLocation, networkLocationObservedAt, ...r
   return { ...row, ...projectAccountSessionLocation({ networkLocation, networkLocationObservedAt, locationLabel: row.locationLabel }) };
 }
 
+async function readLegacyAccountLocations<T>(
+  db: NonNullable<ReturnType<typeof getOptionalPrisma>>, error: unknown, read: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return db.$transaction(async tx => {
+    // Old columns are safe to interpret as legacy only if the structured pair
+    // is genuinely absent. Hold the read lock until after the fallback query.
+    await tx.$executeRaw`LOCK TABLE "AccountSession" IN ACCESS SHARE MODE`;
+    const [schema] = await tx.$queryRaw<Array<{ legacy: boolean }>>`
+      SELECT COUNT(*) = 0 AS "legacy"
+      FROM pg_attribute
+      WHERE attrelid = to_regclass('"AccountSession"') AND NOT attisdropped
+        AND attname IN ('networkLocation', 'networkLocationObservedAt')
+    `;
+    if (schema?.legacy !== true) throw error;
+    return read(tx);
+  });
+}
+
 export async function loadAdminDeviceSessions(userId: string, timeZone = "UTC", now = new Date(), range: "today" | "all" = "today"): Promise<DeviceSessionResult> {
   try {
     const db = getOptionalPrisma();
@@ -71,13 +89,13 @@ export async function loadAdminDeviceSessions(userId: string, timeZone = "UTC", 
           ${range === "today" ? Prisma.sql`AND ${recordedAccessAt} BETWEEN ${window.gte} AND ${window.lte}` : Prisma.empty}
         ORDER BY ${recordedAccessAt} DESC, s."id" DESC LIMIT 1
       `);
-    } catch {
-      sessions = await db.accountSession.findMany({
+    } catch (error) {
+      sessions = await readLegacyAccountLocations(db, error, tx => tx.accountSession.findMany({
         where: { userId, ...(range === "today" ? { lastSeenAt: window } : {}) },
         orderBy: [{ lastSeenAt: "desc" }, { id: "desc" }],
         take: 1,
         select: deviceFields,
-      });
+      }));
     }
     return { status: "ok", sessions: sessions.map(projectDeviceSession) };
   } catch {
@@ -86,7 +104,8 @@ export async function loadAdminDeviceSessions(userId: string, timeZone = "UTC", 
 }
 
 type AccountRecordedLocation = { locationLabel: string; locationObservedAt: Date | null };
-type StoredAccountLocation = Pick<StoredDeviceSession, "locationLabel" | "networkLocation" | "networkLocationObservedAt"> & { userId: string };
+type StoredAccountLocation = Pick<StoredDeviceSession, "id" | "lastSeenAt" | "locationLabel" | "networkLocation" | "networkLocationObservedAt">
+  & { userId: string };
 
 /** Return the latest genuine location from the sessions eligible for this summary. */
 export async function loadAdminAccountRecordedLocations(
@@ -100,25 +119,62 @@ export async function loadAdminAccountRecordedLocations(
   if (!db) return locations;
   const window = scope ? deviceHistoryWindow(scope.query, scope.now, scope.timeZone) : {};
   const platform = accountDevicePlatformPredicate(scope?.query.platform);
+  const candidates = (
+    reader: Pick<Prisma.TransactionClient, "$queryRaw">, owners: readonly string[], includeLocation: boolean, before?: StoredAccountLocation,
+  ) => {
+    const accessAt = includeLocation ? recordedAccessAt : Prisma.sql`s."lastSeenAt"`;
+    const hasLocation = includeLocation
+      ? Prisma.sql`(s."networkLocationObservedAt" IS NOT NULL OR s."locationLabel" IS NOT NULL)`
+      : Prisma.sql`s."locationLabel" IS NOT NULL`;
+    let cursor = Prisma.empty;
+    if (before) {
+      const earlierSession = Prisma.sql`(s."lastSeenAt", s."id") < (${before.lastSeenAt}, ${before.id})`;
+      cursor = !includeLocation ? earlierSession : before.networkLocationObservedAt
+        ? Prisma.sql`(s."networkLocationObservedAt" < ${before.networkLocationObservedAt}
+            OR s."networkLocationObservedAt" IS NULL
+            OR (s."networkLocationObservedAt" = ${before.networkLocationObservedAt} AND ${earlierSession}))`
+        : Prisma.sql`(s."networkLocationObservedAt" IS NULL AND ${earlierSession})`;
+      cursor = Prisma.sql`AND s."id" <> ${before.id} AND ${cursor}`;
+    }
+    return reader.$queryRaw<StoredAccountLocation[]>(Prisma.sql`
+      SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel"${includeLocation ? locationSqlFields : Prisma.empty},
+        s."id", s."lastSeenAt"
+      FROM "AccountSession" s WHERE s."userId" IN (${Prisma.join(owners)})
+        AND ${hasLocation} AND ${accessDatePredicate(accessAt, window)} ${platform} ${cursor}
+      ORDER BY s."userId", ${includeLocation ? Prisma.sql`s."networkLocationObservedAt" DESC NULLS LAST,` : Prisma.empty}
+        s."lastSeenAt" DESC, s."id" DESC
+    `);
+  };
+  const selectLocations = async (reader: Pick<Prisma.TransactionClient, "$queryRaw">, batch: readonly string[], includeLocation: boolean) => {
+    const found = new Map<string, AccountRecordedLocation>();
+    const owners = new Set(batch);
+    const rows = await candidates(reader, batch, includeLocation);
+    for (const row of rows) {
+      if (!owners.has(row.userId)) continue;
+      let candidate: StoredAccountLocation | undefined = row;
+      while (candidate?.userId === row.userId) {
+        const { locationLabel, locationObservedAt } = projectAccountSessionLocation(candidate);
+        if (locationLabel) {
+          found.set(row.userId, { locationLabel, locationObservedAt });
+          break;
+        }
+        if (!candidate.id || !Number.isFinite(+candidate.lastSeenAt) ||
+            (candidate.networkLocationObservedAt && !Number.isFinite(+candidate.networkLocationObservedAt))) break;
+        // Continue strictly below the failed record's captured sort key, using
+        // the same account, platform and date scope on each read.
+        const [next]: StoredAccountLocation[] = await candidates(reader, [row.userId], includeLocation, candidate);
+        if (next?.id === candidate.id) break;
+        candidate = next;
+      }
+    }
+    return found;
+  };
   for (let offset = 0; offset < ids.length; offset += 1000) {
     const batch = ids.slice(offset, offset + 1000);
     try {
-      const rows = await db.$queryRaw<StoredAccountLocation[]>(Prisma.sql`
-        SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel", s."networkLocation", s."networkLocationObservedAt"
-        FROM "AccountSession" s WHERE s."userId" IN (${Prisma.join(batch)})
-          AND (s."networkLocationObservedAt" IS NOT NULL OR s."locationLabel" IS NOT NULL)
-          AND ${accessDatePredicate(recordedAccessAt, window)} ${platform}
-        ORDER BY s."userId", s."networkLocationObservedAt" DESC NULLS LAST, s."lastSeenAt" DESC, s."id" DESC
-      `).catch(() => db.$queryRaw<StoredAccountLocation[]>(Prisma.sql`
-        SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel"
-        FROM "AccountSession" s WHERE s."userId" IN (${Prisma.join(batch)}) AND s."locationLabel" IS NOT NULL
-          AND ${accessDatePredicate(Prisma.sql`s."lastSeenAt"`, window)} ${platform}
-        ORDER BY s."userId", s."lastSeenAt" DESC, s."id" DESC
-      `));
-      for (const row of rows) {
-        const { locationLabel, locationObservedAt } = projectAccountSessionLocation(row);
-        if (locationLabel) locations.set(row.userId, { locationLabel, locationObservedAt });
-      }
+      const found = await selectLocations(db, batch, true)
+        .catch(error => readLegacyAccountLocations(db, error, tx => selectLocations(tx, batch, false)));
+      for (const [id, location] of found) locations.set(id, location);
     } catch {
       // The optional history summary never suppresses the directory itself.
     }
@@ -156,7 +212,7 @@ export async function loadAdminFullDeviceHistory(
       `;
     };
     const stored = await db.$queryRaw<DeviceHistoryPageRow[]>(pageSql(true))
-      .catch(() => db.$queryRaw<DeviceHistoryPageRow[]>(pageSql(false)));
+      .catch(error => readLegacyAccountLocations(db, error, tx => tx.$queryRaw<DeviceHistoryPageRow[]>(pageSql(false))));
     const total = Number(stored[0]?.total);
     if (!Number.isSafeInteger(total) || total < 0) return { status: "unavailable" };
     const sessions = stored.flatMap(row => {

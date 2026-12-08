@@ -1,4 +1,4 @@
-import { countryCodeToCountryName } from "@/lib/geo/context";
+import { countryCodeToCountryName, isIsoCountryCode } from "@/lib/geo/context";
 import { formatNetworkLocation, type NetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { AdminNetworkLocation } from "./AdminNetworkLocation";
 
@@ -7,6 +7,8 @@ export function AdminNetworkLocationValue({ observation, countryCode, timeZone }
   countryCode?: string | null;
   timeZone: string;
 }) {
-  const label = formatNetworkLocation(observation) ?? countryCodeToCountryName(countryCode ?? undefined);
-  return <AdminNetworkLocation label={label} observedAt={observation?.observedAt} timeZone={timeZone} className="break-words" />;
+  const observedLabel = formatNetworkLocation(observation);
+  const label = observedLabel ?? (isIsoCountryCode(countryCode) ? countryCodeToCountryName(countryCode) : null);
+  return <AdminNetworkLocation label={label} observedAt={observedLabel ? observation?.observedAt : null}
+    timeZone={timeZone} className="break-words" />;
 }

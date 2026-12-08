@@ -4,9 +4,11 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { createJiti } from "jiti";
+import { createNetworkLocationObservation } from "../../lib/networkLocationObservation";
 const jiti = createJiti(import.meta.url,{jsx:{runtime:"automatic"},fsCache:false});
 const {AdminCustomerActivityWorkspace}=jiti("./AdminCustomerActivityWorkspace") as typeof import("./AdminCustomerActivityWorkspace");
 const {AdminActivityAccessSummary}=jiti("./AdminActivityAccessSummary") as typeof import("./AdminActivityAccessSummary");
+const {AdminNetworkLocationValue}=jiti("./AdminNetworkLocationValue") as typeof import("./AdminNetworkLocationValue");
 const at=new Date("2026-11-26T12:00:00Z");
 const common={backHref:"/admin/users",avatar:"G",lastSeenAt:at,timeZone:"UTC",children:createElement("p",null,"Recent activity fixture")};
 const summary={searches:3,resultsViewed:0,offersSelected:2,providerHandoffs:1,journeysTracked:5,pagesVisited:6};
@@ -99,4 +101,22 @@ test("a separate historical access remains dated inside the same Location field"
   assert.match(location.textContent ?? "", /^NigeriaObserved.*Separate access$/);
   assert.equal(location.querySelector("time")?.dateTime, observedAt.toISOString());
   assert.equal(document.querySelector('dt:last-of-type + dd time[datetime="2026-11-26T12:00:00.000Z"]')?.getAttribute("datetime"), at.toISOString());
+});
+
+test("exact travel location dates only the observation that supplied the displayed geography", () => {
+  const observation = createNetworkLocationObservation({
+    countryCode: "NG", city: "Ikeja", subdivisionName: "Lagos State", observedAt: at.toISOString(), source: "edge",
+  });
+  assert.ok(observation);
+  const renderLocation = (props: Omit<ComponentProps<typeof AdminNetworkLocationValue>, "timeZone">) =>
+    new JSDOM(renderToStaticMarkup(createElement(AdminNetworkLocationValue, { ...props, timeZone: "UTC" }))).window.document;
+
+  const structured = renderLocation({ observation });
+  assert.match(structured.body.textContent ?? "", /^Ikeja, Lagos State, NigeriaObserved/);
+  assert.equal(structured.querySelector("time")?.dateTime, at.toISOString());
+
+  const legacy = renderLocation({ observation: { ...observation, precision: "country" }, countryCode: "NG" });
+  assert.equal(legacy.body.textContent, "NigeriaObservation time unavailable");
+  assert.equal(legacy.querySelector("time"), null);
+  assert.equal(renderLocation({ countryCode: "ZZ" }).body.textContent, "Unavailable");
 });
