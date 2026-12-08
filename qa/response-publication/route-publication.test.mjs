@@ -80,6 +80,7 @@ async function exercise(product,{baseline=false,platform='web',optIn=true,revoke
       return {enabled:!(revoked&&reads>1),revision:'r1',available:true};
     })},
     '@/lib/operationalGuestDeviceObservation':{withOperationalGuestDevice:(_req,value)=>value},
+    '@/shared/presentation/sandboxInventory':sandbox,
     '@/shared/search/diagnostics':diagnostics,'@/lib/search/diagnosticResponse':responseHelper,
     '@/lib/search/diagnosticContext':{withSearchDiagnosticContext:(_p,_id,task)=>task()},
     '@/lib/botSecurity':{withBotSearch:(_request,task)=>task()},
