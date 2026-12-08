@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireWebApiSession } from "@/lib/web-api-auth";
 import { priceAlertSchema } from "@/lib/validation";
-import { resolveRequestActivityIdentity } from "@/services/requestActivityIdentity";
-import { linkCreatedPriceAlertToJourney } from "@/services/priceAlertJourneyLinkService";
+import { priceAlertRequestCommand, priceAlertRequestAttribution, PriceAlertMutationConflictError } from "@/services/priceAlertMutationCommand";
+import { priceAlertMutationCapability, priceAlertMutationCapabilityHeader } from "@/shared/priceAlertMutationProtocol";
 import {
-  createPriceAlert,
+  createPriceAlertWithReceipt,
   DuplicatePriceAlertError,
   PriceAlertUnavailableError,
   listUserPriceAlerts,
@@ -20,7 +20,7 @@ export async function GET() {
 
   try {
     const alerts = await listUserPriceAlerts(session.user.id);
-    return NextResponse.json({ alerts });
+    return NextResponse.json({ alerts }, { headers: { [priceAlertMutationCapabilityHeader]: priceAlertMutationCapability } });
   } catch {
     return NextResponse.json({ error: "We could not load your alerts. Please try again." }, { status: 503 });
   }
@@ -32,6 +32,9 @@ export async function POST(request: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Login is required to create price alerts." }, { status: 401 });
   }
+  const alertSession = { client: "WEB" as const, id: canonical?.accountSession.id };
+  const command = priceAlertRequestCommand(request, alertSession);
+  if (command instanceof Response) return command;
 
   let payload: unknown;
 
@@ -47,23 +50,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const alert = await createPriceAlert({
-      userId: session.user.id,
-      ...parsed.data,
-    });
-    const attribution = await resolveRequestActivityIdentity(request);
-    if (attribution.userId === session.user.id) await linkCreatedPriceAlertToJourney({
-      userId: session.user.id, visitorId: attribution.visitorId,
-      alertId: alert.id,
-      requestId: typeof (payload as { journeyRequestId?: unknown }).journeyRequestId === "string"
-        ? (payload as { journeyRequestId: string }).journeyRequestId : null,
-    });
-    return NextResponse.json({ alert }, { status: 201 });
+    const outcome = await createPriceAlertWithReceipt({ userId: session.user.id, ...parsed.data }, priceAlertRequestAttribution(request, alertSession), command);
+    return NextResponse.json(outcome, { status: 201 });
   } catch (error) {
     if (error instanceof PriceAlertUnavailableError) return NextResponse.json({ error: error.message, code: "FEATURE_DISABLED" }, { status: 503 });
     if (error instanceof DuplicatePriceAlertError) {
       return NextResponse.json({ error: error.message, duplicate: true, alert: error.alert }, { status: 409 });
     }
+    if (error instanceof PriceAlertMutationConflictError) return NextResponse.json({ error: error.message }, { status: 412 });
     return NextResponse.json({ error: "We could not create your alert. Please try again." }, { status: 503 });
   }
 }

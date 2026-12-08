@@ -1,11 +1,20 @@
+import { randomUUID } from "node:crypto";
+
 import { productionSandboxHost, productionSandboxInventory } from "@/lib/productionSandboxPolicy";
 import { getOptionalPrisma, getPrisma } from "@/lib/prisma";
-import { recordOperationalAccountAudit } from "@/services/operationalAccountAuditService";
+import { writeOperationalAccountAudit } from "@/services/operationalAccountAuditService";
 import { flightPriceAlertDuplicateKey } from "@/lib/price-alerts/flightPriceAlerts";
 import { hotelPriceAlertDuplicateKey } from "@/lib/price-alerts/hotelPriceAlerts";
 import { carPriceAlertDuplicateKey } from "@/lib/price-alerts/carPriceAlerts";
 import { isFeatureEnabled } from "@/lib/feature-controls/service";
-import type { SearchType } from "@/generated/prisma/enums";
+import type { PriceAlertStatus, SearchType } from "@/generated/prisma/enums";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { ApplicationAttribution } from "@/lib/application-source";
+import type { customerObservedPlatform } from "@/lib/activityTrackingContract";
+import { priceAlertVerificationSnapshot } from "@/lib/priceAlertJourneyCorrelation";
+import { lockPriceAlertMutationCommand, PriceAlertMutationConflictError, type PriceAlertMutationCommand } from "@/services/priceAlertMutationCommand";
+import { scopedPriceAlertReceipt } from "@/services/priceAlertMutationScope";
+import type { PriceAlertAction } from "@/shared/priceAlertMutationProtocol";
 
 export type AccountPriceAlert = {
   id: string;
@@ -129,7 +138,7 @@ export async function listUserPriceAlerts(userId: string): Promise<AccountPriceA
   }
 }
 
-export async function createPriceAlert(input: {
+type CreatePriceAlertInput = {
   userId: string;
   type: "FLIGHT" | "HOTEL" | "CAR";
   origin?: string;
@@ -139,164 +148,201 @@ export async function createPriceAlert(input: {
   mode?: "AUTOMATIC" | "TARGET";
   currency: string;
   query: Record<string, unknown>;
-}) {
-  if (productionSandboxHost() && (productionSandboxInventory(input.query) || input.type !== "FLIGHT" || process.env.DUFFEL_API_KEY?.startsWith("duffel_test_"))) throw new PriceAlertUnavailableError();
-  if (!(await isFeatureEnabled("PRICE_ALERTS_ENABLED"))) throw new PriceAlertUnavailableError();
-  try {
-    const db = getPrisma();
-    const mode = input.mode ?? "TARGET";
-    if (mode === "TARGET" && input.targetPrice === undefined) throw new PriceAlertUnavailableError("Target price is required for target alerts.");
-    if (input.type === "FLIGHT") {
-      const requestedKey = flightPriceAlertDuplicateKey({
-        origin: input.origin ?? null,
-        destination: input.destination,
-        targetPrice: input.targetPrice ?? null,
-        mode,
-        currency: input.currency,
-        query: input.query,
-      });
-
-      if (requestedKey) {
-        const existingAlerts = await db.priceAlert.findMany({
-          where: {
-            userId: input.userId,
-            type: "FLIGHT",
-            mode,
-            status: { in: ["ACTIVE", "PAUSED"] },
-            origin: input.origin,
-            destination: input.destination,
-            currency: input.currency,
-          },
-          select: {
-            id: true, type: true, origin: true, destination: true, targetPrice: true, mode: true, currency: true, status: true, query: true, createdAt: true, updatedAt: true,
-          },
-        });
-        const duplicate = existingAlerts.find((alert) => flightPriceAlertDuplicateKey(alert) === requestedKey);
-        if (duplicate) throw new DuplicatePriceAlertError(serializePriceAlert(duplicate));
-      }
-    }
-    if (input.type === "HOTEL" && mode === "TARGET") {
-      const requestedKey = hotelPriceAlertDuplicateKey(input);
-      const existingAlerts = await db.priceAlert.findMany({
-        where: { userId: input.userId, type: "HOTEL", status: { in: ["ACTIVE", "PAUSED"] }, destination: input.destination, currency: input.currency },
-        select: { id: true, type: true, origin: true, destination: true, targetPrice: true, mode: true, currency: true, status: true, query: true, createdAt: true, updatedAt: true },
-      });
-      const duplicate = requestedKey && existingAlerts.find((alert) => hotelPriceAlertDuplicateKey(alert) === requestedKey);
-      if (duplicate) throw new DuplicatePriceAlertError(serializePriceAlert(duplicate));
-    }
-    if (input.type === "CAR") {
-      const requestedKey = carPriceAlertDuplicateKey({ ...input, origin: input.origin ?? null, targetPrice: input.targetPrice ?? null });
-      const existingAlerts = await db.priceAlert.findMany({
-        where: { userId: input.userId, type: "CAR", mode, status: { in: ["ACTIVE", "PAUSED"] }, origin: input.origin, destination: input.destination, currency: input.currency },
-        select: { id: true, type: true, origin: true, destination: true, targetPrice: true, mode: true, currency: true, status: true, query: true, createdAt: true, updatedAt: true },
-      });
-      const duplicate = requestedKey && existingAlerts.find((alert) => carPriceAlertDuplicateKey(alert) === requestedKey);
-      if (duplicate) throw new DuplicatePriceAlertError(serializePriceAlert(duplicate));
-    }
-
-    const alert = await db.priceAlert.create({
-      data: {
-        userId: input.userId,
-        type: input.type,
-        origin: input.origin,
-        destination: input.destination,
-        targetPrice: input.targetPrice,
-        baselinePrice: input.baselinePrice,
-        mode,
-        currency: input.currency,
-        query: input.query as never,
-        nextCheckAt: nextPriceAlertCheck(),
-      },
-      select: {
-        id: true,
-        type: true,
-        origin: true,
-        destination: true,
-        targetPrice: true,
-        mode: true,
-        currency: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-        lastSeenPrice: true,
-        lastCheckedAt: true,
-        query: true,
-      },
-    });
-
-    await recordOperationalAccountAudit({
-      userId: input.userId,
-      type: "ALERT_CREATED",
-      name: "price_alert_created",
-      metadata: { product: input.type, mode, alertId: alert.id, outcome: "confirmed" },
-    });
-
-    return serializePriceAlert(alert);
-  } catch (error) {
-    if (error instanceof DuplicatePriceAlertError) throw error;
-    console.error("[price-alerts:create-failed]", error);
-    throw new PriceAlertUnavailableError("Unable to create price alert.");
-  }
-}
+};
+type StatusInput = { id: string; userId: string; status: "ACTIVE" | "PAUSED" };
+type DeleteInput = { id: string; userId: string };
+type PriceAlertAttribution = ApplicationAttribution & { platform?: ReturnType<typeof customerObservedPlatform> };
 
 const alertSelect = {
-  id: true, type: true, origin: true, destination: true, targetPrice: true, mode: true, currency: true,
-  status: true, createdAt: true, updatedAt: true, lastSeenPrice: true, lastCheckedAt: true, query: true,
-} as const;
+  id: true, type: true, origin: true, destination: true, targetPrice: true, baselinePrice: true,
+  mode: true, currency: true, status: true, createdAt: true, updatedAt: true,
+  lastSeenPrice: true, lastCheckedAt: true, query: true,
+} satisfies Prisma.PriceAlertSelect;
+type AlertRecord = Prisma.PriceAlertGetPayload<{ select: typeof alertSelect }>;
+type MutationFailure =
+  | { outcome: "duplicate"; alertId: string; failure: DuplicatePriceAlertError }
+  | { outcome: "not_found" | "invalid_transition"; failure: PriceAlertNotFoundError | InvalidPriceAlertTransitionError };
+type MutationDecision<T> = MutationFailure | { value: T; alert: AlertRecord; action: PriceAlertAction; previousStatus: PriceAlertStatus | null };
 
-export async function updateUserPriceAlertStatus(input: { id: string; userId: string; status: "ACTIVE" | "PAUSED" }) {
-  if (input.status === "ACTIVE" && !(await isFeatureEnabled("PRICE_ALERTS_ENABLED"))) throw new PriceAlertUnavailableError();
-  try {
-    const db = getPrisma();
-    const current = input.status === "PAUSED" ? "ACTIVE" : "PAUSED";
-    const result = await db.priceAlert.updateMany({
-      where: { id: input.id, userId: input.userId, status: current },
-      data: { status: input.status, nextCheckAt: input.status === "ACTIVE" ? nextPriceAlertCheck() : null },
-    });
-    if (!result.count) {
-      const exists = await db.priceAlert.findFirst({ where: { id: input.id, userId: input.userId, status: { not: "DELETED" } }, select: { id: true } });
-      if (!exists) throw new PriceAlertNotFoundError();
-      throw new InvalidPriceAlertTransitionError();
-    }
-    const alert = await db.priceAlert.findFirst({ where: { id: input.id, userId: input.userId }, select: alertSelect });
-    if (!alert) throw new PriceAlertNotFoundError();
-    await recordOperationalAccountAudit({
-      userId: input.userId, type: "ALERT_CREATED",
-      name: input.status === "ACTIVE" ? "price_alert_reactivated" : "price_alert_paused",
-      metadata: { product: alert.type, alertId: alert.id, mode: alert.mode, outcome: "confirmed" },
-    });
-    return serializePriceAlert(alert);
-  } catch (error) {
-    if (error instanceof PriceAlertNotFoundError || error instanceof InvalidPriceAlertTransitionError) throw error;
-    console.error("[price-alerts:update-failed]", error);
-    throw new PriceAlertUnavailableError("Unable to update price alert.");
-  }
+type MutationOperation<T extends object> = {
+  userId: string;
+  identity: unknown;
+  attribution: PriceAlertAttribution;
+  command?: PriceAlertMutationCommand;
+  execute: (tx: Prisma.TransactionClient) => Promise<MutationDecision<T>>;
+  replay: (tx: Prisma.TransactionClient, alertId: string) => Promise<T>;
+};
+
+function alertFailure(exists: boolean): MutationFailure {
+  return exists ? { outcome: "invalid_transition", failure: new InvalidPriceAlertTransitionError() }
+    : { outcome: "not_found", failure: new PriceAlertNotFoundError() };
 }
 
-export async function deleteUserPriceAlert(input: { id: string; userId: string }) {
-  try {
-    const db = getPrisma();
-    const existing = await db.priceAlert.findFirst({
-      where: { id: input.id, userId: input.userId, status: { not: "DELETED" } },
-      select: { type: true, mode: true },
+async function getReplayAlert(tx: Prisma.TransactionClient, userId: string, id: string, expectedStatus?: PriceAlertStatus) {
+  const alert = await tx.priceAlert.findFirst({ where: { id, userId, status: { not: "DELETED" } }, select: alertSelect });
+  if (!alert || expectedStatus && alert.status !== expectedStatus) throw new PriceAlertMutationConflictError();
+  return serializePriceAlert(alert);
+}
+
+async function duplicatePriceAlert(
+  tx: Prisma.TransactionClient,
+  input: CreatePriceAlertInput,
+  mode: "AUTOMATIC" | "TARGET",
+) {
+  if (input.type === "HOTEL" && mode !== "TARGET") return;
+  const duplicateKey = input.type === "FLIGHT" ? flightPriceAlertDuplicateKey
+    : input.type === "HOTEL" ? hotelPriceAlertDuplicateKey : carPriceAlertDuplicateKey;
+  const requestedKey = duplicateKey({ ...input, origin: input.origin ?? null, targetPrice: input.targetPrice ?? null, mode });
+  if (!requestedKey) return;
+
+  const lockKey = JSON.stringify([input.userId, input.type, requestedKey]);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('price-alert-equivalent'), hashtext(${lockKey}))`;
+  const existingAlerts = await tx.priceAlert.findMany({
+    where: { userId: input.userId, type: input.type, status: { in: ["ACTIVE", "PAUSED"] },
+      destination: input.destination, currency: input.currency, ...(input.type === "HOTEL" ? {} : { mode, origin: input.origin }) },
+    select: alertSelect,
+  });
+  return existingAlerts.find(alert => duplicateKey(alert) === requestedKey);
+}
+
+export function createPriceAlertMutationService(
+  getDatabase: () => Pick<PrismaClient, "$transaction">,
+  enabled: () => Promise<boolean>,
+) {
+  async function commit<T extends object>(operation: MutationOperation<T>): Promise<T & { mutationReceipt?: string }> {
+    const { userId, identity, command, attribution } = operation;
+    const committed = await getDatabase().$transaction(async tx => {
+      const locked = command && await lockPriceAlertMutationCommand(tx, userId, command, identity);
+      if (locked?.previous) {
+        const previous = locked.previous;
+        if (previous.outcome === "not_found") throw new PriceAlertNotFoundError();
+        if (previous.outcome === "invalid_transition") throw new InvalidPriceAlertTransitionError();
+        if (!previous.alertId) throw new PriceAlertMutationConflictError();
+        if (previous.outcome === "duplicate") throw new DuplicatePriceAlertError(await getReplayAlert(tx, userId, previous.alertId));
+        if (previous.outcome !== "success") throw new PriceAlertMutationConflictError();
+        const value = await operation.replay(tx, previous.alertId);
+        return { value: { ...value, ...(previous.auditId ? { mutationReceipt: previous.auditId } : {}) } };
+      }
+
+      const decision = await operation.execute(tx);
+      if ("failure" in decision) {
+        // A rejected operation must not start mutating if its target changes before retry.
+        if (locked) await tx.priceAlertMutationCommand.create({ data: { ...locked.data,
+          outcome: decision.outcome, alertId: decision.outcome === "duplicate" ? decision.alertId : undefined } });
+        return { failure: decision.failure };
+      }
+
+      const { alert, action, previousStatus } = decision;
+      const occurredAt = new Date();
+      const scope = command?.searchScopeAllowed === false ? undefined : command?.scope;
+      const snapshot = locked && scope ? priceAlertVerificationSnapshot(alert) : null;
+      const scopedReceipt = locked && scope && snapshot ? scopedPriceAlertReceipt(locked.data, scope.requestId, scope.resultId) : undefined;
+      const auditId = locked ? scopedReceipt ?? randomUUID() : undefined;
+      await writeOperationalAccountAudit(tx, { userId, type: "ALERT_CREATED", name: action, auditId, occurredAt,
+        metadata: { ...attribution, product: alert.type, alertId: alert.id, mode: alert.mode, outcome: "confirmed" } });
+      if (locked) {
+        await tx.priceAlertMutationCommand.create({ data: {
+          ...locked.data, outcome: "success", alertId: alert.id, auditId,
+          ...(scopedReceipt && snapshot ? {
+            evidence: { snapshot, previousStatus, status: alert.status },
+            evidenceExpiresAt: new Date(Math.min(occurredAt.getTime() + 5 * 60_000, locked.data.expiresAt.getTime())),
+          } : {}),
+        } });
+      }
+      return { value: { ...decision.value, ...(auditId ? { mutationReceipt: auditId } : {}) } };
     });
-    const result = await db.priceAlert.updateMany({
-      where: { id: input.id, userId: input.userId, status: { not: "DELETED" } },
-      data: { status: "DELETED", nextCheckAt: null },
-    });
-    if (!result.count) throw new PriceAlertNotFoundError();
-    // Only the authenticated owner may delete the alert. A safe product label
-    // comes from the pre-deletion record, not a client-supplied identifier.
-    if (existing) await recordOperationalAccountAudit({
-      userId: input.userId, type: "ALERT_CREATED", name: "price_alert_deleted",
-      metadata: { product: existing.type, alertId: input.id, mode: existing.mode, outcome: "confirmed" },
-    });
-    return { deleted: true as const, id: input.id };
-  } catch (error) {
-    if (error instanceof PriceAlertNotFoundError) throw error;
-    console.error("[price-alerts:delete-failed]", error);
-    throw new PriceAlertUnavailableError("Unable to delete price alert.");
+    if ("failure" in committed) throw committed.failure;
+    return committed.value;
   }
+
+  async function execute<T>(work: () => Promise<T>, message: string) {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof DuplicatePriceAlertError || error instanceof PriceAlertUnavailableError
+        || error instanceof PriceAlertNotFoundError || error instanceof InvalidPriceAlertTransitionError
+        || error instanceof PriceAlertMutationConflictError) throw error;
+      console.error("[price-alerts:mutation-failed]", { error: error instanceof Error ? error.name : "UnknownError" });
+      throw new PriceAlertUnavailableError(message);
+    }
+  }
+
+  async function createPriceAlertWithReceipt(input: CreatePriceAlertInput, attribution: PriceAlertAttribution = {}, command?: PriceAlertMutationCommand) {
+    if (productionSandboxHost() && (productionSandboxInventory(input.query) || input.type !== "FLIGHT" || process.env.DUFFEL_API_KEY?.startsWith("duffel_test_"))) throw new PriceAlertUnavailableError();
+    if (!(await enabled())) throw new PriceAlertUnavailableError();
+    const mode = input.mode ?? "TARGET";
+    if (mode === "TARGET" && input.targetPrice === undefined) throw new PriceAlertUnavailableError("Unable to create price alert.");
+    return execute(() => commit<{ alert: AccountPriceAlert }>({
+      userId: input.userId, identity: ["POST", { ...input, mode }], attribution, command,
+      replay: async (tx, id) => ({ alert: await getReplayAlert(tx, input.userId, id) }),
+      execute: async tx => {
+        const duplicate = await duplicatePriceAlert(tx, input, mode);
+        if (duplicate) return { outcome: "duplicate", alertId: duplicate.id, failure: new DuplicatePriceAlertError(serializePriceAlert(duplicate)) };
+        const alert = await tx.priceAlert.create({ data: {
+          ...input, query: input.query as Prisma.InputJsonValue, mode, nextCheckAt: nextPriceAlertCheck(),
+        }, select: alertSelect });
+        return { value: { alert: serializePriceAlert(alert) }, alert, action: "price_alert_created", previousStatus: null };
+      },
+    }), "Unable to create price alert.");
+  }
+
+  async function updateUserPriceAlertStatusWithReceipt(input: StatusInput, attribution: PriceAlertAttribution = {}, command?: PriceAlertMutationCommand) {
+    if (input.status === "ACTIVE" && !(await enabled())) throw new PriceAlertUnavailableError();
+    return execute(() => commit<{ alert: AccountPriceAlert }>({
+      userId: input.userId, identity: ["PATCH", input.id, input.status], attribution, command,
+      replay: async (tx, id) => ({ alert: await getReplayAlert(tx, input.userId, id, input.status) }),
+      execute: async tx => {
+        const current = input.status === "PAUSED" ? "ACTIVE" : "PAUSED";
+        const [alert] = await tx.priceAlert.updateManyAndReturn({
+          where: { id: input.id, userId: input.userId, status: current },
+          data: { status: input.status, nextCheckAt: input.status === "ACTIVE" ? nextPriceAlertCheck() : null },
+          select: alertSelect,
+        });
+        if (!alert) {
+          const exists = await tx.priceAlert.findFirst({ where: { id: input.id, userId: input.userId, status: { not: "DELETED" } }, select: { id: true } });
+          return alertFailure(Boolean(exists));
+        }
+        return { value: { alert: serializePriceAlert(alert) }, alert, previousStatus: current,
+          action: input.status === "ACTIVE" ? "price_alert_reactivated" : "price_alert_paused" };
+      },
+    }), "Unable to update price alert.");
+  }
+
+  async function deleteUserPriceAlertWithReceipt(input: DeleteInput, attribution: PriceAlertAttribution = {}, command?: PriceAlertMutationCommand) {
+    return execute(() => commit<{ deleted: true; id: string }>({
+      userId: input.userId, identity: ["DELETE", input.id], attribution, command,
+      replay: async (_tx, id) => ({ deleted: true as const, id }),
+      execute: async tx => {
+        const [existing] = await tx.$queryRaw<Array<{ status: PriceAlertStatus }>>`
+          SELECT status::text FROM "PriceAlert"
+          WHERE id = ${input.id} AND "userId" = ${input.userId} AND status <> 'DELETED'
+          FOR UPDATE
+        `;
+        if (!existing) return alertFailure(false);
+        const alert = await tx.priceAlert.update({ where: { id: input.id, userId: input.userId },
+          data: { status: "DELETED", nextCheckAt: null }, select: alertSelect });
+        return { value: { deleted: true as const, id: input.id }, alert, action: "price_alert_deleted", previousStatus: existing.status };
+      },
+    }), "Unable to delete price alert.");
+  }
+
+  return { createPriceAlertWithReceipt, updateUserPriceAlertStatusWithReceipt, deleteUserPriceAlertWithReceipt };
+}
+
+export const { createPriceAlertWithReceipt, updateUserPriceAlertStatusWithReceipt, deleteUserPriceAlertWithReceipt } =
+  createPriceAlertMutationService(getPrisma, () => isFeatureEnabled("PRICE_ALERTS_ENABLED"));
+
+export async function createPriceAlert(input: CreatePriceAlertInput) {
+  return (await createPriceAlertWithReceipt(input)).alert;
+}
+
+export async function updateUserPriceAlertStatus(input: StatusInput) {
+  return (await updateUserPriceAlertStatusWithReceipt(input)).alert;
+}
+
+export async function deleteUserPriceAlert(input: DeleteInput) {
+  const { id, deleted } = await deleteUserPriceAlertWithReceipt(input);
+  return { id, deleted };
 }
 
 export function getAlertCadence() {

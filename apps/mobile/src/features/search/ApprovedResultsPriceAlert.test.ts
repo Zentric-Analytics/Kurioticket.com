@@ -28,13 +28,20 @@ test("Flight OFF to ON opens the Hotel-style target sheet without creating an al
 });
 
 test("Flight pause, paused-target save, duplicates and sign-in remain authoritative", () => {
-  assert.match(alert, /updatePriceAlertStatus\(matchingAlert.id, "PAUSED"\)/);
+  assert.match(alert, /updatePriceAlertStatus\(matchingAlert.id, "PAUSED", mutation\)/);
   assert.match(alert, /pauseActiveFlightPriceAlerts/);
   assert.match(alert, /catch \(cause\)[\s\S]*await reconcile\(\)/);
-  assert.match(alert, /updatePriceAlertStatus\(samePausedTarget.id, "ACTIVE"\)/);
+  assert.match(alert, /updatePriceAlertStatus\(samePausedTarget.id, "ACTIVE", mutation\)/);
   assert.match(alert, /cause.status === 409[\s\S]*flightPriceAlertMatchesPlan/);
   assert.match(alert, /readSession\(\)[\s\S]*requireSignIn\(\)/);
   assert.match(alert, /planRef.current.key !== planKey/);
+});
+
+test("Flight and Hotel reuse the confirmed search scope for every actual transition", () => {
+  assert.match(alert, /resultId: baseline\.id/);
+  assert.match(alert, /useNativePriceAlertSearch\(flight \|\| hotelId \? journeyRequestId : undefined, priceBasis\?\.resultId\)/);
+  assert.match(alert, /pauseActiveFlightPriceAlerts\(alerts, plan, async \(id\) =>\s+\(await travelApi\.updatePriceAlertStatus\(id, "PAUSED", mutation\)\)/);
+  assert.match(alert, /duplicate\.status === "PAUSED"\s+\? \(await travelApi\.updatePriceAlertStatus\(duplicate\.id, "ACTIVE", mutation\)\)\.alert\s+: duplicate/);
 });
 
 test("Flight reserves loading space and exposes feedback only after authoritative mutations", () => {

@@ -12,6 +12,8 @@ import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } fro
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../src/lib/resultHandoffAuthorizationWire";
 import * as savedMutationWire from "../../../../src/shared/savedMutationProtocol";
+import * as priceAlertMutationWire from "../../../../src/shared/priceAlertMutationProtocol";
+import { createNativeActivityDelivery } from "../features/privacy/nativeActivityDelivery";
 import { createNativeHotelPerformance } from "../../../../src/shared/search/nativeHotelPerformance";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
@@ -69,11 +71,13 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
       snapshot: () => ({ loaded: true, choice: context === null ? "declined" : "granted", tracking: context !== null }),
     } },
     "../features/privacy/journeyResponseContext": { rememberJourneyResponseContext: () => undefined },
+    "../features/privacy/nativeActivityDelivery": { createNativeActivityDelivery },
     "../features/auth/authApi": {},
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata },
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
     "../../../../src/shared/savedMutationProtocol": savedMutationWire,
+    "../../../../src/shared/priceAlertMutationProtocol": priceAlertMutationWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("./travelApi.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

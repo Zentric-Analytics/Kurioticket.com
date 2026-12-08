@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { activityJourneyStages, allowedActivityStages } from "./adminIdentityActivity";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
 test("existing optional customer actions use the same consented, environment-scoped and owner-verified reader", () => {
   const reader = read("src/services/adminIdentityActivityService.ts");
   const visitor = read("src/lib/adminIdentityJourney.ts");
-  const filters = read("src/lib/adminIdentityActivity.ts");
   assert.match(reader, /metadata: true/);
-  assert.match(filters, /"RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED"/);
+  const interactionStages = allowedActivityStages({ tab: "interactions", stage: "all", product: "all", from: "", to: "", q: "" });
+  for (const stage of ["RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED"] as const) assert.ok(interactionStages.has(stage));
   assert.match(reader, /stages\.filter\(stage => stage !== "PROVIDER_HANDOFF_STARTED"\)/);
   assert.match(reader, /journey: \{ visitor: kind === "guest" \? eligibleGuestVisitorWhere\(id\) : eligibleJourneyLinkedVisitorWhere\(id\) \}/);
   assert.match(reader, /canonicalForVisitor/);
@@ -23,9 +24,8 @@ test("the activity overview uses verified search journeys alongside its existing
   const reader = read("src/services/adminIdentityActivityService.ts");
   const overview = read("src/components/admin/AdminActivityOverview.tsx");
   const groups = read("src/lib/adminActivityOverview.ts");
-  const filters = read("src/lib/adminIdentityActivity.ts");
-  for (const type of ["RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED"]) {
-    assert.ok(filters.includes(type), type);
+  for (const type of ["RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED"] as const) {
+    assert.ok(activityJourneyStages.includes(type), type);
     assert.ok(groups.includes(type), type);
   }
   assert.match(reader, /countTrackedSearchJourneys\(tx/);

@@ -943,6 +943,7 @@ export function HotelDetailsClient({
                 }}
                 priceAlert={staySummary && hasValidPrice && searchContext?.destination?.trim() ? {
                   hotel,
+                  selectionId: openedHotel ? id : undefined,
                   search: {
                     destination: searchContext.destination.trim(),
                     checkIn: requestCheckIn,

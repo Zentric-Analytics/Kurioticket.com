@@ -1,6 +1,7 @@
 import type { Prisma, JourneyEventType } from "@/generated/prisma/client";
 import type { ActivityIdentityAtOccurrence, ActivityInterface, ActivityOutcome } from "./activityTrackingContract";
 import { safeObservedResult } from "./adminObservedResult";
+import { priceAlertJourneyLabels } from "./adminPriceAlertActivity";
 import { isFlightDetailsRouteOpening, journeySearchEditFieldLabels, safeJourneySearchEditFields } from "./search-journey";
 
 /** Safe, read-only presentation of server-recorded journey events in Admin.
@@ -150,7 +151,7 @@ export const journeyActivityLabels = {
   RESULT_SAVED: "Result saved",
   RESULT_UNSAVED: "Result unsaved",
   RESULT_SHARED: "Result shared",
-  PRICE_ALERT_CREATED: "Price alert created",
+  ...priceAlertJourneyLabels,
   SEARCH_EDIT_APPLIED: "Search edit submitted",
   SEARCH_FILTER_APPLIED: "Results filter applied",
   SEARCH_SORT_CHANGED: "Results sort changed",
@@ -211,7 +212,6 @@ export function toAdminJourneyActivity(event: JourneyEventRecord, kind: Identity
     RESULT_SAVED: { local_saved: "Saved locally", saved_item_confirmed: "Saved to account" },
     RESULT_UNSAVED: { local_unsaved: "Removed local save", saved_item_removed: "Removed saved item" },
     RESULT_SHARED: sharedJourneyActionLabels,
-    PRICE_ALERT_CREATED: { price_alert_created: "Price alert created" },
   };
   const action = typeof rawAction === "string" ? allowedActions[event.type]?.[rawAction] : undefined;
   const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
@@ -223,10 +223,7 @@ export function toAdminJourneyActivity(event: JourneyEventRecord, kind: Identity
     && typeof metadata.resultId === "string"
     && /^[A-Za-z0-9._:+~=-]{1,128}$/.test(metadata.resultId);
   const label = fareIsExplicit ? "Fare selected"
-    : flightDetailsRouteOpened ? "Flight details opened"
-    : event.type === "RESULT_SAVED" || event.type === "RESULT_UNSAVED"
-      || event.type === "RESULT_SHARED" || event.type === "PRICE_ALERT_CREATED"
-      ? action ?? journeyActivityLabels[event.type] : journeyActivityLabels[event.type];
+    : flightDetailsRouteOpened ? "Flight details opened" : action ?? journeyActivityLabels[event.type];
   const editFields = event.type === "SEARCH_EDIT_APPLIED"
     ? safeJourneySearchEditFields(metadata?.editFields, event.product ?? event.searchHistory?.type ?? null)
     : [];

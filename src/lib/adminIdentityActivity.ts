@@ -1,5 +1,6 @@
 import { activityCustomDateBound, validActivityUtcInstant } from "./adminActivityDateQuery";
 import { isAdminReportingRange } from "./adminReportingRanges";
+import { priceAlertJourneyStages } from "./adminPriceAlertActivity";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ActivityRow, IdentityKind } from "./adminIdentityJourney";
 import type { PublicEnvironment } from "./stagingSafety";
@@ -10,7 +11,7 @@ export const ACTIVITY_FETCH_LIMIT = ACTIVITY_PAGE_SIZE + 25;
 export const ACTIVITY_OVERVIEW_LIMIT = 5;
 export const activityTabs = ["all", "searches", "journeys", "selections", "handoffs", "interactions", "pages", "access"] as const;
 export const activityJourneyStages = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED",
-  "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED", "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED", "SEARCH_SORT_CHANGED",
+  "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", ...priceAlertJourneyStages, "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED", "SEARCH_SORT_CHANGED",
   "RESULT_DETAILS_OPENED", "RATE_DETAILS_OPENED"] as const;
 export const activityStages = ["all", ...activityJourneyStages, "ACCOUNT_ACTIVITY", "PAGE_VIEW", "PACKAGE_SEARCH_SUBMITTED", "ADMIN_SECURITY_AUDIT", "ADMIN_NAVIGATION"] as const;
 export const activityProducts = ["all", "FLIGHT", "HOTEL", "CAR", "PACKAGE"] as const;
@@ -128,7 +129,7 @@ export function allowedActivityStages(filters: ActivityFilters): Set<ActivitySta
     : filters.tab === "searches" ? ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED",
       "SEARCH_SORT_CHANGED", "RESULT_DETAILS_OPENED", "RATE_DETAILS_OPENED", "PACKAGE_SEARCH_SUBMITTED"]
     : filters.tab === "selections" ? ["OFFER_SELECTED", "PROVIDER_DEAL_SELECTED"]
-    : filters.tab === "interactions" ? ["RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED", "ACCOUNT_ACTIVITY"]
+    : filters.tab === "interactions" ? ["RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", ...priceAlertJourneyStages, "ACCOUNT_ACTIVITY"]
     : ["PROVIDER_HANDOFF_STARTED"];
   return new Set(available.filter(stage => {
     const isAdmin = stage === "ADMIN_SECURITY_AUDIT" || stage === "ADMIN_NAVIGATION";

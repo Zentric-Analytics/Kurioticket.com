@@ -355,6 +355,7 @@
     "customer.provider-handoff": "Existing supported provider handoff or outcome supplied by the responsible server flow.",
     "customer.shared-or-local-save": "Existing consented share or local save with a verified initiating context.",
     "customer.account-action": "Existing account signup, saved-item, alerts or support audit from the business writer.",
+    "customer.price-alert-search-observation": "Optional association of an exact committed price-alert action with its originating verified search. The mutation and essential audit are independent of this association.",
     "customer.security-audit": "Existing authenticated account security operation and approved safe outcome.",
     "customer.device-access": "Existing authorized session/access observation. Separate from intentional actions.",
     "admin.audit-action": "Existing authorized administrative audit. Project by verified actor and keep restricted targets separate.",
@@ -363,6 +364,9 @@
     "customer.navigation-proposed": "Deferred account, legal, packages or in-page navigation gap. Collection requires approval."
   },
   "reviews": {
+    "src/components/results/CarPriceAlertControl.tsx#c24e0c182e64a312": { "definition": "customer.price-alert-search-observation" },
+    "src/components/results/CarPriceAlertControl.tsx#d1332235739b88cc": { "definition": "customer.price-alert-search-observation" },
+    "src/services/priceTrackingService.ts#d2197dcde71cc18b": { "definition": "customer.account-action" },
     "src/services/savedRecentService.ts#05a06de6a43e3a56": { "definition": "customer.account-action" },
     "src/services/savedRecentService.ts#1218765f4c5eb1b1": { "definition": "customer.account-action" },
     "src/app/auth/complete-signin/route.ts#f3613149b17d14ec": { "exclusion": "Server-side sign-in completion redirects after account assurance checks. The security redirect records no optional activity." },

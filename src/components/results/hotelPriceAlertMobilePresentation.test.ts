@@ -33,9 +33,9 @@ test("mobile web hotel tracking reconciles, pauses, and reactivates the selected
   assert.match(control, /matchingAlert\?\.status === "ACTIVE"/);
   assert.match(control, /alert\.status === "PAUSED"/);
   assert.match(control, /method: "PATCH"/);
-  assert.match(control, /body: JSON\.stringify\(\{ status: nextStatus \}\)/);
-  assert.match(control, /updateStatus\(matchingAlert, "PAUSED"\)/);
-  assert.match(control, /updateStatus\(samePausedTarget, "ACTIVE"\)/);
+  assert.match(control, /requestPriceAlertMutation\(\{ method: "PATCH", alertId: alert.id, status: nextStatus \}, accountSessionId, intent\)/);
+  assert.match(control, /updateStatus\(matchingAlert, "PAUSED", intent\)/);
+  assert.match(control, /updateStatus\(samePausedTarget, "ACTIVE", intent\)/);
   assert.match(control, /callbackUrl/);
 });
 

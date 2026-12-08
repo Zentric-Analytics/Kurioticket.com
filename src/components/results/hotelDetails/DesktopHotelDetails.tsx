@@ -226,7 +226,7 @@ export function DesktopHotelDetails(props: StandaloneHotelDetailsProps) {
         {sections.map(section => <a key={section.id} href={`#${section.id}`} aria-current={activeSection === section.id ? "location" : undefined} onClick={event => { event.preventDefault(); goToSection(section.id, true); }}>{section.label}</a>)}
       </nav>
       <div className={styles.sectionActions}>
-        {props.priceAlert ? <HotelPriceAlertControl compactDesktop search={props.priceAlert.search} hotel={props.priceAlert.hotel} /> : null}
+        {props.priceAlert ? <HotelPriceAlertControl compactDesktop search={props.priceAlert.search} hotel={props.priceAlert.hotel} selectionId={props.priceAlert.selectionId} /> : null}
         {utilityActions("tabs")}
       </div>
     </div>

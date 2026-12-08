@@ -15,7 +15,7 @@ test("changed hotel alert identity clears prior search state before rendering", 
     "new-search", ...Array.from({ length: 4 }, () => (value: unknown) => changes.push(value)),
   );
   assert.deepEqual(changes, ["new-search", [], false, null]);
-  assert.match(source, /JSON.stringify\(\[hotel.id, search.checkIn, search.checkOut, search.destination, search.guests, search.rooms\]\)/);
+  assert.match(source, /JSON.stringify\(\[accountSessionId, hotel.id, search.checkIn, search.checkOut, search.destination, search.guests, search.adults, search.children, search.rooms\]\)/);
   assert.match(source, /await response.json\(\)[\s\S]*if \(controller.signal.aborted\) return;[\s\S]*setAlerts/);
 });
 

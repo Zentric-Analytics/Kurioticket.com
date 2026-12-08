@@ -4,7 +4,8 @@ import { createPortal } from "react-dom";
 import { Bell, CheckCircle2, LoaderCircle, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { usePriceAlertSearchIntent } from "@/components/results/usePriceAlertSearchIntent";
 
 import { formatCurrency } from "@/lib/currency/formatCurrency";
 import { HOTEL_ALERT_MAX_DROP_PERCENT } from "@/lib/price-alerts/hotelPriceAlerts";
@@ -22,6 +23,7 @@ import {
   targetFlightPriceAlertMatchesQuery,
   type MatchableFlightPriceAlert,
 } from "@/lib/price-alerts/flightPriceAlerts";
+import { requestPriceAlertMutation, type PriceAlertSearchIntent } from "@/lib/price-alerts/priceAlertMutationClient";
 import type { PublicFlightResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +45,8 @@ export const FLIGHT_PRICE_ALERT_SNACKBAR_DURATION_MS = 3_600;
 
 export function FlightPriceAlertControl({ query: queryInput, results, desktopPortalTarget = null, searchRequestId = null }: { query: unknown; results: PublicFlightResult[]; desktopPortalTarget?: HTMLElement | null; searchRequestId?: string | null }) {
   const router = useRouter();
-  const { status: sessionStatus } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  const accountSessionId = sessionStatus === "authenticated" ? session?.user?.accountSessionId : undefined;
   const parsedQuery = useMemo(() => buildCanonicalFlightPriceAlertQuery(queryInput), [queryInput]);
   const searchQuery = parsedQuery.success ? parsedQuery.data : null;
   const baseline = useMemo(
@@ -56,6 +59,14 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
     return parsed.success ? parsed.data : null;
   }, [baseline, searchQuery]);
   const queryKey = alertQuery ? JSON.stringify(alertQuery) : "";
+  const lookupKey = JSON.stringify([queryKey, accountSessionId]);
+  const beginAlert = usePriceAlertSearchIntent({ product: "FLIGHT", contextKey: queryKey,
+    searchReference: searchRequestId, resultId: baseline?.id, accountSessionId });
+  const liveLookup = useRef(lookupKey);
+  useLayoutEffect(() => {
+    liveLookup.current = lookupKey;
+    return () => { liveLookup.current = ""; };
+  }, [lookupKey]);
 
   const [alerts, setAlerts] = useState<WebFlightAlert[]>([]);
   const [knownQueryKey, setKnownQueryKey] = useState("");
@@ -84,7 +95,7 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
   );
   const activeAlert = matchingAlert?.status === "ACTIVE" ? matchingAlert : undefined;
   const tracking = Boolean(activeAlert);
-  const known = Boolean(queryKey) && knownQueryKey === queryKey;
+  const known = Boolean(queryKey) && knownQueryKey === lookupKey;
 
   const reconcile = useCallback(async () => {
     if (!alertQuery) return;
@@ -98,9 +109,9 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
       setAlerts(Array.isArray(body.alerts) ? body.alerts : []);
       setAuthenticated(true);
     } finally {
-      if (request === requestRef.current) setKnownQueryKey(queryKey);
+      if (request === requestRef.current) setKnownQueryKey(lookupKey);
     }
-  }, [alertQuery, queryKey]);
+  }, [alertQuery, lookupKey]);
 
   useEffect(() => {
     const reset = window.setTimeout(() => {
@@ -195,12 +206,9 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
     setFeedback(null);
     setOpenSurface(surface);
   };
-  const patchStatus = async (alert: WebFlightAlert, status: "ACTIVE" | "PAUSED") => {
-    const response = await fetch(`/api/price-alerts/${encodeURIComponent(alert.id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
+  const patchStatus = async (alert: WebFlightAlert, status: "ACTIVE" | "PAUSED", intent?: PriceAlertSearchIntent) => {
+    const response = await requestPriceAlertMutation({ method: "PATCH", alertId: alert.id, status }, accountSessionId, intent);
+    if (liveLookup.current !== lookupKey) return undefined;
     if (response.status === 401) { signIn(); return undefined; }
     if (!response.ok) return undefined;
     return ((await response.json()) as { alert: WebFlightAlert }).alert;
@@ -212,6 +220,7 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
 
   const saveTarget = async () => {
     if (alertTarget === null || pendingRef.current) return;
+    const intent = beginAlert();
     const mutation = ++mutationRef.current;
     pendingRef.current = true;
     setPending(true);
@@ -224,7 +233,7 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
           && targetFlightPriceAlertMatchesQuery(alert, alertQuery))
         : undefined;
       if (pausedSameTarget) {
-        saved = await patchStatus(pausedSameTarget, "ACTIVE");
+        saved = await patchStatus(pausedSameTarget, "ACTIVE", intent);
       } else {
         const payload = buildFlightPriceAlertPayload({
           origin: alertQuery.origin,
@@ -233,20 +242,18 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
           currency: baseline.currency,
           query: alertQuery,
         });
-        const response = await fetch("/api/price-alerts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...payload, ...(searchRequestId ? { journeyRequestId: searchRequestId } : {}) }),
-        });
+        const response = await requestPriceAlertMutation({ method: "POST", alert: payload }, accountSessionId, intent);
+        if (liveLookup.current !== lookupKey) return;
         if (response.status === 401) { signIn(); return; }
         const body = await response.json().catch(() => ({})) as { alert?: WebFlightAlert };
+        if (liveLookup.current !== lookupKey) return;
         if (response.status === 409 && body.alert && targetFlightPriceAlertMatchesQuery(body.alert, alertQuery)) {
-          saved = body.alert.status === "PAUSED" ? await patchStatus(body.alert, "ACTIVE") : body.alert;
+          saved = body.alert.status === "PAUSED" ? await patchStatus(body.alert, "ACTIVE", intent) : body.alert;
         } else if (response.ok) {
           saved = body.alert;
         }
       }
-      if (mutation !== mutationRef.current) return;
+      if (mutation !== mutationRef.current || liveLookup.current !== lookupKey) return;
       if (!saved) { showFeedback("error-save"); return; }
       setAlerts((current) => replaceAlert(current, saved!));
       setOpenSurface(null);
@@ -263,13 +270,14 @@ export function FlightPriceAlertControl({ query: queryInput, results, desktopPor
     if (!known || pendingRef.current || next === tracking) return;
     if (next) { openEditor(surface); return; }
     if (!activeAlert) return;
+    const intent = beginAlert();
     const mutation = ++mutationRef.current;
     pendingRef.current = true;
     setPending(true);
     setFeedback(null);
     try {
-      const saved = await patchStatus(activeAlert, "PAUSED");
-      if (mutation !== mutationRef.current) return;
+      const saved = await patchStatus(activeAlert, "PAUSED", intent);
+      if (mutation !== mutationRef.current || liveLookup.current !== lookupKey) return;
       if (!saved) { showFeedback("error-pause"); return; }
       setAlerts((current) => replaceAlert(current, saved));
       showFeedback("paused");

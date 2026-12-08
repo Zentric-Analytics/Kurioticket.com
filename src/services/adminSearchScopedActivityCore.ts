@@ -2,6 +2,7 @@ import { readPackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { eligibleGuestVisitorWhere, eligibleJourneyLinkedVisitorWhere, journeyActivityLabels, sharedJourneyActionLabels } from "@/lib/adminIdentityJourney";
 import { safeObservedResult } from "@/lib/adminObservedResult";
+import { isPriceAlertJourneyStage, priceAlertActionPlatform, priceAlertJourneyStages, type PriceAlertActionPlatform } from "@/lib/adminPriceAlertActivity";
 import { toAdminPageView } from "@/lib/adminPageView";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { pageViewCanLink, pageViewCatalog } from "@/lib/pageViewCatalog";
@@ -12,7 +13,7 @@ import { handoffEvidenceForSearchSql } from "./adminHandoffEvidence";
 const interactionStages = [
   "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED",
   "RESULT_DETAILS_OPENED", "RATE_DETAILS_OPENED", "SEARCH_EDIT_APPLIED", "SEARCH_FILTER_APPLIED",
-  "SEARCH_SORT_CHANGED", "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", "PRICE_ALERT_CREATED",
+  "SEARCH_SORT_CHANGED", "RESULT_SAVED", "RESULT_UNSAVED", "RESULT_SHARED", ...priceAlertJourneyStages,
 ] as const;
 type InteractionStage = (typeof interactionStages)[number];
 
@@ -30,6 +31,7 @@ export type SearchScopedEvent = {
   offerReference: string | null;
   detail: string | null;
   observedResult: ReturnType<typeof safeObservedResult>;
+  alertActionPlatform?: PriceAlertActionPlatform;
   flightDetailsRouteOpened?: true;
   handoff: { route: string | null; price: string | null; currency: string | null } | null;
 };
@@ -165,10 +167,12 @@ function optionalInteraction(event: EventRecord, search: SearchRecord): SearchSc
     detail = sort ? displayOption(sort) : null;
   }
   const detailsStage = event.type === "RESULT_DETAILS_OPENED" || event.type === "RATE_DETAILS_OPENED" || event.type === "FLIGHT_DETAILS_VIEWED";
+  const alertActionPlatform = isPriceAlertJourneyStage(event.type) ? priceAlertActionPlatform(metadata) : undefined;
   return {
     id: "j-" + event.id, stage: event.type, label, evidence: "analytics", occurredAt: event.createdAt.toISOString(),
     provider: text(event.provider, 100), offerReference, detail, handoff: null,
     observedResult: detailsStage && metadata?.observedSource === "customer_display" ? safeObservedResult(metadata.observedResult) : null,
+    ...(alertActionPlatform ? { alertActionPlatform } : {}),
     ...(flightDetailsRouteOpened ? { flightDetailsRouteOpened: true } : {}),
   };
 }

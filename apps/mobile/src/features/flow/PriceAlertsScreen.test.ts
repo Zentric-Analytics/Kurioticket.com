@@ -88,6 +88,13 @@ test("alert mutations clear stale errors before their optimistic updates", () =>
   assert.match(deleteAlert, /if \(pending\[alert\.id\]\) return; setError\(""\);[\s\S]*?setAlerts\(\(value\) => value\.filter/);
 });
 
+test("account price alert mutations do not reuse a search and deletion confirmation respects account replacement", () => {
+  assert.match(mutateStatus, /travelApi\.updatePriceAlertStatus\(alert\.id, status\)/);
+  assert.match(deleteAlert, /travelApi\.deletePriceAlert\(alert\.id\)/);
+  assert.match(screen, /mounted\.current && owner === ownerVersion\.current\) void deleteAlert\(alert\)/);
+  assert.doesNotMatch(screen, /captureNativePriceAlertSearch|journeyRequestId/);
+});
+
 test("alert mutation failures restore state and report the new error", () => {
   assert.match(mutateStatus, /catch \(e\) \{ if \(mounted\.current && mutationOwner === ownerVersion\.current\) \{ setAlerts\(\(value\) => value\.map\(\(item\) => item\.id === alert\.id \? alert : item\)\); setError\(e instanceof TravelApiError \? e\.message : "Unable to update alert\."\);/);
   assert.match(deleteAlert, /catch \(e\) \{ if \(mounted\.current && mutationOwner === ownerVersion\.current\) \{ setAlerts\(\(value\) => value\.some\(\(\{ id \}\) => id === alert\.id\) \? value : \[alert, \.\.\.value\]\); setError\(e instanceof TravelApiError \? e\.message : "Unable to delete alert\."\);/);

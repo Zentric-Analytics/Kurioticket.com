@@ -49,7 +49,7 @@ export type StandaloneHotelDetailsProps = {
   reviewSource?: string | null;
   relatedHotels: PublicHotelResult[];
   relatedSearchContext?: HotelDetailsSearchContext;
-  priceAlert?: { search: HotelSearchParams; hotel: PublicHotelResult };
+  priceAlert?: { search: HotelSearchParams; hotel: PublicHotelResult; selectionId?: string };
   amenityItems: HotelAmenityPresentationItem[];
   isSaved: boolean;
   savedHotelLabel: string;

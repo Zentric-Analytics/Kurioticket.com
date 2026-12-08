@@ -235,17 +235,16 @@ export type MatchableFlightPriceAlert = {
 const flightSearchIdentityFields = ["origin", "destination", "departureDate", "returnDate", "tripType", "cabinClass", "adults", "children", "infants", "travelers"] as const;
 
 export function automaticFlightPriceAlertMatchesQuery(alert: MatchableFlightPriceAlert, query: unknown) {
-  if (alert.type !== "FLIGHT" || alert.mode !== "AUTOMATIC") return false;
-  const expected = canonicalFlightPriceAlertQuerySchema.safeParse(query);
-  const actual = canonicalFlightPriceAlertQuerySchema.safeParse(alert.query);
-  return expected.success && actual.success && flightSearchIdentityFields.every((field) =>
-    String(actual.data[field] ?? "").toLowerCase() === String(expected.data[field] ?? "").toLowerCase());
+  return alert.mode === "AUTOMATIC" && flightPriceAlertMatchesSearchIdentity(alert, query);
 }
 
 export function flightPriceAlertMatchesSearchIdentity(alert: MatchableFlightPriceAlert, query: unknown) {
-  if (alert.type !== "FLIGHT") return false;
-  const expected = canonicalFlightPriceAlertQuerySchema.safeParse(query);
-  const actual = canonicalFlightPriceAlertQuerySchema.safeParse(alert.query);
+  return alert.type === "FLIGHT" && sameFlightPriceAlertSearch(alert.query, query);
+}
+
+export function sameFlightPriceAlertSearch(first: unknown, second: unknown) {
+  const expected = canonicalFlightPriceAlertQuerySchema.safeParse(second);
+  const actual = canonicalFlightPriceAlertQuerySchema.safeParse(first);
   return expected.success && actual.success && flightSearchIdentityFields.every((field) =>
     String(actual.data[field] ?? "").toLowerCase() === String(expected.data[field] ?? "").toLowerCase());
 }

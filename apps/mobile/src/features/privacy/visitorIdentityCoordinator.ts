@@ -80,7 +80,7 @@ export const nativeSearchIdentityWaitMs = 750;
 
 /** Only these first-party producers receive the optional visitor reference. */
 export function isVisitorTrackedPath(path: string) {
-  return nativeJourneySearchPaths.has(path) || ["/api/redirect", "/api/cars/handoff", "/api/journey/events", "/api/activity/interactions", "/api/activity/page-views"].includes(path);
+  return nativeJourneySearchPaths.has(path) || ["/api/redirect", "/api/cars/handoff", "/api/journey/events", "/api/activity/interactions", "/api/activity/page-views", "/api/activity/price-alerts"].includes(path);
 }
 
 const nativeAccountActivityPath = /^\/api\/mobile\/v1\/(?:profile|travel-preferences|customization-preferences|email-preferences|security\/preferences|notifications(?:\/[A-Za-z0-9_-]+)?)$/;

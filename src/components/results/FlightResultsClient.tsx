@@ -65,6 +65,7 @@ import { kayakFlightCardModel } from "./kayakCardModels";
 import { KayakResultCard } from "./KayakResultCard";
 import { DesktopFlightFilters } from "@/components/results/DesktopFlightFilters";
 import { FlightPriceAlertControl } from "@/components/results/FlightPriceAlertControl";
+import { sameFlightPriceAlertSearch } from "@/lib/price-alerts/flightPriceAlerts";
 import { FlightResultsScrollIndicator } from "@/components/results/FlightResultsScrollIndicator";
 import { MobileFlightResultsState } from "@/components/results/MobileFlightResultsState";
 import {
@@ -4382,6 +4383,9 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
     displayedKayakOffers, displayedKayakCriteria]);
 
   const visibleJourneyRequestId = displayedJourneyRequest({ response: journeyResponse, currentSearchKey: currentFlightSearchKey, loading: loading || backgroundRefreshing || filterApplying, error, visibleCount: sortedResults.some(flight => providerResults.includes(flight)) ? 1 : 0 });
+  const priceAlertSearchRequestId = visibleJourneyRequestId && body && mobileFlightPriceAlertQuery
+    && sameFlightPriceAlertSearch({ ...body, returnDate: body.returnDate || undefined }, mobileFlightPriceAlertQuery)
+    ? visibleJourneyRequestId : null;
   useEffect(() => { journeyEvents.resultsViewed(visibleJourneyRequestId); }, [journeyEvents, visibleJourneyRequestId]);
 
   const toggleStickyFlightPopularFilter = useCallback(
@@ -7525,7 +7529,7 @@ export function FlightResultsClient({ presentationMode = "standalone", searchInp
                 </>
               ) : null}
 
-              {mobileFlightPriceAlertQuery ? <div className="max-sm:pt-2 max-sm:pb-1 sm:mb-4 lg:hidden"><div data-flight-price-alert-row className="max-sm:-mx-2 max-sm:w-[calc(100%+16px)]"><FlightPriceAlertControl query={mobileFlightPriceAlertQuery} results={providerResults} desktopPortalTarget={desktopFlightPriceAlertTarget} searchRequestId={visibleJourneyRequestId} /></div></div> : null}
+              {mobileFlightPriceAlertQuery ? <div className="max-sm:pt-2 max-sm:pb-1 sm:mb-4 lg:hidden"><div data-flight-price-alert-row className="max-sm:-mx-2 max-sm:w-[calc(100%+16px)]"><FlightPriceAlertControl query={mobileFlightPriceAlertQuery} results={providerResults} desktopPortalTarget={desktopFlightPriceAlertTarget} searchRequestId={priceAlertSearchRequestId} /></div></div> : null}
 
               <div data-flight-mobile-results-intro className="space-y-3 pt-2 sm:hidden">
                 <div
