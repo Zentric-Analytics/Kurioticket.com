@@ -7,7 +7,8 @@ import { getOnlinePresenceSnapshot } from "@/services/onlinePresenceService";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { deviceTodayWindow, deviceHistoryWindow, DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "@/lib/adminDeviceHistory";
 import { accessDatePredicate, accountDevicePlatformPredicate } from "@/lib/adminGuestAccessSql";
-import { projectAccountSessionLocation } from "@/lib/accountSessionNetworkLocation";
+import { accountSessionIpReference, projectAccountSessionLocation } from "@/lib/accountSessionNetworkLocation";
+import type { AdminNetworkIpReference } from "@/lib/adminNetworkIpReference";
 
 /** A bounded, account-owned view. Never return tokens, IPs or raw user agents. */
 export type AdminDeviceSession = {
@@ -19,6 +20,7 @@ export type AdminDeviceSession = {
   os: string | null;
   locationLabel: string | null;
   locationObservedAt?: Date | null;
+  ipReference?: AdminNetworkIpReference;
   lastSeenAt: Date;
   createdAt: Date;
   expiresAt: Date;
@@ -53,7 +55,9 @@ type StoredDeviceSession = Omit<AdminDeviceSession, "locationObservedAt"> & {
 type DeviceHistoryPageRow = { total: bigint } & ({ id: null } | StoredDeviceSession & { accessAt: Date });
 
 function projectDeviceSession({ networkLocation, networkLocationObservedAt, ...row }: StoredDeviceSession): AdminDeviceSession {
-  return { ...row, ...projectAccountSessionLocation({ networkLocation, networkLocationObservedAt, locationLabel: row.locationLabel }) };
+  const location = projectAccountSessionLocation({ networkLocation, networkLocationObservedAt, locationLabel: row.locationLabel });
+  const ipReference = accountSessionIpReference(row.id, location);
+  return { ...row, locationLabel: location.locationLabel, locationObservedAt: location.locationObservedAt, ...(ipReference ? { ipReference } : {}) };
 }
 
 async function readLegacyAccountLocations<T>(
@@ -103,7 +107,7 @@ export async function loadAdminDeviceSessions(userId: string, timeZone = "UTC", 
   }
 }
 
-type AccountRecordedLocation = { locationLabel: string; locationObservedAt: Date | null };
+type AccountRecordedLocation = { locationLabel: string | null; locationObservedAt: Date | null; ipReference?: AdminNetworkIpReference };
 type StoredAccountLocation = Pick<StoredDeviceSession, "id" | "lastSeenAt" | "locationLabel" | "networkLocation" | "networkLocationObservedAt">
   & { userId: string };
 
@@ -153,9 +157,11 @@ export async function loadAdminAccountRecordedLocations(
       if (!owners.has(row.userId)) continue;
       let candidate: StoredAccountLocation | undefined = row;
       while (candidate?.userId === row.userId) {
-        const { locationLabel, locationObservedAt } = projectAccountSessionLocation(candidate);
-        if (locationLabel) {
-          found.set(row.userId, { locationLabel, locationObservedAt });
+        const location = projectAccountSessionLocation(candidate);
+        const ipReference = accountSessionIpReference(candidate.id, location);
+        if (location.locationLabel || ipReference) {
+          found.set(row.userId, { locationLabel: location.locationLabel, locationObservedAt: location.locationObservedAt,
+            ...(ipReference ? { ipReference } : {}) });
           break;
         }
         if (!candidate.id || !Number.isFinite(+candidate.lastSeenAt) ||

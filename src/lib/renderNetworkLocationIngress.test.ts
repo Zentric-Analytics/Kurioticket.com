@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { formatNetworkLocation } from "./networkLocationObservation";
+import { formatNetworkLocation, networkLocationRecordedIp } from "./networkLocationObservation";
 import { getNetworkLocationEvidence, networkLocationCanEnrich, resolveNetworkLocation } from "./networkLocationResolution";
 
 const stagingOrigin = "https://staging.kurioticket.com";
@@ -18,11 +18,6 @@ const stagingSettings = {
   TRAVEL_PROVIDER_MODE: "staging",
   NEXT_PUBLIC_APP_URL: stagingOrigin,
   NEXTAUTH_URL: stagingOrigin,
-  ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "true",
-  MAXMIND_GEOIP_ENABLED: "true",
-  GEOIP_PROVIDER: "maxmind",
-  MAXMIND_ACCOUNT_ID: "test-account",
-  MAXMIND_LICENSE_KEY: "test-license",
   IPINFO_TOKEN: "test-token",
 };
 
@@ -58,7 +53,9 @@ test("eligible staging web, native, travel and handoff POSTs supply a visitor ad
       "x-real-ip": "1.1.1.1", "x-forwarded-for": "1.1.1.1",
     }}), observedAt);
     assert.deepEqual(evidence, {
-      ingress: "verified-render", publicIp: "8.8.4.4", observedAt: observedAt.toISOString(), observation: null,
+      ingress: "verified-render", publicIp: "8.8.4.4", observedAt: observedAt.toISOString(),
+      observation: { version: 2, ingress: "verified-render", publicIp: "8.8.4.4", observedAt: observedAt.toISOString(),
+        countryCode: null, resolvedAt: null, source: null },
     }, path);
   }
   for (const origin of ["http://localhost:10000", "http://[::]:10000", "https://kurioticket-web-staging.onrender.com"]) {
@@ -127,65 +124,30 @@ test("the Render location fallback rejects unverified addresses and never downgr
   assert.equal(invalid.observation, null);
 });
 
-test("verified Render requests use City Plus, then strict IPinfo, and retain the captured time", async t => {
+test("verified Render records IP before enrichment and uses strict IPinfo country alone", async t => {
   withStagingSettings(t);
-  let aborted = false;
   const calls: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: string, options: RequestInit) => {
     const endpoint = new URL(input);
-    const ip = decodeURIComponent(endpoint.pathname.split("/").at(-1)!);
-    calls.push(endpoint.host + "/" + ip);
-    if (endpoint.host === "geoip.maxmind.com") {
-      if (ip === "8.8.4.4") return Response.json({
-        country: { iso_code: "NG" }, city: { names: { en: "Gbagada" } },
-        subdivisions: [{ iso_code: "LA", names: { en: "Lagos State" } }],
-      });
-      if (ip === "1.0.0.1") return Response.json({ country: { iso_code: "NG" }, city: { names: "Malformed" },
-        subdivisions: [{ iso_code: "LA", names: { en: "Lagos State" } }] });
-      if (ip === "9.9.9.9") {
-        return new Promise<never>((_resolve, reject) => options.signal?.addEventListener("abort", () => {
-          aborted = true;
-          reject(new Error("fixture deadline"));
-        }, { once: true }));
-      }
-      if (ip === "208.67.220.223") return new Response(null, { status: 402 });
-      return new Response(null, { status: 503 });
-    }
+    calls.push(endpoint.href);
     assert.equal(endpoint.host, "api.ipinfo.io");
     assert.equal(endpoint.search, "");
     assert.equal(new Headers(options.headers).get("Authorization"), "Bearer test-token");
     assert.equal(options.redirect, "error");
-    return Response.json({ country_code: "NG" });
+    return Response.json({ country_code: "NG", city: "ignored" });
   });
-  const options = { allowMaxMind: true, allowIpinfo: true };
-  const evidence = (address: string) => getNetworkLocationEvidence(stagingRequest(preSearchPath, {
-    headers: { "cf-connecting-ip": address, "cf-ipcountry": "US" },
+  const options = { allowIpinfo: true };
+  const evidence = getNetworkLocationEvidence(stagingRequest(preSearchPath, {
+    headers: { "cf-connecting-ip": "8.8.4.4", "cf-ipcountry": "US" },
   }), observedAt);
-  const detailed = evidence("8.8.4.4");
-  assert.equal(networkLocationCanEnrich(detailed, options), true);
-  const city = await resolveNetworkLocation(detailed, options);
-  assert.equal(formatNetworkLocation(city), "Gbagada, Lagos State, Nigeria");
-  assert.equal(city?.source, "maxmind");
-  assert.equal(city?.observedAt, observedAt.toISOString());
-  assert.ok(city?.resolvedAt && city.resolvedAt >= city.observedAt);
-  const partial = await resolveNetworkLocation(evidence("1.0.0.1"), options);
-  assert.equal(formatNetworkLocation(partial), "Lagos State, Nigeria", "malformed city JSON cannot become a city label");
-  for (const ip of ["9.9.9.9", "208.67.220.220"]) {
-    const country = await resolveNetworkLocation(evidence(ip), options);
-    assert.equal(country?.source, "ipinfo-lite");
-    assert.equal(country?.observedAt, observedAt.toISOString());
-    assert.equal(formatNetworkLocation(country), "Nigeria");
-  }
-  assert.equal(aborted, true);
-  assert.equal(await resolveNetworkLocation(evidence("208.67.220.222"), { allowMaxMind: true }), null);
-  for (const ip of ["208.67.220.223", "208.67.220.224"]) {
-    assert.equal((await resolveNetworkLocation(evidence(ip), options))?.source, "ipinfo-lite");
-  }
-  assert.deepEqual(calls, [
-    "geoip.maxmind.com/8.8.4.4", "geoip.maxmind.com/1.0.0.1",
-    "geoip.maxmind.com/9.9.9.9", "api.ipinfo.io/9.9.9.9",
-    "geoip.maxmind.com/208.67.220.220", "api.ipinfo.io/208.67.220.220",
-    "geoip.maxmind.com/208.67.220.222",
-    "geoip.maxmind.com/208.67.220.223", "api.ipinfo.io/208.67.220.223", "api.ipinfo.io/208.67.220.224",
-  ]);
+  assert.equal(networkLocationRecordedIp(evidence.observation), "8.8.4.4");
+  assert.equal(evidence.observation?.countryCode, null);
+  assert.equal(calls.length, 0);
+  assert.equal(networkLocationCanEnrich(evidence, options), true);
+  const country = await resolveNetworkLocation(evidence, options);
+  assert.equal(formatNetworkLocation(country), "Nigeria");
+  assert.equal(networkLocationRecordedIp(country), "8.8.4.4");
+  assert.equal(country?.observedAt, observedAt.toISOString());
+  assert.equal(country?.source, "ipinfo-lite");
+  assert.deepEqual(calls, ["https://api.ipinfo.io/lite/8.8.4.4"]);
 });

@@ -1,7 +1,7 @@
 import { readPackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
-import { recordedPackageStageLocation, recordedSearchGeography } from "@/lib/searchNetworkObservation";
-import { readNetworkLocationObservation, type NetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { recordedPackageStageIp, recordedPackageStageLocation, recordedSearchGeography, recordedSearchNetwork } from "@/lib/searchNetworkObservation";
+import { networkLocationRecordedIp, readNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { applicationMetadata } from "@/lib/application-source";
 import { handoffCorrelationReason, handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffCorrelationEvidence, type HandoffEvidenceRow } from "./adminHandoffEvidence";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
@@ -59,19 +59,14 @@ const recordedVisitorSelect = {
   identityLinks: { select: { userId: true }, take: 2 },
 } satisfies Prisma.VisitorSelect;
 
-function packageStageGeography(stage: NetworkLocationObservation | null, child: AdminSearchLocation): AdminSearchLocation {
-  if (!stage) return child;
-  const other = child.observation;
-  // The same stage can finish enrichment in either record first. Keep one
-  // whole observation and accept finer child evidence only when it agrees.
-  if (other && other.observedAt === stage.observedAt && other.countryCode === stage.countryCode &&
-      (!other.city || !stage.city || other.city === stage.city) &&
-      (!other.subdivisionCode || !stage.subdivisionCode || other.subdivisionCode === stage.subdivisionCode) &&
-      (!other.subdivisionName || !stage.subdivisionName || other.subdivisionName === stage.subdivisionName)) {
-    const displayPrecision = (value: NetworkLocationObservation) => (value.city ? 2 : 0) + (value.subdivisionName ? 1 : 0);
-    if (displayPrecision(other) > displayPrecision(stage)) return child;
+function packageStageGeography(stage: AdminSearchLocation, child: AdminSearchLocation, sameIp: boolean): AdminSearchLocation {
+  if (!stage.observation) return child;
+  // A child may finish country resolution first. The country and the reveal
+  // reference must still describe the same execution and observed address.
+  if (!stage.countryCode && child.countryCode && sameIp && child.observation?.observedAt === stage.observation.observedAt) {
+    return child;
   }
-  return { observation: stage, countryCode: stage.countryCode };
+  return stage;
 }
 
 const searchSelect = {
@@ -929,8 +924,16 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const packageStageLocations = Object.fromEntries(search.packageSearch?.components.flatMap(part => {
             if (!search.packageSearch?.staged || part.outcome === "not_run") return [];
             const child = packageRecords.find(record => record.requestId === part.requestId && record.product === part.product.toUpperCase());
-            const location = packageStageGeography(recordedPackageStageLocation(row.query, part.product), recordedSearchGeography(child?.query));
-            return location.countryCode ? [[part.product, location]] : [];
+            const observation = recordedPackageStageLocation(row.query, part.product);
+            const stageIp = recordedPackageStageIp(row.query, part.product);
+            const stage: AdminSearchLocation = { observation, countryCode: observation?.countryCode ?? null,
+              ...(stageIp && observation ? { ipReference: {
+                kind: "package-stage", id: row.id, stage: part.product, observedAt: observation.observedAt, environment: env.data,
+              } } : {}),
+            };
+            const childLocation = recordedSearchGeography(child?.query, child && { id: child.id, environment: env.data });
+            const location = packageStageGeography(stage, childLocation, Boolean(stageIp && stageIp === recordedSearchNetwork(child?.query).ipAddress));
+            return location.countryCode || location.ipReference ? [[part.product, location]] : [];
           }) ?? []);
           const { userId } = search.identity;
           const account = userId
@@ -948,7 +951,7 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
               ...(packageRecords.length ? { packageComponentRecordIds: Object.fromEntries(packageRecords.map(record => [record.requestId, record.id])) } : {}),
               ...(Object.keys(packageStageLocations).length ? { packageStageLocations } : {}),
               diagnostic: exactSearchDiagnostic(row, providers),
-              network: recordedSearchGeography(row.query),
+              network: recordedSearchGeography(row.query, { id: row.id, environment: env.data }),
               crawler: recordedSearchCrawler(row.query),
               searcher,
             }, row, activityInCurrentEnvironment),
@@ -1055,14 +1058,19 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const search = handoff.searchCorrelation.kind === "exact"
             ? await db.searchHistory.findFirst({
                 where: { id: handoff.searchCorrelation.searchHistoryId, query: { path: ["environment"], equals: env.data } },
-                select: { query: true },
+                select: { id: true, query: true },
               })
             : null;
+          const storedLocation = jsonRecord(row.metadata).networkLocation;
+          const location = readNetworkLocationObservation(storedLocation);
           return {
             status: "ok", data: {
               ...handoff,
-              location: readNetworkLocationObservation(jsonRecord(row.metadata).networkLocation),
-              associatedSearchLocation: search ? recordedSearchGeography(search.query) : null,
+              location,
+              ...(location && networkLocationRecordedIp(storedLocation) ? { ipReference: {
+                kind: "handoff", id: row.id, observedAt: location.observedAt, environment: env.data,
+              } } : {}),
+              associatedSearchLocation: search ? recordedSearchGeography(search.query, { id: search.id, environment: env.data }) : null,
             },
           };
         });

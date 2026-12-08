@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { toAdminPageView } from "./adminPageView";
+import { createStoredNetworkLocationObservation } from "./networkLocationObservation";
 
 const at = new Date("2026-11-24T16:37:26Z");
 
@@ -54,4 +55,18 @@ test("page projection preserves the original guest and registered identity of le
   assert.equal(toAdminPageView(guest, "staging")?.pageView?.originalIdentity, "guest");
   assert.equal(toAdminPageView(account, "staging")?.pageView?.originalIdentity, "registered");
   assert.equal(toAdminPageView(account, "production"), null);
+});
+
+test("only the eligible guest activity reader projects a page's own timestamp and reveal reference", () => {
+  const ip = "2606:4700:4700::1111";
+  const observedAt = new Date(+at - 200).toISOString();
+  const networkLocation = createStoredNetworkLocationObservation({ publicIp: ip, countryCode: null, observedAt,
+    resolvedAt: null, source: null, ingress: "verified-render" });
+  const guest = { id: "guest-event", createdAt: at, userId: null,
+    metadata: { pageKey: "home", transport: "web", environment: "staging", guestAccess: { version: 1, networkLocation } } };
+  const row = toAdminPageView(guest, "staging", true);
+  assert.deepEqual(row?.network, { label: null, observedAt, ipReference: { kind: "guest-page", id: guest.id, observedAt } });
+  assert.ok(!JSON.stringify(row).includes(ip));
+  assert.equal(toAdminPageView(guest, "staging")?.network, undefined);
+  assert.equal(toAdminPageView({ ...guest, userId: "account" }, "staging", true)?.network, undefined);
 });

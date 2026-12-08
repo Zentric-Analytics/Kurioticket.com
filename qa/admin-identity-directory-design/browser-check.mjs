@@ -177,15 +177,15 @@ try {
   await expect(page.getByRole("navigation",{name:"Users & Bots subsections"}).getByRole("link",{name:"Online Users"}))
     .toHaveAttribute("aria-current","page");
   await expect(page.getByTestId("online-user-row")).toHaveCount(3);
-  await expect(page.getByRole("columnheader",{name:"LOCATION"})).toBeVisible();
+  await expect(page.getByRole("columnheader",{name:"COUNTRY"})).toBeVisible();
   const liveRows = page.getByTestId("online-user-row");
   await expect(liveRows.first()).toContainText("Alana Example");
   const currentLocation = liveRows.first().getByTestId("online-user-location");
-  await expect(currentLocation).toContainText("Lagos, Lagos State, Nigeria");
+  await expect(currentLocation).toContainText("Nigeria");
   await expect(currentLocation.locator("time")).toHaveAttribute("datetime",
     await liveRows.first().locator('td[data-label="Last seen"] time').getAttribute("datetime"));
   const olderLocation = liveRows.nth(1).getByTestId("online-user-location");
-  await expect(olderLocation).toContainText("Abuja, Federal Capital Territory, Nigeria");
+  await expect(olderLocation).toContainText("Canada");
   await expect(olderLocation).not.toContainText("Unavailable");
   assert.ok(Date.parse(await olderLocation.locator("time").getAttribute("datetime"))
     < Date.parse(await liveRows.nth(1).locator('td[data-label="Last seen"] time').getAttribute("datetime")));
@@ -235,7 +235,7 @@ try {
   // when its recorded last observation is newer. Sorting is never based on
   // account type alone; the mock SQL returns mixed identities in one order.
   await expect(page.locator("tbody tr").nth(0)).toContainText("Alana Example");
-  await expect(page.locator("tbody tr").nth(0)).toContainText("Location: Lagos, Lagos State, Nigeria");
+  await expect(page.locator("tbody tr").nth(0)).toContainText("Country: Nigeria");
   await expect(page.locator('tbody tr').first().locator('td[data-label="Identity"] time')).toHaveAttribute(
     "datetime", "2026-10-22T12:30:00.000Z");
   await expect(page.locator("tbody tr").nth(1)).toContainText("Zara Example");

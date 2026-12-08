@@ -30,7 +30,7 @@ test("product records preserve today's applied range and react to an exact bookm
   });
 });
 
-test("product detail links to the exact record and keeps travel destinations distinct from network location", async () => {
+test("product detail links to the exact record and keeps travel destinations distinct from network country", async () => {
   const bundle = componentBundle({ records: "src/components/admin/ProductSearchRecordsPanel.tsx" });
   await withComponentBrowser(bundle, `const React=require('react'),{createRoot}=require('react-dom/client'),{ProductSearchRecordsPanel}=require('records');
     const record={id:'car-qa-search',requestId:null,product:'CAR',origin:'Local airport',destination:'City station',
@@ -47,7 +47,8 @@ test("product detail links to the exact record and keeps travel destinations dis
     assert.equal(await link.getAttribute("href"), "/admin/searches/car-qa-search?environment=staging");
     assert.match(await detail.innerText(), /Pick-up\s+Local airport/);
     assert.match(await detail.innerText(), /Drop-off\s+City station/);
-    assert.match(await detail.innerText(), /Location\s+Lagos, Lagos State, Nigeria/);
+    assert.match(await detail.innerText(), /Country\s+Nigeria/);
+    assert.doesNotMatch(await detail.innerText(), /Lagos|Reveal/);
     assert.equal(await detail.locator('time[datetime="2026-12-08T18:40:01.000Z"]').count(), 1);
   });
 });

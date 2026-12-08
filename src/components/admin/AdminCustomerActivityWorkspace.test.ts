@@ -21,7 +21,7 @@ test("recorded identities show the six retained counts and keep their existing s
     cookiePreferences:createElement("section",{"aria-label":"Cookie preferences"},"Saved choices"),
     accessContext:createElement(AdminActivityAccessSummary,{
       access:{at,platform:"Desktop web",device:"Computer",os:"Windows",browser:"Chrome"},
-      location:{label:"Lagos, Lagos State, Nigeria",observedAt:locationAt},
+      location:{label:"Nigeria",observedAt:locationAt},
       timeZone:"UTC",href:"/admin/users/user/qa-account/devices",
     }),
     metricLinks:{searches:"/admin/users/user/qa-account/activity/all?range=all&tab=searches&stage=SEARCH_COMPLETED",pagesVisited:"/admin/users/user/qa-account/pages?range=all"}});
@@ -42,7 +42,7 @@ test("recorded identities show the six retained counts and keep their existing s
   const access=identityRow.nextElementSibling!;
   assert.equal(access.querySelector("h2")?.textContent,"Latest recorded access");
   assert.deepEqual(Array.from(access.querySelectorAll("dt, dd"),node=>node.textContent),[
-    "Location","Lagos, Lagos State, NigeriaObserved Nov 26, 2026, 11:45 AM","Platform","Desktop web","Device","Computer","Operating system","Windows","Browser","Chrome",
+    "Country","NigeriaObserved Nov 26, 2026, 11:45 AM","Platform","Desktop web","Device","Computer","Operating system","Windows","Browser","Chrome",
     "Recorded at","26 Nov 2026, 12:00",
   ]);
   assert.deepEqual(Array.from(access.querySelectorAll("time"), time => time.dateTime), [locationAt.toISOString(), at.toISOString()]);
@@ -82,12 +82,12 @@ test("temporary live sessions show available context without empty metrics or in
   assert.match(document.querySelector('[role="status"]')?.textContent ?? "",/Recorded activity history is unavailable for this temporary guest session/);
   assert.doesNotMatch(document.body.textContent ?? "",/Copy guest ID|Manage account|Manage guest/);
   const location = document.querySelector('[data-testid="live-guest-location"]')!;
-  assert.match(location.textContent ?? "", /^Location: NigeriaObserved/);
+  assert.match(location.textContent ?? "", /^Country: NigeriaObserved/);
   assert.equal(location.querySelector("time")?.dateTime, observedAt.toISOString());
   assert.doesNotMatch(location.textContent ?? "", /current location|last known location|last recorded location/i);
 });
 
-test("a separate historical access remains dated inside the same Location field", () => {
+test("a separate historical access remains dated inside the same Country field", () => {
   const observedAt = new Date("2026-11-25T12:00:00Z");
   const html = renderToStaticMarkup(createElement(AdminActivityAccessSummary, {
     access: { at, platform: "Android" },
@@ -95,7 +95,7 @@ test("a separate historical access remains dated inside the same Location field"
     timeZone: "UTC",
   }));
   const document = new JSDOM(html).window.document;
-  const locationFields = [...document.querySelectorAll("dt")].filter(field => field.textContent === "Location");
+  const locationFields = [...document.querySelectorAll("dt")].filter(field => field.textContent === "Country");
   assert.equal(locationFields.length, 1);
   const location = locationFields[0].nextElementSibling!;
   assert.match(location.textContent ?? "", /^NigeriaObserved.*Separate access$/);
@@ -112,11 +112,17 @@ test("exact travel location dates only the observation that supplied the display
     new JSDOM(renderToStaticMarkup(createElement(AdminNetworkLocationValue, { ...props, timeZone: "UTC" }))).window.document;
 
   const structured = renderLocation({ observation });
-  assert.match(structured.body.textContent ?? "", /^Ikeja, Lagos State, NigeriaObserved/);
+  assert.match(structured.body.textContent ?? "", /^NigeriaObserved/);
+  assert.doesNotMatch(structured.body.textContent ?? "", /Ikeja|Lagos/);
   assert.equal(structured.querySelector("time")?.dateTime, at.toISOString());
 
-  const legacy = renderLocation({ observation: { ...observation, precision: "country" }, countryCode: "NG" });
+  const legacy = renderLocation({ countryCode: "NG" });
   assert.equal(legacy.body.textContent, "NigeriaObservation time unavailable");
   assert.equal(legacy.querySelector("time"), null);
+  const ipOnly = renderLocation({ observation: { version: 2, countryCode: null, observedAt: at.toISOString(),
+    resolvedAt: null, ingress: "verified-render", source: null }, countryCode: "US" });
+  assert.match(ipOnly.body.textContent ?? "", /^UnavailableObserved/);
+  assert.doesNotMatch(ipOnly.body.textContent ?? "", /United States/);
+  assert.equal(ipOnly.querySelector("time")?.dateTime, at.toISOString());
   assert.equal(renderLocation({ countryCode: "ZZ" }).body.textContent, "Unavailable");
 });

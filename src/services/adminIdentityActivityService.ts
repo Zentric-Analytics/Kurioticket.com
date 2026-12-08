@@ -28,6 +28,9 @@ import { customerAccountActionLabels, isCustomerAccountAction } from "@/lib/cust
 import { customerPageOwnerHistorySql } from "@/lib/adminCustomerPageHistorySql";
 import { isPriceAlertJourneyStage, priceAlertActionPlatform, priceAlertJourneyStage } from "@/lib/adminPriceAlertActivity";
 import { isSavedMutationReceipt } from "@/shared/savedMutationProtocol";
+import { countryCodeToCountryName } from "@/lib/geo/context";
+import { formatNetworkLocation, networkLocationRecordedIp, readNetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { recordedSearchGeography } from "@/lib/searchNetworkObservation";
 
 const journeySelect = {
   id: true, type: true, product: true, provider: true, createdAt: true, metadata: true,
@@ -36,6 +39,25 @@ const journeySelect = {
   searchHistory: { select: { visitorId: true, userId: true, requestId: true, type: true, origin: true, destination: true, status: true, resultCount: true, query: true } },
   redirectLog: { select: { visitorId: true, userId: true, type: true, provider: true, route: true, metadata: true } },
 } as const;
+
+function exactTravelNetwork(kind: "search" | "handoff", id: string, value: unknown, environment: PublicEnvironment): Pick<ActivityRow, "network"> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
+  if (record.environment !== environment) return {};
+  if (kind === "search") {
+    const { observation, countryCode, ipReference } = recordedSearchGeography(record, { id, environment });
+    if (!countryCode && !ipReference) return {};
+    return { network: { label: countryCodeToCountryName(countryCode) ?? null,
+      observedAt: observation?.observedAt ?? null, ...(ipReference ? { ipReference } : {}) } };
+  }
+  const observation = readNetworkLocationObservation(record.networkLocation);
+  if (!observation) return {};
+  const label = formatNetworkLocation(observation);
+  const hasIp = Boolean(networkLocationRecordedIp(record.networkLocation));
+  if (!label && !hasIp) return {};
+  return { network: { label, observedAt: observation.observedAt,
+    ...(hasIp ? { ipReference: { kind, id, environment, observedAt: observation.observedAt } } : {}) } };
+}
 
 const safeAnalyticsLabels = {
   SAVE: "Saved item",
@@ -147,8 +169,8 @@ function matchesImmutableAccountAudit(
 }
 
 /** One projection is shared by page filling, exact counts and final output. */
-function analyticsActivityRow(event: AnalyticsActivityRecord, environment: PublicEnvironment): ActivityRow | null {
-  if (event.type === "PAGE_VIEW") return toAdminPageView(event, environment);
+function analyticsActivityRow(event: AnalyticsActivityRecord, environment: PublicEnvironment, scopedGuestAccess = false): ActivityRow | null {
+  if (event.type === "PAGE_VIEW") return toAdminPageView(event, environment, scopedGuestAccess);
   // A current Essential audit is replaced only by its exact eligible canonical
   // event in this view. Withdrawal can hide optional journey evidence without
   // erasing the account operation. Other historical suppression is unchanged.
@@ -864,6 +886,9 @@ export async function loadAdminIdentityActivity(
         ? undefined : isPriceAlert ? reportedPriceAlertWebPlatform(event.metadata) : safeReportedActionPlatform(event.metadata);
       return row ? [{
         ...row,
+        ...(isHandoff && event.redirectLogId ? exactTravelNetwork("handoff", event.redirectLogId, handoffMetadata, environment)
+          : event.type === "SEARCH_COMPLETED" && event.searchHistoryId
+            ? exactTravelNetwork("search", event.searchHistoryId, search?.query, environment) : {}),
         ...(isHandoff && !event.searchHistoryId ? { searchHistoryId: verifiedHandoffLink } : {}),
         platform: actionPlatform ?? searchPlatform,
         webPlatform: handoffWebPlatform ?? recordedOperationalWebPlatform(actionPlatform ? event.metadata : isHandoff ? null : search?.query),
@@ -880,6 +905,7 @@ export async function loadAdminIdentityActivity(
         searchHistoryId: s.id, dedupeKey: "search:" + s.id,
         platform: safeSearchPlatform(s.query), webPlatform: recordedOperationalWebPlatform(s.query), resultCount: s.resultCount,
         platformSource: "search" as const, ...recordedSearchContext(s),
+        ...exactTravelNetwork("search", s.id, s.query, environment),
         hotelPropertyCount: recordedHotelPropertyCount(s.type, s.query, s.resultCount),
         label: "Search completed", detail: [s.type, [s.origin, s.destination].filter(Boolean).join(" → "), s.status].filter(Boolean).join(" · "),
         at: s.createdAt,
@@ -890,14 +916,15 @@ export async function loadAdminIdentityActivity(
         redirectLogId: r.id, dedupeKey: "handoff:" + r.id,
         platform: safeSearchPlatform(r.metadata), webPlatform: recordedOperationalWebPlatform(r.metadata), platformSource: "action" as const,
         searchHistoryId: operationalHandoffLinks.get(r.id) ?? null,
+        ...exactTravelNetwork("handoff", r.id, r.metadata, environment),
         label: "Provider handoff started", detail: [r.type, r.route, r.provider].filter(Boolean).join(" · "),
         at: r.createdAt,
       })),
       ...analytics.flatMap<ActivityRow>(a => {
-        const row = analyticsActivityRow(a, environment);
+        const row = analyticsActivityRow(a, environment, kind === "guest");
         return row ? [row] : [];
       }),
-      ...customerPages.flatMap(row => toAdminPageView(row, environment) ?? []),
+      ...customerPages.flatMap(row => toAdminPageView(row, environment, kind === "guest") ?? []),
       ...audits.flatMap(row => toAdminSecurityAuditActivity(row) ?? []),
       ...adminNavigation.flatMap(row => toAdminBehavioralHistoryRow(row) ?? []),
     ];

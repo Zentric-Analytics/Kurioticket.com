@@ -260,7 +260,7 @@ try {
     const latest=page.getByRole("region",{name:"Latest device and access"});
     await expect(latest).toHaveCount(1);
     await expect(latest.getByText("Latest recorded access")).toBeVisible();
-    await expect(latest.locator("dt")).toHaveText(["Location","Platform","Device","Operating system","Recorded at"]);
+    await expect(latest.locator("dt")).toHaveText(["Country","IP Address","Platform","Device","Operating system","Recorded at"]);
     await expect(latest.getByText("Recorded at",{exact:true}).locator("..").locator("time")).toHaveAttribute("datetime",/Z$/);
     await expect(latest.getByRole("link",{name:"Device & Access history"})).toHaveAttribute("href",/\/admin\/users\/user\/qa-registered-0001\/devices\?range=all/);
     await expect(activityRows).toHaveCount(5);
@@ -491,11 +491,11 @@ try {
   await expect(page).toHaveURL(/range=today/);
   await expect(page.locator('[data-testid="device-history-row"]:visible')).toHaveCount(4);
   const datedLocation = page.locator('[data-users-refresh-anchor="qa-device-2"]:visible');
-  const observation = datedLocation.getByTitle("Approximate IP-based location");
-  await expect(observation).toContainText("Lagos, Lagos State, Nigeria");
+  const observation = datedLocation.getByTitle("Approximate IP-based country");
+  await expect(observation).toContainText("Nigeria");
   const observedAt = await observation.locator("time").getAttribute("datetime");
   const lastSeen = await datedLocation.locator('td[data-label="Last seen"] time').getAttribute("datetime");
-  assert.ok(Date.parse(observedAt) > Date.parse(lastSeen), "Today's recorded geography keeps its own date and does not move the preceding session activity");
+  assert.ok(Date.parse(observedAt) > Date.parse(lastSeen), "Today's recorded country keeps its own date and does not move the preceding session activity");
   await page.setViewportSize({width:320,height:800});
   await expect(page.locator('[data-testid="device-history-row"]:visible')).toHaveCount(4);
   await expect(page.locator('[data-testid="device-history-row"]:visible').filter({ hasText: "Status: Signed out" })).toHaveCount(2);

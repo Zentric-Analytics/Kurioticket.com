@@ -77,7 +77,7 @@ function RecordedEvent({ row, timeZone, environment }: { row: ActivityRow; timeZ
         <p className="text-[13px] font-medium text-[#0F172A]">{row.label}</p>
         <time dateTime={row.at.toISOString()} className="shrink-0 text-[12px] font-normal text-[#64748B]">{hourLabel(row.at, timeZone)}</time>
       </div>
-      {row.pageView ? <PageViewDetails row={row}/> : <p className="mt-1 break-words text-[12px] leading-5 text-[#64748B]">{activityDetail(row) || "No additional details recorded"}</p>}
+      {row.pageView ? <PageViewDetails row={row} timeZone={timeZone}/> : <p className="mt-1 break-words text-[12px] leading-5 text-[#64748B]">{activityDetail(row) || "No additional details recorded"}</p>}
       {row.stage === "PROVIDER_HANDOFF_STARTED" && !row.journeyId && row.searchHistoryId ? <Link href={"/admin/searches/" + encodeURIComponent(row.searchHistoryId) + "?" + new URLSearchParams({ environment }).toString()} className="focus-ring mt-1 inline-flex items-center gap-1 rounded-sm text-[12px] font-medium text-[#004BB8] hover:underline">View original search<ChevronRight size={13} aria-hidden="true"/></Link> : null}
     </div>
   </li>;

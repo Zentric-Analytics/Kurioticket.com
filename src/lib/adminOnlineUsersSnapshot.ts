@@ -1,8 +1,9 @@
 import { onlinePresenceWindowSeconds, type OnlinePresencePlatformCounts } from "@/lib/onlinePresence";
 import { liveGuestCountryName, safeLiveGuestAccess, safeLiveGuestReference, type LiveGuestAccess } from "./guestFirstAccessObservation";
-import { formatNetworkLocation } from "./networkLocationObservation";
-import { projectAccountSessionLocation } from "./accountSessionNetworkLocation";
-import { readPresenceNetworkLocation, presenceLocationRetentionMs } from "./presenceNetworkLocation";
+import { formatNetworkLocation } from "./networkLocationPresentation";
+import { accountSessionIpReference, projectAccountSessionLocation } from "./accountSessionNetworkLocation";
+import { readStoredPresenceNetworkLocation, presenceLocationRetentionMs } from "./presenceNetworkLocation";
+import type { AdminNetworkIpReference } from "./adminNetworkIpReference";
 
 export type OnlineIdentityRow = {
   id: string;
@@ -13,6 +14,7 @@ export type OnlineIdentityRow = {
   /** Latest verified approximate access location, for an account or live guest. */
   locationLabel: string | null;
   locationObservedAt?: string | null;
+  ipReference?: AdminNetworkIpReference;
   platforms: Array<"desktop_web" | "mobile_web" | "ios" | "android" | "unclassified">;
   lastSeenAt: string;
   liveReference?: string;
@@ -30,6 +32,7 @@ export type RawPresenceRow = {
   userId: string | null; name: string | null; email: string | null; role: string | null;
   locationLabel: string | null; lastSeenAt: Date;
   networkLocation?: unknown;
+  networkLocationObservedAt?: Date | null;
   networkLocationEpochStartedAt?: Date | null;
   lastKnownNetworkLocation?: unknown;
   lastKnownNetworkLocationObservedAt?: Date | null;
@@ -45,22 +48,27 @@ function normalizePlatform(value: string | null): Platform {
 }
 const roles = new Set(["USER", "SUPPORT", "ADMIN"]);
 
-type LocationFields = Pick<OnlineIdentityRow, "locationLabel" | "locationObservedAt">;
+type LocationFields = Pick<OnlineIdentityRow, "locationLabel" | "locationObservedAt" | "ipReference">;
 
 function accountLocation(row: RawPresenceRow): LocationFields {
-  const observed = readPresenceNetworkLocation(row.networkLocation, "registered", row.lastSeenAt, row.networkLocationEpochStartedAt ?? undefined);
+  const observed = readStoredPresenceNetworkLocation(row.networkLocation, "registered", row.lastSeenAt,
+    row.networkLocationEpochStartedAt ?? undefined, row.networkLocationObservedAt);
   const lastKnown = projectAccountSessionLocation({
     locationLabel: row.locationLabel,
     networkLocation: row.lastKnownNetworkLocation,
     networkLocationObservedAt: row.lastKnownNetworkLocationObservedAt,
   });
   const historicalAt = lastKnown.locationObservedAt;
-  const sameSessionHistory = lastKnown.locationLabel && (!historicalAt || +historicalAt <= +row.lastSeenAt);
+  const sameSessionHistory = (lastKnown.locationLabel || lastKnown.ipAddressAvailable) && (!historicalAt || +historicalAt <= +row.lastSeenAt);
   if (observed && (!historicalAt || !sameSessionHistory || Date.parse(observed.observedAt) >= +historicalAt)) {
-    return { locationLabel: formatNetworkLocation(observed), locationObservedAt: observed.observedAt };
+    return { locationLabel: formatNetworkLocation(observed), locationObservedAt: observed.observedAt,
+      ...(observed.version === 2 && row.accountSessionId ? { ipReference: {
+        kind: "live-account", id: row.accountSessionId, observedAt: observed.observedAt,
+      } } : {}) };
   }
+  const ipReference = sameSessionHistory && row.accountSessionId ? accountSessionIpReference(row.accountSessionId, lastKnown) : undefined;
   return { locationLabel: sameSessionHistory ? lastKnown.locationLabel : null,
-    locationObservedAt: sameSessionHistory ? historicalAt?.toISOString() ?? null : null };
+    locationObservedAt: sameSessionHistory ? historicalAt?.toISOString() ?? null : null, ...(ipReference ? { ipReference } : {}) };
 }
 
 export function buildAdminOnlineUsersSnapshot(
@@ -87,10 +95,11 @@ export function buildAdminOnlineUsersSnapshot(
       const epochTime = observation.networkLocationEpochStartedAt ?? observation.lastSeenAt;
       const countryLabel = reference && countryTime <= at && countryTime >= +epochTime && countryTime > oldestLocation
         ? liveGuestCountryName(observation.liveCountryCode) : null;
-      const fine = reference ? readPresenceNetworkLocation(observation.networkLocation, "guest", observation.lastSeenAt,
-        epochTime) : null;
-      const location = fine && Date.parse(fine.observedAt) > oldestLocation && (!countryLabel || Date.parse(fine.observedAt) >= countryTime)
-        ? { locationLabel: formatNetworkLocation(fine), locationObservedAt: fine.observedAt }
+      const stored = reference ? readStoredPresenceNetworkLocation(observation.networkLocation, "guest", observation.lastSeenAt,
+        epochTime, observation.networkLocationObservedAt) : null;
+      const location: LocationFields = stored && Date.parse(stored.observedAt) > oldestLocation && (!countryLabel || Date.parse(stored.observedAt) >= countryTime)
+        ? { locationLabel: formatNetworkLocation(stored), locationObservedAt: stored.observedAt,
+          ...(stored.version === 2 && reference ? { ipReference: { kind: "live-guest", id: reference, observedAt: stored.observedAt } } : {}) }
         : { locationLabel: countryLabel, locationObservedAt: countryLabel ? countryAt?.toISOString() ?? null : null };
       const verifiedAccess = reference && access?.reference === reference
         ? safeLiveGuestAccess({...access, countryCode:countryLabel ? observation.liveCountryCode ?? null : null}, observation.lastSeenAt) : null;
@@ -113,7 +122,7 @@ export function buildAdminOnlineUsersSnapshot(
     if (existing) {
       existing.platforms.add(platform);
       if (at > Date.parse(existing.row.lastSeenAt)) {
-        existing.row = { ...existing.row, lastSeenAt: observation.lastSeenAt.toISOString(), ...accountLocation(observation) };
+        existing.row = { ...existing.row, lastSeenAt: observation.lastSeenAt.toISOString(), ipReference: undefined, ...accountLocation(observation) };
       }
     } else {
       accounts.set(observation.userId, {

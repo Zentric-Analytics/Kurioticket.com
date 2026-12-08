@@ -22,11 +22,13 @@ const recordedCountryCodes = Prisma.join([...ISO_COUNTRY_CODES]);
 const recordedCountryNames = Prisma.join(ISO_COUNTRY_CODES.map(code => countryCodeToCountryName(code) ?? code));
 
 const possibleNetworkLocation = (location: Prisma.Sql) => Prisma.sql`jsonb_typeof(${location}) = 'object'
-  AND ${location}->'version' = '1'::jsonb AND ${location}->>'accuracy' = 'approximate-ip'
-  AND ${location}->>'source' IN ('edge', 'maxmind', 'ipinfo-lite', 'edge-maxmind')
-  AND ${location}->>'precision' IN ('country', 'subdivision', 'city')
   AND ${location}->>'observedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$'
-  AND ${location}->>'countryCode' IN (${recordedCountryCodes})`;
+  AND ((${location}->'version' = '1'::jsonb AND ${location}->>'accuracy' = 'approximate-ip'
+    AND ${location}->>'source' IN ('edge', 'maxmind', 'ipinfo-lite', 'edge-maxmind')
+    AND ${location}->>'precision' IN ('country', 'subdivision', 'city')
+    AND ${location}->>'countryCode' IN (${recordedCountryCodes}))
+  OR (${location}->'version' = '2'::jsonb AND ${location}->>'ingress' IN ('authenticated-edge', 'verified-render')
+    AND jsonb_typeof(${location}->'publicIp') = 'string'))`;
 
 /** Match the account platform projection, not live presence or guessed device names. */
 export function accountDevicePlatformPredicate(platform: DeviceHistoryQuery["platform"]) {
@@ -76,13 +78,15 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
     const location = Prisma.sql`${meta}->'networkLocation'`;
     const country = type === "search" ? Prisma.sql`CASE WHEN jsonb_typeof(r."query" #> '{searchNetwork,countryCode}') = 'string'
       THEN r."query" #>> '{searchNetwork,countryCode}' END` : Prisma.sql`NULL::text`;
+    const searchIp = type === "search" ? Prisma.sql`CASE WHEN jsonb_typeof(r."query" #> '{searchNetwork,ipAddress}') = 'string'
+      THEN r."query" #>> '{searchNetwork,ipAddress}' END` : Prisma.sql`NULL::text`;
     // An exactly correlated guest handoff keeps its operational origin. In all
     // other cases a current exclusive Visitor and an operational owner cannot
     // admit the same record. A directly owned operation adds access evidence
     // only when that operation itself has stored geography.
     const eligible = direct ? Prisma.sql`
       r."userId" IS NULL AND ${currentConsentedGuest} AND ${origin} IS NULL AND ${observedAllowed}
-      AND ((${possibleNetworkLocation(location)}) OR upper(btrim(${country})) IN (${recordedCountryCodes}))`
+      AND ((${possibleNetworkLocation(location)}) OR upper(btrim(${country})) IN (${recordedCountryCodes}) OR (${searchIp}) IS NOT NULL)`
       : Prisma.sql`(${origin} IS NOT NULL OR (${observedAllowed} AND (${operationalGuestRowSql(meta, Prisma.sql`r."createdAt"`, Prisma.sql`r."userId"`, Prisma.sql`r."visitorId"`)})))
         AND ${session} ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
         AND NOT EXISTS (SELECT 1 FROM "Visitor" existing WHERE existing."id" = ${session})`;
@@ -96,6 +100,7 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
         CASE ${source} WHEN 'IOS' THEN 'iOS' WHEN 'ANDROID' THEN 'Android'
           ELSE CASE WHEN ${webDevice} THEN ${meta}->'guestAccess'->>'os' END END AS "os",
         NULL::text AS "locationLabel",
+        ${searchIp} AS "recordedSearchIp",
         ${country} AS "recordedCountryCode",
         ${location} AS "networkLocation",
         r."createdAt" AS "at"
@@ -123,6 +128,7 @@ export function guestAccessRecordsSql(query: DeviceHistoryQuery, environment: Pu
       CASE WHEN a."metadata"->'guestAccess'->>'version' = '1' THEN a."metadata"->'guestAccess'->>'browser' END AS "browser",
       CASE WHEN a."metadata"->'guestAccess'->>'version' = '1' THEN a."metadata"->'guestAccess'->>'os' END AS "os",
       CASE WHEN a."metadata"->'guestAccess'->>'version' = '1' THEN a."metadata"->'guestAccess'->>'locationLabel' END AS "locationLabel",
+      NULL::text AS "recordedSearchIp",
       NULL::text AS "recordedCountryCode",
       CASE WHEN a."metadata"->'guestAccess'->>'version' = '1' THEN a."metadata" #> '{guestAccess,networkLocation}' END AS "networkLocation",
       a."createdAt" AS "at"
@@ -185,14 +191,14 @@ export function guestLatestRecordedLocationsSql(
       FROM (${guestAccessRecordsSql(query, environment, now, ids, timeZone)}) location_records
     )
     SELECT DISTINCT ON ("guestId", "guestSource")
-      "guestId", "guestSource", "evidence", "locationLabel", "recordedCountryCode", "networkLocation", "at", "recordId", "sortAt"
+      "guestId", "guestSource", "evidence", "locationLabel", "recordedCountryCode", "networkLocation", "at", "recordId", "sortAt", "recordedSearchIp"
     FROM locations
     WHERE (
       ${structured}
-      OR ("evidence" = 'search' AND upper(btrim("recordedCountryCode")) IN (${recordedCountryCodes}))
+      OR ("evidence" = 'search' AND (upper(btrim("recordedCountryCode")) IN (${recordedCountryCodes}) OR "recordedSearchIp" IS NOT NULL))
       OR ("guestSource" = 'consented' AND "evidence" = 'page'
         AND length("locationLabel") BETWEEN 2 AND 100
-        AND regexp_replace("locationLabel", '^.*, ', '') IN (${recordedCountryNames}))
+        AND btrim("locationLabel") IN (${recordedCountryNames}))
     )
     ${before ? Prisma.sql`AND "guestSource" = ${before.guestSource}
       AND ("sortAt" < ${before.sortAt} OR ("sortAt" = ${before.sortAt} AND "recordId" > ${before.recordId}))` : Prisma.empty}

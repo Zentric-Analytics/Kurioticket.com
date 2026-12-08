@@ -9,7 +9,7 @@ import type { PublicEnvironment } from "@/lib/stagingSafety";
 
 type GuestSource = "consented" | "operational";
 type Row = { guestId: string; guestSource: GuestSource; evidence: string; locationLabel: string | null;
-  recordedCountryCode: string | null; networkLocation?: unknown; at: Date; sortAt: string; recordId: string };
+  recordedCountryCode: string | null; networkLocation?: unknown; recordedSearchIp?: string | null; at: Date; sortAt: string; recordId: string };
 
 export function guestRecordedLocationKey(id: string, source: GuestSource) {
   return source + ":" + id;

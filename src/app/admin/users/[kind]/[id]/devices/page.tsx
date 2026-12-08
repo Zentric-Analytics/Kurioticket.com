@@ -18,6 +18,7 @@ import { AdminDeviceHistoryFilters } from "@/components/admin/AdminDeviceHistory
 import { recordedDeviceSessionStatus, recordedDeviceSignOutReason } from "@/lib/adminDeviceSessionStatus";
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
 import { AdminNetworkLocation } from "@/components/admin/AdminNetworkLocation";
+import { AdminIpAddressField } from "@/components/admin/AdminNetworkIpAccess";
 
 export const metadata = { title: "Admin Device & Access History" };
 type RawQuery = Record<string, string | string[] | undefined>;
@@ -101,7 +102,7 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
           <p className="mt-1 break-words text-[13px] font-medium text-[#334155]">{result.owner.name || result.owner.email || "Registered account"}</p>
           {result.owner.name && result.owner.email ? <p className="mt-1 break-all text-[12px] text-[#64748B]">{result.owner.email}</p> : null}
           <div className="mt-1"><AdminIdentityReference kind="user" id={id} href={directoryReturn ? activityReturn : null} /></div>
-          <p className="mt-1 text-[12px] text-[#64748B]">Recorded sessions · {formatAdminTimeZoneLabel(timeZone, observedAt)} · Approximate locations · Online status updates automatically</p>
+          <p className="mt-1 text-[12px] text-[#64748B]">Recorded sessions · {formatAdminTimeZoneLabel(timeZone, observedAt)} · Online status updates automatically</p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F8FAFC] px-2.5 py-1.5 text-[12px] text-[#475569]">
           <Clock3 size={14} aria-hidden="true"/>{result.total.toLocaleString()} matching sessions
@@ -122,7 +123,8 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
               <p className="break-words text-[#64748B]">{session.client === "MOBILE" ? "In-app" : deviceValue(session.browser)}</p>
               <p className="break-words text-[#64748B]">
                 <AdminNetworkLocation label={session.locationLabel} observedAt={session.locationObservedAt} timeZone={timeZone}
-                  caption="Location"/>
+                  caption="Country"/>
+                <AdminIpAddressField reference={session.ipReference}/>
               </p>
               <p className="tabular-nums text-[#64748B]">Last seen <time dateTime={session.lastSeenAt.toISOString()}>{format(session.lastSeenAt, timeZone)}</time></p>
               <p className="text-[#475569]">Status: <VerifiedDeviceStatus session={session} observedAt={observedAt} onlineSessionIds={onlineSessionIds} validSessionIds={validSessionIds} /></p>
@@ -141,7 +143,7 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
                 <th scope="col" className="w-[18%] px-3 py-3 font-medium">Device</th>
                 <th scope="col" className="w-[10%] px-3 py-3 font-medium">OS</th>
                 <th scope="col" className="w-[12%] px-3 py-3 font-medium">Browser</th>
-                <th scope="col" className="w-[13%] px-3 py-3 font-medium">Location</th>
+                <th scope="col" className="w-[13%] px-3 py-3 font-medium">Country</th>
                 <th scope="col" className="w-[17%] px-3 py-3 font-medium">Last seen</th>
                 <th scope="col" className="w-[15%] px-3 py-3 font-medium">Status</th>
               </tr>
@@ -154,8 +156,9 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
                   <td data-label="Device" className="break-words px-3 py-3">{deviceValue(session.deviceLabel)}</td>
                   <td data-label="OS" className="px-3 py-3">{deviceValue(session.os)}</td>
                   <td data-label="Browser" className="px-3 py-3">{session.client === "MOBILE" ? "In-app" : deviceValue(session.browser)}</td>
-                  <td data-label="Location" className="break-words px-3 py-3">
+                  <td data-label="Country" className="break-words px-3 py-3">
                     <AdminNetworkLocation label={session.locationLabel} observedAt={session.locationObservedAt} timeZone={timeZone}/>
+                    <AdminIpAddressField reference={session.ipReference}/>
                   </td>
                   <td data-label="Last seen" className="break-words px-3 py-3 tabular-nums"><time dateTime={session.lastSeenAt.toISOString()}>{format(session.lastSeenAt, timeZone)}</time></td>
                   <td data-label="Status" className="px-3 py-3">

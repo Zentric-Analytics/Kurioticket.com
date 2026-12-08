@@ -46,7 +46,7 @@ function native(headers: HeadersInit = {}) {
 }
 
 test("deferred location only follows an accepted authenticated heartbeat or independently enabled staging guest", async () => {
-  const savedFlag = process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+  const savedFlag = process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED;
   try {
     const cases = [
       { transport: "web", platform: "desktop_web", environment: "production", registered: true, enabled: false, accepted: true, scheduled: true },
@@ -59,7 +59,7 @@ test("deferred location only follows an accepted authenticated heartbeat or inde
       { transport: "native", platform: "android", environment: "staging", registered: false, enabled: true, accepted: true, scheduled: true },
     ] as const;
     for (const { transport, platform, environment, registered, enabled, accepted, scheduled } of cases) {
-      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = String(enabled);
+      process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = String(enabled);
       const deferred: Array<() => Promise<void>> = [];
       const published: Array<{ platform: string; observedAt: string }> = [];
       const handler = createOnlinePresenceHandler(transport, {
@@ -95,14 +95,14 @@ test("deferred location only follows an accepted authenticated heartbeat or inde
       assert.deepEqual(published, scheduled ? [{ platform, observedAt: now.toISOString() }] : []);
     }
   } finally {
-    if (savedFlag === undefined) delete process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
-    else process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = savedFlag;
+    if (savedFlag === undefined) delete process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED;
+    else process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = savedFlag;
   }
 });
 
 test("deferred live location binds to the guest proof rechecked by canonical heartbeat storage", async () => {
-  const flag = process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
-  process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "true";
+  const flag = process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED;
+  process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = "true";
   const deferred: Array<() => Promise<void>> = [];
   const locationOwners: Array<OnlinePresenceHeartbeat["guestActivity"]> = [];
   const candidate: GuestPresenceActivityIdentity = { kind: "visitor", id: "guest-fixture", expiresAt: new Date(+now + 60_000) };
@@ -124,8 +124,8 @@ test("deferred live location binds to the guest proof rechecked by canonical hea
     await deferred[0]();
     assert.deepEqual(locationOwners, [null]);
   } finally {
-    if (flag === undefined) delete process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
-    else process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = flag;
+    if (flag === undefined) delete process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED;
+    else process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = flag;
   }
 });
 
@@ -506,7 +506,7 @@ test("website and mobile POST routes pass verified Render geography to deferred 
     RENDER: "true",
     RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60",
     TRAVEL_PROVIDER_MODE: "staging",
-    GUEST_LIVE_FINE_LOCATION_ENABLED: "true",
+    ADMIN_LIVE_GUEST_NETWORK_ENABLED: "true",
     GUEST_LIVE_COUNTRY_ENABLED: "false",
     GUEST_FIRST_ACCESS_PREVIEW: "false",
     BOT_EDGE_SECRET: undefined,
@@ -607,7 +607,10 @@ test("website and mobile POST routes pass verified Render geography to deferred 
         assert.equal(verified[0].heartbeat, records[0]);
         assert.equal(verified[0].evidence.publicIp, renderIp);
         assert.equal(verified[0].evidence.ingress, "verified-render");
-        assert.equal(verified[0].evidence.observation, null, "Render supplies the verified address, not unauthenticated geography");
+        assert.deepEqual(verified[0].evidence.observation, {
+          version: 2, publicIp: renderIp, countryCode: null, observedAt: now.toISOString(),
+          resolvedAt: null, source: null, ingress: "verified-render",
+        }, "Render captures the exact address without attesting a country");
         assert.equal(verified[0].evidence.observedAt, now.toISOString());
         assert.equal(records[1].now.toISOString(), new Date(+now + 45_000).toISOString());
       }

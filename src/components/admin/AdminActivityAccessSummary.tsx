@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Monitor, ChevronRight } from "lucide-react";
 import type { AccessPreview } from "./AdminUnifiedActivityList";
 import { AdminNetworkLocation, type AdminLocationEvidence } from "./AdminNetworkLocation";
+import { AdminIpAddressField } from "./AdminNetworkIpAccess";
 
 export type RecordedAccessPreview = {
   at: Date;
@@ -42,12 +43,13 @@ export function AdminActivityAccessSummary({ access, timeZone, unavailable, loca
     </div>
     {recorded ? <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-1 text-[13px] @min-[27rem]:grid-cols-3 @min-[48rem]:grid-cols-6">
       <div className="min-w-0">
-        <dt className="text-[12px] text-[#64748B]">Location</dt>
+        <dt className="text-[12px] text-[#64748B]">Country</dt>
         <dd className="text-[#475569] [overflow-wrap:anywhere]">
           <AdminNetworkLocation label={location?.label} observedAt={location?.observedAt}
             associatedAccessAt={location?.associatedAccessAt} independentAccess={location?.independentAccess} timeZone={timeZone}/>
         </dd>
       </div>
+      <AdminIpAddressField definition reference={location?.ipReference}/>
       {fields.map(([label, value]) => value ? <div className="min-w-0" key={label}>
         <dt className="text-[12px] text-[#64748B]">{label}</dt>
         <dd className="text-[#475569] [overflow-wrap:anywhere]">{value}</dd>
@@ -60,7 +62,8 @@ export function AdminActivityAccessSummary({ access, timeZone, unavailable, loca
       <p className="text-[13px] leading-5 text-[#475569] [overflow-wrap:anywhere]">{live?.detail || (unavailable ? "Access information is temporarily unavailable." : "No recorded device or access observation.")}</p>
       <p data-testid={live ? "live-guest-location" : undefined} className="min-w-0 break-words text-[12px] text-[#475569]">
         <AdminNetworkLocation label={location?.label} observedAt={location?.observedAt}
-          associatedAccessAt={location?.associatedAccessAt} independentAccess={location?.independentAccess} timeZone={timeZone} caption="Location"/>
+          associatedAccessAt={location?.associatedAccessAt} independentAccess={location?.independentAccess} timeZone={timeZone} caption="Country"/>
+        <AdminIpAddressField reference={location?.ipReference}/>
       </p>
     </>}
   </section>;

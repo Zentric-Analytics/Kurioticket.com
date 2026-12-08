@@ -56,6 +56,20 @@ test("one recorded event displays singular grammar and no unnecessary disclosure
   assert.match(html, /Flight · LOS → DXB/);
 });
 
+test("a verified guest page visit keeps its country observation on its own clock", () => {
+  const observedAt = "2026-10-22T17:55:59.340Z";
+  const html = render([{
+    id: "e-page", at, stage: "PAGE_VIEW", label: "Support", detail: "",
+    pageView: { path: "/support", previousPath: null, transport: "web", platform: "Mobile web",
+      href: null, originalIdentity: "guest" },
+    network: { label: "Nigeria", observedAt, ipReference: { kind: "guest-page", id: "qa-page", observedAt } },
+  }]);
+  assert.match(html, /Country: <\/span><span>Nigeria<\/span>/);
+  assert.ok(html.includes(`dateTime="${observedAt}"`));
+  assert.ok(html.includes(`dateTime="${at.toISOString()}"`));
+  assert.doesNotMatch(html, /IP Address|Reveal/);
+});
+
 test("empty timeline remains readable without claiming no customer history", () => {
   const html = renderToStaticMarkup(createElement(ActivityTimeline, {
     events: [], nextHref: null, environment: "staging",

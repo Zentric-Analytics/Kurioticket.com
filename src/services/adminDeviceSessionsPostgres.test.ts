@@ -31,7 +31,9 @@ import * as pageViewCatalog from "../lib/pageViewCatalog";
 import * as stagingSafety from "../lib/stagingSafety";
 import * as visitorIdentity from "../lib/visitor-identity";
 import * as visitorActivityIdentity from "./visitorActivityIdentity";
-import { createNetworkLocationObservation, readNetworkLocationObservation } from "../lib/networkLocationObservation";
+import * as networkLocationObservation from "../lib/networkLocationObservation";
+import { createNetworkLocationObservation, createStoredNetworkLocationObservation, networkLocationRecordedIp, readNetworkLocationObservation } from "../lib/networkLocationObservation";
+import * as networkIpRecording from "../lib/adminNetworkIpRecording";
 import type * as DeviceService from "./adminDeviceSessionsService";
 import type * as PresenceService from "./onlinePresenceService";
 import type * as OnlineUsersService from "./adminOnlineUsersService";
@@ -171,6 +173,12 @@ test("PostgreSQL persists verified Render access observations and preserves exac
       assert.ok(value);
       return value;
     };
+    const capturedAddress = (observedAt: Date, publicIp: string) => {
+      const value = createStoredNetworkLocationObservation({ publicIp, countryCode: null, observedAt: observedAt.toISOString(),
+        ingress: "verified-render", resolvedAt: null, source: null });
+      assert.ok(value);
+      return value;
+    };
     const first = beatAt(30_000), second = beatAt(60_000), third = beatAt(90_000);
     // Native bearer auth has already refreshed lastSeenAt. This must not
     // suppress the separate location or let an older location move that clock.
@@ -180,9 +188,9 @@ test("PostgreSQL persists verified Render access observations and preserves exac
     const lagos = edgeLocation(first.now, "NG", "Lagos", "Lagos State");
     assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, first, lagos, bearerSeenAt), { history: true, live: true });
     assert.equal(+(await db.accountSession.findUniqueOrThrow({ where: { id: nativeId } })).lastSeenAt, +bearerSeenAt);
-    assert.equal((await latest(bearerSeenAt)).locationLabel, "Lagos, Lagos State, Nigeria");
+    assert.equal((await latest(bearerSeenAt)).locationLabel, "Nigeria");
     const onlineCurrent = (await onlineRows(bearerSeenAt)).find(row => row.id === ownerId);
-    assert.equal(onlineCurrent?.locationLabel, "Lagos, Lagos State, Nigeria");
+    assert.equal(onlineCurrent?.locationLabel, "Nigeria");
     assert.equal(onlineCurrent?.locationObservedAt, first.now.toISOString());
 
     assert.equal(await record(second), true);
@@ -191,10 +199,10 @@ test("PostgreSQL persists verified Render access observations and preserves exac
     assert.equal(presenceLocation.readPresenceNetworkLocation(secondRecord.networkLocation, "registered", secondRecord.lastSeenAt,
       secondRecord.networkLocationEpochStartedAt ?? undefined)?.observedAt, first.now.toISOString());
     const onlineUnknown = (await onlineRows(second.now)).find(row => row.id === ownerId);
-    assert.equal(onlineUnknown?.locationLabel, "Lagos, Lagos State, Nigeria");
+    assert.equal(onlineUnknown?.locationLabel, "Nigeria");
     assert.equal(onlineUnknown?.locationObservedAt, first.now.toISOString());
     assert.equal(onlineUnknown?.lastSeenAt, second.now.toISOString());
-    assert.equal((await reader.loadAdminAccountRecordedLocations([ownerId])).get(ownerId)?.locationLabel, "Lagos, Lagos State, Nigeria");
+    assert.equal((await reader.loadAdminAccountRecordedLocations([ownerId])).get(ownerId)?.locationLabel, "Nigeria");
     assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, first, lagos, second.now), { history: false, live: false });
 
     assert.equal(await record(third), true);
@@ -205,7 +213,7 @@ test("PostgreSQL persists verified Render access observations and preserves exac
     ]);
     assert.deepEqual(written, { history: true, live: true });
     const currentRecord = await live();
-    assert.equal(presenceLocation.readPresenceNetworkLocation(currentRecord.networkLocation, "registered", currentRecord.lastSeenAt)?.city, "Abuja");
+    assert.equal(presenceLocation.readPresenceNetworkLocation(currentRecord.networkLocation, "registered", currentRecord.lastSeenAt)?.countryCode, "NG");
     await db.accountSession.update({ where: { id: currentId }, data: { lastSeenAt: new Date(+third.now - 1) } });
     const latestSession = await latest(third.now);
     assert.equal(latestSession.id, nativeId, "sort by the latest independent access observation");
@@ -219,7 +227,7 @@ test("PostgreSQL persists verified Render access observations and preserves exac
     assert.equal(todayAndroid.sessions[0].locationObservedAt?.toISOString(), third.now.toISOString());
     const storedAccountLocation = (query: Parameters<typeof reader.loadAdminFullDeviceHistory>[1]) =>
       reader.loadAdminAccountRecordedLocations([ownerId], { query, now: third.now, timeZone: "UTC" });
-    assert.equal((await storedAccountLocation({ range: "today", platform: "android", page: 1 })).get(ownerId)?.locationLabel, "Abuja, Nigeria");
+    assert.equal((await storedAccountLocation({ range: "today", platform: "android", page: 1 })).get(ownerId)?.locationLabel, "Nigeria");
     assert.ok(!(await storedAccountLocation({ range: "today", platform: "ios", page: 1 })).has(ownerId));
     assert.ok(!(await storedAccountLocation({ range: "custom", from: "2026-11-27", to: "2026-11-27", platform: "android", page: 1 })).has(ownerId));
     const priorAndroid = await reader.loadAdminFullDeviceHistory(ownerId, { range: "custom", from: "2026-11-27", to: "2026-11-27", platform: "android", page: 1 }, "UTC", third.now);
@@ -241,7 +249,7 @@ test("PostgreSQL persists verified Render access observations and preserves exac
     const malformedScope = { query: { range: "today", platform: "android", page: 1 } as const, now: malformedAt, timeZone: "UTC" };
     const skipped = await reader.loadAdminAccountRecordedLocations([ownerId], malformedScope);
     assert.equal(skipped.get(ownerId)?.locationObservedAt?.toISOString(), third.now.toISOString());
-    assert.equal(skipped.get(ownerId)?.locationLabel, "Abuja, Nigeria");
+    assert.equal(skipped.get(ownerId)?.locationLabel, "Nigeria");
     const exactHistory = await reader.loadAdminFullDeviceHistory(ownerId, malformedScope.query, "UTC", malformedAt);
     assert.equal(exactHistory.status, "ok");
     if (exactHistory.status !== "ok") throw new Error("Expected exact device rows");
@@ -262,18 +270,20 @@ test("PostgreSQL persists verified Render access observations and preserves exac
     assert.equal(await record(expired), true);
     assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, expired, edgeLocation(expired.now, "NG"), expired.now), { history: false, live: false });
 
-    const savedFlag = process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
+    const savedFlag = process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED;
+    const savedIpFlag = process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED;
+    process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "true";
     try {
       const guest = { ...fourth, sourceId: randomBytes(32).toString("hex"), accountSessionId: null };
       assert.equal(await record(guest), true);
-      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "false";
+      process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = "false";
       assert.equal(await presenceLocation.writePresenceNetworkLocation(db, guest, edgeLocation(guest.now, "NG"), guest.now), null);
-      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "true";
+      process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = "true";
       assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, guest, edgeLocation(guest.now, "NG"), guest.now), { history: false, live: true });
       assert.ok((await onlineRows(guest.now)).some(row => row.kind === "guest" && row.locationLabel === "Nigeria" && row.locationObservedAt === guest.now.toISOString()));
-      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "false";
+      process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = "false";
       assert.ok(!(await onlineRows(guest.now)).some(row => row.kind === "guest" && row.locationLabel === "Nigeria"));
-      process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = "true";
+      process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = "true";
       assert.equal(await presenceLocation.writePresenceNetworkLocation(db, { ...guest, environment: "production" }, edgeLocation(guest.now, "NG"), guest.now), null);
       const renewed = { ...guest, now: new Date(+guest.now + 30_000) };
       assert.equal(await record(renewed), true);
@@ -285,19 +295,21 @@ test("PostgreSQL persists verified Render access observations and preserves exac
       assert.equal(await record(changed), true);
       const pending = edgeLocation(renewed.now, "GB", "London");
       assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, renewed, pending, changed.now), { history: false, live: true });
-      const resolvedLate = (await onlineRows(changed.now)).find(row => row.kind === "guest" && row.locationLabel === "London, United Kingdom");
+      const resolvedLate = (await onlineRows(changed.now)).find(row => row.kind === "guest" && row.locationLabel === "United Kingdom");
       assert.equal(resolvedLate?.locationObservedAt, renewed.now.toISOString());
       assert.equal(resolvedLate?.lastSeenAt, changed.now.toISOString());
 
-      const changedEdge = edgeLocation(changed.now, "CA", "Toronto");
+      const changedEdge = capturedAddress(changed.now, "208.67.220.220");
       assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, changed, changedEdge, changed.now), { history: false, live: true });
-      const enriched = createNetworkLocationObservation({ countryCode: "CA", city: "Toronto", subdivisionName: "Ontario",
-        observedAt: changed.now.toISOString(), resolvedAt: new Date(+changed.now + 400).toISOString(), source: "edge-maxmind" });
+      const enriched = createStoredNetworkLocationObservation({ ...changedEdge, countryCode: "CA",
+        resolvedAt: new Date(+changed.now + 400).toISOString(), source: "ipinfo-lite" });
       assert.ok(enriched);
+      assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, changed, { ...enriched, publicIp: "8.8.8.8" },
+        new Date(+changed.now + 400)), { history: false, live: false }, "another address cannot enrich the same timestamp");
       assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, changed, enriched, new Date(+changed.now + 400)), { history: false, live: true });
       assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, renewed, pending, changed.now), { history: false, live: false });
       assert.deepEqual(await presenceLocation.writePresenceNetworkLocation(db, changed, changedEdge, changed.now), { history: false, live: false });
-      assert.ok((await onlineRows(new Date(+changed.now + 400))).some(row => row.kind === "guest" && row.locationLabel === "Toronto, Ontario, Canada"));
+      assert.ok((await onlineRows(new Date(+changed.now + 400))).some(row => row.kind === "guest" && row.locationLabel === "Canada"));
 
       // The equal-time authenticated transition takes precedence without
       // adopting the anonymous tuple even before a fresh lookup completes.
@@ -316,13 +328,13 @@ test("PostgreSQL persists verified Render access observations and preserves exac
       assert.ok(!(await onlineRows(oldApp.now)).some(row => row.kind === "guest" && row.locationLabel));
 
       // Exercise the actual service with a blocked, synthetic provider. The
-      // initial signed country must appear before the provider is released.
+      // verified address must be available before the provider is released.
       const freshAt = new Date(Date.now() - 35_000);
       const fresh = { ...guest, sourceId: randomBytes(32).toString("hex"), now: freshAt,
         guestActivity: { kind: "visitor" as const, id: randomUUID(), expiresAt: new Date(+freshAt + 60_000) } };
-      const early = edgeLocation(fresh.now, "NG");
-      const accurate = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", subdivisionName: "Lagos State",
-        observedAt: fresh.now.toISOString(), resolvedAt: new Date().toISOString(), source: "edge-maxmind" });
+      const early = capturedAddress(fresh.now, "8.8.8.8");
+      const accurate = createStoredNetworkLocationObservation({ ...early, countryCode: "NG",
+        resolvedAt: new Date().toISOString(), source: "ipinfo-lite" });
       assert.ok(accurate);
       let notifyProvider = () => {};
       let finishProvider = () => {};
@@ -332,15 +344,18 @@ test("PostgreSQL persists verified Render access observations and preserves exac
       const committed = await presence.recordOnlinePresence(fresh);
       assert.deepEqual(committed, { guestActivity: null }, "the now-ineligible visitor proof must degrade to a temporary guest");
       if (!committed) throw new Error("Expected an accepted temporary guest");
-      const publication = presence.recordOnlinePresenceNetworkLocation({ ...fresh, ...committed }, { observation: early, publicIp: null, observedAt: early.observedAt });
+      const publication = presence.recordOnlinePresenceNetworkLocation({ ...fresh, ...committed },
+        { observation: early, publicIp: early.publicIp, observedAt: early.observedAt, ingress: early.ingress });
       try {
         await Promise.race([waiting, publication.then(() => { throw new Error("Expected the synthetic provider to be pending"); })]);
-        assert.ok((await onlineRows(new Date())).some(row => row.kind === "guest" && row.locationLabel === "Nigeria"));
+        const earlyRow = (await onlineRows(new Date())).find(row => row.kind === "guest" && row.ipReference?.observedAt === early.observedAt);
+        assert.ok(earlyRow?.ipReference);
+        assert.equal(earlyRow.locationLabel, null);
         const next = { ...fresh, now: new Date(+fresh.now + 30_000) };
         assert.equal(await record(next), true);
         finishProvider();
         await publication;
-        const improved = (await onlineRows(new Date())).find(row => row.kind === "guest" && row.locationLabel === "Lagos, Lagos State, Nigeria");
+        const improved = (await onlineRows(new Date())).find(row => row.kind === "guest" && row.locationLabel === "Nigeria");
         assert.equal(improved?.locationObservedAt, fresh.now.toISOString());
         assert.equal(improved?.lastSeenAt, next.now.toISOString());
       } finally {
@@ -379,17 +394,19 @@ test("PostgreSQL persists verified Render access observations and preserves exac
         else process.env.GUEST_LIVE_COUNTRY_ENABLED = previousCountryFlag;
       }
     } finally {
-      if (savedFlag === undefined) delete process.env.GUEST_LIVE_FINE_LOCATION_ENABLED;
-      else process.env.GUEST_LIVE_FINE_LOCATION_ENABLED = savedFlag;
+      if (savedFlag === undefined) delete process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED;
+      else process.env.ADMIN_LIVE_GUEST_NETWORK_ENABLED = savedFlag;
+      if (savedIpFlag === undefined) delete process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED;
+      else process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = savedIpFlag;
     }
 
     const environment: Record<string, string | undefined> = {
       ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true", RENDER: "true", RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60",
       TRAVEL_PROVIDER_MODE: "staging", NEXT_PUBLIC_APP_URL: "https://staging.kurioticket.com", NEXTAUTH_URL: "https://staging.kurioticket.com",
-      BOT_EDGE_SECRET: undefined, BOT_REQUIRE_EDGE: undefined, ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "true",
+      BOT_EDGE_SECRET: undefined, BOT_REQUIRE_EDGE: undefined, ADMIN_NETWORK_IP_RECORDING_ENABLED: "true",
       GEOIP_PROVIDER: "maxmind", MAXMIND_GEOIP_ENABLED: "true", MAXMIND_ACCOUNT_ID: "test-account",
       MAXMIND_LICENSE_KEY: "test-license", IPINFO_TOKEN: "test-token", ADMIN_ACCESS_IPINFO_ENABLED: "true",
-      GUEST_LIVE_FINE_LOCATION_ENABLED: "true", GUEST_LIVE_COUNTRY_ENABLED: "true", GUEST_LIVE_RENDER_INGRESS_VERIFIED: undefined,
+      ADMIN_LIVE_GUEST_NETWORK_ENABLED: "true", GUEST_LIVE_COUNTRY_ENABLED: "true", GUEST_LIVE_RENDER_INGRESS_VERIFIED: undefined,
     };
     const previousEnvironment = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
     function setFixtureEnvironment(values: Record<string, string | undefined>) {
@@ -401,18 +418,15 @@ test("PostgreSQL persists verified Render access observations and preserves exac
     setFixtureEnvironment(environment);
     resolveLocation = networkLocationResolution.resolveNetworkLocation;
     const browserIp = "8.8.4.4", mobileIp = "2606:4700:4700::1111", guestIp = "9.9.9.9", legacyGuestIp = "1.0.0.1";
-    const pageIp = "4.2.2.2";
+    const pageIp = "4.2.2.2", failedPageIp = "208.67.222.222";
     const lookups: Array<{ host: string; address: string }> = [];
     t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
       const url = input instanceof Request ? new URL(input.url) : new URL(input);
       const address = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
-      assert.ok([browserIp, mobileIp, guestIp, legacyGuestIp, pageIp].includes(address), "only an exact fixture visitor IP is eligible");
+      assert.ok([browserIp, mobileIp, guestIp, legacyGuestIp, pageIp, failedPageIp].includes(address), "only an exact fixture visitor IP is eligible");
       lookups.push({ host: url.hostname, address });
-      if (url.hostname === "geoip.maxmind.com") {
-        return address === browserIp ? Response.json({ country: { iso_code: "NG" }, city: { names: { en: "Ikeja" } },
-          subdivisions: [{ iso_code: "LA", names: { en: "Lagos State" } }] }) : new Response(null, { status: 503 });
-      }
-      assert.equal(url.hostname, "api.ipinfo.io", "no live provider call is authorized by this fixture");
+      assert.equal(url.hostname, "api.ipinfo.io", "Admin recording must not invoke MaxMind");
+      if (address === legacyGuestIp || address === failedPageIp) return new Response(null, { status: 503 });
       return Response.json(address === mobileIp ? { country_code: "GB", country: "United Kingdom" } : { country_code: "NG", country: "Nigeria" });
     });
     try {
@@ -433,7 +447,8 @@ test("PostgreSQL persists verified Render access observations and preserves exac
         } });
         const evidence = networkLocationResolution.getNetworkLocationEvidence(request, at);
         assert.equal(evidence.ingress, "verified-render");
-        assert.equal(evidence.observation, null, "Render supplies an address, not attested geography");
+        assert.equal(evidence.observation?.countryCode, null, "Render supplies an address, not attested country");
+        assert.equal(networkLocationRecordedIp(evidence.observation), ip);
         const heartbeat = { environment: "staging" as const, sourceId: randomBytes(32).toString("hex"),
           platform, accountSessionId, guestLiveCountryCode, now: at };
         const committed = await presence.recordOnlinePresence(heartbeat);
@@ -448,27 +463,34 @@ test("PostgreSQL persists verified Render access observations and preserves exac
 
       const browserSession = await db.accountSession.findUniqueOrThrow({ where: { id: browserId } });
       const mobileSession = await db.accountSession.findUniqueOrThrow({ where: { id: mobileId } });
-      assert.equal(browserSession.locationLabel, "Ikeja, Lagos State, Nigeria");
+      assert.equal(browserSession.locationLabel, "Nigeria");
       assert.equal(mobileSession.locationLabel, "United Kingdom");
       for (const observed of [browserSession, mobileSession]) {
         assert.equal(observed.networkLocationObservedAt?.toISOString(), at.toISOString());
         assert.equal(observed.lastSeenAt.toISOString(), newerActivity.toISOString());
-        assert.doesNotMatch(JSON.stringify(observed.networkLocation), /8\.8\.4\.4|2606:/);
+        assert.equal(networkLocationRecordedIp(observed.networkLocation), observed.id === browserId ? browserIp : mobileIp);
       }
       const guestPresence = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId: guest.sourceId } } });
       assert.equal(guestPresence.networkLocationObservedAt?.toISOString(), at.toISOString());
       assert.equal(presenceLocation.readPresenceNetworkLocation(guestPresence.networkLocation, "guest", at)?.source, "ipinfo-lite");
-      assert.doesNotMatch(JSON.stringify(guestPresence.networkLocation), /9\.9\.9\.9/);
+      assert.equal(networkLocationRecordedIp(presenceLocation.readStoredPresenceNetworkLocation(guestPresence.networkLocation, "guest", at)), guestIp);
       const legacyPresence = await db.onlinePresenceSession.findUniqueOrThrow({ where: { environment_sourceId: { environment: "staging", sourceId: legacy.sourceId } } });
       assert.equal(legacyPresence.guestLiveCountryObservedAt?.toISOString(), at.toISOString());
-      assert.ok(!lookups.some(call => call.host === "api.ipinfo.io" && call.address === legacyGuestIp));
+      assert.ok(lookups.some(call => call.host === "api.ipinfo.io" && call.address === legacyGuestIp));
+      const independentlyCaptured = presenceLocation.readStoredPresenceNetworkLocation(legacyPresence.networkLocation, "guest", at);
+      assert.equal(networkLocationRecordedIp(independentlyCaptured), legacyGuestIp);
+      assert.equal(independentlyCaptured?.countryCode, null, "do not attach an independently derived legacy country to the IP");
       const rows = await onlineRows(newerActivity);
       const countryGuest = rows.find(row => row.kind === "guest" && row.platforms.includes("android") && row.locationLabel === "Nigeria");
       assert.equal(countryGuest?.locationObservedAt, at.toISOString());
       const browserRow = rows.find(row => row.id === ownerId);
-      assert.equal(browserRow?.locationLabel, "Ikeja, Lagos State, Nigeria");
+      assert.equal(browserRow?.locationLabel, "Nigeria");
       assert.equal(browserRow?.locationObservedAt, browser.now.toISOString());
       assert.equal(rows.find(row => row.id === otherId)?.locationObservedAt, at.toISOString());
+      assert.equal(browserRow?.ipReference?.kind, "live-account");
+      assert.equal(browserRow?.ipReference?.id, browserId);
+      assert.ok(rows.some(row => row.kind === "guest" && row.locationLabel === null && row.ipReference?.kind === "live-guest"));
+      for (const address of [browserIp, mobileIp, guestIp, legacyGuestIp]) assert.ok(!JSON.stringify(rows).includes(address));
       assert.equal(await db.searchHistory.count({ where: { userId: { in: [ownerId, otherId] } } }), 0);
 
       const deferred: Array<() => Promise<void>> = [];
@@ -489,14 +511,16 @@ test("PostgreSQL persists verified Render access observations and preserves exac
         "@/lib/adminDevicePlatform": devicePlatform,
         "@/lib/networkLocationDiagnostics": networkLocationDiagnostics,
         "@/lib/networkLocationResolution": networkLocationResolution,
+        "@/lib/networkLocationObservation": networkLocationObservation,
+        "@/lib/adminNetworkIpRecording": networkIpRecording,
         "@/services/requestActivityIdentity": { resolveObservedActivityIdentity: async () => ({
           userId: null, visitorId: guestVisitor.id, applicationSource: "WEB",
         }) },
       });
-      const postPage = async (eventId: string) => {
+      const postPage = async (eventId: string, address = pageIp) => {
         const response = await page.POST(new Request("https://staging.kurioticket.com/api/activity/page-views", {
           method: "POST", headers: { origin: "https://staging.kurioticket.com", "sec-fetch-site": "same-origin",
-            "content-type": "application/json", "cf-connecting-ip": pageIp, "rndr-id": "page-test-trace" },
+            "content-type": "application/json", "cf-connecting-ip": address, "rndr-id": "page-test-trace" },
           body: JSON.stringify({ eventId, pageKey: "home" }),
         }));
         assert.equal(response.status, 202);
@@ -511,20 +535,40 @@ test("PostgreSQL persists verified Render access observations and preserves exac
       const firstPageId = randomUUID();
       assert.equal(await postPage(firstPageId), true);
       const pageAfter = Date.now();
-      assert.equal(await pageLocation(firstPageId), null, "the verified Render address is not itself a location");
+      assert.equal(networkLocationRecordedIp(await pageLocation(firstPageId)), pageIp);
+      assert.equal(readNetworkLocationObservation(await pageLocation(firstPageId))?.countryCode, null);
       assert.equal(deferred.length, 1);
       await deferred.shift()!();
       const observedPage = readNetworkLocationObservation(await pageLocation(firstPageId));
       assert.equal(observedPage?.source, "ipinfo-lite");
       assert.equal(observedPage?.countryCode, "NG");
       assert.ok(observedPage && Date.parse(observedPage.observedAt) >= pageBefore && Date.parse(observedPage.observedAt) <= pageAfter);
-      assert.doesNotMatch(JSON.stringify(await pageLocation(firstPageId)), /4\.2\.2\.2/);
+      assert.equal(networkLocationRecordedIp(await pageLocation(firstPageId)), pageIp);
+
+      const failedCountry = randomUUID();
+      assert.equal(await postPage(failedCountry, failedPageIp), true);
+      await deferred.shift()!();
+      assert.equal(networkLocationRecordedIp(await pageLocation(failedCountry)), failedPageIp, "provider failure does not erase the address");
+      assert.equal(readNetworkLocationObservation(await pageLocation(failedCountry))?.countryCode, null);
+
+      const countryOnly = randomUUID();
+      process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "false";
+      try {
+        assert.equal(await postPage(countryOnly), true);
+        assert.equal(await pageLocation(countryOnly), null);
+        await deferred.shift()!();
+        assert.equal(networkLocationRecordedIp(await pageLocation(countryOnly)), null);
+        assert.equal(readNetworkLocationObservation(await pageLocation(countryOnly))?.countryCode, "NG");
+      } finally {
+        process.env.ADMIN_NETWORK_IP_RECORDING_ENABLED = "true";
+      }
 
       const withdrawnPageId = randomUUID();
       assert.equal(await postPage(withdrawnPageId), true);
       await db.visitor.update({ where: { id: guestVisitor.id }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: new Date() } });
       await deferred.shift()!();
-      assert.equal(await pageLocation(withdrawnPageId), null, "withdrawal prevents delayed geographic writes");
+      assert.equal(networkLocationRecordedIp(await pageLocation(withdrawnPageId)), pageIp);
+      assert.equal(readNetworkLocationObservation(await pageLocation(withdrawnPageId))?.countryCode, null, "withdrawal prevents delayed country writes");
       assert.equal(await postPage(randomUUID()), false);
       assert.equal(deferred.length, 0);
     } finally {

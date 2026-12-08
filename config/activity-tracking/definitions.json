@@ -499,16 +499,16 @@
     "src/components/admin/ProductSearchRecordsPanel.tsx#1e3f108c0e4fb747": {
       "exclusion": "Opens the exact search detail for the selected product record. The protected destination controls access and the link collects no employee behavior."
     },
-    "src/components/admin/AdminSearchIpReveal.tsx#4032ca067c8d914f": {
+    "src/components/admin/AdminNetworkIpAccess.tsx#ac69551139337b82": {
       "exclusion": "Clears the address from this browser view. The local control collects no activity."
     },
-    "src/components/admin/AdminSearchIpReveal.tsx#45700441cfb01a77": {
+    "src/components/admin/AdminNetworkIpAccess.tsx#45700441cfb01a77": {
       "exclusion": "Requests a restricted investigation from the server. The browser collects no employee behavior and the server audits a successful reveal separately."
     },
-    "src/lib/adminSearchIpAccess.server.ts#bd6011803e2c9e10": {
+    "src/lib/adminSearchIpAccess.server.ts#e9a07da2d95a461a": {
       "definition": "admin.audit-action"
     },
-    "src/lib/admin.ts#d1cf2093d0acb059": {
+    "src/lib/admin.ts#6b7a31ad1b4ad37d": {
       "definition": "admin.audit-action"
     },
     "src/app/admin/searches/activity/page.tsx#3d30a77d75da0538": {

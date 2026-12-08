@@ -60,8 +60,8 @@ async function AdminJourneyDetailPage({ params, searchParams }: { params: Promis
                   className="text-[#004BB8] hover:underline">{searchJourney.id}</Link>} />
                 <Field label="Original identity" value={searchJourney.originalIdentity === "guest" ? "Search originally recorded as guest" : "Registered"} />
                 <Field label="Search date" value={formatViewerTimestamp(searchJourney.searchedAt, timeZone)} />
-                <Field label="Location" value={<AdminNetworkLocationValue observation={location?.observation}
-                  countryCode={location?.countryCode} timeZone={timeZone} />} />
+                <Field label="Country" value={<AdminNetworkLocationValue observation={location?.observation}
+                  countryCode={location?.countryCode} ipReference={location?.ipReference} timeZone={timeZone} />} />
                 <Field label="Product" value={searchJourney.product} />
                 {searchJourney.route ? <Field label="Route or destination" value={searchJourney.route} /> : null}
                 <Field label={searchJourney.sessionJourneyIds.length === 1 ? "Session journey ID" : "Session journey IDs"}

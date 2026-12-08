@@ -3,7 +3,8 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { pruneExpiredHandoffSearchClaims } from "@/lib/cacheMaintenance";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
-import { readNetworkLocationObservation, type NetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { adminNetworkIpRecordingEnabled } from "@/lib/adminNetworkIpRecording";
+import { networkLocationForStorage, type StoredNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { getPublicEnvironment, withEnvironmentMetadata, type PublicEnvironment } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
@@ -38,7 +39,7 @@ export type AttributedHandoff = ProviderHandoffActivity & ApplicationAttribution
   analyticsUndecidedObserved?: true;
   guestAccess?: OperationalGuestDeviceObservation;
   handoffDevice?: WebHandoffDeviceObservation;
-  networkLocation?: NetworkLocationObservation;
+  networkLocation?: StoredNetworkLocationObservation;
   verifiedSearch?: VerifiedHandoffSearch;
   correlationReason?: HandoffCorrelationReason;
   requestedAt?: number;
@@ -253,7 +254,8 @@ export function createProviderHandoffStore(
           && (correlation.correlation === "linked" || correlation.correlation === "pending") && input.handoffDevice?.version === 1
           && (input.handoffDevice.platform === "desktop" || input.handoffDevice.platform === "mobile")
           ? { version: 1, platform: input.handoffDevice.platform } : undefined;
-        const networkLocation = readNetworkLocationObservation(input.networkLocation);
+        const retainPublicIp = Boolean(input.userId || visitorId) && adminNetworkIpRecordingEnabled();
+        const networkLocation = networkLocationForStorage(input.networkLocation, retainPublicIp);
         const redirect = await tx.redirectLog.create({ data: {
           handoffKey, userId: input.userId, visitorId,
           type: input.type === "flight" ? "FLIGHT" : input.type === "hotel" ? "HOTEL" : "CAR",
@@ -329,11 +331,13 @@ export const { recordRedirect: recordProviderRedirect } = createProviderHandoffS
 export async function enrichRecordedHandoffLocation(
   receipt: HandoffReceipt,
   environment: PublicEnvironment,
-  previous: NetworkLocationObservation | null,
-  observation: NetworkLocationObservation,
+  previous: StoredNetworkLocationObservation | null,
+  observation: StoredNetworkLocationObservation,
 ) {
   const db = getOptionalPrisma();
-  const location = readNetworkLocationObservation(observation);
+  const retainPublicIp = Boolean(receipt.userId || receipt.visitorId) && adminNetworkIpRecordingEnabled();
+  const location = networkLocationForStorage(observation, retainPublicIp);
+  const previousLocation = networkLocationForStorage(previous, retainPublicIp);
   if (!db || !receipt.created || !location || (previous && previous.observedAt !== location.observedAt)) return 0;
   return db.$executeRaw`
     UPDATE "RedirectLog"
@@ -342,6 +346,6 @@ export async function enrichRecordedHandoffLocation(
       AND "metadata"->>'environment' = ${environment}
       AND "userId" IS NOT DISTINCT FROM ${receipt.userId}::text
       AND "visitorId" IS NOT DISTINCT FROM ${receipt.visitorId}::text
-      AND COALESCE("metadata"->'networkLocation', 'null'::jsonb) = ${JSON.stringify(previous)}::jsonb
+      AND COALESCE("metadata"->'networkLocation', 'null'::jsonb) = ${JSON.stringify(previousLocation)}::jsonb
   `;
 }

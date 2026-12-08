@@ -200,8 +200,9 @@ function syntheticQueryRows(statement) {
     const includesStructuredLocation = text.includes('s."networkLocation", s."networkLocationObservedAt"');
     const reported = syntheticSessions.find(row => row.id === "qa-device-2");
     if (!accountScope(includesStructuredLocation).accessAt(reported)) return [];
-    const { locationLabel, networkLocation, networkLocationObservedAt } = reported;
-    return [{ userId: registeredAccountId, locationLabel, ...(includesStructuredLocation ? { networkLocation, networkLocationObservedAt } : {}) }];
+    const { id, lastSeenAt, locationLabel, networkLocation, networkLocationObservedAt } = reported;
+    return [{ userId: registeredAccountId, id, lastSeenAt, locationLabel,
+      ...(includesStructuredLocation ? { networkLocation, networkLocationObservedAt } : {}) }];
   }
   if (text.includes('COALESCE(BOOL_OR(p."accountSessionId" IS NOT NULL), FALSE) AS "online"')
     && text.includes('FROM "AccountSession" s')) {

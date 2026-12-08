@@ -63,9 +63,10 @@ await put("app/globals.css",
   "\n@source " + JSON.stringify(source) + ';\n@source "./";');
 await put("app/layout.jsx", 'import "./globals.css";\n' +
   'import {AdminHorizontalShell} from "@/components/admin/AdminHorizontalShell";\n' +
+  'import {AdminNetworkIpAccess} from "@/components/admin/AdminNetworkIpAccess";\n' +
   'export default function Layout({children}) {return <html lang="en"><body>\n' +
   '<div data-testid="fixture-label" style={{padding:"5px 15px",background:"#fffbeb",fontSize:12,color:"#7c2d12"}}>Browser QA fixture — synthetic activity, not live customer data</div>\n' +
-  '<AdminHorizontalShell adminRole="ADMIN" adminEmail="qa.admin@example.invalid" adminName="QA admin">{children}</AdminHorizontalShell>\n' +
+  '<AdminHorizontalShell adminRole="ADMIN" adminEmail="qa.admin@example.invalid" adminName="QA admin"><AdminNetworkIpAccess allowed>{children}</AdminNetworkIpAccess></AdminHorizontalShell>\n' +
   '</body></html>;}');
 await put("app/page.jsx", 'export default function Home(){return <p>Isolated Admin Activity visual QA.</p>;}');
 // Exercise the real table-generated navigation before entering the real

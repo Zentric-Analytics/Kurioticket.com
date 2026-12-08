@@ -7,6 +7,7 @@ import { createProviderHandoffStore, type AttributedHandoff } from "./providerHa
 import { operationalSessionCookieName, operationalSessionHeaderName, prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
 import { issueBrowserActivityConfirmation } from "@/lib/visitor-identity";
 import { analyticsConfirmationHeader, analyticsConfirmationVersion, visitorDenialCookieName } from "@/lib/visitor-consent-constants";
+import { networkLocationRecordedIp } from "@/lib/networkLocationObservation";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 import { issueResultHandoffAuthorization } from "./resultHandoffAuthorization";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
@@ -19,11 +20,10 @@ const request = new Request("https://kurioticket.com/api/redirect", {
   headers: { cookie: `kt_visitor=${"s".repeat(43)}` },
 });
 
-test("handoff geography is independently gated, excludes IP, and enriches only a newly created record", async () => {
+test("handoff capture is independently gated and country enrichment runs only for a newly created record", async () => {
   const secret = "fixture-edge-secret-for-handoff-tests-only";
   const config = { BOT_EDGE_SECRET: secret, ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED: "false",
-    ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "true", MAXMIND_GEOIP_ENABLED: "true", MAXMIND_ACCOUNT_ID: "fixture",
-    MAXMIND_LICENSE_KEY: "fixture", GEOIP_PROVIDER: "maxmind" };
+    IPINFO_TOKEN: "fixture" };
   const previous = Object.keys(config).map(key => [key, process.env[key]] as const);
   Object.assign(process.env, config);
   const incoming = new Request(request.url, { headers: {
@@ -54,9 +54,9 @@ test("handoff geography is independently gated, excludes IP, and enriches only a
 
     process.env.ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED = "true";
     await record();
-    assert.equal(writes[1].networkLocation?.city, "Abuja");
+    assert.equal(writes[1].networkLocation?.countryCode, null);
     assert.equal(writes[1].networkLocation?.observedAt, at.toISOString());
-    assert.ok(!JSON.stringify(writes).includes("2606:4700:4700::1111"));
+    assert.equal(networkLocationRecordedIp(writes[1].networkLocation), "2606:4700:4700::1111");
     assert.equal(jobs.length, 1);
 
     created = false;
@@ -70,12 +70,12 @@ test("handoff geography is independently gated, excludes IP, and enriches only a
   }
 });
 
-test("verified staging Render handoffs enqueue a country lookup without a Worker or an address in the write", async () => {
+test("verified staging Render handoffs enqueue a country lookup for the exact accepted IP without a Worker", async () => {
   const staging = "https://staging.kurioticket.com";
   const config = {
     RENDER: "true", RENDER_SERVICE_ID: "srv-dabmo50jo6nc73881d60", TRAVEL_PROVIDER_MODE: "staging",
     NEXT_PUBLIC_APP_URL: staging, NEXTAUTH_URL: staging, ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED: "true",
-    ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED: "true", ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "false",
+    ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED: "true",
     IPINFO_TOKEN: "render-handoff-fixture-token", BOT_REQUIRE_EDGE: "false",
   };
   const previous = [...Object.keys(config), "BOT_EDGE_SECRET", "DATABASE_URL"].map(key => [key, process.env[key]] as const);
@@ -105,8 +105,9 @@ test("verified staging Render handoffs enqueue a country lookup without a Worker
       event: async () => {},
     }, { references: [], requestedAt: acceptedAt, acceptedAt }, complete => jobs.push(complete));
     assert.equal(writes.length, 1);
-    assert.equal(writes[0].networkLocation, undefined);
-    assert.doesNotMatch(JSON.stringify(writes), /9\.9\.9\.11|"countryCode":"US"/);
+    assert.equal(writes[0].networkLocation?.observedAt, new Date(acceptedAt).toISOString());
+    assert.equal(writes[0].networkLocation?.countryCode, null);
+    assert.equal(networkLocationRecordedIp(writes[0].networkLocation), "9.9.9.11");
     assert.equal(lookups, 0);
     assert.equal(jobs.length, 1);
     await jobs[0]();

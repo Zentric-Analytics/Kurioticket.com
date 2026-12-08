@@ -44,7 +44,8 @@ function eligibleLocationUrl(value: string) {
  * supply arbitrary headers. Only allow this path after explicit operational
  * approval of the entire reachable staging workspace and private request paths.
  * The process identity, URL and trace checks restrict scope and cannot distinguish
- * private from public traffic. This gate is independent of guest country and bots.
+ * private from public traffic. This gate grants no guest-country or bot trust.
+ * A service-wide edge requirement also closes the Render fallback.
  */
 export function verifiedStagingRenderLocationIp(request: Request): string | null {
   if (process.env.ADMIN_NETWORK_LOCATION_RENDER_INGRESS_VERIFIED !== "true" ||

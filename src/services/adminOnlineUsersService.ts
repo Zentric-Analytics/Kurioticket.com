@@ -7,7 +7,7 @@ import { guestFirstAccessPreviewEnabled, safeLiveGuestAccess } from "@/lib/guest
 import { guestLiveCountryEnabled, reportGuestCountryDiagnostic, safeGuestLiveCountry } from "@/lib/guestLiveCountry";
 import { getOptionalPrisma } from "@/lib/prisma";
 import { onlinePresenceWindowSeconds } from "@/lib/onlinePresence";
-import { fineLiveGuestLocationEnabled, presenceLocationRetentionMs } from "@/lib/presenceNetworkLocation";
+import { liveGuestNetworkEnabled, presenceLocationRetentionMs } from "@/lib/presenceNetworkLocation";
 import { getOnlinePresenceSnapshot } from "@/services/onlinePresenceService";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 
@@ -81,8 +81,9 @@ export async function readAdminOnlineUsers(
         ${locationColumns.live ? Prisma.sql`,
           CASE WHEN ${locationInEpoch(Prisma.sql`p."networkLocationObservedAt"`)}
             AND p."networkLocationObservedAt" > ${oldestLocation}
-            AND (p."accountSessionId" IS NOT NULL OR ${fineLiveGuestLocationEnabled(environment)})
+            AND (p."accountSessionId" IS NOT NULL OR ${liveGuestNetworkEnabled(environment)})
             THEN p."networkLocation" END AS "networkLocation",
+          p."networkLocationObservedAt" AS "networkLocationObservedAt",
           p."networkLocationEpochStartedAt" AS "networkLocationEpochStartedAt"` : Prisma.empty}
         ${locationColumns.account === "structured" ? Prisma.sql`,
           s."networkLocation" AS "lastKnownNetworkLocation",

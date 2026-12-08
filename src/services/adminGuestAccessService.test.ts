@@ -68,7 +68,7 @@ test("history reads a consented search location with its own timestamp and safe 
   const result = await reader([{ guestSource: "consented", networkLocation: { ...networkLocation, rawIp: "8.8.4.4" } }])();
   assert.equal(result.status, "ok");
   if (result.status !== "ok") return;
-  assert.equal(result.records[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(result.records[0].locationLabel, "Nigeria");
   assert.equal(+result.records[0].locationObservedAt!, +observedAt);
   assert.equal(+result.records[0].at, +at);
   assert.doesNotMatch(JSON.stringify(result), /rawIp|8\.8\.4\.4/);

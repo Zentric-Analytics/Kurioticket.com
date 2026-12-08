@@ -93,7 +93,8 @@ function createDb() {
         if (!sql.values.includes("qa-admin-001")) return [];
         const networkLocationObservedAt = new Date("2026-10-22T12:30:00.000Z");
         return [{
-          userId: "qa-admin-001", locationLabel: "Lagos, Nigeria", networkLocationObservedAt,
+          userId: "qa-admin-001", id: "qa-admin-session-001", lastSeenAt: networkLocationObservedAt,
+          locationLabel: "Lagos, Nigeria", networkLocationObservedAt,
           networkLocation: {
             version: 1, countryCode: "NG", city: "Lagos", subdivisionCode: "NG-LA", subdivisionName: "Lagos State",
             observedAt: networkLocationObservedAt.toISOString(), resolvedAt: null, source: "edge", precision: "city",

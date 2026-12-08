@@ -7,6 +7,7 @@ import { loadAdminGuestAccessHistory } from "@/services/adminGuestAccessService"
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { AdminRecordedGuestLocation } from "./AdminRecordedGuestLocation";
 import { AdminNetworkLocation } from "./AdminNetworkLocation";
+import { AdminIpAddressField } from "./AdminNetworkIpAccess";
 import { loadAdminGuestRecordedLocations, guestRecordedLocationKey } from "@/services/adminGuestRecordedLocationsService";
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { deviceHistoryHref, DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "@/lib/adminDeviceHistory";
@@ -56,14 +57,16 @@ export async function AdminGuestAccessHistory({ id, query, path, backHref, backL
         action={query.page > 1 ? <Link href={href(1)} className={linkClass}>First page</Link> : undefined}/>
       : <div className="min-w-0 overflow-hidden rounded-lg border border-[#E2E8F0]">
         <div aria-hidden="true" className={"hidden gap-3 border-b border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5 text-[11px] font-medium uppercase text-[#64748B] lg:grid " + columns}>
-          <span>Platform</span><span>Device / browser</span><span>Location</span><span>Observed ({formatAdminTimeZoneLabel(timeZone, now)})</span><span>Evidence</span>
+          <span>Platform</span><span>Device / browser</span><span>Country</span><span>Observed ({formatAdminTimeZoneLabel(timeZone, now)})</span><span>Evidence</span>
         </div>
         <ul className="divide-y divide-[#E2E8F0]">
           {result.records.map(record => <li key={record.id} data-users-refresh-anchor={record.id} data-testid="guest-access-row" className={"grid min-w-0 gap-2 px-3 py-3 text-[13px] lg:items-center lg:gap-3 " + columns}>
             <span className="font-medium">{record.platform}</span>
             <div className="min-w-0 break-words"><span>{record.deviceLabel ?? "Unavailable"}</span><p className="text-[12px] text-[#64748B]">{[record.os, record.platform === "iOS app" || record.platform === "Android app" ? "Native app" : record.browser].filter(Boolean).join(" · ") || "Browser / OS unavailable"}</p></div>
             <span data-testid="guest-access-location" className="min-w-0 break-words text-[12px] text-[#64748B]">
+              <span className="font-medium lg:hidden">Country: </span>
               <AdminNetworkLocation label={record.locationLabel} observedAt={record.locationObservedAt} timeZone={timeZone}/>
+              <AdminIpAddressField reference={record.ipReference}/>
             </span>
             <time dateTime={record.at.toISOString()} className="min-w-0 break-words text-[12px] tabular-nums text-[#64748B]">{format(record.at, timeZone)}</time>
             <div className="min-w-0 text-[12px]"><span>{record.evidence === "page" ? "Page access" : record.evidence === "search" ? "Search access" : "Provider handoff"}</span><p className="mt-0.5 text-[#64748B]">{record.source === "consented" ? "Consented" : "Operational"}</p></div>

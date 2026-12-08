@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createNetworkLocationObservation } from "./networkLocationObservation";
-import { recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork, searchNetworkMetadata, searchNetworkObservation, withPackageStageLocation } from "./searchNetworkObservation";
+import { createNetworkLocationObservation, createStoredNetworkLocationObservation, readNetworkLocationObservation } from "./networkLocationObservation";
+import { recordedPackageStageIp, recordedPackageStageLocation, recordedSearchGeography, recordedSearchLocation, recordedSearchNetwork, searchNetworkMetadata, searchNetworkObservation, withPackageStageLocation } from "./searchNetworkObservation";
 
 const observedAt = "2026-11-25T12:00:00.000Z";
 const location = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", observedAt, source: "edge" })!;
@@ -35,7 +35,9 @@ test("the verified staging Render path captures requests for each travel product
   }), new Date(observedAt)).searchNetworkEvidence;
   for (const platform of platforms) {
     for (const route of ["/api/flights/search", "/api/hotels/search", "/api/cars/search", "/api/packages/search"]) {
-      assert.deepEqual(evidence(route, platform), { publicIp: "8.8.4.4", observation: null, observedAt, ingress: "verified-render" });
+      assert.deepEqual(evidence(route, platform), { publicIp: "8.8.4.4", observedAt, ingress: "verified-render", observation: {
+        version: 2, publicIp: "8.8.4.4", observedAt, ingress: "verified-render", countryCode: null, resolvedAt: null, source: null,
+      } });
     }
   }
   assert.equal(evidence("/api/mobile/v1/hotels/progressive", platforms[3])?.ingress, "verified-render");
@@ -53,41 +55,58 @@ test("legacy search network parsing validates public IPv4 and IPv6 without inven
   }
 });
 
-test("geography is separate from the established private address field", () => {
-  const evidence = { observedAt, observation: location, publicIp: "8.8.4.4" };
+test("the legacy authenticated-edge policy retains the exact counted search IP without expanding stage retention", () => {
+  const publicIp = "8.8.4.4";
+  const ingress = "authenticated-edge" as const;
+  const observation = createStoredNetworkLocationObservation({ countryCode: "NG", observedAt, publicIp, ingress,
+    resolvedAt: "2026-11-25T12:00:01.000Z", source: "ipinfo-lite" })!;
+  const evidence = { observedAt, observation, publicIp, ingress };
   const search = searchNetworkMetadata(evidence, true);
-  assert.deepEqual(recordedSearchNetwork(search), { ipAddress: "8.8.4.4", countryCode: "NG" });
-  assert.deepEqual(recordedSearchLocation(search), location);
-  const child = searchNetworkMetadata({ ...evidence,
-    observation: { ...location, privateIp: "8.8.4.4" } as typeof location,
-  }, false);
+  assert.deepEqual(recordedSearchNetwork(search), { ipAddress: publicIp, countryCode: "NG" });
+  const safe = recordedSearchGeography(search, { id: "search-one", environment: "staging" });
+  assert.equal(safe.observation?.observedAt, observedAt);
+  assert.equal(safe.ipReference?.id, "search-one");
+  assert.doesNotMatch(JSON.stringify(safe), /8\.8\.4\.4/);
+  const child = searchNetworkMetadata(evidence, false);
   assert.deepEqual(recordedSearchNetwork(child), { ipAddress: null, countryCode: "NG" });
-  assert.deepEqual(recordedSearchLocation(child), location);
+  assert.equal(recordedSearchLocation(child)?.observedAt, observedAt);
   assert.doesNotMatch(JSON.stringify(child), /8\.8\.4\.4/);
 });
 
-test("verified Render addresses remain transient for counted and uncounted searches", () => {
-  const render = { observedAt, observation: null, publicIp: "2001:4860:4860::8844", ingress: "verified-render" as const };
-  const resolved = createNetworkLocationObservation({ countryCode: "NG", observedAt, resolvedAt: "2026-11-25T12:00:01.000Z", source: "ipinfo-lite" })!;
+test("verified Render addresses persist before country resolution only when retention is authorized", () => {
+  const publicIp = "2001:4860:4860::8844";
+  const ingress = "verified-render" as const;
+  const observation = createStoredNetworkLocationObservation({ publicIp, ingress, observedAt, countryCode: null, resolvedAt: null, source: null })!;
+  const render = { observedAt, observation, publicIp, ingress };
+  const resolved = createStoredNetworkLocationObservation({ ...observation, countryCode: "NG", resolvedAt: "2026-11-25T12:00:01.000Z", source: "ipinfo-lite" })!;
   for (const countAsSearch of [true, false]) {
     const pending = searchNetworkMetadata(render, countAsSearch);
     assert.deepEqual(pending, { pendingNetworkObservationAt: observedAt });
     assert.equal(recordedSearchLocation(pending), null);
     const complete = searchNetworkMetadata({ ...render, observation: resolved }, countAsSearch);
     assert.deepEqual(recordedSearchNetwork(complete), { ipAddress: null, countryCode: "NG" });
-    assert.deepEqual(recordedSearchLocation(complete), resolved);
+    assert.equal(recordedSearchLocation(complete)?.observedAt, observedAt);
     assert.doesNotMatch(JSON.stringify(complete), /2001:4860/);
+    const retained = searchNetworkMetadata(render, countAsSearch, true);
+    assert.deepEqual(recordedSearchNetwork(retained), { ipAddress: publicIp, countryCode: null });
+    assert.deepEqual(recordedSearchLocation(retained), readNetworkLocationObservation(observation));
+    assert.doesNotMatch(JSON.stringify(recordedSearchGeography(retained, { id: "search-two" })), /2001:4860/);
   }
 });
 
 test("a recorded stage location must still belong to the selected component execution", () => {
   const component = { outcome: "empty", requestId: "stage-request", observedAtMs: Date.parse(observedAt) };
   const query = { packageComponents: { hotel: component } };
-  const evidence = { observedAt, observation: location, publicIp: "8.8.4.4" };
+  const evidence = { observedAt, observation: location, publicIp: null, ingress: "authenticated-edge" as const };
   const capture = { product: "hotel" as const, captureId: "capture-id" };
   const recorded = withPackageStageLocation(query, capture, evidence);
-  assert.deepEqual(recordedPackageStageLocation(recorded, "hotel"), location);
+  assert.deepEqual(recordedPackageStageLocation(recorded, "hotel"), readNetworkLocationObservation(location));
   assert.equal(recordedPackageStageLocation(recorded, "car"), null);
   assert.equal(recordedPackageStageLocation(withPackageStageLocation(recorded, capture), "hotel"), null);
   assert.equal(recordedPackageStageLocation({ ...recorded, packageComponents: { hotel: { ...component, observedAtMs: component.observedAtMs + 1 } } }, "hotel"), null);
+  const publicIp = "8.8.4.4";
+  const observation = createStoredNetworkLocationObservation({ publicIp, ingress: "verified-render", observedAt, countryCode: null, resolvedAt: null, source: null })!;
+  const retained = withPackageStageLocation(query, capture, { observedAt, observation, publicIp, ingress: "verified-render" }, true);
+  assert.equal(recordedPackageStageIp(retained, "hotel"), publicIp);
+  assert.equal(recordedPackageStageIp({ ...retained, packageComponents: { hotel: { ...component, requestId: "superseded" } } }, "hotel"), null);
 });

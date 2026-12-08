@@ -10,8 +10,8 @@ import { prepareOperationalSearchSession, operationalSessionMetadata } from "./o
 import { guestSessionOwnersSql, type GuestSessionOwner } from "./adminGuestSessionOwnership";
 import { visitorFreeAccountAnalyticsWhere } from "./adminAnalyticsVisibility";
 import { guestAccessHistorySql, guestLatestRecordedLocationsSql } from "./adminGuestAccessSql";
-import { recordedGuestAccessLocation, recordedGuestLocationSummary } from "./guestAccessObservation";
-import { createNetworkLocationObservation } from "./networkLocationObservation";
+import { projectGuestAccessLocation, recordedGuestAccessLocation, recordedGuestLocationSummary } from "./guestAccessObservation";
+import { createNetworkLocationObservation, createStoredNetworkLocationObservation } from "./networkLocationObservation";
 import { operationalGuestDeviceObservation } from "./operationalGuestDeviceObservation";
 import { adminIdentityPageSql, adminRegisteredIdentityCountSql, type AdminIdentityDirectoryRow, type AdminIdentityPageRequest, type AdminIdentitySort } from "./adminIdentityDirectory";
 import { historyDirectorySql } from "./adminHistoryDirectorySql";
@@ -82,14 +82,29 @@ test("saved search country reaches access history for the same operational guest
     assert.equal(recordedGuestAccessLocation(byId.get("handoff:"+redirectId)!),null);
     assert.ok(result.every(r=>r.deviceLabel===null&&r.browser===null&&r.os===null));
     assert.ok(!byId.has("search:"+ids[2])&&!byId.has("search:"+ids[3])&&!byId.has("search:"+ids[4]));
-    const locations = await db.$queryRaw<Array<Row & {at: Date}>>(guestLatestRecordedLocationsSql(
+    type LocationRow = Row & {at: Date; sortAt: string; guestSource: "consented" | "operational"};
+    const locations = await db.$queryRaw<LocationRow[]>(guestLatestRecordedLocationsSql(
       [owner, other], {range:"all",page:2,platform:"all"}, "staging", now));
     assert.equal(locations.length, 2);
-    assert.deepEqual(recordedGuestLocationSummary(locations.find(r=>r.guestId===owner)!, now), {label:"Nigeria",at,observedAt:null});
+    let candidate = locations.find(r => r.guestId === owner);
+    let valid = candidate ? recordedGuestLocationSummary(candidate, now) : null;
+    // The SQL candidate read deliberately leaves public-address validation to
+    // the projection. Seek past malformed records with the same owner cursor.
+    while (!valid && candidate?.recordId) {
+      const [next]: LocationRow[] = await db.$queryRaw<LocationRow[]>(guestLatestRecordedLocationsSql(
+        [owner], {range:"all",page:2,platform:"all"}, "staging", now, "UTC",
+        { guestSource: candidate.guestSource, sortAt: candidate.sortAt, recordId: candidate.recordId }));
+      if (next) assert.notEqual(next.recordId, candidate.recordId);
+      candidate = next;
+      valid = candidate ? recordedGuestLocationSummary(candidate, now) : null;
+    }
+    assert.deepEqual(valid, {label:"Nigeria",at,observedAt:null});
     assert.deepEqual(recordedGuestLocationSummary(locations.find(r=>r.guestId===other)!, now), {label:"United Kingdom",at,observedAt:null});
     const none = await db.$queryRaw(guestLatestRecordedLocationsSql([], {range:"all",page:1}, "staging", now));
     assert.deepEqual(none, []);
-    assert.doesNotMatch(JSON.stringify(result,(_,v)=>typeof v==="bigint"?String(v):v),/203\.0\.113\.1|ipAddress/);
+    const projections = result.map(row => projectGuestAccessLocation(row, now));
+    assert.ok(projections.every(location => !location?.ipReference), "documentation addresses never produce reveal references");
+    assert.doesNotMatch(JSON.stringify(projections), /203\.0\.113\.1|ipAddress|recordedSearchIp/);
   } finally {
     await db.redirectLog.deleteMany({where:{id:redirectId}});
     await db.searchHistory.deleteMany({where:{id:{in:ids}}});
@@ -109,6 +124,10 @@ test("exact consented guest operations and operational continuity share a histor
   const geography = (city: string, subdivisionName: string, secondsAgo: number) => createNetworkLocationObservation({
     city, subdivisionName, countryCode: "NG", source: "edge", observedAt: new Date(+at - secondsAgo * 1000).toISOString(),
   })!;
+  const pageObservationTime = new Date(+at - 5000).toISOString();
+  const pageNetworkLocation = createStoredNetworkLocationObservation({ publicIp: "2606:4700:4700::1111", countryCode: null,
+    observedAt: pageObservationTime, resolvedAt: null, source: null, ingress: "verified-render" });
+  assert.ok(pageNetworkLocation);
   const proof = { operationalSessionId: session, operationalSessionExpiresAtMs: +at + 90_000, applicationSource: "WEB", environment: "staging" };
   type Row = { recordId: string; guestId: string; guestSource: "consented" | "operational"; evidence: string;
     networkLocation: unknown; at: Date; total: bigint; sortAt: string };
@@ -123,7 +142,7 @@ test("exact consented guest operations and operational continuity share a histor
     ].map(row => ({ ...row, type: "HOTEL" as const, createdAt: at })) });
     await db.analyticsEvent.create({ data: { id: pageId, visitorId, type: "PAGE_VIEW", name: "page_viewed", createdAt: new Date(+at - 2500), metadata: {
       environment: "staging", eventId: pageId, transport: "web", platform: "Desktop web (reported)", pageKey: "home",
-      guestAccess: { version: 1, networkLocation: geography("Abuja", "Federal Capital Territory", 5) },
+      guestAccess: { version: 1, networkLocation: pageNetworkLocation },
     } } });
     await db.redirectLog.create({ data: { id: handoffId, visitorId, type: "HOTEL", provider: "QA", destinationUrl: "https://example.invalid", userType: "GUEST", sourcePage: "QA", createdAt: at,
       metadata: { environment: "staging", networkLocation: geography("Abeokuta", "Ogun State", 20) } } });
@@ -132,10 +151,12 @@ test("exact consented guest operations and operational continuity share a histor
     const records = new Map(history.map(record => [record.recordId, record]));
     assert.equal(history.length, 4);
     assert.ok(history.every(record => record.guestId === visitorId && Number(record.total) === 4));
-    assert.equal(recordedGuestAccessLocation(records.get("search:" + searchId)!), "Lagos, Lagos State, Nigeria");
-    assert.equal(recordedGuestAccessLocation(records.get("search:" + linkedOperation)!), "Ikeja, Lagos State, Nigeria");
-    assert.equal(recordedGuestAccessLocation(records.get("handoff:" + handoffId)!), "Abeokuta, Ogun State, Nigeria");
-    assert.equal(recordedGuestAccessLocation(records.get("page:" + pageId)!), "Abuja, Federal Capital Territory, Nigeria");
+    assert.equal(recordedGuestAccessLocation(records.get("search:" + searchId)!), "Nigeria");
+    assert.equal(recordedGuestAccessLocation(records.get("search:" + linkedOperation)!), "Nigeria");
+    assert.equal(recordedGuestAccessLocation(records.get("handoff:" + handoffId)!), "Nigeria");
+    const pageSummary = recordedGuestLocationSummary(records.get("page:" + pageId)!, now);
+    assert.equal(pageSummary?.label, null);
+    assert.deepEqual(pageSummary?.ipReference, { kind: "guest-page", id: pageId, observedAt: pageObservationTime });
     assert.equal(records.get("search:" + searchId)?.guestSource, "consented");
     assert.equal(records.get("search:" + linkedOperation)?.guestSource, "operational");
 

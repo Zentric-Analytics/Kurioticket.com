@@ -6,6 +6,7 @@ import { getPrisma } from "@/lib/prisma";
 import { isTrustedPreviewCompanyEmail } from "@/lib/previewTesterAccess";
 import { isStagingEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { isProjectableAdminSecurityAudit } from "@/lib/adminSecurityAuditActivity";
+import type { Prisma } from "@/generated/prisma/client";
 
 type AdminRequest = Request & {
   headers: Headers;
@@ -116,9 +117,10 @@ export async function writeAdminAuditLog(
     >;
     request?: AdminRequest;
   },
+  store?: Pick<Prisma.TransactionClient, "adminAuditLog">,
 ) {
   try {
-    await getPrisma().adminAuditLog.create(
+    await (store ?? getPrisma()).adminAuditLog.create(
       {
         data: {
           adminUserId:

@@ -14,15 +14,15 @@ const rows: OnlineIdentityRow[] = Array.from({ length: 60 }, (_, index) => {
     ...(guest ? { liveReference: "x".repeat(41) + String(index) } : {}) };
 });
 
-test("One Location value keeps earlier evidence until each guest's own presence expires", async () => {
+test("One Country value keeps earlier evidence until each guest's own presence expires", async () => {
   const oldLocationAt = new Date(Date.parse(at) - 7_200_000).toISOString();
   const guestLocationAt = new Date(Date.parse(at) - 4_000).toISOString();
   const expiringGuestAt = new Date(Date.parse(at) - 89_000).toISOString();
   const setup = mount("", true) + `
     window.fixtureProps.initial.rows = [window.fixtureProps.initial.rows[0], window.fixtureProps.initial.rows[30], window.fixtureProps.initial.rows[31]];
-    Object.assign(window.fixtureProps.initial.rows[0], { locationLabel: "Abuja, Federal Capital Territory, Nigeria",
+    Object.assign(window.fixtureProps.initial.rows[0], { locationLabel: "United Kingdom",
       locationObservedAt: ${JSON.stringify(oldLocationAt)} });
-    Object.assign(window.fixtureProps.initial.rows[1], { locationLabel: "Lagos, Lagos State, Nigeria",
+    Object.assign(window.fixtureProps.initial.rows[1], { locationLabel: "Nigeria",
       locationObservedAt: ${JSON.stringify(guestLocationAt)} });
     Object.assign(window.fixtureProps.initial.rows[2], { locationLabel: "Nigeria",
       locationObservedAt: ${JSON.stringify(expiringGuestAt)}, lastSeenAt: ${JSON.stringify(expiringGuestAt)} });
@@ -35,9 +35,9 @@ test("One Location value keeps earlier evidence until each guest's own presence 
     await page.evaluate(() => (window as unknown as { fixtureMount: () => void }).fixtureMount());
     const cells = page.getByTestId("online-user-location");
     await expect(cells).toHaveCount(3);
-    await expect(cells.nth(0)).toContainText("Abuja, Federal Capital Territory, Nigeria");
+    await expect(cells.nth(0)).toContainText("United Kingdom");
     await expect(cells.nth(0).locator("time")).toHaveAttribute("dateTime", oldLocationAt);
-    await expect(cells.nth(1)).toContainText("Lagos, Lagos State, Nigeria");
+    await expect(cells.nth(1)).toContainText("Nigeria");
     await expect(cells.nth(1).locator("time")).toHaveAttribute("dateTime", guestLocationAt);
     await expect(cells.nth(2)).toContainText("Nigeria");
     await expect(cells.nth(2).locator("time")).toHaveAttribute("dateTime", expiringGuestAt);
@@ -45,14 +45,73 @@ test("One Location value keeps earlier evidence until each guest's own presence 
     await expect(lastSeen).toHaveAttribute("dateTime", at);
     await page.clock.runFor(1_100);
     await expect(cells.nth(2)).toHaveText("Unavailable");
-    await expect(cells.nth(1)).toContainText("Lagos, Lagos State, Nigeria");
+    await expect(cells.nth(1)).toContainText("Nigeria");
     await page.clock.runFor(29_000);
-    await expect(cells.nth(1)).toContainText("Lagos, Lagos State, Nigeria");
+    await expect(cells.nth(1)).toContainText("Nigeria");
     await page.clock.runFor(60_000);
     await expect(cells.nth(1)).toHaveText("Unavailable");
-    await expect(cells.nth(0)).toContainText("Abuja, Federal Capital Territory, Nigeria");
+    await expect(cells.nth(0)).toContainText("United Kingdom");
     assert.doesNotMatch((await cells.allTextContents()).join(" "), /current location|last known/i);
   }, 390);
+});
+
+test("IP Address reveal requires investigator scope and keeps the exact observation private by default", async () => {
+  const bundle = componentBundle({ ip: "src/components/admin/AdminNetworkIpAccess.tsx" });
+  const observedAt = "2026-11-26T11:45:00.000Z";
+  const reference = { kind: "package-stage", id: "qa-package", stage: "hotel", observedAt, environment: "staging" };
+  await withComponentBrowser(bundle, `
+    const React = require("react");
+    const {createRoot} = require("react-dom/client");
+    const {AdminNetworkIpAccess,AdminIpAddressField} = require("ip");
+    const root = createRoot(document.getElementById("root"));
+    const reference = ${JSON.stringify(reference)};
+    window.renderIp = (allowed, environment="staging", selected=reference) => root.render(
+      React.createElement(AdminNetworkIpAccess, {allowed,environment},
+        React.createElement(AdminIpAddressField, {reference:selected}))
+    );
+    window.requests = [];
+    window.fetch = async (url, options) => {
+      window.requests.push({url,method:options.method,cache:options.cache,credentials:options.credentials});
+      return url.includes("/qa-package?") ? Response.json({data:{ipAddress:"2001:db8::42"}})
+        : url.includes("/qa-live?") ? Response.json({data:{ipAddress:"8.8.4.4",expiresAt:new Date(Date.now()+1000).toISOString()}})
+        : new Response(null,{status:403});
+    };
+    window.renderIp(false);
+  `, async page => {
+    const reveal = page.getByRole("button", {name:"Reveal"});
+    await expect(page.getByText("IP Address:")).toHaveCount(0);
+    await expect(reveal).toHaveCount(0);
+    assert.deepEqual(await page.evaluate("window.requests"), []);
+
+    await page.evaluate("window.renderIp(true,'production')");
+    await expect(reveal).toHaveCount(0);
+    await page.evaluate("window.renderIp(true)");
+    await expect(reveal).toBeVisible();
+    await expect(page.getByText("2001:db8::42")).toHaveCount(0);
+    assert.deepEqual(await page.evaluate("window.requests"), []);
+    await reveal.click();
+    await expect(page.getByText("2001:db8::42")).toBeVisible();
+    assert.deepEqual(await page.evaluate("window.requests"), [{
+      url: "/api/admin/network-ip/package-stage/qa-package?" + new URLSearchParams({environment:"staging",observedAt,stage:"hotel"}),
+      method: "POST", cache: "no-store", credentials: "same-origin",
+    }]);
+
+    await page.getByRole("button", {name:"Hide"}).click();
+    await expect(page.getByText("2001:db8::42")).toHaveCount(0);
+    await reveal.click();
+    await expect(page.getByText("2001:db8::42")).toBeVisible();
+    await page.evaluate("window.renderIp(true,'staging',{kind:'search',id:'qa-other-search',environment:'staging'})");
+    await expect(page.getByText("2001:db8::42")).toHaveCount(0);
+    await reveal.click();
+    await expect(page.getByText("IP address unavailable.")).toBeVisible();
+    await page.clock.install();
+    await page.evaluate("window.renderIp(true,'staging',{kind:'live-guest',id:'qa-live',environment:'staging'})");
+    await reveal.click();
+    await expect(page.getByText("8.8.4.4")).toBeVisible();
+    await page.clock.runFor(1100);
+    await expect(page.getByText("8.8.4.4")).toHaveCount(0);
+    await expect(reveal).toBeVisible();
+  });
 });
 const initial: AdminOnlineUsersSnapshot = { status: "ok", observedAt: at, windowSeconds: 90,
   total: rows.length, registeredAccounts: 30, guestSessions: 30, rows,

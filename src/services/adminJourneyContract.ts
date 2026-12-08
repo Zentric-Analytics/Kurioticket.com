@@ -5,6 +5,7 @@ import type { PriceAlertActionPlatform } from "@/lib/adminPriceAlertActivity";
 import type { JourneySearchEditField } from "@/lib/search-journey";
 import type { NetworkLocationObservation } from "@/lib/networkLocationObservation";
 import type { RecordedSearchGeography } from "@/lib/searchNetworkObservation";
+import type { AdminNetworkIpReference } from "@/lib/adminNetworkIpReference";
 
 export const adminJourneyStages = ["SEARCH_COMPLETED", "RESULTS_VIEWED", "FLIGHT_DETAILS_VIEWED", "OFFER_SELECTED", "PROVIDER_DEAL_SELECTED", "PROVIDER_HANDOFF_STARTED"] as const;
 export const adminJourneyProducts = ["FLIGHT", "HOTEL", "CAR", "PACKAGE"] as const;
@@ -110,6 +111,7 @@ export type AdminJourneyEvent = {
     destinationDomain: string | null;
     searchCorrelation: "exact" | "unavailable";
     location?: NetworkLocationObservation | null;
+    ipReference?: AdminNetworkIpReference;
   } | null;
 };
 

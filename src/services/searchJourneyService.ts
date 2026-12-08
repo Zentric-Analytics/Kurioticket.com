@@ -27,11 +27,13 @@ import { drainPendingSavedInteractions } from "@/services/savedActivityCorrelati
 import { drainPendingPriceAlertActivity } from "@/services/priceAlertJourneyLinkService";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
 import { publicVisitorIp } from "@/lib/geo/ipinfo";
+import { adminNetworkIpRecordingEnabled } from "@/lib/adminNetworkIpRecording";
 import {
   hasPackageStageLocationCapture, recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork,
-  retainedSearchNetworkIp, searchNetworkMetadata, withPackageStageLocation, type PackageStageLocationCapture,
+  searchNetworkMetadata, withPackageStageLocation, type PackageStageLocationCapture,
 } from "@/lib/searchNetworkObservation";
 import { resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
+import { createNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { customerPageProvenance, optionalAnalyticsPurpose, type customerObservedPlatform } from "@/lib/activityTrackingContract";
@@ -182,14 +184,16 @@ async function enrichRecordedSearchLocation(
   evidence: NetworkLocationEvidence,
   resolve: (evidence: NetworkLocationEvidence) => ReturnType<typeof resolveNetworkLocation>,
   searchAccepted: boolean,
+  retainPublicIp: boolean,
   stage?: PackageStageLocationCapture,
   platform?: string | null,
 ) {
   if (!evidence.publicIp || (!searchAccepted && !stage)) return;
   try {
     const observation = await resolve(evidence);
-    if (!observation?.resolvedAt || observation.observedAt !== evidence.observedAt) return;
-    if (evidence.observation && observation.countryCode !== evidence.observation.countryCode) return;
+    if (observation?.version !== 2 || !observation.resolvedAt || observation.observedAt !== evidence.observedAt ||
+        observation.publicIp !== evidence.publicIp || observation.ingress !== evidence.ingress) return;
+    const initial = searchNetworkMetadata(evidence, history.countAsSearch, retainPublicIp);
     const written = await db.$transaction(async tx => {
       // The query also holds the cumulative hotel counts. Share the existing
       // search request lock so enrichment cannot overwrite a newer batch.
@@ -203,19 +207,19 @@ async function enrichRecordedSearchLocation(
           current.query.environment !== getPublicEnvironment()) return;
       const currentNetwork = recordedSearchNetwork(current.query);
       const currentLocation = recordedSearchLocation(current.query);
+      const expectedNetwork = recordedSearchNetwork(initial);
+      const expectedLocation = recordedSearchLocation(initial);
       const enriched = { ...evidence, observation };
       let query: Record<string, unknown> = current.query;
-      const renderCapture = evidence.ingress === "verified-render";
       if (searchAccepted && !currentLocation?.resolvedAt &&
-          (!renderCapture || current.query.pendingNetworkObservationAt === evidence.observedAt) &&
-          currentLocation?.observedAt === evidence.observation?.observedAt &&
-          currentNetwork.ipAddress === retainedSearchNetworkIp(evidence, history.countAsSearch) &&
-          currentNetwork.countryCode === (evidence.observation?.countryCode ?? null)) {
-        query = { ...query, ...searchNetworkMetadata(enriched, history.countAsSearch) };
-        if (renderCapture) delete query.pendingNetworkObservationAt;
+          (expectedLocation ? currentLocation?.observedAt === expectedLocation.observedAt
+            : !currentLocation && current.query.pendingNetworkObservationAt === evidence.observedAt) &&
+          currentNetwork.ipAddress === expectedNetwork.ipAddress && currentNetwork.countryCode === expectedNetwork.countryCode) {
+        query = { ...query, ...searchNetworkMetadata(enriched, history.countAsSearch, retainPublicIp) };
+        delete query.pendingNetworkObservationAt;
       }
       if (stage && hasPackageStageLocationCapture(current.query, stage) && !recordedPackageStageLocation(current.query, stage.product)?.resolvedAt) {
-        query = withPackageStageLocation(query, stage, enriched);
+        query = withPackageStageLocation(query, stage, enriched, retainPublicIp);
       }
       if (query === current.query) return;
       await tx.searchHistory.update({
@@ -400,7 +404,7 @@ async function appendEvent(tx: Prisma.TransactionClient, input: JourneyEventInpu
 export function createSearchJourneyService(
   getDatabase: () => SearchJourneyDatabase | null,
   now = () => new Date(),
-  locationLookup = (evidence: NetworkLocationEvidence) => resolveNetworkLocation(evidence, { allowMaxMind: true, allowIpinfo: true }),
+  locationLookup = (evidence: NetworkLocationEvidence) => resolveNetworkLocation(evidence, { allowIpinfo: true }),
   diagnoseClientEvent: ActivityDiagnostic = diagnoseJourneyStore,
 ) {
   // A Package stage and its child may use this same capture. Resolve it once.
@@ -530,10 +534,21 @@ export function createSearchJourneyService(
       const userId = input.userId ?? null;
       let initial = false;
       let searchLocationAccepted = false;
+      let retainPublicIp = false;
       let acceptedStageLocation: PackageStageLocationCapture | undefined;
       const { packageStageLocation, progressiveContinuationStartedAt } = input;
-      const searchNetworkEvidence = input.applicationSource === "BOT" && input.searchNetworkEvidence?.ingress === "verified-render"
-        ? undefined : input.searchNetworkEvidence;
+      const isBot = input.applicationSource === "BOT";
+      let searchNetworkEvidence = input.searchNetworkEvidence;
+      if (isBot) {
+        // Keep previously recorded signed crawler evidence outside customer IP
+        // retention and country resolution. Render does not identify crawlers.
+        searchNetworkEvidence = searchNetworkEvidence?.ingress === "authenticated-edge" ? {
+          ...searchNetworkEvidence,
+          observation: searchNetworkEvidence.observation?.version === 1 ? searchNetworkEvidence.observation
+            : createNetworkLocationObservation({ countryCode: searchNetworkEvidence.signedEdgeCountry,
+              observedAt: searchNetworkEvidence.observedAt, source: "edge" }),
+        } : undefined;
+      }
       const history = await db.$transaction(async tx => {
         // The request key is unique globally. A duplicate may never overwrite a
         // different identity's search; progressive pages update the same row.
@@ -543,6 +558,7 @@ export function createSearchJourneyService(
         const visitorId = input.visitorId && await lockConsentedVisitor(tx, input.visitorId, userId,
           input.requiresActivityOwner ? { requireExclusiveLink: true } : undefined) ? input.visitorId : null;
         if (input.requiresActivityOwner && !userId && !visitorId) return null;
+        retainPublicIp = !isBot && Boolean(userId || visitorId) && adminNetworkIpRecordingEnabled();
         const existing = input.requestId ? await tx.searchHistory.findUnique({ where: { requestId: input.requestId } }) : null;
         if (existing) {
           const sameOwner = existing.visitorId === visitorId
@@ -578,7 +594,7 @@ export function createSearchJourneyService(
             if (packageStageLocation && previous.packageScope === "staged" &&
                 parts.some((part, index) => part.product === packageStageLocation.product && part === newParts[index])) {
               acceptedStageLocation = packageStageLocation;
-              query = withPackageStageLocation(query, packageStageLocation, searchNetworkEvidence);
+              query = withPackageStageLocation(query, packageStageLocation, searchNetworkEvidence, retainPublicIp);
             }
             return tx.searchHistory.update({
               where: { id: existing.id },
@@ -605,7 +621,7 @@ export function createSearchJourneyService(
           if (input.type === "HOTEL" && input.progressive && progressiveContinuationStartedAt === undefined && searchNetworkEvidence &&
               original.environment === getPublicEnvironment() && existing.userId === userId &&
               original.pendingSearchLocationAt === Date.parse(searchNetworkEvidence.observedAt)) {
-            query = { ...original, ...searchNetworkMetadata(searchNetworkEvidence, true) };
+            query = { ...original, ...searchNetworkMetadata(searchNetworkEvidence, true, retainPublicIp) };
             delete query.pendingSearchLocationAt;
             searchLocationAccepted = true;
           }
@@ -651,13 +667,13 @@ export function createSearchJourneyService(
             part => part.product === packageStageLocation.product && part.outcome !== "not_run",
           )) {
             acceptedStageLocation = packageStageLocation;
-            query = withPackageStageLocation(query, packageStageLocation, searchNetworkEvidence);
+            query = withPackageStageLocation(query, packageStageLocation, searchNetworkEvidence, retainPublicIp);
           }
         }
         if (input.type === "HOTEL" && input.progressive && progressiveContinuationStartedAt !== undefined) {
           query.pendingSearchLocationAt = progressiveContinuationStartedAt;
         } else if (searchNetworkEvidence) {
-          query = { ...query, ...searchNetworkMetadata(searchNetworkEvidence, input.countAsSearch !== false) };
+          query = { ...query, ...searchNetworkMetadata(searchNetworkEvidence, input.countAsSearch !== false, retainPublicIp) };
           searchLocationAccepted = true;
         }
         const packageComponent = await verifiedPackageComponent(tx, input, userId, now().getTime());
@@ -707,8 +723,8 @@ export function createSearchJourneyService(
           const observation = acceptedStageLocation ? recordedPackageStageLocation(history.query, acceptedStageLocation.product)
             : recordedSearchLocation(history.query);
           recordNetworkLocationAvailability("search", platform, observation);
-          if (searchNetworkEvidence) await enrichRecordedSearchLocation(
-            db, history, searchNetworkEvidence, resolveSearchLocation, searchLocationAccepted, acceptedStageLocation, platform,
+          if (searchNetworkEvidence && !isBot) await enrichRecordedSearchLocation(
+            db, history, searchNetworkEvidence, resolveSearchLocation, searchLocationAccepted, retainPublicIp, acceptedStageLocation, platform,
           );
         }
         if (input.countAsSearch !== false && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);

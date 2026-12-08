@@ -11,6 +11,7 @@ export type CountryContext = {
 };
 
 type IpinfoLiteResponse = {
+  ip?: unknown;
   country_code?: unknown;
   country?: unknown;
   continent_code?: unknown;
@@ -119,6 +120,17 @@ const firstPublicIp = (value: string | null) => splitHeaderValues(value).map(isP
 export const publicVisitorIp = (value: string | null): string | null =>
   value ? isPublicIp(value) : null;
 
+export function canonicalPublicVisitorIp(input: string) {
+  const ip = publicVisitorIp(input);
+  if (!ip || isIP(ip) !== 6) return ip;
+  const canonical = new URL("http://[" + ip + "]").hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
+  if (!mapped) return canonical;
+  const upper = Number.parseInt(mapped[1], 16);
+  const lower = Number.parseInt(mapped[2], 16);
+  return [upper >> 8, upper & 255, lower >> 8, lower & 255].join(".");
+}
+
 export const extractVisitorIp = (headers: Pick<Headers, "get">): string | null =>
   firstPublicIp(headers.get("cf-connecting-ip")) ||
   firstPublicIp(headers.get("x-real-ip")) ||
@@ -180,6 +192,12 @@ const fetchIpinfoLiteCountryContext = async ({
     return { type: "invalid_json" };
   }
 
+  if (strict && (!payload || typeof payload !== "object" || Array.isArray(payload))) return { type: "invalid_json" };
+  if (strict && visitorIp && Object.hasOwn(payload, "ip") &&
+      (typeof payload.ip !== "string" || canonicalPublicVisitorIp(payload.ip) !== canonicalPublicVisitorIp(visitorIp))) {
+    return { type: "invalid_json" };
+  }
+
   const countryCode = normalizeCountryCode(readString(payload.country_code));
   const country = readString(payload.country) || (strict ? countryCodeToCountryName(countryCode) : undefined);
 
@@ -229,7 +247,7 @@ const logLookupFailure = ({
  * Strict callers disable the legacy /me fallback so the origin server's country
  * can never be mistaken for the search user's country. */
 export const resolveIpinfoLiteCountryContext = async (
-  visitorIp?: string | null, options: { allowMeFallback?: boolean; timeoutMs?: number } = {},
+  visitorIp?: string | null, options: { allowMeFallback?: boolean; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<CountryContext | null> => {
   const strict = options.allowMeFallback === false;
   const address = strict ? publicVisitorIp(visitorIp ?? null) : visitorIp;
@@ -250,6 +268,7 @@ export const resolveIpinfoLiteCountryContext = async (
   const timeoutMs = typeof requestedTimeout === "number" && Number.isFinite(requestedTimeout)
     ? Math.max(1, Math.min(REQUEST_TIMEOUT_MS, requestedTimeout)) : REQUEST_TIMEOUT_MS;
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
 
   try {
     const initialResult = await fetchIpinfoLiteCountryContext({
@@ -257,7 +276,7 @@ export const resolveIpinfoLiteCountryContext = async (
       visitorIp: address || undefined,
       mode: initialMode,
       strict,
-      signal: controller.signal,
+      signal,
     });
 
     if (initialResult.type === "success") {
@@ -280,7 +299,7 @@ export const resolveIpinfoLiteCountryContext = async (
         token,
         mode: "me",
         strict,
-        signal: controller.signal,
+        signal,
       });
 
       if (meResult.type === "success") {

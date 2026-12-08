@@ -66,7 +66,9 @@ try {
     const rosterCountryAt=await rosterLocation.locator("time").getAttribute("datetime");
     const rosterLastSeen=await guest.locator('td[data-label="Last seen"] time').getAttribute("datetime");
     assert.equal(Date.parse(rosterLastSeen) - Date.parse(rosterCountryAt), 12_000, "A new guest heartbeat preserves the earlier country observation");
-    await expect(missing.getByTestId("online-user-location")).toHaveText("Unavailable");
+    const missingNetwork = missing.getByTestId("online-user-location");
+    await expect(missingNetwork.getByText("Unavailable", { exact: true })).toBeVisible();
+    await expect(missingNetwork.locator("time")).toHaveCount(0);
     await expect(byPlatform("Android")).toHaveCount(1);
     const byType=(candidates,label)=>candidates.filter({has:page.locator('td[data-label="Type"]').filter({hasText:new RegExp("^\\s*"+label+"\\s*$")})});
     const registeredHref=await byType(byPlatform("Mobile web"),"Customer").getByRole("link",{name:"User ID: qa-registered-0001"}).getAttribute("href");
@@ -91,7 +93,7 @@ try {
     await expect(card.getByRole("heading",{name:"Guest",exact:true})).toBeVisible();
     await expect(card.getByTestId("live-guest-location")).toHaveCount(1);
     const liveLocation=card.getByTestId("live-guest-location");
-    await expect(liveLocation.getByText("Location:",{exact:true})).toBeVisible();
+    await expect(liveLocation.getByText("Country:",{exact:true})).toBeVisible();
     await expect(liveLocation.getByText(/Current location|Last known|Last recorded location/i)).toHaveCount(0);
     await expect(liveLocation.getByText("Nigeria",{exact:true})).toBeVisible();
     await expect(liveLocation.locator("time")).toHaveAttribute("datetime",/^\d{4}-\d{2}-\d{2}T/);
@@ -208,7 +210,9 @@ try {
     await expect(page.locator("[data-activity-id]")).toHaveCount(1);
     await page.goto(base+otherHref);
     await directorySelected();
-    await expect(card.getByTestId("live-guest-location")).toHaveText("Location: Unavailable");
+    const unavailable = card.getByTestId("live-guest-location");
+    await expect(unavailable.getByText("Country:",{exact:true})).toBeVisible();
+    await expect(unavailable).toContainText("Country: Unavailable");
     await expect(card.getByRole("region",{name:"Latest device and access"})).toContainText("iOS app");
     await expect(card.getByText("Nigeria",{exact:true})).toHaveCount(0);
     const invalid="Z".repeat(43);

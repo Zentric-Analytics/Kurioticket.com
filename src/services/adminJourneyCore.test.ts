@@ -3,7 +3,7 @@ import test from "node:test";
 import type { Prisma } from "@/generated/prisma/client";
 import { resolveOverviewRange } from "@/lib/adminOverviewRange";
 import { journeyCalendarTimeZone, journeyDetailCalendarWindow, journeyWindow } from "@/lib/adminJourneyDateRange";
-import { createNetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { createStoredNetworkLocationObservation, readNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { createAdminJourneyService, type AdminJourneyDatabase } from "./adminJourneyCore";
 import { parseAdminJourneyQuery } from "./adminJourneyContract";
 
@@ -132,7 +132,8 @@ test("list pages expose a bounded safe DTO and continue from the last included t
 
 test("detail redacts URLs and metadata while keeping exact versus legacy handoff correlation explicit", async () => {
   const searchQuery = { searchNetwork: { ipAddress: "8.8.4.4", countryCode: "NG" } };
-  const handoffLocation = createNetworkLocationObservation({ countryCode: "GB", city: "London", observedAt: at.toISOString(), source: "edge" });
+  const handoffLocation = createStoredNetworkLocationObservation({ publicIp: "2606:4700:4700::1111", countryCode: "GB", ingress: "verified-render",
+    observedAt: at.toISOString(), resolvedAt: new Date(+at + 100).toISOString(), source: "ipinfo-lite" });
   const f = fixture([[journey()], [
     { ...event(), searchQuery, handoffLocation },
     { ...event("event-002"), searchHistoryId: null, sourcePage: "https://attacker.example/private", handoffLocation },
@@ -145,15 +146,17 @@ test("detail redacts URLs and metadata while keeping exact versus legacy handoff
   assert.equal(result.data.events[0].sourcePage, "/flights/details");
   assert.equal(result.data.events[0].handoff?.destinationDomain, "provider.example");
   assert.equal(result.data.events[0].handoff?.searchCorrelation, "exact");
-  assert.deepEqual(result.data.events[0].handoff?.location, handoffLocation);
-  assert.deepEqual(result.data.events[0].search?.location, { observation: null, countryCode: "NG" });
+  assert.deepEqual(result.data.events[0].handoff?.location, readNetworkLocationObservation(handoffLocation));
+  assert.deepEqual(result.data.events[0].handoff?.ipReference, { kind: "handoff", id: "redirect-001", environment: "staging", observedAt: at.toISOString() });
+  assert.deepEqual(result.data.events[0].search?.location, { observation: null, countryCode: "NG",
+    ipReference: { kind: "search", id: "search-001", environment: "staging", observedAt: null } });
   assert.equal(result.data.events[1].handoff?.searchCorrelation, "unavailable");
   assert.equal(result.data.events[1].search, null);
   assert.equal(result.data.events[1].sourcePage, null);
   assert.equal(result.data.events[2].sourcePage, "/native_flight_details");
   assert.equal(result.data.events[3].sourcePage, null);
   assert.equal(result.data.events[3].handoff?.searchCorrelation, "unavailable");
-  assert.doesNotMatch(JSON.stringify(result), /tokenHash|destinationUrl|metadata|query|secret|private|attacker|8\.8\.4\.4/);
+  assert.doesNotMatch(JSON.stringify(result), /tokenHash|destinationUrl|metadata|query|secret|private|attacker|8\.8\.4\.4|2606:4700/);
 });
 
 test("verified save and share details retain exact event order and redact unsafe result references", async () => {

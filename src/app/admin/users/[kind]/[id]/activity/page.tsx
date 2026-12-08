@@ -154,14 +154,16 @@ async function AdminIdentityActivityPage({ params, searchParams }: PageProps) {
   } : null;
   const accountLocation = accountLocations?.get(id);
   const identityLocation = recordedLocation
-    ? { label: recordedLocation.label, observedAt: recordedLocation.observedAt, associatedAccessAt: recordedLocation.at }
-    : accountLocation ? { label: accountLocation.locationLabel, observedAt: accountLocation.locationObservedAt } : null;
-  const accessLocation = latestAccess?.locationLabel ? {
-    label: latestAccess.locationLabel, observedAt: latestAccess.locationObservedAt, associatedAccessAt: latestGuest?.at,
+    ? { label: recordedLocation.label, observedAt: recordedLocation.observedAt, associatedAccessAt: recordedLocation.at, ipReference: recordedLocation.ipReference }
+    : accountLocation ? { label: accountLocation.locationLabel, observedAt: accountLocation.locationObservedAt, ipReference: accountLocation.ipReference } : null;
+  const accessLocation = latestAccess && (latestAccess.locationLabel || latestAccess.ipReference) ? {
+    label: latestAccess.locationLabel, observedAt: latestAccess.locationObservedAt, associatedAccessAt: latestGuest?.at, ipReference: latestAccess.ipReference,
   } : null;
-  // Keep the location on its own clock and identify a fallback from separate
-  // access so it is not mistaken for the device/event shown in this summary.
-  const location = accessLocation ?? (identityLocation ? { ...identityLocation, independentAccess: Boolean(access) } : null);
+  // A separately dated country can describe earlier access. The IP reveal
+  // must belong to the specific access record shown in this block.
+  const location = accessLocation ?? (identityLocation ? {
+    ...identityLocation, independentAccess: Boolean(access), ipReference: undefined,
+  } : null);
   const recentEvents = data.events;
   const allHref = activityHref(basePath + "/all", queryParams, { cursor: null });
   const activityMetricHref = (tab: string, stage?: string) => activityHref(basePath + "/all", queryParams, { tab, stage: stage ?? null, cursor: null });

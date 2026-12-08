@@ -1,5 +1,5 @@
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
-import { readNetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { networkLocationRecordedIp, readNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { recordedSearchGeography } from "@/lib/searchNetworkObservation";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { isFlightDetailsRouteOpening, isJourneySourcePath, journeySourcePath, safeJourneySearchEditFields } from "@/lib/search-journey";
@@ -518,7 +518,8 @@ function trackedSearchDto(row: TrackedSearchRecord): AdminTrackedSearchJourney {
     stages: row.stages,
   };
 }
-function eventDto(row: EventRecord): AdminJourneyEvent {
+function eventDto(row: EventRecord, environment: AdminJourneyEnvironment): AdminJourneyEvent {
+  const handoffLocation = readNetworkLocationObservation(row.handoffLocation);
   const page = row.type === "PAGE_VIEW" ? toAdminPageView({ id: row.id, createdAt: row.createdAt, metadata: row.pageViewMetadata, userId: row.pageViewUserId }, (row.pageViewMetadata as { environment?: string } | null)?.environment === "staging" ? "staging" : "production") : null;
   const alertEvent = isPriceAlertJourneyStage(row.type);
   const alertActionPlatform = alertEvent ? priceAlertActionPlatform({
@@ -559,12 +560,15 @@ function eventDto(row: EventRecord): AdminJourneyEvent {
       ...(row.searchProduct === "HOTEL" ? { hotelPropertyCount: recordedHotelPropertyCount(row.searchProduct, row.searchQuery, row.resultCount) } : {}),
       details: safeAdminJourneySearchDetails(row.searchProduct, row.searchQuery),
       ...(row.type === "SEARCH_COMPLETED" || row.type === "PROVIDER_HANDOFF_STARTED"
-        ? { location: recordedSearchGeography(row.searchQuery) } : {}),
+        ? { location: recordedSearchGeography(row.searchQuery, { id: row.searchHistoryId, environment }) } : {}),
     } : null,
     handoff: row.redirectLogId ? {
       id: row.redirectLogId, provider: text(row.redirectProvider, 100) ?? "Unknown provider", route: text(row.route),
       destinationDomain: safeDomain(row.destinationUrl), searchCorrelation: row.searchHistoryId ? "exact" : "unavailable",
-      location: readNetworkLocationObservation(row.handoffLocation),
+      location: handoffLocation,
+      ...(handoffLocation && networkLocationRecordedIp(row.handoffLocation) ? { ipReference: {
+        kind: "handoff", id: row.redirectLogId, observedAt: handoffLocation.observedAt, environment,
+      } } : {}),
     } : null,
   };
 }
@@ -669,7 +673,9 @@ export function createAdminJourneyService(dependencies: Dependencies) {
         const page = records.slice(0, query.limit);
         const last = page.at(-1);
         return { status: "ok", data: {
-          scope: query.scope, searchJourney: trackedSearchDto(search), location: recordedSearchGeography(search.searchQuery), events: page.map(eventDto),
+          scope: query.scope, searchJourney: trackedSearchDto(search),
+          location: recordedSearchGeography(search.searchQuery, { id: search.id, environment: query.scope.environment }),
+          events: page.map(row => eventDto(row, query.scope.environment)),
           nextCursor: records.length > query.limit && last ? encodeAdminJourneyCursor({
             version: 1, kind: "search-detail", journeyId: id, at: last.createdAt.toISOString(), id: last.id, scope: query.scope,
           }) : null,
@@ -691,7 +697,7 @@ export function createAdminJourneyService(dependencies: Dependencies) {
         const records = await tx.$queryRaw<EventRecord[]>(detailSql(query, journeyId));
         const page = records.slice(0, query.limit);
         const last = page.at(-1);
-        return { status: "ok", data: { scope: query.scope, journey: journeyDto(journey), events: page.map(eventDto), nextCursor: records.length > query.limit && last ? encodeAdminJourneyCursor({ version: 1, kind: "detail", journeyId, at: last.createdAt.toISOString(), id: last.id, scope: query.scope }) : null } };
+        return { status: "ok", data: { scope: query.scope, journey: journeyDto(journey), events: page.map(row => eventDto(row, query.scope.environment)), nextCursor: records.length > query.limit && last ? encodeAdminJourneyCursor({ version: 1, kind: "detail", journeyId, at: last.createdAt.toISOString(), id: last.id, scope: query.scope }) : null } };
       }, journeyId, calendarTimeZone);
     },
     summary(input: AdminJourneyQueryInput = {}, calendarTimeZone?: string): Promise<AdminJourneyResult<AdminJourneySummary>> {

@@ -7,10 +7,10 @@ import { onlinePresenceWindowSeconds, type OnlinePresenceSnapshot } from "@/lib/
 import { hasConsistentWebsitePresenceOrigin, presenceSigningSecret } from "@/lib/onlinePresenceCredential";
 import type { AcceptedOnlinePresence, OnlinePresenceHeartbeat } from "@/lib/onlinePresenceRoute";
 import { guestFirstAccessPreviewEnabled } from "@/lib/guestFirstAccessObservation";
-import { guestLiveCountryEnabled, safeGuestLiveCountry } from "@/lib/guestLiveCountry";
+import { guestLiveCountryEnabled } from "@/lib/guestLiveCountry";
 import { writeGuestPresenceDetails } from "@/lib/liveGuestPresenceWrite";
 import { writeOnlinePresence } from "@/lib/onlinePresenceWrite";
-import { fineLiveGuestLocationEnabled, presenceLocationRetentionMs, writePresenceNetworkLocation } from "@/lib/presenceNetworkLocation";
+import { liveGuestNetworkEnabled, presenceLocationRetentionMs, writePresenceNetworkLocation } from "@/lib/presenceNetworkLocation";
 import { resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
 import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
 import { recheckGuestPresenceActivityIdentity } from "@/services/guestPresenceActivityIdentity";
@@ -80,7 +80,7 @@ async function pruneExpiredPresence(environment: PublicEnvironment, now: Date) {
             OR "networkLocationObservedAt" > "lastSeenAt"
             OR "networkLocationObservedAt" <= ${oldestLocation} OR "lastSeenAt" <= ${cutoff}
             OR ("networkLocation"->>'scope' = 'guest'
-              AND ("accountSessionId" IS NOT NULL OR ${!fineLiveGuestLocationEnabled(environment)}))
+              AND ("accountSessionId" IS NOT NULL OR ${!liveGuestNetworkEnabled(environment)}))
             OR ("networkLocation"->>'scope' = 'registered' AND "accountSessionId" IS NULL))
         ORDER BY "networkLocationObservedAt" LIMIT 10000 FOR UPDATE SKIP LOCKED
       )
@@ -224,31 +224,23 @@ export async function recordOnlinePresence(heartbeat: OnlinePresenceHeartbeat): 
 export async function recordOnlinePresenceNetworkLocation(heartbeat: OnlinePresenceHeartbeat, evidence: NetworkLocationEvidence) {
   const { accountSessionId, environment, platform } = heartbeat;
   const registered = accountSessionId !== null;
-  if (!registered && !fineLiveGuestLocationEnabled(environment)) return;
+  if (!registered && !liveGuestNetworkEnabled(environment)) return;
   const db = getOptionalPrisma();
   if (!db) return;
   const channel = registered ? "registered-access" : "guest-live";
-  const adminIpinfo = process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true";
-  const legacyGuestCountry = !registered && guestLiveCountryEnabled(environment);
   try {
-    // Save verified edge geography before waiting on optional enrichment.
-    // If another heartbeat wins, either write may safely decline publication.
-    const edge = evidence.observation;
-    const initial = edge ? await writePresenceNetworkLocation(db, heartbeat, edge) : null;
-    const location = await resolveNetworkLocation(evidence, {
-      allowMaxMind: true,
-      // Avoid a duplicate lookup when the independently gated legacy path
-      // already supplied a country. Enabling it must not shadow an authorized
-      // strict-ingress fallback when it could not resolve the request.
-      allowIpinfo: legacyGuestCountry ? adminIpinfo && !safeGuestLiveCountry(heartbeat.guestLiveCountryCode) : !registered || adminIpinfo,
-    });
-    if (!location && !edge) {
+    // Preserve a verified address even when IPinfo is disabled or unavailable.
+    // Country enrichment uses this exact address, never the separate guest preview.
+    const base = evidence.observation;
+    if (!base) {
       recordNetworkLocationAvailability(channel, platform, null);
       return;
     }
-    const completed = location && location.source !== "edge" ? await writePresenceNetworkLocation(db, heartbeat, location) : null;
-    const recorded = completed?.history || completed?.live ? location : initial?.history || initial?.live ? edge : null;
-    recordNetworkLocationAvailability(channel, platform, recorded, recorded ? "observed" : "write-conflict");
+    const initial = await writePresenceNetworkLocation(db, heartbeat, base);
+    const location = await resolveNetworkLocation(evidence, { allowIpinfo: process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" });
+    const completed = location?.resolvedAt ? await writePresenceNetworkLocation(db, heartbeat, location) : null;
+    const recorded = completed?.history || completed?.live ? location : initial?.history || initial?.live ? base : null;
+    recordNetworkLocationAvailability(channel, platform, recorded, recorded ? "observed" : initial || completed ? "write-conflict" : undefined);
   } catch {
     recordNetworkLocationAvailability(channel, platform, null, "write-failed");
   }
