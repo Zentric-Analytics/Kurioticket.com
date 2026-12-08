@@ -23,6 +23,7 @@ import {
 } from "@/lib/search-journey";
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
+import { drainPendingSavedInteractions } from "@/services/savedActivityCorrelationService";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
 import { completeSearchNetworkObservation, recordedSearchNetwork } from "@/lib/searchNetworkObservation";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
@@ -577,7 +578,7 @@ export function createSearchJourneyService(
       if (!history) return null;
       const complete = async () => {
         if (history.visitorId && input.countAsSearch !== false && input.completed !== false) {
-          await recordJourneyEvent({
+          const completed = await recordJourneyEvent({
             visitorId: history.visitorId,
             userId,
             type: "SEARCH_COMPLETED",
@@ -586,6 +587,10 @@ export function createSearchJourneyService(
             searchHistoryId: history.id,
             metadata: { requestId: input.requestId || undefined, resultCount: history.resultCount, status: history.status, ...applicationMetadata(input) },
           });
+          if (completed && userId && history.requestId && history.type !== "PACKAGE" && history.status !== "FAILED") {
+            await drainPendingSavedInteractions(db, { requestId: history.requestId, searchHistoryId: history.id,
+              userId, visitorId: history.visitorId, product: history.type }, now).catch(() => undefined);
+          }
         }
         await enrichRecordedSearchCountry(db, history, countryLookup);
         if (input.countAsSearch !== false && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);

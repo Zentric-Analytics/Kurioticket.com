@@ -4,8 +4,23 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 import * as saved from "@/services/savedRecentService";
+import * as protocol from "@/shared/savedMutationProtocol";
 import { createSavedHandlers } from "@/app/api/mobile/v1/saved/route";
 import { ZodError } from "zod";
+
+type WebSavedHandlers = Record<"GET" | "POST" | "DELETE", (request: Request) => Promise<Response>>;
+function webSavedRoute(modules: Record<string, unknown>) {
+  const dependencies: Record<string, unknown> = {
+    "next/server": { NextResponse: { json: Response.json } },
+    "@/lib/application-source": { resolveApplicationSource: () => ({ applicationSource: "WEB" }) },
+    "@/shared/savedMutationProtocol": protocol,
+    zod: { ZodError },
+    ...modules,
+  };
+  const web: WebSavedHandlers = {} as never;
+  runInNewContext(ts.transpileModule(readFileSync("src/app/api/dashboard/saved/route.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: web, Response, URL, console, require: (name: string) => { assert.ok(name in dependencies, name); return dependencies[name]; } });
+  return web;
+}
 
 test("web/iOS/Android adapters share account-owned saved records, retries and deletion", async () => {
   const records: Array<Record<string, unknown>> = [];
@@ -28,9 +43,7 @@ test("web/iOS/Android adapters share account-owned saved records, retries and de
   const list: typeof saved.listUserSavedItems = async id => ({ items: records.filter(row => row.userId === id).map(row => ({ ...row, type: row._modelType })) as never, summary: { flights: 0, hotels: 0, cars: 0, searches: 0, total: records.filter(row => row.userId === id).length } });
   const remove: typeof saved.deleteUserSavedItem = async (id, input) => { const index = records.findIndex(row => row.userId === id && row.id === input.id && row._modelType === input.type); if (index < 0) throw new saved.SavedItemNotFoundError(); records.splice(index, 1); return; };
   const mobile = createSavedHandlers({ session: async () => userId ? { user: { id: userId, status: "ACTIVE" } } : null, list, create: write, remove });
-  const modules: Record<string, unknown> = { "next/server": { NextResponse: { json: Response.json } }, "@/lib/web-api-auth": { requireWebApiSession: async () => userId ? { session: { user: { id: userId } } } : null }, "@/lib/application-source": { resolveApplicationSource: () => ({ applicationSource: "WEB" }) }, zod: { ZodError }, "@/services/savedRecentService": { ...saved, createUserSavedItem: write, listUserSavedItems: list, deleteUserSavedItem: remove } };
-  const web: { GET: (r: Request) => Promise<Response>; POST: (r: Request) => Promise<Response> } = {} as never;
-  runInNewContext(ts.transpileModule(readFileSync("src/app/api/dashboard/saved/route.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: web, Response, URL, console, require: (name: string) => { assert.ok(name in modules, name); return modules[name]; } });
+  const web = webSavedRoute({ "@/lib/web-api-auth": { requireWebApiSession: async () => userId ? { session: { user: { id: userId } } } : null }, "@/services/savedRecentService": { ...saved, createUserSavedItem: write, listUserSavedItems: list, deleteUserSavedItem: remove } });
   const input = saved.createSavedItemInputSchema.parse({ type: "search", searchType: "hotel", label: "Paris", destination: "Paris", query: { destinationId: "fr-paris" }, userId: "attacker" });
   const request = (method: string, body?: unknown, platform?: string) => new Request("https://kurioticket.com/api/dashboard/saved", { method, ...(body ? { body: JSON.stringify(body) } : {}), headers: platform ? { "x-mobile-platform": platform } : {} });
   assert.equal((await web.POST(request("POST", input))).status, 201);
@@ -71,4 +84,60 @@ test("web/iOS/Android adapters share account-owned saved records, retries and de
   }
   userId = null;
   assert.equal((await mobile.POST(request("POST", input, "ios"))).status, 401);
+});
+
+test("keyed web saved mutations verify the canonical browser session before writing or returning any receipt", async () => {
+  const key = protocol.savedMutationCommandKey("3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b");
+  const deleteKey = protocol.savedMutationCommandKey("d425eef9-263a-4c89-9fe9-f61ae2f356a8");
+  const receipt = "5e83380d-d866-407d-a053-b103870e8cbb";
+  const seen: { key: string; accountSessionId: string }[] = [];
+  const item = { id: "hotel-1" };
+  const web = webSavedRoute({
+    "@/lib/web-api-auth": { requireWebApiSession: async () => ({ session: { user: { id: "user-a" } }, accountSession: { id: "session-a" } }) },
+    "@/services/savedRecentService": {
+      ...saved,
+      listUserSavedItems: async () => ({ items: [] }),
+      createUserSavedItem: async () => item,
+      deleteUserSavedItem: async () => undefined,
+      createUserSavedItemWithReceipt: async (_user: string, _input: unknown, _source: unknown, command: typeof seen[number]) => {
+        seen.push(command); return { item, mutationReceipt: receipt };
+      },
+      deleteUserSavedItemWithReceipt: async (_user: string, _input: unknown, _source: unknown, command: typeof seen[number]) => {
+        seen.push(command); return { mutationReceipt: receipt };
+      },
+    },
+  });
+  const hotel = { type: "hotel", provider: "Partner", hotelName: "Hotel", destination: "Paris", checkIn: "2030-01-01T00:00:00Z", checkOut: "2030-01-02T00:00:00Z", totalPrice: 100, currency: "USD", payload: {} };
+  const request = (method: "GET" | "POST" | "DELETE", key?: string, session?: string) => new Request("https://kurioticket.com/api/dashboard/saved", {
+    method,
+    ...(method === "GET" ? {} : { body: JSON.stringify(method === "POST" ? hotel : { type: "hotel", id: item.id }) }),
+    headers: { ...(key ? { [protocol.savedMutationCommandHeader]: key } : {}), ...(session ? { [protocol.savedMutationSessionHeader]: session } : {}) },
+  });
+
+  assert.equal((await web.GET(request("GET"))).headers.get(protocol.savedMutationCapabilityHeader), protocol.savedMutationCapability);
+  const switchedSession = await web.POST(request("POST", "invalid-key", "session-b"));
+  assert.equal(switchedSession.status, 412);
+  assert.equal(switchedSession.headers.get(protocol.savedMutationClockHeader), null);
+  assert.equal((await web.DELETE(request("DELETE", deleteKey))).status, 412);
+  const skewedKey = protocol.savedMutationCommandKey("3f9c2c09-c2b2-4bc4-b0bb-a89f02aac11b", Date.now() - 48 * 60 * 60_000);
+  for (const method of ["POST", "DELETE"] as const) {
+    const before = Date.now();
+    const rejected = await web[method](request(method, skewedKey, "session-a"));
+    const serverTime = Number(rejected.headers.get(protocol.savedMutationClockHeader));
+    assert.equal(rejected.status, 400);
+    assert.ok(serverTime >= before && serverTime <= Date.now());
+  }
+  const invalidPayload = await web.POST(new Request("https://kurioticket.com/api/dashboard/saved", {
+    method: "POST",
+    body: "{}",
+    headers: { [protocol.savedMutationCommandHeader]: key, [protocol.savedMutationSessionHeader]: "session-a" },
+  }));
+  assert.equal(invalidPayload.status, 400);
+  assert.equal(invalidPayload.headers.get(protocol.savedMutationClockHeader), null);
+  assert.equal(seen.length, 0);
+  assert.deepEqual(await (await web.POST(request("POST"))).json(), { item });
+  assert.deepEqual(await (await web.DELETE(request("DELETE"))).json(), { success: true });
+  assert.deepEqual(await (await web.POST(request("POST", key, "session-a"))).json(), { item, mutationReceipt: receipt });
+  assert.deepEqual(await (await web.DELETE(request("DELETE", deleteKey, "session-a"))).json(), { success: true, mutationReceipt: receipt });
+  assert.deepEqual(seen.map(command => [command.key, command.accountSessionId]), [[key, "session-a"], [deleteKey, "session-a"]]);
 });

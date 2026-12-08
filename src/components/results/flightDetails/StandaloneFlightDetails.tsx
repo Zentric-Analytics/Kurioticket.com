@@ -8,6 +8,8 @@ import { shareProductLink } from "@/lib/shareProductLink";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
 import { useObservedResultDetails } from "@/components/privacy/useObservedResultDetails";
 import { useOperationalHandoff } from "@/components/auth/OperationalHandoffProvider";
+import { useSavedResultActivity } from "@/components/results/useSavedResultActivity";
+import { readSavedMutationReceipt, requestSavedItemMutation } from "@/lib/saved-mutation-client";
 
 import Image from "next/image";
 import { flightBaggageTerms, flightFareDetailCabins, flightOnboardFeatureLabel } from "@/lib/flights/flightFareInformation";
@@ -69,7 +71,8 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   const journeyEvents = useJourneyEvents();
   const { prepare: prepareOperationalHandoff, prepareLegacy: prepareLegacyHandoff, captureProof } = useOperationalHandoff();
   const searchParams = useSearchParams();
-  const { status: sessionStatus } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  const accountSessionId = sessionStatus === "authenticated" ? session?.user?.accountSessionId : undefined;
   const detailsQuery = searchParams.toString();
   const detailContext = JSON.stringify([id, detailsQuery]);
   const { locale, t: dictionary } = useLocale();
@@ -89,6 +92,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   const [selectedDealOfferId, setSelectedDealOfferId] = useState<string | null>(null);
   const [savedFlightBackendId, setSavedFlightBackendId] = useState<string | null>(null);
   const [savedFlightPending, setSavedFlightPending] = useState(false);
+  const savingFlight = useRef(false);
   const [savedFlightError, setSavedFlightError] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -147,6 +151,8 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   const selectedDeal = selectedFare ? nativeFlightDealSelection(selectedDealOfferId, selectedFare) : null;
   const activeOffer = selectedDeal?.offer ?? selectedOffer;
   const savedFlightKey = selectedOffer?.id ?? id;
+  const beginSavedResult = useSavedResultActivity(JSON.stringify([detailContext, savedFlightKey]),
+    openedFlight ? () => journeyEvents.interactionRequestId("flight", id) : null, accountSessionId);
   const savedLookupKey = `${sessionStatus}:${savedFlightKey}`;
   const [previousSavedLookupKey, setPreviousSavedLookupKey] = useState(savedLookupKey);
   if (previousSavedLookupKey !== savedLookupKey) {
@@ -293,8 +299,8 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
   };
 
   async function toggleSavedFlight() {
-    const analyticsConsent = beginCustomerInteraction();
-    if (!selectedOffer || savedFlightPending || sessionStatus === "loading") return;
+    if (!selectedOffer || savingFlight.current || sessionStatus === "loading") return;
+    savingFlight.current = true;
     setSavedFlightPending(true);
     setSavedFlightError(null);
 
@@ -304,50 +310,43 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
         return;
       }
       if (sessionStatus === "authenticated") {
+        const recordSavedResult = beginSavedResult();
         if (savedFlightBackendId) {
-          const response = await fetch("/api/dashboard/saved", {
-            method: "DELETE",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ type: "flight", id: savedFlightBackendId }),
-          });
+          const response = await requestSavedItemMutation("DELETE", { type: "flight", id: savedFlightBackendId }, accountSessionId);
           if (response.ok) {
             setSavedFlightBackendId(null);
             invalidateSavedFlightsClientCache();
-            recordCustomerInteraction(analyticsConsent, { action: "saved_item_removed", product: "FLIGHT", resultId: savedFlightKey,
-              requestId: journeyEvents.interactionRequestId("flight", id) });
+            void response.json().then(data => recordSavedResult({ action: "saved_item_removed", product: "FLIGHT",
+              resultId: savedFlightKey, mutationReceipt: readSavedMutationReceipt(data) })).catch(() => undefined);
           }
           return;
         }
 
         const times = savedFlightTimeFields(selectedOffer);
-        const response = await fetch("/api/dashboard/saved", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({
-            type: "flight",
-            provider: selectedOffer.provider,
-            airlineName: selectedOffer.airlineName,
-            flightNumber: selectedOffer.flightNumber ?? null,
-            originAirport: selectedOffer.originAirport,
-            destinationAirport: selectedOffer.destinationAirport,
-            departureTime: times.departureTime,
-            arrivalTime: times.arrivalTime,
-            price: selectedOffer.price,
-            currency: selectedOffer.currency,
-            payload: {
-              flightResultId: selectedOffer.id,
-              flightTime: times.flightTime,
-              detailsHref: window.location.pathname + window.location.search,
-            },
-          }),
-        });
+        const response = await requestSavedItemMutation("POST", {
+          type: "flight",
+          provider: selectedOffer.provider,
+          airlineName: selectedOffer.airlineName,
+          flightNumber: selectedOffer.flightNumber ?? null,
+          originAirport: selectedOffer.originAirport,
+          destinationAirport: selectedOffer.destinationAirport,
+          departureTime: times.departureTime,
+          arrivalTime: times.arrivalTime,
+          price: selectedOffer.price,
+          currency: selectedOffer.currency,
+          payload: {
+            flightResultId: selectedOffer.id,
+            flightTime: times.flightTime,
+            detailsHref: window.location.pathname + window.location.search,
+          },
+        }, accountSessionId);
 
         if (response.ok) {
           const data = await response.json() as { item?: { id?: string } };
           setSavedFlightBackendId(data.item?.id ?? selectedOffer.id);
           invalidateSavedFlightsClientCache();
-          if (data.item?.id) recordCustomerInteraction(analyticsConsent, { action: "saved_item_confirmed", product: "FLIGHT", resultId: savedFlightKey,
-            requestId: journeyEvents.interactionRequestId("flight", id) });
+          if (data.item?.id) recordSavedResult({ action: "saved_item_confirmed", product: "FLIGHT",
+            resultId: savedFlightKey, mutationReceipt: readSavedMutationReceipt(data) });
         } else if (response.status === 409) {
           const existing = await fetch("/api/dashboard/saved?type=flight", {
             headers: { Accept: "application/json" },
@@ -364,6 +363,7 @@ export function StandaloneFlightDetails({ id, resultsHref }: { id: string; resul
     } catch (error) {
       setSavedFlightError(error instanceof SavedFlightTimeError ? error.message : "Unable to save flight. Please try again.");
     } finally {
+      savingFlight.current = false;
       setSavedFlightPending(false);
     }
   }

@@ -3,6 +3,7 @@ import { createSearchDiagnostics, measureSearchPreparation } from "../../../../s
 import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../src/lib/resultHandoffAuthorizationWire";
+import * as savedMutationWire from "../../../../src/shared/savedMutationProtocol";
 import { abortTravelRequest, travelAbortReason, describeTransportFailure } from "../api/travelTransportFailure";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -50,6 +51,7 @@ test("saved transport refuses wrong-owner work and discards a response after sig
     "../features/privacy/journeyResponseContext": {}, "../features/auth/authApi": {}, "../../../../src/lib/providerHandoffClient": {},
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
+    "../../../../src/shared/savedMutationProtocol": savedMutationWire,
   };
   const exports: { travelApi: { savedItems: (owner?: string) => Promise<unknown> } } = {} as never;
   runInNewContext(ts.transpileModule(readFileSync("src/api/travelApi.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {

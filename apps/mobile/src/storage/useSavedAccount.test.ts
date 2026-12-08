@@ -5,7 +5,9 @@ import path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import type { MobileSavedItem } from "../api/travelApi";
+import type { CreateMobileSavedItemResponse, DeleteMobileSavedItemResponse, MobileSavedItem } from "../api/travelApi";
+import { isSavedMutationReceipt } from "../../../../src/shared/savedMutationProtocol";
+import { createNativeActivityDelivery } from "../features/privacy/nativeActivityDelivery";
 import { SavedRepository } from "./savedRepositoryCore";
 import type { useSavedSelection } from "./useCanonicalSaved";
 import type { useSavedAccountRefresh } from "./useSavedAccount";
@@ -101,16 +103,24 @@ test("only focused screens refresh Saved while scrolling and unrelated changes s
 
 test("Saved receipts follow server acknowledgments once and respect withdrawal and account loss", async () => {
   let context: number | null = 1;
-  const receipts: string[] = [];
+  let knownSearch = true;
+  const searchId = "413c59f9-27bc-4d1b-b552-11277307ddc3";
+  const saveReceipt = "6c8e883c-fd40-4505-96c5-50bd76b97dd8";
+  const removeReceipt = "6c8e883c-fd40-4505-96c5-50bd76b97dd9";
+  const receipts: Array<{ action: string; eventId: string; requestId: string; mutationReceipt: string; resultId: string }> = [];
+  let eventSequence = 0;
   const identity = { trackingContext: () => context };
   const tracker = load<typeof import("../features/privacy/nativeSavedTracking")>("../features/privacy/nativeSavedTracking", {
-    "expo-crypto": { randomUUID: () => "413c59f9-27bc-4d1b-b552-11277307ddc3" },
+    "expo-crypto": { randomUUID: () => `413c59f9-27bc-4d1b-b552-${String(++eventSequence).padStart(12, "0")}` },
+    "react-native": { Platform: { OS: "android" } },
+    "../../../../../src/shared/savedMutationProtocol": { isSavedMutationReceipt },
     "./visitorIdentity": { visitorIdentity: identity },
-    "./nativeInteractionDelivery": { deliverNativeInteraction: (event: { action: string }) => receipts.push(event.action) },
+    "./journeyEvents": { journeyEvents: { hasSearch: (requestId: string) => knownSearch && requestId === searchId } },
+    "./nativeInteractionDelivery": { deliverNativeInteraction: (event: typeof receipts[number]) => receipts.push(event) },
   });
-  type Write = { item: MobileSavedItem };
   type List = { items: MobileSavedItem[]; summary: Record<string, number> };
-  let acknowledge!: (value: Write) => void;
+  let acknowledge!: (value: CreateMobileSavedItemResponse) => void;
+  let missingDelete = false;
   let read!: (value: List) => void;
   let remote: MobileSavedItem[] = [];
   let stored: MobileSavedItem[] = [];
@@ -127,23 +137,26 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
     },
     create: () => {
       writes++;
-      return new Promise<Write>(resolve => { acknowledge = result => { remote = [result.item]; resolve(result); }; });
+      return new Promise<CreateMobileSavedItemResponse>(resolve => { acknowledge = result => { remote = [result.item]; resolve(result); }; });
     },
-    remove: async () => { writes++; remote = []; },
+    remove: async (): Promise<DeleteMobileSavedItemResponse> => {
+      writes++;
+      remote = [];
+      if (missingDelete) throw Object.assign(new Error("Saved item was not found"), { status: 404 });
+      return { success: true, mutationReceipt: removeReceipt };
+    },
     readDestinations: async () => [], writeDestinations: async () => undefined,
     readFlights: async () => [], writeFlights: async () => undefined,
   });
   const actions = load<typeof import("./useCanonicalSaved")>("useCanonicalSaved", {
     "./useSavedAccount": { useSavedAccount: () => owner },
     "./favoriteAccess": { favoriteAction: () => "toggle" },
-    "./savedMapping": { mapHotelToSaved: () => true },
-    "../features/privacy/visitorIdentity": { visitorIdentity: identity },
     "../features/privacy/nativeSavedTracking": tracker,
   }).useSavedActions();
   const hotel = { id: "hotel-receipt", name: "Example Hotel", provider: "KAYAK", totalPrice: 100, currency: "USD" } as import("../api/travelApi").HotelResult;
   const params = { destination: "Paris", checkIn: "2030-01-01", checkOut: "2030-01-03" };
   const item = { id: "confirmed", type: "hotel", hotelName: hotel.name, provider: hotel.provider, checkIn: params.checkIn, checkOut: params.checkOut, payload: { result: hotel }, createdAt: "2030-01-01" } as MobileSavedItem;
-  const toggle = () => actions.toggleHotel(hotel, params, "413c59f9-27bc-4d1b-b552-11277307ddc3");
+  const toggle = () => actions.toggleHotel(hotel, params, searchId);
   const turn = () => new Promise<void>(resolve => setImmediate(resolve));
   await owner.refresh();
   const pendingRead = owner.refresh();
@@ -151,10 +164,13 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
   const save = toggle();
   await toggle();
   assert.equal(writes, 1);
-  assert.deepEqual(receipts, []);
-  acknowledge({ item });
+  assert.equal(receipts.length, 0);
+  acknowledge({ item, mutationReceipt: saveReceipt });
   await turn();
-  assert.deepEqual(receipts, ["saved_item_confirmed"], "the read is still held");
+  assert.deepEqual(receipts.map(row => row.action), ["saved_item_confirmed"], "the read is still held");
+  assert.equal(receipts[0].mutationReceipt, saveReceipt);
+  assert.equal(receipts[0].requestId, searchId);
+  assert.equal(receipts[0].resultId, hotel.id);
   await save;
   const reconciliation = owner.refresh();
   read({ items: [], summary: {} });
@@ -163,11 +179,33 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
   assert.equal(stored[0]?.id, item.id);
   assert.match(owner.snapshot().error, /saved changes remain available/);
   await toggle();
-  assert.deepEqual(receipts, ["saved_item_confirmed", "saved_item_removed"]);
+  assert.deepEqual(receipts.map(row => row.action), ["saved_item_confirmed", "saved_item_removed"]);
+  assert.equal(receipts[1].mutationReceipt, removeReceipt);
+  assert.notEqual(receipts[0].eventId, receipts[1].eventId);
+
+  const legacyAcknowledgment = toggle();
+  acknowledge({ item });
+  await legacyAcknowledgment;
+  assert.equal(owner.snapshot().items[0]?.id, item.id);
+  assert.equal(receipts.length, 2, "an older server's save ACK still succeeds without Analytics linkage");
+  missingDelete = true;
+  await toggle();
+  assert.equal(owner.snapshot().items.length, 0, "an already absent item is reconciled locally");
+  assert.equal(receipts.length, 2, "404 is not a confirmed mutation");
+  missingDelete = false;
+
+  knownSearch = false;
+  const unavailableAtTap = toggle();
+  knownSearch = true;
+  acknowledge({ item, mutationReceipt: saveReceipt });
+  await unavailableAtTap;
+  assert.equal(receipts.length, 2, "a reference learned after tap cannot be retroactively attached");
+  await actions.remove("hotel", item.id);
+  assert.equal(receipts.length, 2, "an independent Saved-screen removal never attaches to a search");
 
   const consentPending = toggle();
   context = null;
-  acknowledge({ item });
+  acknowledge({ item, mutationReceipt: saveReceipt });
   await consentPending;
   assert.equal(owner.snapshot().items[0]?.id, item.id);
   assert.equal(receipts.length, 2);
@@ -178,10 +216,31 @@ test("Saved receipts follow server acknowledgments once and respect withdrawal a
   const formerOwnerPending = toggle();
   owner.deactivate(); // Both sign-out and replacement deactivate the former repository.
   context = 3;
-  acknowledge({ item });
+  acknowledge({ item, mutationReceipt: saveReceipt });
   await formerOwnerPending;
   await turn();
   assert.equal(owner.snapshot().items.length, 0);
   assert.deepEqual(stored, []);
   assert.equal(receipts.length, 2);
+});
+
+test("native Saved activity retries reuse one event and mutation receipt", async () => {
+  let settle!: () => void;
+  const complete = new Promise<void>(resolve => { settle = resolve; });
+  const event = { eventId: "413c59f9-27bc-4d1b-b552-11277307ddc3", mutationReceipt: "6c8e883c-fd40-4505-96c5-50bd76b97dd8" };
+  const attempts: typeof event[] = [];
+  const delivery = createNativeActivityDelivery<typeof event>({
+    context: () => 1,
+    delay: async () => undefined,
+    async send(payload) {
+      attempts.push(payload);
+      if (attempts.length === 1) throw Error("intermittent network");
+      settle();
+      return { retryable: false };
+    },
+  });
+  delivery.deliver(event, 1);
+  await complete;
+  assert.deepEqual(attempts, [event, event]);
+  assert.equal(attempts[0], attempts[1]);
 });

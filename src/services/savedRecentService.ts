@@ -1,8 +1,9 @@
 import {productionSandboxInventory} from "@/lib/productionSandboxPolicy";
 import { z } from "zod";
 import { resolveSavedFlightTime } from "@/shared/flights/savedFlightTime";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { writeOperationalAccountAudit } from "@/services/operationalAccountAuditService";
 import { confirmedSavedActivityMetadata } from "@/lib/savedActivityMetadata";
 import type { ApplicationAttribution } from "@/lib/application-source";
@@ -44,6 +45,7 @@ export type CreateSavedItemInput = z.infer<typeof createSavedItemInputSchema>;
 export type DeleteSavedItemInput = z.infer<typeof deleteSavedItemInputSchema>;
 export class DuplicateSavedItemError extends Error {}
 export class SavedItemNotFoundError extends Error {}
+export class SavedMutationConflictError extends Error {}
 export function isSavedItemType(value: string): value is SavedItemType { return (savedItemTypes as readonly string[]).includes(value); }
 const db = () => getPrisma();
 const iso = (value: Date | null) => value?.toISOString() ?? null;
@@ -64,13 +66,10 @@ export async function listUserSavedItems(userId: string, options: { type?: Saved
   return { items, summary };
 }
 function stableSavedValue(value: unknown): string {
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (Array.isArray(value)) return `[${value.map(stableSavedValue).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => `${JSON.stringify(key)}:${stableSavedValue(child)}`).join(",")}}`;
   return JSON.stringify(value) ?? "null";
-}
-/** Exact retry identity, not a merge of distinct itineraries or historical rows. */
-export function savedRetryKey(userId: string, input: CreateSavedItemInput) {
-  return createHash("sha256").update(stableSavedValue([userId, input])).digest("hex");
 }
 function carSavedSignature(input: Extract<CreateSavedItemInput, { type: "car" }>) {
   return createHash("sha256").update(JSON.stringify([
@@ -91,44 +90,88 @@ function savedActivityEventMetadata(input: CreateSavedItemInput, itemId: string,
     resultId: input.type === "car" ? input.resultId : undefined,
   }, attribution);
 }
-/** Transactional save + audit. The public writer accepts the same inputs as the
- * existing sync contract; an explicit opt-in creates the account event in the
- * *same transaction* only for a newly created saved item.
- */
-export function createSavedItemWriter(database: () => Pick<PrismaClient, "$transaction">, audit = false) {
-  return async (userId: string, input: CreateSavedItemInput, attribution: ApplicationAttribution = {}) => {
-    if(productionSandboxInventory(input))throw new Error("Sandbox inventory cannot be saved.");
+type SavedMutationCommand = { key: string; expiresAt: Date; accountSessionId: string };
+
+async function lockSavedMutationCommand(tx: Prisma.TransactionClient, userId: string, command: SavedMutationCommand,
+  method: "POST" | "DELETE", input: CreateSavedItemInput | DeleteSavedItemInput) {
+  const identity = { userId, environment: getPublicEnvironment(), key: command.key };
+  const lockKey = JSON.stringify([identity.userId, identity.environment, identity.key]);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('saved-mutation-command'), hashtext(${lockKey}))`;
+  const fingerprint = createHash("sha256").update(stableSavedValue([method, input])).digest("hex");
+  const previous = await tx.savedMutationCommand.findUnique({ where: { userId_environment_key: identity } });
+  if (command.expiresAt <= new Date()) throw new SavedMutationConflictError("Saved mutation key expired.");
+  if (previous && (previous.fingerprint !== fingerprint || previous.accountSessionId !== command.accountSessionId)) {
+    throw new SavedMutationConflictError("Saved mutation key already used.");
+  }
+  return { data: { ...identity, fingerprint, expiresAt: command.expiresAt, accountSessionId: command.accountSessionId }, previous };
+}
+
+function findSavedItem(tx: Prisma.TransactionClient, type: SavedItemType, where: { id: string; userId: string }) {
+  return type === "flight" ? tx.savedFlight.findFirst({ where })
+    : type === "hotel" ? tx.savedHotel.findFirst({ where })
+      : type === "car" ? tx.savedCar.findFirst({ where })
+        : tx.savedSearch.findFirst({ where });
+}
+
+function equivalentSavedItem(userId: string, input: CreateSavedItemInput) {
+  // The lock uses exactly the same identity as the lookup, including JSON
+  // equality fields but excluding prices that the lookup does not compare.
+  if (input.type === "flight") {
+    return { type: input.type, where: { userId, provider: input.provider, airlineName: input.airlineName, flightNumber: input.flightNumber ?? null, originAirport: input.originAirport, destinationAirport: input.destinationAirport, departureTime: new Date(input.departureTime), arrivalTime: new Date(input.arrivalTime), payload: { equals: input.payload as Prisma.InputJsonValue } } };
+  }
+  if (input.type === "hotel") {
+    return { type: input.type, where: { userId, provider: input.provider, hotelName: input.hotelName, destination: input.destination, checkIn: new Date(input.checkIn), checkOut: new Date(input.checkOut), payload: { equals: input.payload as Prisma.InputJsonValue } } };
+  }
+  if (input.type === "search") {
+    return { type: input.type, where: { userId, type: input.searchType.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE", origin: input.origin ?? null, destination: input.destination ?? null, checkIn: input.checkIn ? new Date(input.checkIn) : null, checkOut: input.checkOut ? new Date(input.checkOut) : null, query: { equals: input.query as Prisma.InputJsonValue } } };
+  }
+  return { type: input.type, where: { userId, signature: carSavedSignature(input) } };
+}
+
+/** A first command records its outcome with the saved item and account audit. */
+export function createSavedItemReceiptWriter(database: () => Pick<PrismaClient, "$transaction">, audit = false) {
+  return async (userId: string, input: CreateSavedItemInput, attribution: ApplicationAttribution = {}, command?: SavedMutationCommand) => {
+    if (productionSandboxInventory(input)) throw new Error("Sandbox inventory cannot be saved.");
     return database().$transaction(async tx => {
-    const retryIdentity = input.type === "car"
-      ? "car:" + userId + ":" + carSavedSignature(input) : savedRetryKey(userId, input);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('saved-item-retry'), hashtext(${retryIdentity}))`;
-    if (input.type === "flight") {
-      const existing = await tx.savedFlight.findFirst({ where: { userId, provider: input.provider, airlineName: input.airlineName, flightNumber: input.flightNumber ?? null, originAirport: input.originAirport, destinationAirport: input.destinationAirport, departureTime: new Date(input.departureTime), arrivalTime: new Date(input.arrivalTime), payload: { equals: input.payload as Prisma.InputJsonValue } } });
-      if (existing) return existing;
-    } else if (input.type === "hotel") {
-      const existing = await tx.savedHotel.findFirst({ where: { userId, provider: input.provider, hotelName: input.hotelName, destination: input.destination, checkIn: new Date(input.checkIn), checkOut: new Date(input.checkOut), payload: { equals: input.payload as Prisma.InputJsonValue } } });
-      if (existing) return existing;
-    } else if (input.type === "search") {
-      const existing = await tx.savedSearch.findFirst({ where: { userId, type: input.searchType.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE", origin: input.origin ?? null, destination: input.destination ?? null, checkIn: input.checkIn ? new Date(input.checkIn) : null, checkOut: input.checkOut ? new Date(input.checkOut) : null, query: { equals: input.query as Prisma.InputJsonValue } } });
-      if (existing) return existing;
-    } else {
-      const existing = await tx.savedCar.findFirst({ where: { userId, signature: carSavedSignature(input) } });
-      if (existing) return existing;
-    }
-    const item = await createSavedItemInTransaction(tx, userId, input);
-    if (audit) await writeOperationalAccountAudit(tx, {
-      userId, type: "SAVE", name: "saved_item_confirmed",
-      metadata: savedActivityEventMetadata(input, item.id, attribution),
+      const operation = command && await lockSavedMutationCommand(tx, userId, command, "POST", input);
+      if (operation?.previous) {
+        const { savedItemId, auditId } = operation.previous;
+        const item = savedItemId && await findSavedItem(tx, input.type, { id: savedItemId, userId });
+        if (!item) throw new SavedMutationConflictError("The original saved item is no longer available.");
+        return { item, ...(auditId ? { mutationReceipt: auditId } : {}) };
+      }
+      const equivalent = equivalentSavedItem(userId, input);
+      const retryIdentity = equivalent.type === "car"
+        ? "car:" + userId + ":" + equivalent.where.signature
+        : createHash("sha256").update(stableSavedValue(equivalent)).digest("hex");
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('saved-item-retry'), hashtext(${retryIdentity}))`;
+      const existing = equivalent.type === "flight" ? await tx.savedFlight.findFirst({ where: equivalent.where })
+        : equivalent.type === "hotel" ? await tx.savedHotel.findFirst({ where: equivalent.where })
+          : equivalent.type === "search" ? await tx.savedSearch.findFirst({ where: equivalent.where })
+            : await tx.savedCar.findFirst({ where: equivalent.where });
+      const item = existing ?? await createSavedItemInTransaction(tx, userId, input);
+      const auditId = audit && !existing && command ? randomUUID() : undefined;
+      if (audit && !existing) await writeOperationalAccountAudit(tx, {
+        userId, type: "SAVE", name: "saved_item_confirmed", auditId,
+        metadata: savedActivityEventMetadata(input, item.id, attribution),
+      });
+      if (operation) await tx.savedMutationCommand.create({ data: { ...operation.data, savedItemId: item.id, auditId } });
+      return { item, ...(auditId ? { mutationReceipt: auditId } : {}) };
     });
-    return item;
-  });
   };
 }
-const writeUserSavedItem = createSavedItemWriter(getPrisma, true);
-export async function createUserSavedItem(
-  userId: string, input: CreateSavedItemInput, attribution: ApplicationAttribution = {},
-) {
-  return writeUserSavedItem(userId, input, attribution);
+
+export function createSavedItemWriter(database: () => Pick<PrismaClient, "$transaction">, audit = false) {
+  const write = createSavedItemReceiptWriter(database, audit);
+  return async (userId: string, input: CreateSavedItemInput, attribution: ApplicationAttribution = {}) =>
+    (await write(userId, input, attribution)).item;
+}
+const writeUserSavedItem = createSavedItemReceiptWriter(getPrisma, true);
+export async function createUserSavedItem(userId: string, input: CreateSavedItemInput, attribution: ApplicationAttribution = {}) {
+  return (await writeUserSavedItem(userId, input, attribution)).item;
+}
+export function createUserSavedItemWithReceipt(userId: string, input: CreateSavedItemInput, attribution: ApplicationAttribution, command: SavedMutationCommand) {
+  return writeUserSavedItem(userId, input, attribution, command);
 }
 async function createSavedItemInTransaction(tx: Prisma.TransactionClient, userId: string, input: CreateSavedItemInput) {
   try {
@@ -141,29 +184,31 @@ async function createSavedItemInTransaction(tx: Prisma.TransactionClient, userId
     return tx.savedSearch.create({ data: { userId, type: input.searchType.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE", label: input.label, origin: input.origin, destination: input.destination, checkIn: input.checkIn ? new Date(input.checkIn) : null, checkOut: input.checkOut ? new Date(input.checkOut) : null, query: input.query as never } });
   } catch (error) { if ((error as { code?: string }).code === "P2002") throw new DuplicateSavedItemError("Saved item already exists."); throw error; }
 }
-export function createSavedItemRemover(database: () => Pick<PrismaClient, "$transaction">) {
-  return async (userId: string, input: DeleteSavedItemInput, attribution: ApplicationAttribution = {}) =>
-    database().$transaction(async tx => {
-      // Lock the item before the mutation so the deleted record supplies
-      // trustworthy product and result references. No client-supplied product
-      // override, no cross-account delete, and no audit for missing items.
+export function createSavedItemReceiptRemover(database: () => Pick<PrismaClient, "$transaction">) {
+  return async (userId: string, input: DeleteSavedItemInput, attribution: ApplicationAttribution = {}, command?: SavedMutationCommand) => {
+    const outcome = await database().$transaction(async tx => {
+      const operation = command && await lockSavedMutationCommand(tx, userId, command, "DELETE", input);
+      if (operation?.previous) {
+        const { savedItemId, auditId } = operation.previous;
+        return { deleted: savedItemId !== null, ...(auditId ? { mutationReceipt: auditId } : {}) };
+      }
+      // The target row supplies the product and result reference. A missing
+      // target consumes a keyed command without creating an account audit.
       const where = { id: input.id, userId };
-      // Avoid unioning distinct Prisma delegates: each query retains its
-      // model-specific generated types, while the public input remains scoped.
-      const existing = input.type === "flight" ? await tx.savedFlight.findFirst({ where })
-        : input.type === "hotel" ? await tx.savedHotel.findFirst({ where })
-          : input.type === "car" ? await tx.savedCar.findFirst({ where })
-            : await tx.savedSearch.findFirst({ where });
-      if (!existing) throw new SavedItemNotFoundError("Saved item was not found.");
-      const deleted = input.type === "flight" ? await tx.savedFlight.deleteMany({ where })
+      const existing = await findSavedItem(tx, input.type, where);
+      const deleted = existing && (input.type === "flight" ? await tx.savedFlight.deleteMany({ where })
         : input.type === "hotel" ? await tx.savedHotel.deleteMany({ where })
           : input.type === "car" ? await tx.savedCar.deleteMany({ where })
-            : await tx.savedSearch.deleteMany({ where });
-      if (deleted.count !== 1) throw new SavedItemNotFoundError("Saved item was not found.");
+            : await tx.savedSearch.deleteMany({ where }));
+      if (!existing || !deleted || deleted.count !== 1) {
+        if (operation) await tx.savedMutationCommand.create({ data: { ...operation.data, savedItemId: null } });
+        return { deleted: false };
+      }
       const product = input.type === "search" ? (existing as { type: string }).type as "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE"
         : input.type.toUpperCase() as "FLIGHT" | "HOTEL" | "CAR";
+      const auditId = command ? randomUUID() : undefined;
       await writeOperationalAccountAudit(tx, {
-        userId, type: "SAVE", name: "saved_item_removed",
+        userId, type: "SAVE", name: "saved_item_removed", auditId,
         metadata: confirmedSavedActivityMetadata({
           savedType: input.type,
           savedItemId: input.id,
@@ -171,11 +216,25 @@ export function createSavedItemRemover(database: () => Pick<PrismaClient, "$tran
           payload: input.type === "search" ? undefined : (existing as { payload: unknown }).payload,
         }, attribution),
       });
+      if (operation) await tx.savedMutationCommand.create({ data: { ...operation.data, savedItemId: input.id, auditId } });
+      return { deleted: true, ...(auditId ? { mutationReceipt: auditId } : {}) };
     });
+    if (!outcome.deleted) throw new SavedItemNotFoundError("Saved item was not found.");
+    return outcome.mutationReceipt ? { mutationReceipt: outcome.mutationReceipt } : {};
+  };
 }
-const removeUserSavedItem = createSavedItemRemover(getPrisma);
+export function createSavedItemRemover(database: () => Pick<PrismaClient, "$transaction">) {
+  const remove = createSavedItemReceiptRemover(database);
+  return async (userId: string, input: DeleteSavedItemInput, attribution: ApplicationAttribution = {}) => {
+    await remove(userId, input, attribution);
+  };
+}
+const removeUserSavedItem = createSavedItemReceiptRemover(getPrisma);
 export async function deleteUserSavedItem(
   userId: string, input: DeleteSavedItemInput, attribution: ApplicationAttribution = {},
 ) {
   await removeUserSavedItem(userId, input, attribution);
+}
+export function deleteUserSavedItemWithReceipt(userId: string, input: DeleteSavedItemInput, attribution: ApplicationAttribution, command: SavedMutationCommand) {
+  return removeUserSavedItem(userId, input, attribution, command);
 }

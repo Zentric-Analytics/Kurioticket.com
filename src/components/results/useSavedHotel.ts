@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { beginCustomerInteraction, recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { useEffect, useRef, useState } from "react";
 import { signIn, useSession } from "next-auth/react";
 import type { SavedHotelSnapshot } from "@/components/results/hotelSavedStorage";
+import { useSavedResultActivity } from "@/components/results/useSavedResultActivity";
 import {
   deleteBackendHotel,
   fetchBackendSavedHotels,
@@ -14,7 +14,8 @@ import {
 type UseSavedHotelOptions = {
   hotelId: string;
   getSnapshot: () => SavedHotelSnapshot;
-  searchRequestId?: string | null;
+  searchRequestId?: string | null | (() => string | null | undefined);
+  selectionKey?: string;
 };
 
 function getSavedHotelResultId(item: SavedHotelApiItem): string | null {
@@ -30,8 +31,11 @@ function getSavedHotelResultId(item: SavedHotelApiItem): string | null {
   return null;
 }
 
-export function useSavedHotel({ hotelId, getSnapshot, searchRequestId }: UseSavedHotelOptions) {
-  const { status: sessionStatus } = useSession();
+export function useSavedHotel({ hotelId, getSnapshot, searchRequestId, selectionKey = hotelId }: UseSavedHotelOptions) {
+  const { data: session, status: sessionStatus } = useSession();
+  const accountSessionId = sessionStatus === "authenticated" ? session?.user?.accountSessionId : undefined;
+  const beginSavedResult = useSavedResultActivity(selectionKey, searchRequestId, accountSessionId);
+  const saving = useRef(false);
   const [isSaved, setIsSaved] = useState(false);
 
   const observedResult = () => {
@@ -64,43 +68,47 @@ export function useSavedHotel({ hotelId, getSnapshot, searchRequestId }: UseSave
   }, [hotelId, sessionStatus]);
 
   async function toggleSavedHotel() {
-    const analyticsConsent = beginCustomerInteraction();
-    if (sessionStatus === "loading") return;
+    if (saving.current || sessionStatus === "loading") return;
     if (sessionStatus === "unauthenticated") {
       await signIn(undefined, { callbackUrl: window.location.href });
       return;
     }
     if (sessionStatus === "authenticated") {
-      const result = await fetchBackendSavedHotels();
-      const savedHotel = result.items?.find(
-        (item) => getSavedHotelResultId(item) === hotelId,
-      );
+      saving.current = true;
+      const recordSavedResult = beginSavedResult();
+      try {
+        const result = await fetchBackendSavedHotels();
+        const savedHotel = result.items?.find((item) => getSavedHotelResultId(item) === hotelId);
 
-      if (savedHotel) {
-        const deleteResult = await deleteBackendHotel(savedHotel.id);
-        if (deleteResult.ok) {
-          setIsSaved(false);
-          recordCustomerInteraction(analyticsConsent, { action: "saved_item_removed", product: "HOTEL", resultId: hotelId, requestId: searchRequestId, observedResult: observedResult() });
+        if (savedHotel) {
+          const deleteResult = await deleteBackendHotel(savedHotel.id, accountSessionId);
+          if (deleteResult.ok) {
+            setIsSaved(false);
+            recordSavedResult({ action: "saved_item_removed", product: "HOTEL", resultId: hotelId,
+              mutationReceipt: deleteResult.mutationReceipt, observedResult: observedResult() });
+          }
+          return;
         }
-        return;
-      }
 
-      const snapshot = getSnapshot();
-      const saveResult = await saveBackendHotel({
-        provider: snapshot.provider,
-        hotelName: snapshot.hotelName,
-        destination: snapshot.destination,
-        checkIn: snapshot.checkIn,
-        checkOut: snapshot.checkOut,
-        totalPrice: snapshot.totalPrice,
-        currency: snapshot.currency,
-        payload: { ...snapshot, hotelResultId: hotelId },
-      });
-      if (saveResult.ok || saveResult.duplicate) setIsSaved(true);
-      if (saveResult.ok && !saveResult.duplicate) recordCustomerInteraction(analyticsConsent, {
-        action: "saved_item_confirmed", product: "HOTEL", resultId: hotelId, requestId: searchRequestId, observedResult: observedResult(),
-      });
-      return;
+        const snapshot = getSnapshot();
+        const saveResult = await saveBackendHotel({
+          provider: snapshot.provider,
+          hotelName: snapshot.hotelName,
+          destination: snapshot.destination,
+          checkIn: snapshot.checkIn,
+          checkOut: snapshot.checkOut,
+          totalPrice: snapshot.totalPrice,
+          currency: snapshot.currency,
+          payload: { ...snapshot, hotelResultId: hotelId },
+        }, accountSessionId);
+        if (saveResult.ok || saveResult.duplicate) setIsSaved(true);
+        if (saveResult.ok && !saveResult.duplicate) recordSavedResult({
+          action: "saved_item_confirmed", product: "HOTEL", resultId: hotelId,
+          mutationReceipt: saveResult.mutationReceipt, observedResult: observedResult(),
+        });
+      } finally {
+        saving.current = false;
+      }
     }
 
   }

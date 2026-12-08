@@ -8,7 +8,7 @@ type SavedAuditMetadata = ReturnType<typeof confirmedSavedActivityMetadata>;
 export type OperationalAccountAuditInput = { userId: string } & (
   | { type: "SIGNUP"; name: "password_signup" }
   | { type: "SUPPORT_TICKET"; name: "support_ticket_created"; metadata: { category: string } }
-  | { type: "SAVE"; name: "saved_item_confirmed" | "saved_item_removed"; metadata: SavedAuditMetadata }
+  | { type: "SAVE"; name: "saved_item_confirmed" | "saved_item_removed"; metadata: SavedAuditMetadata; auditId?: string }
   | { type: "ALERT_CREATED"; name: "price_alert_created" | "price_alert_paused" | "price_alert_reactivated" | "price_alert_deleted";
       metadata: { product: "FLIGHT" | "HOTEL" | "CAR" | "PACKAGE"; mode: "AUTOMATIC" | "TARGET"; alertId: string; outcome: "confirmed" } }
 );
@@ -50,6 +50,7 @@ export async function writeOperationalAccountAudit(db: AuditDatabase, input: Ope
       return;
   }
   await db.analyticsEvent.create({ data: {
+    ...(input.type === "SAVE" && input.auditId ? { id: input.auditId } : {}),
     userId: input.userId, type: input.type, name: input.name,
     metadata: withEnvironmentMetadata({ ...metadata, recordPurpose: "essential_account_audit" }) as Prisma.InputJsonValue,
   } });

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signIn, useSession } from "next-auth/react";
 import type { CarSearchParams, NormalizedCarResult } from "@/lib/cars/types";
 import { deleteBackendCar, fetchBackendSavedCars, saveBackendCar, type SavedCarApiItem } from "@/lib/saved-items-api";
 import { SAVED_CARS_INVALIDATED_EVENT } from "@/lib/saved-car-events";
-import { beginCustomerInteraction, recordCustomerInteraction } from "@/lib/customerInteractionClient";
+import { useSavedResultActivity } from "@/components/results/useSavedResultActivity";
 
 const SAVED_CARS_CHANGED_EVENT = "kurioticket:saved-cars-changed";
 let savedCarsOwner = "";
@@ -67,10 +67,13 @@ function savedCarIdentity(item: SavedCarApiItem) {
 
 export function useSavedCar(car: NormalizedCarResult, search: CarSearchParams, requestId?: string | null) {
   const { data: session, status } = useSession();
+  const accountSessionId = status === "authenticated" ? session?.user?.accountSessionId : undefined;
   const owner = session?.user?.email ?? "authenticated-user";
   const offer = car.offers[0];
   const identity = offer ? carIdentity(car.id, offer.bookingProviderName || offer.rentalCompanyName || car.rentalCompanyName, car.modelName, search) : null;
+  const beginSavedResult = useSavedResultActivity(identity ?? car.id, requestId, accountSessionId);
   const [savedItem, setSavedItem] = useState<SavedCarApiItem | null>(null);
+  const saving = useRef(false);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -90,18 +93,20 @@ export function useSavedCar(car: NormalizedCarResult, search: CarSearchParams, r
     } : undefined;
 
   async function toggleSavedCar() {
-    const analyticsConsent = beginCustomerInteraction();
-    if (pending || status === "loading") return;
+    if (saving.current || status === "loading") return;
     if (status !== "authenticated") { await signIn(undefined, { callbackUrl: window.location.href }); return; }
     const previous = savedItem;
+    saving.current = true;
+    const recordSavedResult = beginSavedResult();
     setPending(true);
     if (previous) setSavedItem(null);
     try {
       if (previous) {
-        const response = await deleteBackendCar(previous.id);
+        const response = await deleteBackendCar(previous.id, accountSessionId);
         if (response.ok) {
           publishSavedCars((savedCarsCache ?? []).filter((item) => item.id !== previous.id));
-          recordCustomerInteraction(analyticsConsent, { action: "saved_item_removed", product: "CAR", resultId: car.id, requestId, observedResult });
+          recordSavedResult({ action: "saved_item_removed", product: "CAR", resultId: car.id,
+            mutationReceipt: response.mutationReceipt, observedResult });
         }
         else setSavedItem(previous);
         return;
@@ -122,18 +127,19 @@ export function useSavedCar(car: NormalizedCarResult, search: CarSearchParams, r
         totalPrice: offer.totalPrice,
         currency: offer.currency,
         payload: { result: car, searchParams: search },
-      });
+      }, accountSessionId);
       if (response.ok && response.item) {
         const item = { ...response.item, type: "car" as const, resultId: car.id };
         publishSavedCars([...(savedCarsCache ?? []), item]);
-        recordCustomerInteraction(analyticsConsent, { action: "saved_item_confirmed", product: "CAR", resultId: car.id, requestId, observedResult });
+        recordSavedResult({ action: "saved_item_confirmed", product: "CAR", resultId: car.id,
+          mutationReceipt: response.mutationReceipt, observedResult });
       }
       else if (response.duplicate) {
         clearSavedCarsCache(owner);
         const refreshed = await fetchBackendSavedCars();
         if (refreshed.ok) publishSavedCars(refreshed.items ?? []);
       }
-    } finally { setPending(false); }
+    } finally { saving.current = false; setPending(false); }
   }
 
   return { isSaved: status === "authenticated" && Boolean(savedItem), pending: pending || status === "loading", toggleSavedCar };

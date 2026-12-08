@@ -62,7 +62,11 @@ jobs:
           src/app/api/redirect/searchHandoffCorrelation.test.ts
           src/services/supportService.test.ts
           src/lib/customerInteractionTracking.test.ts
+          src/lib/saved-mutation-client.test.ts
+          src/shared/savedMutationProtocol.test.ts
+          src/app/api/activity/interactions/route.test.ts
           src/services/savedActivityAudit.test.ts
+          src/services/requestActivityIdentity.test.ts
           src/services/searchJourneyService.test.ts
           src/services/providerHandoffStore.test.ts
           src/services/providerHandoffActivity.test.ts
@@ -72,6 +76,8 @@ jobs:
           src/lib/providerHandoffClient.test.ts
           src/lib/operationalHandoffContext.test.ts
           src/lib/operationalHandoffProofClient.test.ts
+          src/components/results/savedResultActivity.browser.test.ts
+          src/components/results/useSavedFlightResult.storage.browser.test.ts
           src/components/results/webHandoffProof.browser.test.ts
           src/components/results/journeyEventWiring.test.ts
           src/app/api/flights/search/terminalHistory.test.ts

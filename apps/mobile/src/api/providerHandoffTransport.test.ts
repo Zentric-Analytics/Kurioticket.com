@@ -11,6 +11,7 @@ import { previewSoftwareHeaders } from "../diagnostics/softwareReport";
 import { createProviderHandoffMetadata, type ProviderHandoffMetadataReader } from "../../../../src/lib/providerHandoffClient";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
 import * as resultHandoffWire from "../../../../src/lib/resultHandoffAuthorizationWire";
+import * as savedMutationWire from "../../../../src/shared/savedMutationProtocol";
 import { createNativeHotelPerformance } from "../../../../src/shared/search/nativeHotelPerformance";
 import { JourneyEventCoordinator } from "../features/privacy/journeyEventCoordinator";
 
@@ -72,6 +73,7 @@ function fixture(platform: "ios" | "android" = "ios", { registered = true, analy
     "../../../../src/lib/providerHandoffClient": { createProviderHandoffMetadata },
     "../../../../src/lib/customerAccountActivity": { customerAccountActivityHeader },
     "../../../../src/lib/resultHandoffAuthorizationWire": resultHandoffWire,
+    "../../../../src/shared/savedMutationProtocol": savedMutationWire,
   };
   const compiled = ts.transpileModule(readFileSync(new NodeURL("./travelApi.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

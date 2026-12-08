@@ -55,6 +55,7 @@ export function FlightCard({
   actionAriaLabel,
   onAction,
   searchRequestId,
+  savedSearchRequestId = searchRequestId,
 }: {
   flight: PublicFlightResult;
   isAccented?: boolean;
@@ -65,6 +66,7 @@ export function FlightCard({
   actionAriaLabel?: string;
   onAction?: (flight: PublicFlightResult) => void;
   searchRequestId?: string | null;
+  savedSearchRequestId?: string | null;
 }) {
   const journeyEvents = useJourneyEvents();
   const operationalHandoff = useOperationalHandoff();
@@ -120,7 +122,7 @@ export function FlightCard({
   const { isSaved, pending: savedFlightPending, toggleSavedFlight, savedFlightError } = useSavedFlightResult(
     flight,
     resolvedDetailsHref,
-    searchRequestId,
+    savedSearchRequestId,
   );
   const [shareConfirmation, setShareConfirmation] = useState("");
 

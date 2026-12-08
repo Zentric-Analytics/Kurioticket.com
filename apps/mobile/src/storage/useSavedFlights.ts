@@ -7,8 +7,7 @@ import { showFavoriteSignInPrompt } from "./favoriteSignInPrompt";
 import { getSessionRevision } from "./sessionEvents";
 import { clearSession, readSession } from "./sessionStorage";
 import { flightSavedSignature, type SavableFlight } from "./savedMapping";
-import { recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
-import { visitorIdentity } from "../features/privacy/visitorIdentity";
+import { captureNativeSavedInteraction, recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
 
 export function useSavedFlights() {
   useSavedAccountRefresh();
@@ -17,7 +16,7 @@ export function useSavedFlights() {
   const pendingFlightKeys = useSavedSelection(value => value.pendingFlightKeys);
   const refresh = useCallback(() => resolveSavedAccount().then(repository => repository?.refresh()), []);
   const toggle = useCallback(async (flight: SavableFlight, searchParams?: Record<string, unknown>, journeyRequestId?: string | null) => {
-    const context = visitorIdentity.trackingContext();
+    const intent = captureNativeSavedInteraction(journeyRequestId);
     const revision = getSessionRevision();
     const repository = account === undefined ? await resolveSavedAccount() : account;
     if (revision !== getSessionRevision()) return;
@@ -32,13 +31,14 @@ export function useSavedFlights() {
     if (repository.readSnapshot().pendingFlightKeys.has(key)) return;
     const operation = repository.readSnapshot().flights.has(key) ? "remove" : "save";
     try {
-      if (!(await repository.toggleFlight(flight, searchParams))) return;
+      const acknowledgment = await repository.toggleFlight(flight, searchParams);
+      if (!acknowledgment) return;
       void recordNativeSavedInteraction({
-        action: operation === "remove" ? "saved_item_removed" : "saved_item_confirmed",
-        product: "FLIGHT", resultId: flight.id, requestId: journeyRequestId,
+        ...acknowledgment,
+        product: "FLIGHT", resultId: flight.id,
         observedResult: { label: flight.airlineName, provider: flight.provider,
           amount: flight.price, currency: flight.currency, priceBasis: "total" },
-      }, context);
+      }, intent);
     } catch (error) {
       if (error instanceof TravelApiError && error.status === 401) {
         await clearSession(session.token);

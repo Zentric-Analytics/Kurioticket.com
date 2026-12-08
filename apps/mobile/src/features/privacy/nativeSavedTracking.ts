@@ -1,4 +1,7 @@
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
+import { Platform } from "react-native";
+import { isSavedMutationReceipt } from "../../../../../src/shared/savedMutationProtocol";
+import { journeyEvents } from "./journeyEvents";
 import { deliverNativeInteraction } from "./nativeInteractionDelivery";
 import { visitorIdentity } from "./visitorIdentity";
 
@@ -22,6 +25,13 @@ const safeDisplayedResult = (value: NativeSavedObservedResult | undefined): Nati
 };
 const safeReference = /^[A-Za-z0-9._:-]{1,128}$/;
 const requestUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type SavedInteractionIntent = { context: number; requestId: string };
+
+export function captureNativeSavedInteraction(requestId?: string | null): SavedInteractionIntent | undefined {
+  if ((Platform.OS !== "ios" && Platform.OS !== "android") || !requestId || !requestUuid.test(requestId)) return;
+  const context = visitorIdentity.trackingContext();
+  if (context !== null && journeyEvents.hasSearch(requestId)) return { context, requestId: requestId.toLowerCase() };
+}
 
 /** Called only after the account-backed save/remove API has finished.
  * The server independently checks the matching mutation audit and the exact
@@ -31,24 +41,27 @@ export async function recordNativeSavedInteraction(input: {
   action: Action;
   product: Product;
   resultId: string;
-  requestId?: string | null;
+  mutationReceipt?: string;
   observedResult?: NativeSavedObservedResult;
-}, context: number | null): Promise<void> {
+}, intent: SavedInteractionIntent | undefined): Promise<void> {
   if (!input.resultId || input.resultId.length > 4096) return;
-  if (!input.requestId || !requestUuid.test(input.requestId)) return;
-  if (context === null || visitorIdentity.trackingContext() !== context) return;
+  if (!intent || !isSavedMutationReceipt(input.mutationReceipt)) return;
+  const { context, requestId } = intent;
+  if (visitorIdentity.trackingContext() !== context) return;
   try {
     const resultId = safeReference.test(input.resultId) ? input.resultId
       : await digestStringAsync(CryptoDigestAlgorithm.SHA256, input.resultId);
     // The selected consent/account can change while hashing the result key.
     if (visitorIdentity.trackingContext() !== context) return;
+    const observedResult = safeDisplayedResult(input.observedResult);
     deliverNativeInteraction({
       action: input.action,
       product: input.product,
       resultId,
       eventId: randomUUID(),
-      requestId: input.requestId.toLowerCase(),
-      ...(safeDisplayedResult(input.observedResult) ? { observedResult: safeDisplayedResult(input.observedResult) } : {}),
+      requestId,
+      mutationReceipt: input.mutationReceipt,
+      ...(observedResult ? { observedResult } : {}),
     }, context);
   } catch {
     // Optional analytics must not revert a confirmed account save/remove.

@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSavedItemWriter, createSavedItemRemover, SavedItemNotFoundError,
+import { isSavedMutationReceipt } from "@/shared/savedMutationProtocol";
+import { createSavedItemWriter, createSavedItemRemover, createSavedItemReceiptWriter, createSavedItemReceiptRemover,
+  SavedItemNotFoundError, SavedMutationConflictError,
   createSavedItemInputSchema } from "./savedRecentService";
 
 type Item = Record<string, unknown> & { id: string; userId: string };
-type Audit = { name: string; userId: string; metadata: Record<string, unknown> };
-type State = { items: Item[]; audit: Audit[] };
-function makeDatabase(failAudit = false) {
-  let state: State = { items: [], audit: [] };
+type Audit = { id?: string; name: string; userId: string; metadata: Record<string, unknown> };
+type Command = { userId: string; environment: string; key: string; accountSessionId: string; fingerprint: string; expiresAt: Date; savedItemId: string | null; auditId?: string | null };
+type State = { items: Item[]; audit: Audit[]; commands: Command[] };
+function makeDatabase(failAudit = false, onLock?: (statement: string) => void) {
+  let state: State = { items: [], audit: [], commands: [] };
+  let nextItem = 0;
+  const itemLocks: unknown[] = [];
   const db = () => ({ $transaction: async (work: (tx: unknown) => Promise<unknown>) => {
-    const draft = { items: state.items.map(item => ({ ...item })), audit: [...state.audit] };
+    const draft = { items: state.items.map(item => ({ ...item })), audit: [...state.audit], commands: [...state.commands] };
     const model = (type: string) => ({
       findFirst: async ({ where }: { where: Record<string, unknown> }) =>
         draft.items.find(item => item._model === type && Object.entries(where).every(([k, value]) => {
@@ -17,13 +22,13 @@ function makeDatabase(failAudit = false) {
           return JSON.stringify(item[k] ?? null) === JSON.stringify(value ?? null);
         })) ?? null,
       create: async ({ data }: { data: Record<string, unknown> }) => {
-        const item: Item = { ...data, id: "saved-" + (draft.items.length + 1), userId: String(data.userId), _model: type };
+        const item: Item = { ...data, id: "saved-" + (++nextItem), userId: String(data.userId), _model: type };
         draft.items.push(item); return item;
       },
       upsert: async ({ where, create }: { where: { userId_signature: { userId: string; signature: string } }; create: Record<string, unknown> }) => {
         const old = draft.items.find(item => item._model === type && item.userId === where.userId_signature.userId && item.signature === where.userId_signature.signature);
         if (old) return old;
-        const item: Item = { ...create, id: "saved-" + (draft.items.length + 1), userId: String(create.userId), _model: type };
+        const item: Item = { ...create, id: "saved-" + (++nextItem), userId: String(create.userId), _model: type };
         draft.items.push(item); return item;
       },
       deleteMany: async ({ where }: { where: { id: string; userId: string } }) => {
@@ -33,19 +38,30 @@ function makeDatabase(failAudit = false) {
       },
     });
     const tx = {
-      $executeRaw: async () => 1,
+      $executeRaw: async (parts: TemplateStringsArray, key: unknown) => {
+        const statement = parts.join("?");
+        if (statement.includes("saved-item-retry")) itemLocks.push(key);
+        onLock?.(statement);
+        return 1;
+      },
       savedFlight: model("flight"), savedHotel: model("hotel"),
       savedCar: model("car"), savedSearch: model("search"),
       analyticsEvent: { create: async ({ data }: { data: Audit }) => {
         if (failAudit) throw new Error("Audit write failed");
-        draft.audit.push(data); return { id: "audit-" + draft.audit.length };
+        const row = { ...data, id: data.id ?? "audit-" + draft.audit.length };
+        draft.audit.push(row); return row;
       } },
+      savedMutationCommand: {
+        findUnique: async ({ where: { userId_environment_key: key } }: { where: { userId_environment_key: Pick<Command, "userId" | "environment" | "key"> } }) =>
+          draft.commands.find(command => command.userId === key.userId && command.environment === key.environment && command.key === key.key) ?? null,
+        create: async ({ data }: { data: Command }) => { draft.commands.push(data); return data; },
+      },
     };
     const value = await work(tx);
     state = draft;
     return value;
   } });
-  return { db: db as never, get: () => state };
+  return { db: db as never, get: () => state, itemLocks };
 }
 const car = createSavedItemInputSchema.parse({
   type: "car", resultId: "car-001", provider: "partner", modelName: "Sedan",
@@ -108,4 +124,129 @@ test("repeat Unsaves do not produce duplicate records", async () => {
   await remove("user-a", { type: "car", id: saved.id });
   await assert.rejects(() => remove("user-a", { type: "car", id: saved.id }), SavedItemNotFoundError);
   assert.equal(fixture.get().audit.length, 2);
+});
+
+const commandExpiry = new Date(Date.now() + 60_000);
+const command = (key: string, accountSessionId = "session-a") => ({ key, expiresAt: commandExpiry, accountSessionId });
+
+test("each keyed result mutation returns its exact commit receipt and replays without duplicating it", async () => {
+  for (const input of [flight, hotel, car]) {
+    const fixture = makeDatabase();
+    const write = createSavedItemReceiptWriter(fixture.db, true);
+    const remove = createSavedItemReceiptRemover(fixture.db);
+    const saved = await write("user-a", input, { applicationSource: "ANDROID" }, command("save"));
+    assert.ok(isSavedMutationReceipt(saved.mutationReceipt));
+    assert.equal(fixture.get().audit[0].id, saved.mutationReceipt);
+    assert.equal(fixture.get().commands[0].auditId, saved.mutationReceipt);
+    assert.equal(fixture.get().commands[0].accountSessionId, "session-a");
+    assert.deepEqual(await write("user-a", input, {}, command("save")), saved);
+
+    const deletion = { type: input.type, id: saved.item.id };
+    const unsaved = await remove("user-a", deletion, { applicationSource: "ANDROID" }, command("unsave"));
+    assert.ok(isSavedMutationReceipt(unsaved.mutationReceipt));
+    assert.notEqual(unsaved.mutationReceipt, saved.mutationReceipt);
+    assert.equal(fixture.get().audit[1].id, unsaved.mutationReceipt);
+    assert.equal(fixture.get().audit[1].metadata.resultId, fixture.get().audit[0].metadata.resultId);
+    assert.deepEqual(await remove("user-a", deletion, {}, command("unsave")), unsaved);
+    assert.equal(fixture.get().audit.length, 2);
+    assert.equal(fixture.get().commands.length, 2);
+  }
+});
+
+test("a command is bound to its normalized input, method, account and originating session", async () => {
+  const fixture = makeDatabase();
+  const write = createSavedItemReceiptWriter(fixture.db, true);
+  const remove = createSavedItemReceiptRemover(fixture.db);
+  assert.equal(car.type, "car");
+  const saved = await write("user-a", car, {}, command("same-key"));
+  await assert.rejects(() => write("user-a", { ...car, totalPrice: 110 }, {}, command("same-key")), SavedMutationConflictError);
+  await assert.rejects(() => write("user-a", car, {}, command("same-key", "session-b")), SavedMutationConflictError);
+  await assert.rejects(() => remove("user-a", { type: "car", id: saved.item.id }, {}, command("same-key")), SavedMutationConflictError);
+  const other = await write("user-b", car, {}, command("same-key", "session-b"));
+  assert.ok(isSavedMutationReceipt(other.mutationReceipt));
+  assert.notEqual(other.mutationReceipt, saved.mutationReceipt);
+  assert.equal(fixture.get().items.length, 2);
+  assert.equal(fixture.get().audit.length, 2);
+});
+
+test("a no-op POST consumes its key and a stale replay never recreates or substitutes an item", async () => {
+  const fixture = makeDatabase();
+  const write = createSavedItemReceiptWriter(fixture.db, true);
+  const remove = createSavedItemReceiptRemover(fixture.db);
+  const original = await write("user-a", hotel, {}, command("save"));
+  const noChange = await write("user-a", hotel, {}, command("already-saved"));
+  assert.deepEqual(noChange, { item: original.item });
+  assert.equal(fixture.get().audit.length, 1);
+  await remove("user-a", { type: "hotel", id: original.item.id }, {}, command("unsave"));
+  for (const key of ["save", "already-saved"]) {
+    await assert.rejects(() => write("user-a", hotel, {}, command(key)), SavedMutationConflictError);
+  }
+  assert.equal(fixture.get().items.length, 0);
+  const replacement = await write("user-a", hotel, {}, command("replacement"));
+  assert.notEqual(replacement.item.id, original.item.id);
+  await assert.rejects(() => write("user-a", hotel, {}, command("save")), SavedMutationConflictError);
+  await remove("user-a", { type: "hotel", id: original.item.id }, {}, command("unsave"));
+  assert.equal(fixture.get().items[0].id, replacement.item.id);
+  assert.equal(fixture.get().audit.length, 3);
+});
+
+test("a missing DELETE consumes its key and real Saved Search receipts identify essential account audits", async () => {
+  const fixture = makeDatabase();
+  const write = createSavedItemReceiptWriter(fixture.db, true);
+  const remove = createSavedItemReceiptRemover(fixture.db);
+  const missing = { type: "search", id: "saved-1" } as const;
+  await assert.rejects(() => remove("user-a", missing, {}, command("missing")), SavedItemNotFoundError);
+  assert.equal(fixture.get().commands[0].savedItemId, null);
+  assert.equal(fixture.get().audit.length, 0);
+  const input = createSavedItemInputSchema.parse({ type: "search", searchType: "package", label: "Package", query: {} });
+  const saved = await write("user-a", input, {}, command("save-search"));
+  assert.ok(isSavedMutationReceipt(saved.mutationReceipt));
+  assert.deepEqual(await write("user-a", input, {}, command("save-search")), saved);
+  assert.deepEqual(await write("user-a", input, {}, command("already-saved-search")), { item: saved.item });
+  assert.equal(saved.item.id, missing.id);
+  await assert.rejects(() => remove("user-a", missing, {}, command("missing")), SavedItemNotFoundError);
+  assert.equal(fixture.get().items.length, 1);
+  const removed = await remove("user-a", missing, {}, command("remove-search"));
+  assert.ok(isSavedMutationReceipt(removed.mutationReceipt));
+  assert.notEqual(removed.mutationReceipt, saved.mutationReceipt);
+  assert.deepEqual(await remove("user-a", missing, {}, command("remove-search")), removed);
+  assert.deepEqual(fixture.get().audit.map(({ id, name, metadata }) => [id, name, metadata.product, metadata.savedType, metadata.recordPurpose]), [
+    [saved.mutationReceipt, "saved_item_confirmed", "PACKAGE", "search", "essential_account_audit"],
+    [removed.mutationReceipt, "saved_item_removed", "PACKAGE", "search", "essential_account_audit"],
+  ]);
+});
+
+test("an account audit write failure rolls back the command and the item", async () => {
+  const fixture = makeDatabase(true);
+  await assert.rejects(() => createSavedItemReceiptWriter(fixture.db, true)("user-a", hotel, {}, command("save")));
+  assert.equal(fixture.get().items.length, 0);
+  assert.equal(fixture.get().commands.length, 0);
+  assert.equal(fixture.get().audit.length, 0);
+});
+
+test("different commands serialize equivalent Hotels on the same lock without sharing a receipt", async () => {
+  const fixture = makeDatabase();
+  const write = createSavedItemReceiptWriter(fixture.db, true);
+  const first = await write("user-a", hotel, {}, command("save"));
+  const shiftedPrice = { ...hotel, totalPrice: 110, currency: "EUR" };
+  const second = await write("user-a", shiftedPrice, {}, command("different-command"));
+  assert.equal(fixture.itemLocks.length, 2);
+  assert.equal(fixture.itemLocks[0], fixture.itemLocks[1]);
+  assert.equal(second.item.id, first.item.id);
+  assert.equal(second.mutationReceipt, undefined);
+  await assert.rejects(() => write("user-a", shiftedPrice, {}, command("save")), SavedMutationConflictError);
+  assert.equal(fixture.get().audit.length, 1);
+});
+
+test("a command that expires while waiting for its advisory lock cannot authorize a write", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 8) });
+  const fixture = makeDatabase(false, statement => {
+    if (statement.includes("saved-mutation-command")) t.mock.timers.tick(1);
+  });
+  const write = createSavedItemReceiptWriter(fixture.db, true);
+  const parsedEarlier = { ...command("expires-while-locked"), expiresAt: new Date(Date.now() + 1) };
+  await assert.rejects(() => write("user-a", car, {}, parsedEarlier), SavedMutationConflictError);
+  assert.equal(fixture.get().items.length, 0);
+  assert.equal(fixture.get().commands.length, 0);
+  assert.equal(fixture.get().audit.length, 0);
 });

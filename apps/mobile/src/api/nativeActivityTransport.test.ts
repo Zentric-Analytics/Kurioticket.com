@@ -2,11 +2,117 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { nativeTravelApiHarness } from "./testsupport/travelApiHarness";
 import { customerAccountActivityHeader } from "../../../../src/lib/customerAccountActivity";
+import { parseSavedMutationCommandKey, savedMutationCapability, savedMutationCapabilityHeader, savedMutationClockHeader,
+  savedMutationCommandHeader } from "../../../../src/shared/savedMutationProtocol";
 
 const requestId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const eventId = "78e1de9e-6dfe-494f-9fdb-83726d83bf65";
 const token = "A".repeat(43);
 const base = "https://staging.kurioticket.com";
+
+for (const platform of ["android", "ios"]) {
+  test(`${platform}: a lost Saved response replays the same body and command once after a same-account capability read`, async () => {
+    const input = { type: "hotel", label: "Hotel", payload: { result: { id: "observed-hotel" } } };
+    const item = { id: "saved-hotel", type: "hotel" };
+    let posts = 0;
+    const keys = [requestId, eventId];
+    const h = nativeTravelApiHarness(platform, "0.3.0", base, async (_url, init) => {
+      if (init.method === "POST" && ++posts === 1) throw new Error("reply lost");
+      if (init.method === "POST") return Response.json({ item, mutationReceipt: requestId }, { status: 201 });
+      if (init.method === "DELETE") return Response.json({ success: true, mutationReceipt: eventId });
+      return Response.json({ items: [item], summary: {} }, { headers: { [savedMutationCapabilityHeader]: savedMutationCapability } });
+    }, { randomUUID: () => keys.shift()!, visitor: { headers: async () => ({ "x-kt-visitor": token }), trackingContext: () => 7 } });
+
+    const created = await h.api.createSavedItem(input, "test-user");
+    assert.deepEqual(created, { item, mutationReceipt: requestId });
+    assert.deepEqual(await h.api.deleteSavedItem("hotel", item.id, "test-user"), { success: true, mutationReceipt: eventId });
+    assert.deepEqual(h.calls.map(({ init }) => init.method ?? "GET"), ["POST", "GET", "POST", "DELETE"]);
+    const [first, read, replay, removal] = h.calls.map(({ init }) => new Headers(init.headers));
+    assert.ok(parseSavedMutationCommandKey(first.get(savedMutationCommandHeader)!));
+    assert.equal(read.get(savedMutationCommandHeader), null);
+    assert.equal(replay.get(savedMutationCommandHeader), first.get(savedMutationCommandHeader));
+    assert.notEqual(removal.get(savedMutationCommandHeader), first.get(savedMutationCommandHeader));
+    assert.equal(h.calls[0].init.body, h.calls[2].init.body);
+    assert.deepEqual(JSON.parse(String(h.calls[3].init.body)), { type: "hotel", id: item.id });
+    for (const headers of [first, read, replay, removal]) {
+      assert.equal(headers.get("authorization"), "Bearer test-session");
+      assert.equal(headers.get("x-mobile-platform"), platform);
+      assert.equal(headers.get("x-kt-visitor"), null);
+      assert.equal(headers.get("x-search-request-id"), null);
+    }
+  });
+}
+
+test("Saved never repeats a mutation on an older server without the protocol", async () => {
+  const h = nativeTravelApiHarness("android", "0.3.0", base, async (_url, init) => {
+    if (init.method === "POST") throw new Error("reply lost");
+    return Response.json({ items: [], summary: {} });
+  });
+  await assert.rejects(h.api.createSavedItem({ type: "search", searchType: "package" }), { code: "network" });
+  assert.deepEqual(h.calls.map(({ init }) => init.method ?? "GET"), ["POST", "GET"]);
+});
+
+test("an acknowledged legacy Saved response and an explicit HTTP failure finish without a replay or probe", async () => {
+  let success = true;
+  const item = { id: "saved-car", type: "car" };
+  const h = nativeTravelApiHarness("ios", "0.3.0", base, async () => success
+    ? Response.json({ item }, { status: 201 })
+    : Response.json({ error: "Conflict" }, { status: 409 }));
+  assert.deepEqual(await h.api.createSavedItem({ type: "car" }), { item });
+  success = false;
+  await assert.rejects(h.api.deleteSavedItem("car", item.id, "test-user"), { status: 409 });
+  assert.deepEqual(h.calls.map(({ init }) => init.method), ["POST", "DELETE"]);
+});
+
+test("a replacement account cannot receive a Saved replay during the capability probe", async () => {
+  const h = nativeTravelApiHarness("android", "0.3.0", base, async (_url, init) => {
+    if (init.method === "DELETE") throw new Error("reply lost");
+    h.setSession({ user: { id: "different-user" }, token: "different-session" });
+    return Response.json({ items: [], summary: {} }, { headers: { [savedMutationCapabilityHeader]: savedMutationCapability } });
+  });
+  await assert.rejects(h.api.deleteSavedItem("flight", "saved-flight", "test-user"), { code: "network" });
+  assert.deepEqual(h.calls.map(({ init }) => init.method ?? "GET"), ["DELETE", "GET"]);
+  assert.ok(h.calls.every(({ init }) => new Headers(init.headers).get("authorization") === "Bearer test-session"));
+});
+
+test("Saved retries one definite clock-skew rejection with the same command UUID and payload", async () => {
+  const clock = Date.now() - 10 * 60_000;
+  const item = { id: "saved-flight", type: "flight" };
+  let attempts = 0;
+  const h = nativeTravelApiHarness("ios", "0.3.0", base, async () => {
+    if (++attempts === 1) return Response.json({ error: "Invalid saved mutation key." }, {
+      status: 400, headers: { [savedMutationClockHeader]: String(clock) },
+    });
+    return Response.json({ item, mutationReceipt: eventId }, { status: 201 });
+  }, { randomUUID: () => requestId });
+
+  assert.deepEqual(await h.api.createSavedItem({ type: "flight" }, "test-user"), { item, mutationReceipt: eventId });
+  assert.deepEqual(h.calls.map(({ init }) => init.method), ["POST", "POST"]);
+  const commands = h.calls.map(({ init }) => new Headers(init.headers).get(savedMutationCommandHeader));
+  assert.notEqual(commands[0], commands[1]);
+  assert.equal(commands[1], `${clock}.${requestId}`);
+  assert.equal(h.calls[0].init.body, h.calls[1].init.body);
+  assert.ok(h.calls.every(({ init }) => new Headers(init.headers).get("authorization") === "Bearer test-session"));
+});
+
+test("Saved does not correct ordinary validation or change a key after an ambiguous loss", async () => {
+  const clock = Date.now() - 10 * 60_000;
+  const invalid = nativeTravelApiHarness("android", "0.3.0", base, async () =>
+    Response.json({ error: "Invalid payload." }, { status: 400, headers: { [savedMutationClockHeader]: "invalid-clock" } }));
+  await assert.rejects(invalid.api.deleteSavedItem("hotel", "fixture"), { status: 400 });
+  assert.equal(invalid.calls.length, 1);
+
+  let writes = 0;
+  const lost = nativeTravelApiHarness("android", "0.3.0", base, async (_url, init) => {
+    if (!init.method) return Response.json({ items: [], summary: {} }, { headers: { [savedMutationCapabilityHeader]: savedMutationCapability } });
+    if (++writes === 1) throw new Error("reply lost");
+    return Response.json({ error: "Invalid saved mutation key." }, { status: 400, headers: { [savedMutationClockHeader]: String(clock) } });
+  });
+  await assert.rejects(lost.api.deleteSavedItem("hotel", "fixture"), { status: 400 });
+  assert.deepEqual(lost.calls.map(({ init }) => init.method ?? "GET"), ["DELETE", "GET", "DELETE"]);
+  assert.equal(new Headers(lost.calls[0].init.headers).get(savedMutationCommandHeader),
+    new Headers(lost.calls[2].init.headers).get(savedMutationCommandHeader));
+});
 
 for (const platform of ["android", "ios"]) {
   test(`${platform}: package results use their server search ID and initiating Visitor generation`, async () => {

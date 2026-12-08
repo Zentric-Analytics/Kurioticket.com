@@ -5,10 +5,29 @@ import { deliverCustomerActivity } from "@/lib/customerActivityDelivery";
 import { journeyRequestId } from "@/lib/journeyEventClient";
 import { customerWebSectionHost, pageViewKey, type PageViewKey } from "@/lib/pageViewCatalog";
 import type { JourneyObservedResult } from "@/lib/search-journey";
+import { isSavedMutationReceipt } from "@/shared/savedMutationProtocol";
 
-type Action = "local_saved" | "local_unsaved" | "saved_item_confirmed" | "saved_item_removed" | "share_link_copied" | "share_sheet_completed";
+type Action = "local_saved" | "local_unsaved" | "share_link_copied" | "share_sheet_completed";
+type SavedAction = "saved_item_confirmed" | "saved_item_removed";
 type Product = "FLIGHT" | "HOTEL" | "CAR";
 export const beginCustomerInteraction = getConfirmedBrowserAnalyticsSignal;
+
+type ResultInteraction = { product: Product; resultId: string; observedResult?: JourneyObservedResult };
+type SavedResultInteraction = ResultInteraction & { action: SavedAction; mutationReceipt?: string };
+
+/** Capture the already eligible search before the account mutation starts. */
+export function beginSavedResultInteraction(readRequestId: () => string | null | undefined) {
+  const consent = beginCustomerInteraction();
+  let requestId: string | null = null;
+  try {
+    if (consent) requestId = journeyRequestId(readRequestId());
+  } catch { /* Optional browser state may be unavailable. */ }
+  return ({ mutationReceipt, ...input }: SavedResultInteraction) => {
+    if (!requestId || !isSavedMutationReceipt(mutationReceipt)) return;
+    recordResultInteraction(consent, { ...input, requestId, mutationReceipt },
+      () => journeyRequestId(readRequestId()) === requestId);
+  };
+}
 
 /** Record committed in-page selections through the existing page history. */
 export function recordCustomerSectionVisit(previousPageKey: PageViewKey, pageKey: PageViewKey): void {
@@ -27,10 +46,15 @@ export function recordCustomerSectionVisit(previousPageKey: PageViewKey, pageKey
  * or browser fingerprint is transmitted. The server independently establishes
  * consent and ownership before writing a record.
  */
-export function recordCustomerInteraction(consent: AbortSignal | null, input: {
-  action: Action; product: Product; resultId: string; requestId?: string | null;
-  observedResult?: JourneyObservedResult;
+export function recordCustomerInteraction(consent: AbortSignal | null, input: ResultInteraction & {
+  action: Action; requestId?: string | null;
 }): void {
+  recordResultInteraction(consent, input);
+}
+
+function recordResultInteraction(consent: AbortSignal | null, input: ResultInteraction & {
+  action: Action | SavedAction; requestId?: string | null; mutationReceipt?: string;
+}, isCurrentSearch?: () => boolean): void {
   if (!consent || consent.aborted || consent !== getConfirmedBrowserAnalyticsSignal()) return;
   try {
     if (!input.resultId || input.resultId.length > 4096) return;
@@ -42,10 +66,11 @@ export function recordCustomerInteraction(consent: AbortSignal | null, input: {
       const resultId = safe ? input.resultId : Array.from(new Uint8Array(
         await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(input.resultId)),
       ), byte => byte.toString(16).padStart(2, "0")).join("");
-      if (consent.aborted || consent !== getConfirmedBrowserAnalyticsSignal()) return;
+      if (consent.aborted || consent !== getConfirmedBrowserAnalyticsSignal() || (isCurrentSearch && !isCurrentSearch())) return;
       const requestId = journeyRequestId(input.requestId);
       const payload = { action: input.action, product: input.product, resultId, eventId,
         ...(requestId ? { requestId } : {}),
+        ...(input.mutationReceipt ? { mutationReceipt: input.mutationReceipt } : {}),
         ...(input.observedResult && /^[A-Z]{3}$/.test(input.observedResult.currency)
           && Number.isFinite(input.observedResult.amount) && input.observedResult.amount > 0
           && /^[^\u0000-\u001f\u007f<>]{1,100}$/.test(input.observedResult.provider)

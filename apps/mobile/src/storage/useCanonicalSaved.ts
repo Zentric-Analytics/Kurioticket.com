@@ -3,9 +3,7 @@ import type { SavedSnapshot } from "./savedRepository";
 import { useSavedAccount, useSavedAccountRefresh } from "./useSavedAccount";
 import { favoriteAction } from "./favoriteAccess";
 import { showFavoriteSignInPrompt } from "./favoriteSignInPrompt";
-import { carSavedSignature, mapHotelToSaved } from "./savedMapping";
-import { recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
-import { visitorIdentity } from "../features/privacy/visitorIdentity";
+import { captureNativeSavedInteraction, recordNativeSavedInteraction } from "../features/privacy/nativeSavedTracking";
 
 const emptySnapshot: SavedSnapshot = { destinationIds: new Set(), flights: new Map(), cars: new Map(), pendingFlightKeys: new Set(), items: [], loading: true, error: "" };
 const subscribeEmpty = () => () => undefined;
@@ -35,34 +33,31 @@ export function useSavedActions() {
   const repository = useSavedAccount();
   return {
     toggleHotel: async (hotel: import("../api/travelApi").HotelResult, params: Record<string, unknown>, journeyRequestId?: string | null) => {
-      const context = visitorIdentity.trackingContext();
       if (favoriteAction(repository?.ownerId ?? null) === "sign-in" || !repository) {
         showFavoriteSignInPrompt("/saved");
         return;
       }
-      if (!mapHotelToSaved(hotel, params)) return;
-      const wasSaved = isSavedHotel(repository.readSnapshot(), hotel.id);
-      if (!(await repository.toggleHotel(hotel, params))) return;
-      void recordNativeSavedInteraction({ action: wasSaved ? "saved_item_removed" : "saved_item_confirmed",
-        product: "HOTEL", resultId: hotel.id, requestId: journeyRequestId,
+      const intent = captureNativeSavedInteraction(journeyRequestId);
+      const acknowledgment = await repository.toggleHotel(hotel, params);
+      if (!acknowledgment) return;
+      void recordNativeSavedInteraction({ ...acknowledgment,
+        product: "HOTEL", resultId: hotel.id,
         observedResult: typeof hotel.currency === "string" ? { label: hotel.name, provider: hotel.provider,
-          amount: Number(hotel.totalPrice), currency: hotel.currency, priceBasis: "total" } : undefined }, context);
+          amount: Number(hotel.totalPrice), currency: hotel.currency, priceBasis: "total" } : undefined }, intent);
     },
     toggleCar: async (car: import("../api/travelApi").CarResult, params: Record<string, unknown>, journeyRequestId?: string | null) => {
-      const context = visitorIdentity.trackingContext();
       if (favoriteAction(repository?.ownerId ?? null) === "sign-in" || !repository) {
         showFavoriteSignInPrompt("/saved");
         return;
       }
-      const signature = carSavedSignature(car, params);
-      if (!signature) return;
-      const wasSaved = repository.readSnapshot().cars.has(signature);
-      if (!(await repository.toggleCar(car, params))) return;
-      void recordNativeSavedInteraction({ action: wasSaved ? "saved_item_removed" : "saved_item_confirmed",
-        product: "CAR", resultId: car.id, requestId: journeyRequestId,
+      const intent = captureNativeSavedInteraction(journeyRequestId);
+      const acknowledgment = await repository.toggleCar(car, params);
+      if (!acknowledgment) return;
+      void recordNativeSavedInteraction({ ...acknowledgment,
+        product: "CAR", resultId: car.id,
         observedResult: car.offers[0] ? { label: car.modelName,
           provider: car.offers[0].bookingProviderName || car.offers[0].rentalCompanyName || car.rentalCompanyName || "",
-          amount: car.offers[0].totalPrice, currency: car.offers[0].currency, priceBasis: "total" } : undefined }, context);
+          amount: car.offers[0].totalPrice, currency: car.offers[0].currency, priceBasis: "total" } : undefined }, intent);
     },
     remove: async (type: "flight" | "hotel" | "car" | "search", id: string) => { await repository?.remove(type, id); },
     refresh: async () => { await repository?.refresh(); },

@@ -8,6 +8,7 @@ import { useLocale } from "@/components/layout/LocaleProvider";
 import { invalidateSavedCarsClientCache } from "@/lib/saved-car-events";
 import { invalidateSavedFlightsClientCache } from "@/lib/saved-flight-events";
 import { recordCustomerSectionVisit } from "@/lib/customerInteractionClient";
+import { requestSavedItemMutation } from "@/lib/saved-mutation-client";
 
 type Item = { originAirport?: string; destinationAirport?: string; id: string; type?: string; label?: string | null; airlineName?: string; hotelName?: string; modelName?: string; pickupLocation?: string; destination?: string | null; subtitle?: string; href?: string; payload?: unknown };
 const savedHref = (item: Item) => {
@@ -55,7 +56,14 @@ export function SavedRecentContent() {
     catch { if (owner.current === account) setError(true); }
     finally { pending.current--; }
   };
-  const removeSaved = async (item: Item) => mutate(() => fetch("/api/dashboard/saved", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: item.type, id: item.id }) }), () => { setSaved(x => x.filter(y => y.id !== item.id)); if (item.type === "car") invalidateSavedCarsClientCache(); if (item.type === "flight") invalidateSavedFlightsClientCache(); });
+  const removeSaved = async ({ type, id }: Item) => {
+    if (type !== "flight" && type !== "hotel" && type !== "car" && type !== "search") return;
+    await mutate(() => requestSavedItemMutation("DELETE", { type, id }, session?.user?.accountSessionId), () => {
+      setSaved(items => items.filter(item => item.id !== id));
+      if (type === "car") invalidateSavedCarsClientCache();
+      if (type === "flight") invalidateSavedFlightsClientCache();
+    });
+  };
   const removeRecent = async (id: string) => mutate(() => fetch("/api/account/recent-searches", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }), () => setRecent(x => x.filter(y => y.id !== id)));
   const clearRecent = async () => mutate(() => fetch("/api/account/recent-searches?clear=all", { method: "DELETE" }), () => setRecent([]));
   const selectTab = (next: keyof typeof sectionKeys) => {

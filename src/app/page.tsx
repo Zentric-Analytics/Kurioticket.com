@@ -432,7 +432,7 @@ export default function Home() {
   const router = useRouter();
   const { locale, t: dictionary } = useLocale();
   const { mode: regionCode, selectedOption } = useRegion();
-  const { status: sessionStatus } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const [savedItemIds, setSavedItemIds] = useState<string[]>([]);
   const [backendSavedItemIds, setBackendSavedItemIds] = useState<
     Record<string, string>
@@ -1086,7 +1086,7 @@ export default function Home() {
         return;
       }
 
-      const result = await deleteBackendDiscovery(backendId);
+      const result = await deleteBackendDiscovery(backendId, session?.user?.accountSessionId);
       if (result.ok) {
         setSavedItemError("");
         setSavedItemIds((current) => current.filter((id) => id !== itemId));
@@ -1104,7 +1104,7 @@ export default function Home() {
       return;
     }
 
-    const result = await saveBackendDiscovery(itemId, display);
+    const result = await saveBackendDiscovery(itemId, display, undefined, session?.user?.accountSessionId);
     if (result.ok || result.duplicate) {
       setSavedItemError("");
       await refreshBackendSavedItems();

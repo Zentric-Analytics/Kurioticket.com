@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveRequestActivityIdentity } from "./requestActivityIdentity";
+import { resolveObservedActivityIdentity, resolveRequestActivityIdentity } from "./requestActivityIdentity";
 import { prepareOperationalSearchSession } from "@/lib/operationalSearchSession";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
+import { issueBrowserActivityConfirmation } from "@/lib/visitor-identity";
+import { analyticsConfirmationHeader, analyticsConfirmationVersion } from "@/lib/visitor-consent-constants";
 
 const token = "a".repeat(43);
 const webRequest = () => new Request("https://kurioticket.com/api/hotels/search", {
@@ -95,6 +97,28 @@ test("visitor failures preserve verified account attribution and never reject th
     visitor: async () => { throw new Error("visitor table unavailable"); },
   });
   assert.deepEqual(identity, { userId: "web-user", visitorId: null, applicationSource: "WEB" });
+});
+
+test("only an explicitly requested, consented observation exports the canonical account session", async () => {
+  const web = new Request("https://kurioticket.com/api/activity/interactions", {
+    headers: { cookie: `kt_visitor=${token}`, [analyticsConfirmationHeader]: analyticsConfirmationVersion },
+  });
+  const issued = issueBrowserActivityConfirmation(web, token, "account-a");
+  assert.ok(issued.confirmation);
+  const confirmed = new Request(web, { headers: { cookie: `kt_visitor=${token}`,
+    [analyticsConfirmationHeader]: issued.confirmation.proof, "x-kurioticket-saved-mutation-session": "forged" } });
+  const deps = {
+    web: async () => ({ userId: "account-a", accountSession: { id: "web-session" } }),
+    mobile: async () => ({ id: "native-session", user: { id: "account-a", status: "ACTIVE" }, platform: "ios" }),
+    visitor: async () => "visitor-a",
+  };
+  const options = { includeAccountSession: true as const };
+  assert.equal((await resolveObservedActivityIdentity(confirmed, deps, undefined, options)).accountSessionId, "web-session");
+  assert.equal((await resolveObservedActivityIdentity(confirmed, deps)).accountSessionId, undefined);
+  assert.equal((await resolveObservedActivityIdentity(web, deps, undefined, options)).accountSessionId, undefined);
+  const native = new Request(web.url, { headers: { authorization: "Bearer fixture", "x-kt-visitor": token, "x-mobile-platform": "ios" } });
+  assert.equal((await resolveObservedActivityIdentity(native, deps, undefined, options)).accountSessionId, "native-session");
+  assert.equal((await resolveObservedActivityIdentity(native, { ...deps, visitor: async () => null }, undefined, options)).accountSessionId, undefined);
 });
 
 test("an unavailable session boundary cannot claim guest or registered ownership", async () => {
