@@ -18,7 +18,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await getMobileSession(request);
   if (!session || session.user.status !== "ACTIVE") return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  const alertSession = { id: session.id, client: "MOBILE" as const, platform: session.platform, appVersion: session.appVersion };
+  const alertSession = { id: session.id, client: "MOBILE" as const, platform: session.platform, appVersion: session.appVersion,
+    analyticsConsentChoice: session.user.analyticsConsentChoice };
   const command = priceAlertRequestCommand(request, alertSession);
   if (command instanceof Response) return command;
   let payload: unknown;

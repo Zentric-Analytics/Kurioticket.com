@@ -26,7 +26,13 @@ export class PriceAlertMutationConflictError extends Error {
   }
 }
 
-type AlertSession = { id?: string; client: "WEB" | "MOBILE"; platform?: string | null; appVersion?: string | null };
+type AlertSession = {
+  id?: string;
+  client: "WEB" | "MOBILE";
+  platform?: string | null;
+  appVersion?: string | null;
+  analyticsConsentChoice?: string | null;
+};
 
 export function priceAlertRequestAttribution(request: Request, session: AlertSession) {
   const attribution = resolveApplicationSource(request, session);
@@ -53,8 +59,9 @@ export function priceAlertRequestCommand(request: Request, session: AlertSession
   }
   const scope = priceAlertMutationScopeFromHeaders(request.headers);
   const nativeChoice = request.headers.get(nativeAnalyticsChoiceHeader);
-  const searchScopeAllowed = session.client === "WEB" ? !visitorTrackingDenied(request, "web")
+  const transportAllowsTracking = session.client === "WEB" ? !visitorTrackingDenied(request, "web")
     : nativeChoice !== "declined" && nativeChoice !== "undecided";
+  const searchScopeAllowed = session.analyticsConsentChoice !== "declined" && transportAllowsTracking;
   return { ...command, accountSessionId: session.id, ...(scope ? {
     scope, searchScopeAllowed,
   } : {}) };

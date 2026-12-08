@@ -184,6 +184,7 @@ test("web and native alert adapters enforce exact command transport while retain
   let webSession = "web-session";
   let active = true;
   let nativePlatform: string | null = "android";
+  let analyticsConsentChoice: string | null = null;
   const captured: { method: string; attribution: unknown; command?: commandService.PriceAlertMutationCommand }[] = [];
   const dependencies = {
     "next/server": { NextResponse: { json: Response.json } },
@@ -191,8 +192,8 @@ test("web and native alert adapters enforce exact command transport while retain
     "@/lib/validation": { priceAlertSchema },
     "@/shared/priceAlertMutationProtocol": protocol,
     "@/services/priceAlertMutationCommand": commandService,
-    "@/lib/web-api-auth": { requireWebApiSession: async () => active ? { accountSession: { id: webSession }, session: { user: { id: "owner" } } } : null },
-    "@/lib/mobile-auth": { getMobileSession: async () => active ? { id: "native-session", user: { id: "owner", status: "ACTIVE" },
+    "@/lib/web-api-auth": { requireWebApiSession: async () => active ? { accountSession: { id: webSession, user: { analyticsConsentChoice } }, session: { user: { id: "owner" } } } : null },
+    "@/lib/mobile-auth": { getMobileSession: async () => active ? { id: "native-session", user: { id: "owner", status: "ACTIVE", analyticsConsentChoice },
       platform: nativePlatform, appVersion: "1.7.0" } : null },
     "@/services/priceTrackingService": {
       ...tracking,
@@ -283,4 +284,14 @@ test("web and native alert adapters enforce exact command transport while retain
   assert.equal(nativeOptOut.status, 200);
   assert.equal(captured[5].command?.searchScopeAllowed, false);
   assert.deepEqual(captured[5].attribution, { applicationSource: "IOS", platform: "iOS app", appVersion: "1.7.0" });
+
+  // A previously granted client can miss a refusal made from another device.
+  analyticsConsentChoice = "declined";
+  for (const [index, handlers] of [web, native].entries()) {
+    const result = await handlers.PATCH(req("PATCH", { ...scope, [protocol.priceAlertMutationCommandHeader]: key,
+      [protocol.priceAlertMutationSessionHeader]: webSession, "x-kt-analytics-choice": "granted" }, { status: "PAUSED" }), alertContext);
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).mutationReceipt, fixtureReceipt);
+    assert.equal(captured[6 + index].command?.searchScopeAllowed, false);
+  }
 });

@@ -15,6 +15,7 @@ import { createAdminBehavioralPolicy } from "../src/services/adminBehavioralPoli
 import { historyDirectorySql } from "../src/lib/adminHistoryDirectorySql";
 import { adminIdentityPageSql } from "../src/lib/adminIdentityDirectory";
 import { createAdminJourneyHttpHandlers } from "../src/services/adminJourneyHttp";
+import type { AdminJourneyEvent } from "../src/services/adminJourneyContract";
 import { createAdminOperationalReadService } from "../src/services/adminOperationalReadCore";
 import { handoffAttributionGroupsSql, handoffEvidenceForActivitySql, handoffEvidenceForSearchSql } from "../src/services/adminHandoffEvidence";
 import { createReferralAttributionService } from "../src/services/referralAttributionService";
@@ -1074,7 +1075,7 @@ test("PostgreSQL Essential account audits remain exactly once after canonical jo
       if (cohort.eligible) { audits.push(audit.id); canonical.push(linkedEvent.id); }
     }
   }
-  const verifiedAlerts = [];
+  const verifiedAlerts: { id: string; stage: AdminJourneyEvent["type"]; platform: AdminJourneyEvent["alertActionPlatform"] }[] = [];
   for (const [name, stage, applicationSource, platform] of [
     ["price_alert_created", "PRICE_ALERT_CREATED", "ANDROID", "Android app"],
     ["price_alert_paused", "PRICE_ALERT_PAUSED", "IOS", "iOS app"],
@@ -1106,7 +1107,7 @@ test("PostgreSQL Essential account audits remain exactly once after canonical jo
     ok(await service.detail(j.id, journeyScope)), ok(await service.searchJourneyDetail(ownSearch.id, journeyScope)),
   ]) {
     for (const { id, stage, platform } of verifiedAlerts) {
-      const matches = events.filter(row => row.id === id);
+      const matches: AdminJourneyEvent[] = events.filter(row => row.id === id);
       assert.equal(matches.length, 1);
       assert.equal(matches[0].type, stage);
       assert.equal(matches[0].alertActionPlatform, platform);

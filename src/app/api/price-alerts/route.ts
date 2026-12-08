@@ -32,7 +32,8 @@ export async function POST(request: Request) {
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Login is required to create price alerts." }, { status: 401 });
   }
-  const alertSession = { client: "WEB" as const, id: canonical?.accountSession.id };
+  const alertSession = { client: "WEB" as const, id: canonical?.accountSession.id,
+    analyticsConsentChoice: canonical?.accountSession.user?.analyticsConsentChoice };
   const command = priceAlertRequestCommand(request, alertSession);
   if (command instanceof Response) return command;
 

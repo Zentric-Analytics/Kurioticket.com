@@ -15,7 +15,8 @@ async function authorize(request: Request) {
 export async function PATCH(request: Request, { params }: Context) {
   const session = await authorize(request);
   if (!session) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  const alertSession = { id: session.id, client: "MOBILE" as const, platform: session.platform, appVersion: session.appVersion };
+  const alertSession = { id: session.id, client: "MOBILE" as const, platform: session.platform, appVersion: session.appVersion,
+    analyticsConsentChoice: session.user.analyticsConsentChoice };
   const command = priceAlertRequestCommand(request, alertSession);
   if (command instanceof Response) return command;
   const id = idSchema.safeParse((await params).id);
@@ -38,7 +39,8 @@ export async function PATCH(request: Request, { params }: Context) {
 export async function DELETE(request: Request, { params }: Context) {
   const session = await authorize(request);
   if (!session) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  const alertSession = { id: session.id, client: "MOBILE" as const, platform: session.platform, appVersion: session.appVersion };
+  const alertSession = { id: session.id, client: "MOBILE" as const, platform: session.platform, appVersion: session.appVersion,
+    analyticsConsentChoice: session.user.analyticsConsentChoice };
   const command = priceAlertRequestCommand(request, alertSession);
   if (command instanceof Response) return command;
   const id = idSchema.safeParse((await params).id);
