@@ -108,8 +108,11 @@ test("Visitor Journeys defaults to local Today, keeps responsive filters on one 
 
 test("Journey Details shares clean directory layout and preserves event chronology", () => {
   const history = readFileSync("src/components/admin/JourneyEventHistory.tsx", "utf8");
+  const historyProps = detail.match(/<JourneyEventHistory\b([^>]*?)\/>/)?.[1] ?? "";
   assert.match(detail, /className="min-w-0 space-y-6 bg-white py-3/);
-  assert.match(detail, /<JourneyEventHistory events=\{result\.data\.events\} timeZone=\{timeZone\}/);
+  assert.match(historyProps, /\bevents=\{result\.data\.events\}/);
+  assert.match(historyProps, /\benvironment=\{result\.data\.scope\.environment\}/);
+  assert.match(historyProps, /\btimeZone=\{timeZone\}/);
   assert.match(detail, /<SearchWorkspaceBackLink href=\{returnHref\(raw\)\}/);
   assert.match(detail, /result\.data\.nextCursor/);
   assert.match(history, /key=\{event\.id\}/);

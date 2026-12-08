@@ -178,10 +178,18 @@ try {
     .toHaveAttribute("aria-current","page");
   await expect(page.getByTestId("online-user-row")).toHaveCount(3);
   await expect(page.getByRole("columnheader",{name:"LOCATION"})).toBeVisible();
-  await expect(page.getByTestId("online-user-row").first()).toContainText("Alana Example");
-  await expect(page.getByTestId("online-user-row").first().getByTestId("online-user-location")).toHaveText("Lagos, Nigeria");
-  await expect(page.getByTestId("online-user-row").nth(1).getByTestId("online-user-location")).toHaveText("Unavailable");
-  await expect(page.getByTestId("online-user-row").nth(2).getByTestId("online-user-location")).toHaveText("Unavailable");
+  const liveRows = page.getByTestId("online-user-row");
+  await expect(liveRows.first()).toContainText("Alana Example");
+  const currentLocation = liveRows.first().getByTestId("online-user-location");
+  await expect(currentLocation).toContainText("Lagos, Lagos State, Nigeria");
+  await expect(currentLocation.locator("time")).toHaveAttribute("datetime",
+    await liveRows.first().locator('td[data-label="Last seen"] time').getAttribute("datetime"));
+  const lastKnownLocation = liveRows.nth(1).getByTestId("online-user-location");
+  await expect(lastKnownLocation).toContainText("Current location: Unavailable");
+  await expect(lastKnownLocation).toContainText("Last known: Abuja, Federal Capital Territory, Nigeria");
+  assert.ok(Date.parse(await lastKnownLocation.locator("time").getAttribute("datetime"))
+    < Date.parse(await liveRows.nth(1).locator('td[data-label="Last seen"] time').getAttribute("datetime")));
+  await expect(liveRows.nth(2).getByTestId("online-user-location")).toHaveText("Current location: Unavailable");
   const filters = page.locator('[data-testid="online-users-filter-row"]');
   const filterRects = await filters.evaluate(form => {
     const items = [...form.children].map(child => child.getBoundingClientRect());
@@ -226,6 +234,9 @@ try {
   // when its recorded last observation is newer. Sorting is never based on
   // account type alone; the mock SQL returns mixed identities in one order.
   await expect(page.locator("tbody tr").nth(0)).toContainText("Alana Example");
+  await expect(page.locator("tbody tr").nth(0)).toContainText("Last known location: Lagos, Lagos State, Nigeria");
+  await expect(page.locator('tbody tr').first().locator('td[data-label="Identity"] time')).toHaveAttribute(
+    "datetime", "2026-10-22T12:30:00.000Z");
   await expect(page.locator("tbody tr").nth(1)).toContainText("Zara Example");
   const guest = page.locator("tbody tr").nth(2);
   await expect(guest).toContainText("Guest");

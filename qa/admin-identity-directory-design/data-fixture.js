@@ -89,6 +89,18 @@ function createDb() {
       // This fixture has no location-bearing guest observations. Do not return
       // directory identities for the separate, bounded location enrichment read.
       if (statement.includes('SELECT DISTINCT ON ("guestId", "guestSource")')) return [];
+      if (statement.includes('SELECT DISTINCT ON (s."userId")')) {
+        if (!sql.values.includes("qa-admin-001")) return [];
+        const networkLocationObservedAt = new Date("2026-10-22T12:30:00.000Z");
+        return [{
+          userId: "qa-admin-001", locationLabel: "Lagos, Nigeria", networkLocationObservedAt,
+          networkLocation: {
+            version: 1, countryCode: "NG", city: "Lagos", subdivisionCode: "NG-LA", subdivisionName: "Lagos State",
+            observedAt: networkLocationObservedAt.toISOString(), resolvedAt: null, source: "edge", precision: "city",
+            accuracy: "approximate-ip",
+          },
+        }];
+      }
       // The new population read is one statement snapshot over durable records.
       // Keep fixture counts independent of prior directory-filtered queries.
       if (statement.includes('SELECT accounts."registered"')) {
@@ -151,4 +163,7 @@ function createDb() {
 }
 export async function withOptionalDb(callback) {
   return callback(createDb());
+}
+export function getOptionalPrisma() {
+  return createDb();
 }

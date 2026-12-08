@@ -382,7 +382,7 @@
     "src/components/results/CarResultCard.tsx#26cf480af6b1e01f": { "definition": "customer.provider-handoff" },
     "src/components/results/deals/DealsHandoffStepCard.tsx#706e8ec81430aa05": { "exclusion": "Opens the existing component action with its exact first-party result authorization. This control records no optional event or provider handoff." },
     "src/services/providerHandoffActivity.ts#6b7b30c9f8c6d84b": { "definition": "customer.provider-handoff" },
-    "src/services/providerHandoffActivity.ts#af0ceeac0622e129": { "definition": "customer.provider-handoff" },
+    "src/services/providerHandoffActivity.ts#2c6107fd722e81c8": { "definition": "customer.provider-handoff" },
     "src/app/admin/users/[kind]/[id]/activity/page.tsx#4a5f07f3396e7c5e": { "exclusion": "Canonical Admin Guest activity navigation after exact server-recorded operational session ownership is verified. No new employee or customer behavioral event is collected by this redirect; the destination retains the existing Admin navigation policy." },
     "src/app/admin/users/[kind]/[id]/activity/all/page.tsx#5f6c8bc39812b093": { "exclusion": "Canonical Admin Guest full-history navigation after exact server-recorded operational session ownership is verified. Resets the old identity cursor; does not collect a new behavioral event or bypass destination authorization." },
     "src/components/results/CarDetailsClient.tsx#d196f23f9c2a1f80": { "definition": "customer.provider-handoff" },
@@ -480,6 +480,27 @@
     "src/components/admin/ReferralUnlinkedHandoffs.tsx#5e1b9df99c301e4f": { "exclusion": "Next page updates the existing protected list. Cursor and filters remain outside activity tracking." },
     "src/components/admin/AdminUnifiedActivityList.tsx#1cb6cb631e4f01ee": {
       "definition": "admin.navigation-proposed"
+    },
+    "src/components/admin/AdminUnifiedActivityList.tsx#6236562fc8f5d4ab": {
+      "exclusion": "Opens the exact recorded provider handoff under existing destination authorization. The link collects no employee behavior."
+    },
+    "src/components/admin/JourneyEventHistory.tsx#b7099d86ecbf1363": {
+      "exclusion": "Opens the exact journey search detail under existing destination authorization. The link collects no employee behavior."
+    },
+    "src/components/admin/JourneyEventHistory.tsx#4b6ac3ad845b3701": {
+      "exclusion": "Opens the exact journey handoff detail under existing destination authorization. The link collects no employee behavior."
+    },
+    "src/components/admin/ProductSearchRecordsPanel.tsx#1e3f108c0e4fb747": {
+      "exclusion": "Opens the exact search detail for the selected product record. The protected destination controls access and the link collects no employee behavior."
+    },
+    "src/components/admin/AdminSearchIpReveal.tsx#4032ca067c8d914f": {
+      "exclusion": "Clears the address from this browser view. The local control collects no activity."
+    },
+    "src/components/admin/AdminSearchIpReveal.tsx#45700441cfb01a77": {
+      "exclusion": "Requests a restricted investigation from the server. The browser collects no employee behavior and the server audits a successful reveal separately."
+    },
+    "src/lib/adminSearchIpAccess.server.ts#bd6011803e2c9e10": {
+      "definition": "admin.audit-action"
     },
     "src/lib/admin.ts#d1cf2093d0acb059": {
       "definition": "admin.audit-action"
