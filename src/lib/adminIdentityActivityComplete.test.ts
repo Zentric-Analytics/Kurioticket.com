@@ -10,6 +10,8 @@ import { Prisma } from "../generated/prisma/client";
 import * as handoffEvidence from "../services/adminHandoffEvidence";
 import { sourceActivitySeek } from "./adminIdentityActivity";
 import { pageViewInfo } from "./pageViewCatalog";
+import * as guestAccessObservation from "./guestAccessObservation";
+import { createNetworkLocationObservation } from "./networkLocationObservation";
 
 type Row = Record<string, any>;
 const baseTime = new Date("2026-10-28T09:00:00.000Z");
@@ -967,6 +969,46 @@ test("All activity consistently excludes passive access observations for account
   }
 });
 
+test("Access text filters use sanitized guest geography and device descriptions before taking a page", async () => {
+  const visitorId = "qa-complete-visitor";
+  const networkLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos",
+    subdivisionName: "Lagos State", observedAt: new Date(+baseTime - 200_000).toISOString(), source: "edge" });
+  const rows = Array.from({ length: 270 }, (_, index) => ({
+    id: `d-search-qa-${index}`, at: new Date(+baseTime - index * 1000), label: "Search access observation", platform: "Website",
+    guestId: visitorId, guestSource: "consented", evidence: "search", browser: index === 260 ? "Chrome 140" : "private-device-secret",
+    networkLocation: index === 260 ? { ...networkLocation, ipAddress: "8.8.4.4" } : null,
+  }));
+  let reads = 0;
+  const unified = loadProduction("src/services/adminUnifiedActivityService.ts", {
+    "server-only": {},
+    "@/generated/prisma/client": { Prisma },
+    "@/lib/prisma": { getOptionalPrisma: () => ({ $queryRaw: async (sql: Prisma.Sql) => {
+      reads++;
+      const seek = sql.values.find(value => typeof value === "string" && value.startsWith("d-search-qa-"));
+      const start = seek ? rows.findIndex(row => row.id === seek) + 1 : 0;
+      return rows.slice(start, start + Number(sql.values.at(-1)));
+    } }) },
+    "@/lib/stagingSafety": { getPublicEnvironment: () => "staging" },
+    "@/services/adminIdentityActivityService": { loadAdminIdentityActivity: async () => ({ status: "ok", data: { events: [], nextCursor: null } }) },
+    "@/services/adminAuditReadService": { canReadAdminAudit: async () => false },
+    "@/services/adminBehavioralPolicy": { getAdminBehavioralViewerScope: async () => null },
+    "@/lib/adminGuestAccessSql": { guestAccessRecordsSql: () => Prisma.empty, accessDatePredicate: () => Prisma.sql`TRUE` },
+    "@/lib/guestAccessObservation": guestAccessObservation,
+  });
+  for (const q of ["Lagos State", "Chrome 140", "private-device-secret", "8.8.4.4"]) {
+    const result = await unified.loadAdminUnifiedActivity("guest", visitorId, { ...allFilters, tab: "access", q }, undefined, baseTime);
+    assert.equal(result.status, "ok");
+    const visible = q === "Lagos State" || q === "Chrome 140";
+    assert.equal(result.data.events.length, visible ? 1 : 0);
+    if (visible) {
+      assert.equal(result.data.events[0].id, "d-search-qa-260");
+      assert.match(result.data.events[0].detail, /Chrome 140 · Lagos, Lagos State, Nigeria \(approximate IP-based location, observed Today,/);
+      assert.doesNotMatch(result.data.events[0].detail, /8\.8\.4\.4/);
+    }
+  }
+  assert.equal(reads, 8);
+});
+
 const essentialActions = [
   { type: "SAVE", name: "saved_item_confirmed", stage: "RESULT_SAVED", key: "saved-audit:" },
   { type: "SAVE", name: "saved_item_removed", stage: "RESULT_UNSAVED", key: "saved-audit:" },
@@ -1474,6 +1516,8 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
   const account = { id: "qa-page-account", role: "ADMIN", status: "ACTIVE", emailVerified: baseTime };
   const identity: Row = { userId: account.id, visitorId: "qa-page-visitor", applicationSource: "WEB" };
   const rows: Row[] = [];
+  const deferred: Array<() => Promise<void>> = [];
+  let lookups = 0;
   const tx = {
     async $queryRaw(query: TemplateStringsArray, ...values: string[]) {
       const sql = query.join("");
@@ -1485,11 +1529,21 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
       }
       return [];
     },
+    async $executeRaw(query: TemplateStringsArray, ...values: string[]) {
+      assert.match(query.join(""), /jsonb_set\("metadata", '\{guestAccess,networkLocation\}'/);
+      const [location, id, owner, expected] = values;
+      const row = rows.find(item => item.id === id && item.visitorId === owner && item.userId === null);
+      if (!row || JSON.stringify(row.metadata.guestAccess?.networkLocation) !== expected) return 0;
+      row.metadata.guestAccess.networkLocation = JSON.parse(location);
+      return 1;
+    },
     visitor: { async findUnique() { return visitor; } },
     analyticsEvent: {
       async create({ data }: Row) {
         if (rows.some(row => row.metadata.eventId === data.metadata.eventId)) throw Object.assign(new Error("Unique event ID"), { code: "P2002" });
-        rows.push({ ...data, id: "qa-page-" + rows.length });
+        const row = { ...data, id: "qa-page-" + rows.length };
+        rows.push(row);
+        return row;
       },
     },
   };
@@ -1502,9 +1556,20 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
     },
   };
   const overrides = {
-    "next/server": runtimeRequire("next/server"), zod: runtimeRequire("zod"), "node:crypto": runtimeRequire("node:crypto"),
+    "next/server": { ...runtimeRequire("next/server"), after: (task: () => Promise<void>) => deferred.push(task) },
+    zod: runtimeRequire("zod"), "node:crypto": runtimeRequire("node:crypto"),
     "@/lib/prisma": { getOptionalPrisma: () => db },
-    "@/lib/guestAccessObservation": { consentedGuestAccessObservation: () => undefined },
+    "@/lib/guestAccessObservation": guestAccessObservation,
+    "@/lib/networkLocationResolution": {
+      getNetworkLocationEvidence: (_request: Request, at: Date) => ({ publicIp: "8.8.4.4", observedAt: at.toISOString(),
+        observation: createNetworkLocationObservation({ countryCode: "NG", observedAt: at.toISOString(), source: "edge" }) }),
+      networkLocationCanEnrich: () => true,
+      resolveNetworkLocation: async (evidence: { observedAt: string }) => {
+        lookups++;
+        return createNetworkLocationObservation({ countryCode: "NG", city: "Lagos", subdivisionName: "Lagos State",
+          observedAt: evidence.observedAt, resolvedAt: new Date().toISOString(), source: "edge-maxmind" });
+      },
+    },
     "@/lib/stagingSafety": { getPublicEnvironment: () => "staging",
       withEnvironmentMetadata: (metadata: Row) => ({ ...metadata, environment: "staging" }) },
     "@/services/requestActivityIdentity": {
@@ -1538,21 +1603,36 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
   assert.equal((await send(guestEventId)).accepted, true);
   assert.equal(rows[0].userId, null);
   assert.equal(rows[0].metadata.originalIdentity, "guest");
+  assert.equal(rows[0].metadata.guestAccess.deviceLabel, undefined, "geography is still recorded without a user-agent");
+  assert.equal(rows[0].metadata.guestAccess.networkLocation.precision, "country");
+  assert.equal(lookups, 0, "response uses the edge snapshot without waiting for a provider");
+  await deferred.shift()!();
+  assert.equal(lookups, 1);
+  assert.equal(rows[0].metadata.guestAccess.networkLocation.subdivisionName, "Lagos State");
+  assert.doesNotMatch(JSON.stringify(rows[0].metadata), /8\.8\.4\.4/);
+  assert.equal((await send(guestEventId)).accepted, true);
+  assert.equal(deferred.length, 0, "a retry does not geolocate a historical occurrence again");
+  assert.equal((await send(crypto.randomUUID())).accepted, true);
 
   Object.assign(visitor, { currentUserId: account.id, identityLinks: [{ userId: account.id }] });
+  await deferred.shift()!();
+  assert.equal(lookups, 1, "linking stops a deferred guest lookup");
+  assert.equal(rows[1].metadata.guestAccess.networkLocation.precision, "country");
+
   identity.userId = account.id;
   assert.equal((await send(crypto.randomUUID(), undefined, null)).accepted, false);
   assert.equal((await send(guestEventId)).accepted, false);
-  assert.equal(rows.length, 1);
+  assert.equal(rows.length, 2);
   assert.equal(rows[0].metadata.originalIdentity, "guest");
 
   const accountEventId = crypto.randomUUID();
   const duplicates = await Promise.all(Array.from({ length: 5 }, () => send(accountEventId)));
   assert.ok(duplicates.every(result => result.accepted));
-  assert.equal(rows.length, 2);
-  assert.equal(rows[1].userId, account.id);
-  assert.equal(rows[1].metadata.originalIdentity, "registered");
-  assert.equal(rows[1].metadata.interface, "customer");
+  assert.equal(rows.length, 3);
+  assert.equal(rows[2].userId, account.id);
+  assert.equal(rows[2].metadata.originalIdentity, "registered");
+  assert.equal(rows[2].metadata.interface, "customer");
+  assert.equal(rows[2].metadata.guestAccess, undefined);
   assert.equal((await send(crypto.randomUUID(), { userId: "qa-customer-subject" })).status, 400);
   assert.equal((await send(crypto.randomUUID(), { pageKey: "admin_users" })).status, 400);
   assert.equal((await send(crypto.randomUUID(), { previousPageKey: "notifications" })).status, 400);
@@ -1562,7 +1642,7 @@ test("page writer rejects unlinked registered visitors and keeps the original ac
 
   Object.assign(visitor, { consentStatus: "WITHDRAWN", trackingDisabledAt: baseTime });
   assert.equal((await send(crypto.randomUUID())).accepted, false);
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 3);
 });
 
 test("admin role audit keeps the verified actor separate from the route subject", async () => {

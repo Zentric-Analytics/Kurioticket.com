@@ -33,14 +33,15 @@ export async function loadAdminGuestAccessHistory(id, query) {
     return { status: "ok", records, total: records.length, firstSeenAt: records.at(-1)?.at ?? null, lastSeenAt: records[0]?.at ?? null };
   }
   const consented = id === "qa-page-history-guest";
-  const operational = id === "12345678-1234-4123-8123-123456789abc";
+  const locationFixture = id === "42345678-1234-4123-8123-123456789abc";
+  const operational = locationFixture || id === "12345678-1234-4123-8123-123456789abc";
   const platform = consented ? "ios" : "android";
   const source = consented ? "consented" : "operational";
   const records = (consented || operational) && (!query.platform || query.platform === "all" || query.platform === platform)
     ? Array.from({ length: consented ? 2 : 1 }, (_, i) => ({
       id: "access-" + i, source, evidence: consented ? "page" : "search",
-      platform: consented ? "iOS app" : "Android app", at: new Date(+now - i * 1000),
-      deviceLabel: consented ? "iOS device" : "Android device", os: consented ? "iOS" : "Android", browser: null, locationLabel: operational ? "Nigeria" : null,
+      platform: consented ? "iOS app" : "Android app", at: locationFixture ? new Date("2026-10-22T17:51:00.000Z") : new Date(+now - i * 1000),
+      deviceLabel: consented ? "iOS device" : "Android device", os: consented ? "iOS" : "Android", browser: null, locationLabel: operational && !locationFixture ? "Nigeria" : null,
     })) : [];
   return { status: "ok", records: records.slice((query.page - 1) * 20, query.page * 20), total: records.length,
     firstSeenAt: records.at(-1)?.at ?? null, lastSeenAt: records[0]?.at ?? null };

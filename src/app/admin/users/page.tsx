@@ -8,6 +8,7 @@ import { AdminUserPopulationCards } from "@/components/admin/AdminUserPopulation
 import { readUserPopulationMetrics } from "@/services/adminUserPopulationMetrics";
 import { withOptionalDb } from "@/lib/prisma";
 import { loadAdminGuestRecordedLocations, latestGuestRecordedLocation } from "@/services/adminGuestRecordedLocationsService";
+import { loadAdminAccountRecordedLocations } from "@/services/adminDeviceSessionsService";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
 import { formatAdminTimeZoneLabel } from "@/lib/adminLocalTime";
 import { requireAdminSession } from "@/lib/auth-guards";
@@ -180,12 +181,14 @@ async function AdminUsersPage({ searchParams }: PageProps) {
   }
   if (result.page !== requestedPage) redirect(pageHref(result.page));
   const population = await readUserPopulationMetrics(date, now, from, to, timeZone);
-  const guestLocations = await loadAdminGuestRecordedLocations(
-    result.rows.filter(row => row.kind === "guest").map(row => row.record.id),
-    { range: "all", page: 1 }, environment, now, timeZone);
+  const [guestLocations, accountLocations] = await Promise.all([
+    loadAdminGuestRecordedLocations(result.rows.filter(row => row.kind === "guest").map(row => row.record.id),
+      { range: "all", page: 1 }, environment, now, timeZone),
+    loadAdminAccountRecordedLocations(result.rows.filter(row => row.kind === "user").map(row => row.record.id)),
+  ]);
   const rowsWithLocations = result.rows.map(row => row.kind === "guest" ? {
     ...row, lastRecordedLocation: latestGuestRecordedLocation(guestLocations, row.record.id),
-  } : row);
+  } : { ...row, lastKnownLocation: accountLocations.get(row.record.id) });
   return (
     <div className="w-full min-w-0 bg-white">
       <h1 className="sr-only">Users</h1>

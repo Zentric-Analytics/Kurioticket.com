@@ -1,5 +1,7 @@
 // Synthetic only. Used to render the original pre-change IdentityActivityPanel
 // in a sandbox without copying any customer, guest or staging data.
+import { registeredAccountId, registeredLocationEvidence } from "./network-location-fixture.js";
+
 const id = "qa-guest-activity-0001";
 const since = new Date("2026-10-22T17:39:00.000Z");
 const events = [
@@ -20,14 +22,20 @@ const journeyEvents = [
 // Synthetic same-day sessions validate the compact preview without live data.
 const currentDayUtc = new Date().toISOString().slice(0, 10) + "T00:00:00.000Z";
 const dayStart = new Date(currentDayUtc).getTime();
+const { observedAt: locationObservedAt, location: accountNetworkLocation } = registeredLocationEvidence();
 const syntheticSessions = [
   ...Array.from({ length: 4 }, (_, index) => ({
     id: "qa-device-" + index, client: index % 2 ? "MOBILE" : "WEB",
     platform: index % 2 ? "ios" : null,
     deviceLabel: index % 2 ? "iOS device" : "Windows computer",
     browser: index % 2 ? null : "Firefox 160", os: index % 2 ? "iOS" : "Windows",
-    locationLabel: null, createdAt: new Date(dayStart + index * 1000),
-    lastSeenAt: new Date(dayStart + (index + 1) * 1000),
+    locationLabel: index === 2 ? "Lagos, Lagos State, Nigeria" : null,
+    createdAt: new Date(index === 2 ? dayStart - 60_000 : dayStart + index * 1000),
+    lastSeenAt: new Date(index === 2 ? dayStart - 1_000 : dayStart + (index + 1) * 1000),
+    ...(index === 2 ? {
+      networkLocationObservedAt: locationObservedAt,
+      networkLocation: accountNetworkLocation,
+    } : {}),
     expiresAt: new Date(dayStart + 7 * 86_400_000),
     revokedAt: index === 1 || index === 3 ? new Date(dayStart + 5_000) : null,
     revokeReason: index === 1 ? "mobile_logout" : index === 3 ? "password_reset" : null,
@@ -49,6 +57,12 @@ function selectSyntheticSessions(where = {}) {
     && (!dates.lte || item.lastSeenAt <= dates.lte)
     && (!dates.lt || item.lastSeenAt < dates.lt));
 }
+
+function matchesWebPlatform(row, desktop) {
+  const name = row.deviceLabel ?? "";
+  const mobile = name === "Mobile device" || ["iPhone", "iPad", "Android"].some(label => name.includes(label));
+  return row.client === "WEB" && (desktop ? !mobile && (name === "Desktop device" || name.includes("computer") || name.endsWith("Mac")) : mobile);
+}
 // Raw-query fixtures retain the same result shapes as their production readers.
 // A device-presence response cannot stand in for a recorded guest location.
 const syntheticGuestLocations = [
@@ -56,8 +70,19 @@ const syntheticGuestLocations = [
   ...["desktop", "mobile", "ios", "android", "web"].map(platform => ({
     guestId: "22345678-1234-4123-8123-123456789abc", platform,
   })),
-].map(row => ({ ...row, guestSource: "operational", evidence: "search",
-  locationLabel: null, recordedCountryCode: "NG", at: new Date(dayStart), environment: "staging" }));
+  {
+    guestId: "42345678-1234-4123-8123-123456789abc", platform: "android",
+    networkLocation: {
+      version: 1, countryCode: "NG", city: "Lagos", subdivisionCode: "NG-LA", subdivisionName: "Lagos State",
+      observedAt: "2026-10-22T17:51:00.000Z", resolvedAt: null, source: "edge", precision: "city", accuracy: "approximate-ip",
+    },
+  },
+].map((row, index) => ({
+  ...row, recordId: "search:qa-network-" + index, guestSource: "operational", evidence: "search",
+  locationLabel: null, recordedCountryCode: "NG", networkLocation: row.networkLocation ?? null,
+  at: new Date(row.networkLocation?.observedAt ?? currentDayUtc),
+  sortAt: row.networkLocation?.observedAt ?? currentDayUtc, environment: "staging",
+}));
 
 function syntheticQueryRows(statement) {
   const text = statement?.text;
@@ -71,10 +96,25 @@ function syntheticQueryRows(statement) {
     const match = scope.match(pattern);
     return match ? [...match[1].matchAll(/\$(\d+)/g)].map(item => values[Number(item[1]) - 1]) : [];
   };
+  const accountScope = withLocation => {
+    const dateColumn = withLocation ? String.raw`GREATEST\(s\."lastSeenAt", s\."networkLocationObservedAt"\)` : String.raw`s\."lastSeenAt"`;
+    const bounds = [...text.matchAll(new RegExp(`${dateColumn}\\s*(>=|<=|<)\\s*\\$(\\d+)`, "g"))]
+      .map(([, operator, index]) => ({ operator, at: values[Number(index) - 1] }));
+    if (bounds.some(bound => !(bound.at instanceof Date))) throw new Error("Invalid synthetic account date scope");
+    const native = binding(text, /s\."client" = 'MOBILE' AND s\."platform" = \$(\d+)/);
+    const web = text.includes(`s."client" = 'WEB' AND `);
+    const desktop = text.includes(`s."client" = 'WEB' AND NOT `);
+    return { bounds, accessAt(row) {
+      if (native && (row.client !== "MOBILE" || row.platform !== native)) return null;
+      if (web && !matchesWebPlatform(row, desktop)) return null;
+      const at = withLocation && row.networkLocationObservedAt > row.lastSeenAt ? row.networkLocationObservedAt : row.lastSeenAt;
+      return bounds.every(bound => bound.operator === ">=" ? at >= bound.at : bound.operator === "<=" ? at <= bound.at : at < bound.at) ? at : null;
+    } };
+  };
   if (/SELECT\s+DISTINCT\s+ON\s*\("guestId",\s*"guestSource"\)/.test(text) && text.includes(") location_records")) {
     // Match the observation's own typed country projection before locating
     // its source. The ownership CTE may also read SearchHistory.
-    const projection = text.match(/CASE WHEN jsonb_typeof\((\w+)\."query" #> '\{searchNetwork,countryCode\}'\) = 'string' THEN \1\."query" #>> '\{searchNetwork,countryCode\}' END AS "recordedCountryCode",\s+\1\."createdAt" AS "at"\s+FROM "SearchHistory" \1\b/);
+    const projection = text.match(/CASE WHEN jsonb_typeof\((\w+)\."query" #> '\{searchNetwork,countryCode\}'\) = 'string'\s+THEN \1\."query" #>> '\{searchNetwork,countryCode\}' END AS "recordedCountryCode",\s+(?:\1\."query"->'networkLocation' AS "networkLocation",\s+)?\1\."createdAt" AS "at"\s+FROM "SearchHistory" \1\b/);
     const alias = projection?.[1];
     const start = projection ? text.indexOf(`FROM "SearchHistory" ${alias}`, projection.index) : -1;
     const end = text.indexOf("UNION ALL", start);
@@ -103,12 +143,51 @@ function syntheticQueryRows(statement) {
       && (!platform || row.platform === platform)
       && bounds.every(bound => bound.operator === ">=" ? row.at >= bound.at : bound.operator === "<=" ? row.at <= bound.at : row.at < bound.at));
     const latest = new Map();
+    const before = binding(text, /AND \("sortAt" < \$(\d+) OR/);
+    const beforeId = binding(text, /AND "recordId" > \$(\d+)\)\)/);
+    const scopedSource = binding(text, /\sAND "guestSource" = \$(\d+)/);
     for (const row of selected) {
+      if (scopedSource && row.guestSource !== scopedSource) continue;
+      if (before && (row.sortAt > before || (row.sortAt === before && row.recordId <= beforeId))) continue;
       const key = row.guestSource + ":" + row.guestId;
-      if (!latest.has(key) || latest.get(key).at < row.at) latest.set(key, row);
+      const previous = latest.get(key);
+      if (!previous || previous.sortAt < row.sortAt || (previous.sortAt === row.sortAt && previous.recordId > row.recordId)) latest.set(key, row);
     }
-    return [...latest.values()].map(({ guestId, guestSource, evidence, locationLabel, recordedCountryCode, at }) =>
-      ({ guestId, guestSource, evidence, locationLabel, recordedCountryCode, at }));
+    const structuredProjection = projection[0].includes('AS "networkLocation"');
+    return [...latest.values()].map(({ guestId, guestSource, evidence, locationLabel, recordedCountryCode, networkLocation, at, sortAt, recordId }) => ({
+      guestId, guestSource, evidence, locationLabel, recordedCountryCode, at,
+      ...(structuredProjection ? { networkLocation, sortAt, recordId } : {}),
+    }));
+  }
+  if (text.includes('WITH matching AS MATERIALIZED (') && text.includes('SELECT page.*, totals."total"')) {
+    const userId = binding(text, /FROM "AccountSession" s WHERE s\."userId" = \$(\d+)/);
+    const limit = binding(text, /ORDER BY "accessAt" DESC, "id" DESC\s+LIMIT \$(\d+) OFFSET \$(\d+)/);
+    const skip = binding(text, /OFFSET \$(\d+)/);
+    const withLocation = text.includes('GREATEST(s."lastSeenAt", s."networkLocationObservedAt") AS "accessAt"');
+    const scope = accountScope(withLocation);
+    if (typeof userId !== "string" || !Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(skip) || skip < 0
+      || !scope.bounds.some(bound => bound.operator === "<=")) {
+      throw new Error("Unscoped synthetic account device history query");
+    }
+    const matching = userId === registeredAccountId ? syntheticSessions.flatMap(session => {
+      const accessAt = scope.accessAt(session);
+      const { networkLocation, networkLocationObservedAt, ...row } = session;
+      return accessAt ? [{ ...row, accessAt, ...(withLocation ? { networkLocation, networkLocationObservedAt } : {}) }] : [];
+    }) : [];
+    const total = BigInt(matching.length);
+    const page = matching.sort((a, b) => +b.accessAt - +a.accessAt || b.id.localeCompare(a.id)).slice(skip, skip + limit);
+    return page.length ? page.map(row => ({ ...row, total })) : [{ id: null, total }];
+  }
+  if (text.includes('SELECT DISTINCT ON (s."userId") s."userId", s."locationLabel"') &&
+    text.includes('FROM "AccountSession" s WHERE s."userId" IN (')) {
+    const users = bindings(text, /s\."userId"\s+IN\s*\(([^)]+)\)/);
+    if (!users.length) throw new Error("Missing synthetic account location ownership scope");
+    if (!users.includes(registeredAccountId)) return [];
+    const includesStructuredLocation = text.includes('s."networkLocation", s."networkLocationObservedAt"');
+    const reported = syntheticSessions.find(row => row.id === "qa-device-2");
+    if (!accountScope(includesStructuredLocation).accessAt(reported)) return [];
+    const { locationLabel, networkLocation, networkLocationObservedAt } = reported;
+    return [{ userId: registeredAccountId, locationLabel, ...(includesStructuredLocation ? { networkLocation, networkLocationObservedAt } : {}) }];
   }
   if (text.includes('COALESCE(BOOL_OR(p."accountSessionId" IS NOT NULL), FALSE) AS "online"')
     && text.includes('FROM "AccountSession" s')) {
@@ -142,3 +221,5 @@ export async function withOptionalDb(work, fallback) {
 }
 
 export function getOptionalPrisma(){ return db; }
+export function getPrisma(){ return db; }
+export function isDatabaseConfigured(){ return true; }

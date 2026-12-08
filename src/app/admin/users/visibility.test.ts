@@ -18,9 +18,13 @@ test("Users distinguishes database-read failures from truly empty account and gu
   assert.match(users, /<AdminUsersToolbar timeZone=\{timeZone\} now=\{now\.toISOString\(\)\} query=\{q\} role=\{role\} status=\{status\} tab=\{tab\}/);
   // Location is optional enrichment of the successful directory result.
   // A database failure must still render the explicit unavailable state.
-  assert.ok(users.indexOf("if (result === null) {") < users.indexOf("const guestLocations = await loadAdminGuestRecordedLocations("));
+  const unavailable = users.indexOf("if (result === null) {");
+  assert.ok(unavailable >= 0 && unavailable < users.indexOf("const [guestLocations, accountLocations] = await Promise.all(["));
+  assert.match(users, /loadAdminGuestRecordedLocations\(result\.rows\.filter\(row => row\.kind === "guest"\)/);
+  assert.match(users, /loadAdminAccountRecordedLocations\(result\.rows\.filter\(row => row\.kind === "user"\)/);
   assert.match(users, /const rowsWithLocations = result\.rows\.map\(row => row\.kind === "guest" \? \{/);
-  assert.match(users, /\.\.\.row, lastRecordedLocation: latestGuestRecordedLocation\(guestLocations, row\.record\.id\),\s*\} : row\);/);
+  assert.match(users, /\.\.\.row, lastRecordedLocation: latestGuestRecordedLocation\(guestLocations, row\.record\.id\),/);
+  assert.match(users, /\} : \{ \.\.\.row, lastKnownLocation: accountLocations\.get\(row\.record\.id\) \}\);/);
   assert.match(users, /<AdminIdentityTable rows=\{rowsWithLocations\}/);
   const locations = readFileSync("src/services/adminGuestRecordedLocationsService.ts", "utf8");
   assert.match(locations, /return withOptionalDb\(async db => \{/);

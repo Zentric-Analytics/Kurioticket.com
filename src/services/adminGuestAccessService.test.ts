@@ -5,7 +5,8 @@ import test from "node:test";
 import ts from "typescript";
 import { guestAccessHistorySql, guestAccessIdentityExistsSql } from "@/lib/adminGuestAccessSql";
 import { recordedDevicePlatformLabels } from "@/lib/adminDevicePlatform";
-import { recordedGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
+import { projectGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
+import { createNetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { validActivityIdentity } from "@/lib/adminIdentityActivity";
 import type { loadAdminGuestAccessHistory } from "./adminGuestAccessService";
 
@@ -26,7 +27,7 @@ function reader(observations: Array<Record<string, unknown>>, verified = false) 
     "@/lib/adminGuestAccessSql": { guestAccessHistorySql, guestAccessIdentityExistsSql },
     "@/lib/adminDeviceHistory": { DEVICE_HISTORY_PAGE_SIZE: 20 },
     "@/lib/adminDevicePlatform": { recordedDevicePlatformLabels },
-    "@/lib/guestAccessObservation": { recordedGuestAccessLocation, safeGuestDeviceDescription },
+    "@/lib/guestAccessObservation": { projectGuestAccessLocation, safeGuestDeviceDescription },
     "@/lib/adminIdentityActivity": { validActivityIdentity },
   };
   const exported: { loadAdminGuestAccessHistory?: typeof loadAdminGuestAccessHistory } = {};
@@ -56,7 +57,21 @@ test("history exposes observed operational devices and sanitizes every field bef
     ["Website", null, null, null], ["Website", null, null, null],
   ]);
   assert.ok(result.records.every(row => row.locationLabel === "Nigeria"));
+  assert.ok(result.records.every(row => row.locationObservedAt === null));
   assert.doesNotMatch(JSON.stringify(result), /Customer|Mozilla|private/);
+});
+
+test("history reads a consented search location with its own timestamp and safe serializable fields", async () => {
+  const observedAt = new Date(+at - 5000);
+  const networkLocation = createNetworkLocationObservation({ countryCode: "NG", city: "Lagos",
+    subdivisionCode: "NG-LA", subdivisionName: "Lagos State", observedAt: observedAt.toISOString(), source: "edge" });
+  const result = await reader([{ guestSource: "consented", networkLocation: { ...networkLocation, rawIp: "8.8.4.4" } }])();
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.equal(result.records[0].locationLabel, "Lagos, Lagos State, Nigeria");
+  assert.equal(+result.records[0].locationObservedAt!, +observedAt);
+  assert.equal(+result.records[0].at, +at);
+  assert.doesNotMatch(JSON.stringify(result), /rawIp|8\.8\.4\.4/);
 });
 
 test("device enrichment cannot expose another identity's observation", async () => {

@@ -17,6 +17,7 @@ import { AdminEmptyState } from "@/components/admin/AdminPageShell";
 import { AdminDeviceHistoryFilters } from "@/components/admin/AdminDeviceHistoryFilters";
 import { recordedDeviceSessionStatus, recordedDeviceSignOutReason } from "@/lib/adminDeviceSessionStatus";
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
+import { AdminNetworkLocation } from "@/components/admin/AdminNetworkLocation";
 
 export const metadata = { title: "Admin Device & Access History" };
 type RawQuery = Record<string, string | string[] | undefined>;
@@ -118,7 +119,11 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
               className="space-y-1 rounded-lg border border-[#E2E8F0] p-3 text-[12px]">
               <p className="flex items-center gap-2 font-semibold"><Icon size={15} aria-hidden="true"/>{platformLabel(session)}</p>
               <p className="break-words text-[#475569]">{deviceValue(session.deviceLabel)} · {deviceValue(session.os)}</p>
-              <p className="break-words text-[#64748B]">{session.client === "MOBILE" ? "In-app" : deviceValue(session.browser)} · {deviceValue(session.locationLabel)}</p>
+              <p className="break-words text-[#64748B]">{session.client === "MOBILE" ? "In-app" : deviceValue(session.browser)}</p>
+              <p className="break-words text-[#64748B]">
+                <AdminNetworkLocation label={session.locationLabel} observedAt={session.locationObservedAt} timeZone={timeZone}
+                  caption="Location"/>
+              </p>
               <p className="tabular-nums text-[#64748B]">Last seen <time dateTime={session.lastSeenAt.toISOString()}>{format(session.lastSeenAt, timeZone)}</time></p>
               <p className="text-[#475569]">Status: <VerifiedDeviceStatus session={session} observedAt={observedAt} onlineSessionIds={onlineSessionIds} validSessionIds={validSessionIds} /></p>
               {session.revokedAt && recordedDeviceSignOutReason(session.revokeReason) ? <p className="text-[#64748B]">
@@ -127,9 +132,9 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
             </article>;
           })}
         </div>
-        <div className="admin-responsive-records hidden min-w-0 overflow-x-auto md:block"
+        <div className="admin-responsive-records hidden min-w-0 md:block"
           role="region" aria-label="Full device history table" tabIndex={0}>
-          <table className="w-full min-w-[900px] table-fixed text-left text-[12px]">
+          <table className="w-full min-w-0 table-fixed text-left text-[12px]">
             <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] uppercase text-[11px] text-[#64748B]">
               <tr>
                 <th scope="col" className="w-[15%] px-3 py-3 font-medium">Platform</th>
@@ -149,8 +154,10 @@ async function AdminDeviceHistoryPage({ params, searchParams }: Props) {
                   <td data-label="Device" className="break-words px-3 py-3">{deviceValue(session.deviceLabel)}</td>
                   <td data-label="OS" className="px-3 py-3">{deviceValue(session.os)}</td>
                   <td data-label="Browser" className="px-3 py-3">{session.client === "MOBILE" ? "In-app" : deviceValue(session.browser)}</td>
-                  <td data-label="Location" className="break-words px-3 py-3">{deviceValue(session.locationLabel)}</td>
-                  <td data-label="Last seen" className="px-3 py-3 tabular-nums"><time dateTime={session.lastSeenAt.toISOString()}>{format(session.lastSeenAt, timeZone)}</time></td>
+                  <td data-label="Location" className="break-words px-3 py-3">
+                    <AdminNetworkLocation label={session.locationLabel} observedAt={session.locationObservedAt} timeZone={timeZone}/>
+                  </td>
+                  <td data-label="Last seen" className="break-words px-3 py-3 tabular-nums"><time dateTime={session.lastSeenAt.toISOString()}>{format(session.lastSeenAt, timeZone)}</time></td>
                   <td data-label="Status" className="px-3 py-3">
                     <VerifiedDeviceStatus session={session} observedAt={observedAt} onlineSessionIds={onlineSessionIds} validSessionIds={validSessionIds} />
                     {session.revokedAt && recordedDeviceSignOutReason(session.revokeReason) ? <span className="mt-1 block break-words text-[11px] leading-4 text-[#64748B]">

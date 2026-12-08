@@ -5,15 +5,17 @@ import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { guestAccessHistorySql, guestAccessIdentityExistsSql } from "@/lib/adminGuestAccessSql";
 import { DEVICE_HISTORY_PAGE_SIZE, type DeviceHistoryQuery } from "@/lib/adminDeviceHistory";
 import { recordedDevicePlatformLabels, type RecordedDevicePlatform } from "@/lib/adminDevicePlatform";
-import { recordedGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
+import { projectGuestAccessLocation, safeGuestDeviceDescription } from "@/lib/guestAccessObservation";
 import { validActivityIdentity } from "@/lib/adminIdentityActivity";
 
 export type GuestAccessRecord = {
   id: string; source: "consented" | "operational"; evidence: "page" | "search" | "handoff";
   platform: string; deviceLabel: string | null; browser: string | null; os: string | null; locationLabel: string | null; at: Date;
+  locationObservedAt: Date | null;
 };
 type Stored = { guestId: string | null; guestSource: string | null; recordId: string | null; evidence: string | null; platform: string | null;
   deviceLabel: string | null; browser: string | null; os: string | null; locationLabel: string | null; recordedCountryCode: string | null; at: Date | null;
+  networkLocation?: unknown;
   total: bigint; firstSeenAt: Date | null; lastSeenAt: Date | null };
 export type GuestAccessHistoryResult = { status: "ok"; records: GuestAccessRecord[]; total: number; firstSeenAt: Date | null; lastSeenAt: Date | null } | { status: "unavailable" | "not_found" };
 
@@ -38,15 +40,17 @@ export async function loadAdminGuestAccessHistory(id: string, query: DeviceHisto
       if (row.recordId === null) continue;
       if (row.guestId !== id || (row.guestSource !== "consented" && row.guestSource !== "operational")
         || (row.evidence !== "page" && row.evidence !== "search" && row.evidence !== "handoff")
-        || (row.guestSource === "consented") !== (row.evidence === "page")
+        || (row.evidence === "page" && row.guestSource !== "consented")
+        || !row.recordId.startsWith(row.evidence + ":")
         || !(row.at instanceof Date) || !Number.isFinite(+row.at)) throw new Error("Invalid guest observation");
       const platform = row.platform && Object.prototype.hasOwnProperty.call(recordedDevicePlatformLabels, row.platform)
         ? recordedDevicePlatformLabels[row.platform as RecordedDevicePlatform] : "Unknown";
+      const location = projectGuestAccessLocation(row, now);
       records.push({ id: row.recordId, source: row.guestSource, evidence: row.evidence, platform, at: row.at,
         deviceLabel: safeGuestDeviceDescription(row.deviceLabel, "deviceLabel"),
         browser: safeGuestDeviceDescription(row.browser, "browser"),
         os: safeGuestDeviceDescription(row.os, "os"),
-        locationLabel: recordedGuestAccessLocation(row) });
+        locationLabel: location?.label ?? null, locationObservedAt: location?.observedAt ?? null });
     }
     if (records.length !== Math.max(0, Math.min(DEVICE_HISTORY_PAGE_SIZE, total - (query.page - 1) * DEVICE_HISTORY_PAGE_SIZE)))
       throw new Error("Incomplete guest history page");

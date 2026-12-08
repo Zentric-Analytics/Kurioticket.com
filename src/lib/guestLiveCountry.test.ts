@@ -10,7 +10,7 @@ test("only separately enabled staging and authenticated edge can attest a valid 
     delete process.env.GUEST_FIRST_ACCESS_PREVIEW;
     process.env.BOT_EDGE_SECRET="synthetic-qa-assertion-material-for-tests";
     process.env.RENDER="true";
-    const request=(country:string,assertion?:string)=>new Request("https://example.invalid",{headers:{"cf-ipcountry":country,"cf-ipcity":"Lagos","cf-connecting-ip":"203.0.113.1",...(assertion?{"x-kurioticket-edge-auth":assertion}:{})}});
+    const request=(country:string,assertion?:string)=>new Request("https://example.invalid",{headers:{"cf-ipcountry":country,"cf-ipcity":"Lagos","cf-connecting-ip":"8.8.4.4",...(assertion?{"x-kurioticket-edge-auth":assertion}:{})}});
     const secret=process.env.BOT_EDGE_SECRET!;
     assert.equal(guestLiveCountryEnabled("staging"),false);
     assert.equal(guestLiveCountryObservation(request("NG",secret),"staging"),null);
@@ -24,6 +24,51 @@ test("only separately enabled staging and authenticated edge can attest a valid 
     for(const country of ["XX","T1","ZZ","","NGA"])assert.equal(guestLiveCountryObservation(request(country,secret),"staging"),null);
     assert.equal(safeGuestLiveCountry("ng"),"NG");
   } finally {keys.forEach((key,i)=>{if(prior[i]===undefined)delete process.env[key];else process.env[key]=prior[i];});}
+});
+
+test("the guest-country trial accepts visitor evidence and rejects incomplete Worker assertions", async t => {
+  const settings = {
+    GUEST_LIVE_COUNTRY_ENABLED: "true", GUEST_LIVE_RENDER_INGRESS_VERIFIED: "true",
+    BOT_EDGE_SECRET: "synthetic-qa-assertion-material-for-tests",
+    RENDER: "true", NEXT_PUBLIC_APP_URL: "https://staging.example.invalid",
+  };
+  const before = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  Object.assign(process.env, settings);
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const request = (headers: Record<string, string>) => new Request("https://staging.example.invalid/api/identity/online-presence", { headers });
+  const calls: string[] = [];
+  const resolve = createGuestCountryResolver(async ip => { calls.push(ip); return "NG"; });
+  const signed = { "x-kurioticket-edge-auth": settings.BOT_EDGE_SECRET, "x-kurioticket-edge-version": "1" };
+  const country = { ...signed, "x-kurioticket-edge-country": "NG" };
+  assert.equal(await resolve(request({
+    ...country, "x-kurioticket-edge-geo-version": "1",
+  }), "staging"), "NG", "the country can stand on its own when the Worker attests visitor geography");
+  assert.equal(await resolve(request({
+    ...country, "cf-worker": "downstream.example", "x-kurioticket-edge-ip": "8.8.4.4",
+  }), "staging"), "NG", "the protected visitor IP vouches for older V1 countries through subsequent hops");
+  assert.equal(await resolve(request({
+    "x-kurioticket-edge-auth": settings.BOT_EDGE_SECRET, "cf-connecting-ip": "8.8.4.4", "cf-ipcountry": "NG",
+  }), "staging"), "NG", "legacy country still works for an authenticated public visitor");
+  const rejected: Record<string, string>[] = [
+    { ...country, "cf-connecting-ip": "8.8.4.4" },
+    { ...country, "cf-connecting-ip": "8.8.4.4", "cf-worker": "upstream.example" },
+    { ...country, "x-kurioticket-edge-ip": "2a06:98c0:3600:0:0:0:0:103" },
+    { ...country, "x-kurioticket-edge-ip": "10.0.0.1", "x-kurioticket-edge-geo-version": "1" },
+    { ...country, "x-kurioticket-edge-auth": "wrong", "cf-connecting-ip": "8.8.4.4" },
+    { "x-kurioticket-edge-auth": settings.BOT_EDGE_SECRET, "cf-connecting-ip": "8.8.4.4", "cf-ipcountry": "NG", "cf-worker": "upstream.example" },
+  ];
+  for (const headers of rejected) {
+    assert.equal(guestLiveCountryObservation(request(headers), "staging"), null);
+    assert.equal(await resolve(request(headers), "staging"), null);
+  }
+  assert.deepEqual(calls, [], "incomplete edge claims never fall through to provider lookup");
+  assert.equal(await resolve(request({ ...signed, "x-kurioticket-edge-ip": "8.8.4.4" }), "staging"), "NG");
+  assert.deepEqual(calls, ["8.8.4.4"], "the exact verified edge address is eligible for country lookup");
 });
 
 test("live fallback trusts managed public client IP, not an unauthenticated country header",async()=>{
@@ -86,7 +131,8 @@ test("verified Render ingress accepts Next internal URLs only with valid public 
       assert.equal(renderGuestCountryIp(request(url, {
         host: "untrusted.example", "x-forwarded-host": "untrusted.example", "cf-ipcountry": "US",
       })), "8.8.8.8", "headers do not establish or expand the configured trust boundary");
-      for (const ip of ["127.0.0.1", "10.1.2.3", "::1", "fc00::1", "203.0.113.1", "2a06:98c0:3600::103", "not-an-ip"]) {
+      for (const ip of ["127.0.0.1", "10.1.2.3", "::1", "fc00::1", "203.0.113.1",
+        "2a06:98c0:3600::103", "2a06:98c0:3600:0:0:0:0:103", "not-an-ip"]) {
         assert.equal(renderGuestCountryIp(request(url, { "cf-connecting-ip": ip })), null, ip);
       }
       assert.equal(renderGuestCountryIp(request(url, { "cf-worker": "foreign.example" })), null);

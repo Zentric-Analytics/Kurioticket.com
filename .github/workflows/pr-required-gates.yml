@@ -128,6 +128,16 @@ jobs:
           await import("./src/services/adminJourneyCore.test.ts");
           await import("./src/components/admin/JourneyEventHistory.test.ts");
           await import("./src/components/admin/ActivityTimeline.test.ts");'
+      - name: Validate Admin network observation and restricted IP reveal
+        env:
+          JITI_TSCONFIG_PATHS: ./tsconfig.json
+          JITI_JSX: "true"
+        run: >-
+          node --test --import jiti/register
+          src/lib/networkLocationResolution.test.ts
+          src/lib/searchNetworkObservation.test.ts
+          src/lib/adminSearchIpAccess.test.ts
+          tools/cloudflare/bot-edge.test.mjs
       - name: Validate Platform Health refresh and investigation UI contracts
         env:
           JITI_TSCONFIG_PATHS: ./tsconfig.json

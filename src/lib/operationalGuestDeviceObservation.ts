@@ -44,7 +44,7 @@ export function operationalGuestDeviceObservation(
     : source === "WEB" ? webDevicePlatform(request) : undefined;
   if (!platform) return undefined;
   const observed = sessionDeviceObservation(request,
-    platform === "desktop" ? "desktop_web" : platform === "mobile" ? "mobile_web" : platform, false);
+    platform === "desktop" ? "desktop_web" : platform === "mobile" ? "mobile_web" : platform);
   return { version: 1, platform,
     deviceLabel: safeGuestDeviceDescription(observed.deviceLabel, "deviceLabel"),
     browser: safeGuestDeviceDescription(observed.browser, "browser"),

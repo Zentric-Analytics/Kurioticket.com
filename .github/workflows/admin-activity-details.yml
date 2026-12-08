@@ -165,6 +165,7 @@ jobs:
         run: node qa/admin-activity-details/run.mjs
         env:
           ADMIN_ACTIVITY_QA_BASE: ${{ github.event.pull_request.base.sha }}
+          ADMIN_ACTIVITY_QA_LOCATION_BASE: ${{ github.event.pull_request.number == 7145 && 'e972ba96177b32d799a6f9c9f81d6d898499f3f9' || '' }}
           ADMIN_ACTIVITY_QA_WORK: ${{ runner.temp }}
           ADMIN_ACTIVITY_QA_OUTPUT: ${{ runner.temp }}/admin-customer-activity-screenshots
       - name: Upload screenshots (fixture content only, not staging data)

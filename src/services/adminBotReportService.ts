@@ -198,7 +198,7 @@ export async function readBotDetails(id: string, raw: BotQuery) {
           ...event,
           search: saved ? {
             id: saved.id, status: saved.status, resultCount: saved.resultCount,
-            network: recordedSearchNetwork(saved.query),
+            countryCode: recordedSearchNetwork(saved.query).countryCode,
           } : undefined,
           providers: providers.flatMap(({ requestId, ...provider }) => requestId === event.id ? [provider] : []),
         };

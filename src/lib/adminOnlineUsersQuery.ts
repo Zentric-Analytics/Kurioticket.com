@@ -48,7 +48,7 @@ export function adminOnlineUsersHref(query: OnlineUsersQuery): string {
   return "/admin/users/online" + (params.size ? "?" + params : "");
 }
 
-export function matchesAdminOnlineUser(row: OnlineIdentityRow, filters: OnlineUsersFilters): boolean {
+export function matchesAdminOnlineUser(row: OnlineIdentityRow, filters: OnlineUsersFilters, locationAvailable = true): boolean {
   if (filters.type !== "ALL" && row.kind !== filters.type) return false;
   if (filters.role !== "ALL" && row.role !== filters.role) return false;
   if (filters.platform !== "ALL" && !(filters.platform === "website"
@@ -56,7 +56,7 @@ export function matchesAdminOnlineUser(row: OnlineIdentityRow, filters: OnlineUs
     : row.platforms.includes(filters.platform))) return false;
   const term = filters.q.trim().toLowerCase();
   if (!term) return true;
-  const searchable = row.kind === "guest" ? ["guest session", row.locationLabel]
+  const searchable = row.kind === "guest" ? ["guest session", locationAvailable ? row.locationLabel : null]
     : [row.name, row.email, row.id, row.locationLabel];
   return searchable.some(value => value?.toLowerCase().includes(term));
 }

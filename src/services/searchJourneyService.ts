@@ -26,7 +26,13 @@ import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { drainPendingSavedInteractions } from "@/services/savedActivityCorrelationService";
 import { drainPendingPriceAlertActivity } from "@/services/priceAlertJourneyLinkService";
 import { applicationMetadata, type ApplicationAttribution } from "@/lib/application-source";
-import { completeSearchNetworkObservation, recordedSearchNetwork } from "@/lib/searchNetworkObservation";
+import { publicVisitorIp } from "@/lib/geo/ipinfo";
+import {
+  hasPackageStageLocationCapture, recordedPackageStageLocation, recordedSearchLocation, recordedSearchNetwork,
+  searchNetworkMetadata, withPackageStageLocation, type PackageStageLocationCapture,
+} from "@/lib/searchNetworkObservation";
+import { resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
+import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { customerPageProvenance, optionalAnalyticsPurpose, type customerObservedPlatform } from "@/lib/activityTrackingContract";
 import { customerJourneySourcePath } from "@/lib/pageViewCatalog";
@@ -79,6 +85,11 @@ export type SearchHistoryInput = ApplicationAttribution & {
   checkIn?: Date | null;
   checkOut?: Date | null;
   query: Record<string, unknown>;
+  searchNetworkEvidence?: NetworkLocationEvidence;
+  searchNetworkWebPlatform?: "desktop" | "mobile";
+  packageStageLocation?: PackageStageLocationCapture;
+  /** Start time from the signed cursor. Continuations cannot supply initial location. */
+  progressiveContinuationStartedAt?: number;
   resultCount: number;
   latencyMs: number;
   status: "SUCCESS" | "PARTIAL" | "FAILED";
@@ -164,46 +175,55 @@ async function verifiedPackageComponent(tx: Prisma.TransactionClient, input: Sea
   return { parentRequestId: component.parentRequestId, parentSearchHistoryId: component.parentSearchHistoryId, stage: component.stage };
 }
 
-/** Optional geolocation, only after the search row and journey event exist.
- * Never delay search recording or overwrite later verified network evidence. */
-async function enrichRecordedSearchCountry(
+/** The observation can only complete the exact accepted search or stage. */
+async function enrichRecordedSearchLocation(
   db: SearchJourneyDatabase,
-  history: { id: string; requestId: string | null; query: Prisma.JsonValue },
-  countryLookup?: (ip: string) => Promise<string | null>,
+  history: SearchHistory,
+  evidence: NetworkLocationEvidence,
+  resolve: (evidence: NetworkLocationEvidence) => ReturnType<typeof resolveNetworkLocation>,
+  searchAccepted: boolean,
+  stage?: PackageStageLocationCapture,
+  platform?: string | null,
 ) {
-  const observed = recordedSearchNetwork(history.query);
-  if (!observed.ipAddress || observed.countryCode) return;
-  const original = history.query;
-  if (!original || typeof original !== "object" || Array.isArray(original)) return;
-  const enriched = countryLookup
-    ? await completeSearchNetworkObservation(original as Record<string, unknown>, countryLookup)
-    : await completeSearchNetworkObservation(original as Record<string, unknown>);
-  const country = recordedSearchNetwork(enriched).countryCode;
-  if (!country) return;
+  if (!evidence.publicIp || (!searchAccepted && !stage)) return;
   try {
-    await db.$transaction(async tx => {
+    const observation = await resolve(evidence);
+    if (!observation?.resolvedAt || observation.observedAt !== evidence.observedAt) return;
+    if (evidence.observation && observation.countryCode !== evidence.observation.countryCode) return;
+    const written = await db.$transaction(async tx => {
       // The query also holds the cumulative hotel counts. Share the existing
       // search request lock so enrichment cannot overwrite a newer batch.
       if (history.requestId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('search-history-request'), hashtext(${history.requestId}))`;
       const current = await tx.searchHistory.findUnique({
         where: { id: history.id },
-        select: { query: true },
+        select: { userId: true, visitorId: true, query: true },
       });
-      if (!current || !current.query || typeof current.query !== "object" || Array.isArray(current.query)) return;
+      if (!current || current.userId !== history.userId || current.visitorId !== history.visitorId ||
+          !current.query || typeof current.query !== "object" || Array.isArray(current.query) ||
+          current.query.environment !== getPublicEnvironment()) return;
       const currentNetwork = recordedSearchNetwork(current.query);
-      if (currentNetwork.ipAddress !== observed.ipAddress || currentNetwork.countryCode) return;
+      const currentLocation = recordedSearchLocation(current.query);
+      const enriched = { ...evidence, observation };
+      let query: Record<string, unknown> = current.query;
+      if (searchAccepted && !currentLocation?.resolvedAt &&
+          currentLocation?.observedAt === evidence.observation?.observedAt &&
+          currentNetwork.ipAddress === (history.countAsSearch ? evidence.publicIp : null) &&
+          currentNetwork.countryCode === (evidence.observation?.countryCode ?? null)) {
+        query = { ...query, ...searchNetworkMetadata(enriched, history.countAsSearch) };
+      }
+      if (stage && hasPackageStageLocationCapture(current.query, stage) && !recordedPackageStageLocation(current.query, stage.product)?.resolvedAt) {
+        query = withPackageStageLocation(query, stage, enriched);
+      }
+      if (query === current.query) return;
       await tx.searchHistory.update({
         where: { id: history.id },
-        data: {
-          query: {
-            ...(current.query as Record<string, unknown>),
-            searchNetwork: { ipAddress: observed.ipAddress, countryCode: country },
-          } as Prisma.InputJsonValue,
-        },
+        data: { query: query as Prisma.InputJsonValue },
       });
-    });
+      return true;
+    }, { maxWait: 500, timeout: 1_000 });
+    recordNetworkLocationAvailability("search", platform, observation, written ? "observed" : "write-conflict");
   } catch {
-    // Search history was already committed; a failed country lookup is optional.
+    // Search history was already committed. Keep any verified partial observation.
   }
 }
 
@@ -212,13 +232,14 @@ async function enrichRecordedSearchCountry(
  * correction to one earlier unknown search on the exact same signed operational
  * session. This is transport correlation, NOT device attestation or user identity.
  */
-export function verifiedNativeGuestSessionEvidence(input: Pick<SearchHistoryInput, "userId" | "visitorId" | "applicationSource" | "query">,
+export function verifiedNativeGuestSessionEvidence(input: Pick<SearchHistoryInput, "userId" | "visitorId" | "applicationSource" | "query" | "searchNetworkEvidence">,
   environment: string = getPublicEnvironment()) {
   if (environment !== "staging" || input.userId || input.visitorId
     || (input.applicationSource !== "ANDROID" && input.applicationSource !== "IOS")) return null;
   const sessionId = input.query.operationalSessionId;
   const expiryMs = input.query.operationalSessionExpiresAtMs;
-  const ipAddress = recordedSearchNetwork(input.query).ipAddress;
+  const ipAddress = input.searchNetworkEvidence ? publicVisitorIp(input.searchNetworkEvidence.publicIp)
+    : recordedSearchNetwork(input.query).ipAddress;
   if (typeof sessionId !== "string"
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
     || typeof expiryMs !== "number" || !Number.isSafeInteger(expiryMs)
@@ -376,9 +397,17 @@ async function appendEvent(tx: Prisma.TransactionClient, input: JourneyEventInpu
 export function createSearchJourneyService(
   getDatabase: () => SearchJourneyDatabase | null,
   now = () => new Date(),
-  countryLookup?: (ip: string) => Promise<string | null>,
+  locationLookup = (evidence: NetworkLocationEvidence) => resolveNetworkLocation(evidence, { allowMaxMind: true, allowIpinfo: true }),
   diagnoseClientEvent: ActivityDiagnostic = diagnoseJourneyStore,
 ) {
+  // A Package stage and its child may use this same capture. Resolve it once.
+  const locationLookups = new WeakMap<NetworkLocationEvidence, ReturnType<typeof resolveNetworkLocation>>();
+  function resolveSearchLocation(evidence: NetworkLocationEvidence) {
+    const pending = locationLookups.get(evidence) ?? Promise.resolve().then(() => locationLookup(evidence));
+    locationLookups.set(evidence, pending);
+    return pending;
+  }
+
   async function recordJourneyEvent(input: JourneyEventInput) {
     const visitorId = input.visitorId;
     if (!visitorId) return null;
@@ -497,6 +526,9 @@ export function createSearchJourneyService(
       if (!db) return null;
       const userId = input.userId ?? null;
       let initial = false;
+      let searchLocationAccepted = false;
+      let acceptedStageLocation: PackageStageLocationCapture | undefined;
+      const { searchNetworkEvidence, packageStageLocation, progressiveContinuationStartedAt } = input;
       const history = await db.$transaction(async tx => {
         // The request key is unique globally. A duplicate may never overwrite a
         // different identity's search; progressive pages update the same row.
@@ -537,10 +569,16 @@ export function createSearchJourneyService(
               const next = newParts[index];
               return next.outcome === "not_run" || (next.observedAtMs ?? 0) < (part.observedAtMs ?? 0) ? part : next;
             });
+            let query: Record<string, unknown> = { ...previous, packageComponents: Object.fromEntries(parts.map(part => [part.product, part])) };
+            if (packageStageLocation && previous.packageScope === "staged" &&
+                parts.some((part, index) => part.product === packageStageLocation.product && part === newParts[index])) {
+              acceptedStageLocation = packageStageLocation;
+              query = withPackageStageLocation(query, packageStageLocation, searchNetworkEvidence);
+            }
             return tx.searchHistory.update({
               where: { id: existing.id },
               data: {
-                query: { ...previous, packageComponents: Object.fromEntries(parts.map(part => [part.product, part])) } as Prisma.InputJsonValue,
+                query: query as Prisma.InputJsonValue,
                 resultCount: parts.reduce((sum, part) => sum + (part.resultCount ?? 0), 0),
                 status: packageSearchStatus(parts),
                 latencyMs: input.query.packageScope === "staged"
@@ -556,12 +594,22 @@ export function createSearchJourneyService(
           if (original.operationalHotelSnapshotId && (existing.userId !== userId ||
               original.environment !== getPublicEnvironment() || original.operationalSessionId !== input.query.operationalSessionId ||
               original.operationalHotelSnapshotId !== input.query.operationalHotelSnapshotId)) return null;
+          let query: Record<string, unknown> = original;
+          // A continuation callback can commit before the first batch's callback.
+          // Admit only the first request's capture for that exact signed start.
+          if (input.type === "HOTEL" && input.progressive && progressiveContinuationStartedAt === undefined && searchNetworkEvidence &&
+              original.environment === getPublicEnvironment() && existing.userId === userId &&
+              original.pendingSearchLocationAt === Date.parse(searchNetworkEvidence.observedAt)) {
+            query = { ...original, ...searchNetworkMetadata(searchNetworkEvidence, true) };
+            delete query.pendingSearchLocationAt;
+            searchLocationAccepted = true;
+          }
           // A completed success wins over delayed partial/failure callbacks.
           // A completed failure also cannot be reopened by an earlier page.
           if (input.progressive && existing.status !== "SUCCESS"
             && !(existing.status === "FAILED" && input.completed === false)) {
             const sourceAwareOriginal = input.type === "HOTEL"
-              ? promoteSameProgressiveNativeSource(original, input) : original;
+              ? promoteSameProgressiveNativeSource(query, input) : query;
             return tx.searchHistory.update({
               where: { id: existing.id },
               data: {
@@ -572,9 +620,12 @@ export function createSearchJourneyService(
               },
             });
           }
+          if (query !== original) return tx.searchHistory.update({
+            where: { id: existing.id }, data: { query: query as Prisma.InputJsonValue },
+          });
           return existing;
         }
-        const query = { ...input.query };
+        let query = { ...input.query };
         delete query.packageComponent;
         delete query.packageOwnerKind;
         delete query.packageContinuityAnchor;
@@ -591,6 +642,18 @@ export function createSearchJourneyService(
             query.packageContinuityAnchor = authority.anchor;
             query.packageContinuityExpiresAt = authority.expiresAt;
           }
+          if (packageStageLocation && readPackageComponents(query.packageComponents).some(
+            part => part.product === packageStageLocation.product && part.outcome !== "not_run",
+          )) {
+            acceptedStageLocation = packageStageLocation;
+            query = withPackageStageLocation(query, packageStageLocation, searchNetworkEvidence);
+          }
+        }
+        if (input.type === "HOTEL" && input.progressive && progressiveContinuationStartedAt !== undefined) {
+          query.pendingSearchLocationAt = progressiveContinuationStartedAt;
+        } else if (searchNetworkEvidence) {
+          query = { ...query, ...searchNetworkMetadata(searchNetworkEvidence, input.countAsSearch !== false) };
+          searchLocationAccepted = true;
         }
         const packageComponent = await verifiedPackageComponent(tx, input, userId, now().getTime());
         const created = await tx.searchHistory.create({ data: {
@@ -634,7 +697,15 @@ export function createSearchJourneyService(
           await drainPendingSavedInteractions(db, exactSearch, now).catch(() => undefined);
           await drainPendingPriceAlertActivity(db, exactSearch, now).catch(() => undefined);
         }
-        await enrichRecordedSearchCountry(db, history, countryLookup);
+        if (initial || searchLocationAccepted || acceptedStageLocation) {
+          const platform = input.applicationSource === "WEB" ? input.searchNetworkWebPlatform : input.applicationSource;
+          const observation = acceptedStageLocation ? recordedPackageStageLocation(history.query, acceptedStageLocation.product)
+            : recordedSearchLocation(history.query);
+          recordNetworkLocationAvailability("search", platform, observation);
+          if (searchNetworkEvidence) await enrichRecordedSearchLocation(
+            db, history, searchNetworkEvidence, resolveSearchLocation, searchLocationAccepted, acceptedStageLocation, platform,
+          );
+        }
         if (input.countAsSearch !== false && input.type !== "PACKAGE") await reconcileEarlierNativeGuestSource(db, history, input);
       };
       if (deferCompletion) deferCompletion(complete);

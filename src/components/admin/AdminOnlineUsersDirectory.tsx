@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AdminIdentityReference } from "./AdminIdentityReference";
+import { AdminNetworkLocation } from "./AdminNetworkLocation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Monitor, Smartphone, TabletSmartphone, UsersRound } from "lucide-react";
@@ -11,6 +12,7 @@ import { onlinePresenceHeartbeatMs } from "@/lib/onlinePresence";
 import { adminOnlineUsersLiveUntil, adminUsersRefreshQuietMs, createAdminUsersRefreshController, hasOpenAdminUsersInteraction, type AdminUsersRefreshState } from "@/lib/adminUsersLiveRefresh";
 import { adminOnlineUsersHref, defaultOnlineUsersQuery, matchesAdminOnlineUser, parseAdminOnlineUsersQuery, type OnlineUsersFilters as Filters } from "@/lib/adminOnlineUsersQuery";
 import { adminUsersActivityHref } from "@/lib/adminUsersNavigation";
+import { networkLocationTimestamp } from "@/lib/networkLocationObservation";
 import type { AdminOnlineUsersSnapshot, OnlineIdentityRow } from "@/services/adminOnlineUsersService";
 
 const types = [
@@ -45,15 +47,26 @@ const cardItems = [
   { label: "Website online", icon: Monitor, key: "website" },
 ] as const;
 const pageSize = 25;
+const maxLocationLabelLength = 256;
 const clock = (timeZone: string) => new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", year: "numeric",
   hour: "2-digit", minute: "2-digit", hour12: false, timeZone,
 });
 
+function isLocationTime(value: unknown, reference: string) {
+  const timestamp = networkLocationTimestamp(value);
+  return value == null || Boolean(timestamp && Date.parse(timestamp) <= Date.parse(reference));
+}
+
+function canShowLocation(row: OnlineIdentityRow, asOf: number, windowSeconds: number) {
+  return row.kind === "registered" || asOf < Date.parse(row.lastSeenAt) + windowSeconds * 1000;
+}
+
 function isSnapshot(value: unknown): value is AdminOnlineUsersSnapshot {
   if (!value || typeof value !== "object") return false;
   const result = value as Partial<AdminOnlineUsersSnapshot>;
-  if (!Number.isFinite(Date.parse(result.observedAt ?? "")) || result.windowSeconds !== 90) return false;
+  const observedAt = networkLocationTimestamp(result.observedAt);
+  if (!observedAt || result.windowSeconds !== 90) return false;
   if (result.status === "not_configured" || result.status === "unavailable") return true;
   if (result.status !== "ok" || !Array.isArray(result.rows)
     || !result.platforms || !Number.isSafeInteger(result.total)
@@ -62,7 +75,8 @@ function isSnapshot(value: unknown): value is AdminOnlineUsersSnapshot {
   return result.rows.every(row => row && (row.kind === "guest" || row.kind === "registered")
     && typeof row.name === "string" && Array.isArray(row.platforms)
     && row.platforms.length > 0 && Number.isFinite(Date.parse(row.lastSeenAt))
-    && (row.locationLabel === null || (typeof row.locationLabel === "string" && row.locationLabel.length <= 160)));
+    && (row.locationLabel === null || (typeof row.locationLabel === "string" && row.locationLabel.length <= maxLocationLabelLength))
+    && isLocationTime(row.locationObservedAt, observedAt));
 }
 
 export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initial: AdminOnlineUsersSnapshot; timeZone?: string }) {
@@ -86,17 +100,27 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
   const [refreshState, setRefreshState] = useState<AdminUsersRefreshState>("live");
   const interactionAt = useRef(0);
   const pointerDown = useRef(false);
-  const [expiredObservation, setExpiredObservation] = useState<string | null>(null);
+  const [expiredThrough, setExpiredThrough] = useState(0);
   const liveUntil = useMemo(() => adminOnlineUsersLiveUntil(snapshot), [snapshot]);
   useEffect(() => {
-    // Deferring a roster update must never extend the claim that its sample is
-    // current. An identity already 89 seconds old at observation has only one
-    // second left, not a fresh 90 seconds. Preserve rows and sampled counts.
-    const observedAt = snapshot.observedAt;
-    const remaining = liveUntil - Date.now();
-    const timer = setTimeout(() => setExpiredObservation(observedAt), Math.max(0, remaining));
+    // Expire claims about the roster at its first expiry, but keep each guest's
+    // dated location only through that guest's own temporary presence window.
+    const guestExpirations = snapshot.status === "ok"
+      ? snapshot.rows.filter(row => row.kind === "guest" && row.locationLabel)
+        .map(row => Date.parse(row.lastSeenAt) + snapshot.windowSeconds * 1000)
+      : [];
+    const deadlines = [liveUntil, ...guestExpirations].sort((a, b) => a - b);
+    let nextIndex = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const expire = () => {
+      const now = Date.now();
+      setExpiredThrough(previous => Math.max(previous, now));
+      while (nextIndex < deadlines.length && deadlines[nextIndex] <= now) nextIndex += 1;
+      if (nextIndex < deadlines.length) timer = setTimeout(expire, deadlines[nextIndex] - now);
+    };
+    timer = setTimeout(expire, Math.max(0, deadlines[0] - Date.now()));
     return () => clearTimeout(timer);
-  }, [snapshot.observedAt, liveUntil]);
+  }, [snapshot, liveUntil]);
   // A URL navigation can supply a newer server sample without remounting this
   // component. Never replace a newer poll with an older cached route payload.
   if (serverSnapshot !== initial) {
@@ -106,8 +130,12 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
       if (refreshState !== "offline") setRefreshState("live");
     }
   }
+  const available = snapshot.status === "ok";
+  const asOf = Math.max(Date.parse(snapshot.observedAt), expiredThrough);
+  const verified = available && refreshState === "live" && asOf < liveUntil;
   const rows = useMemo(() => parsed.ok && snapshot.status === "ok"
-    ? snapshot.rows.filter(row => matchesAdminOnlineUser(row, applied)) : [], [snapshot, applied, parsed.ok]);
+    ? snapshot.rows.filter(row => matchesAdminOnlineUser(row, applied, canShowLocation(row, asOf, snapshot.windowSeconds)))
+    : [], [snapshot, applied, parsed.ok, asOf]);
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(applied.page, pageCount);
   const visible = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -187,8 +215,6 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
     };
   }, [router]);
 
-  const available = snapshot.status === "ok";
-  const verified = available && refreshState === "live" && expiredObservation !== snapshot.observedAt;
   return <div className="min-w-0 space-y-5 bg-white pb-6">
     <section aria-label="Online Users" className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -217,7 +243,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
           </div>)}
       </div>
       <p className="text-[11px] leading-4 text-[#64748B]">
-        Accounts count once across platforms. Guests count by session. Website includes desktop and mobile web.
+        Accounts count once across platforms. Guests count by session. Website includes desktop and mobile web. Locations are approximate and IP-based.
       </p>
       {available && !verified ? <p role="status" className="text-[12px] text-[#64748B]">
         Showing last observed counts and identities. Current online status is unverified until updates resume.
@@ -233,7 +259,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
           <span className="sr-only">Search online users</span>
           <input type="search" aria-label="Search online users" value={draft.q}
             onChange={event => setDraft(value => ({ ...value, q: event.target.value.slice(0,120) }))}
-            placeholder="Search name, email, user ID, or country"
+            placeholder="Search name, email, user ID, or location"
             className="focus-ring h-10 w-full min-w-0 rounded-lg border border-[#D8E1EC] bg-white px-3 text-[13px] text-[#0F172A] placeholder:text-[#64748B]" />
         </label>
         <AdminDirectorySelect name="type" label="Identity type" compact value={draft.type} options={types}
@@ -277,6 +303,7 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
               const activityHref = row.kind === "registered"
                 ? adminUsersActivityHref("user", row.id, originHref)
                 : row.liveReference ? adminUsersActivityHref("live-guest", row.liveReference, originHref) : null;
+              const location = canShowLocation(row, asOf, snapshot.windowSeconds) ? row.locationLabel : null;
               return <tr key={row.kind + ":" + row.id} data-users-refresh-anchor={row.kind + ":" + (row.liveReference ?? row.id)}
               data-testid="online-user-row" className="align-middle hover:bg-[#F8FAFC]">
               <td data-label="Identity" className="break-words px-3 py-3">
@@ -293,9 +320,8 @@ export function AdminOnlineUsersDirectory({ initial, timeZone = "UTC" }: { initi
                     {platformNames[platform]}
                   </span>)}</div>
               </td>
-              <td data-label="Location" className="break-words px-3 py-3 text-[#475569]" data-testid="online-user-location"
-                  title={row.locationLabel ? row.kind === "guest" ? "Approximate country from live access" : "Approximate location from a recorded device session" : "No verified location recorded"}>
-                {row.locationLabel ?? "Unavailable"}
+              <td data-label="Location" className="break-words px-3 py-3 text-[#475569]" data-testid="online-user-location">
+                <AdminNetworkLocation label={location} observedAt={location ? row.locationObservedAt : null} timeZone={timeZone}/>
               </td>
               <td data-label="Last seen" className="px-3 py-3 tabular-nums text-[#475569]">
                 <time dateTime={row.lastSeenAt}>{clock(timeZone).format(new Date(row.lastSeenAt))}</time>

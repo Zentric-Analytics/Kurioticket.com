@@ -261,7 +261,7 @@ try {
     await expect(latest).toHaveCount(1);
     await expect(latest.getByText("Latest recorded access")).toBeVisible();
     await expect(latest.locator("dt")).toHaveText(["Location","Platform","Device","Operating system","Recorded at"]);
-    await expect(latest.locator("time")).toHaveAttribute("datetime",/Z$/);
+    await expect(latest.getByText("Recorded at",{exact:true}).locator("..").locator("time")).toHaveAttribute("datetime",/Z$/);
     await expect(latest.getByRole("link",{name:"Device & Access history"})).toHaveAttribute("href",/\/admin\/users\/user\/qa-registered-0001\/devices\?range=all/);
     await expect(activityRows).toHaveCount(5);
     await expect(activityRows.filter({hasText:"Latest recorded access"})).toHaveCount(0);
@@ -399,7 +399,9 @@ try {
   await page.getByTestId("history-directory-row").getByRole("link",{name:/View history for/}).click();
   await expect(page.getByTestId("guest-access-row")).toHaveCount(1);
   await expect(page.getByTestId("guest-access-row")).toContainText("Operational");
-  await expect(page.getByTestId("guest-access-row").getByTestId("guest-access-location")).toHaveText("Nigeria");
+  const legacyGuestLocation = page.getByTestId("guest-access-row").getByTestId("guest-access-location");
+  await expect(legacyGuestLocation.getByText("Nigeria",{exact:true})).toBeVisible();
+  await expect(legacyGuestLocation.getByText("Observation time unavailable",{exact:true})).toBeVisible();
   await expect(page.getByTestId("guest-access-row")).toContainText("Android device");
   await expect(page.getByTestId("guest-access-row")).toContainText("Android · Native app");
   await page.getByRole("link",{name:"Back to Device & Access",exact:true}).click();
@@ -488,6 +490,12 @@ try {
   await page.getByRole("button",{name:"Apply filters",exact:true}).click();
   await expect(page).toHaveURL(/range=today/);
   await expect(page.locator('[data-testid="device-history-row"]:visible')).toHaveCount(4);
+  const datedLocation = page.locator('[data-users-refresh-anchor="qa-device-2"]:visible');
+  const observation = datedLocation.getByTitle("Approximate IP-based location");
+  await expect(observation).toContainText("Lagos, Lagos State, Nigeria");
+  const observedAt = await observation.locator("time").getAttribute("datetime");
+  const lastSeen = await datedLocation.locator('td[data-label="Last seen"] time').getAttribute("datetime");
+  assert.ok(Date.parse(observedAt) > Date.parse(lastSeen), "Today's recorded geography keeps its own date and does not move the preceding session activity");
   await page.setViewportSize({width:320,height:800});
   await expect(page.locator('[data-testid="device-history-row"]:visible')).toHaveCount(4);
   await expect(page.locator('[data-testid="device-history-row"]:visible').filter({ hasText: "Status: Signed out" })).toHaveCount(2);
@@ -507,7 +515,7 @@ try {
   const countryAccess=page.getByRole("region",{name:"Latest device and access"});
   await expect(countryAccess).toContainText("Nigeria");
   await countryAccess.getByRole("link",{name:"Device & Access history"}).click();
-  await expect(page.getByTestId("guest-access-location")).toHaveText("Nigeria");
+  await expect(page.getByTestId("guest-access-location").getByText("Nigeria",{exact:true})).toBeVisible();
   await page.getByRole("link",{name:"Back to Activity",exact:true}).click();
   await expect(countryAccess).toContainText("Nigeria");
   await page.goto(operationalPath + "?range=all");

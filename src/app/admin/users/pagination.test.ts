@@ -11,6 +11,7 @@ import * as navigation from "../../../lib/adminUsersNavigation";
 import type { IdentityRow } from "../../../components/admin/AdminIdentityTable";
 
 const now = new Date("2026-11-27T12:00:00.000Z");
+const accountLocation = { locationLabel: "Lagos, Lagos State, Nigeria", locationObservedAt: new Date("2026-11-26T09:00:00.000Z") };
 type User = Extract<IdentityRow, { kind: "user" }>["record"];
 type Guest = Extract<IdentityRow, { kind: "guest" }>["record"];
 class Redirect extends Error { constructor(readonly href: string) { super(href); } }
@@ -37,6 +38,7 @@ function fixture(size = 45, queryFailure = false) {
   let countInput: Parameters<typeof identity.adminRegisteredIdentityCountSql>[0] | undefined;
   const hydrated: { kind: string; ids: string[] }[] = [];
   const locations: string[][] = [];
+  const accountLocations: string[][] = [];
   const transactionOptions: unknown[] = [];
   let inTransaction = false;
   let authorized = 0;
@@ -109,6 +111,13 @@ function fixture(size = 45, queryFailure = false) {
         return operational && (!consented || +operational.at > +consented.at) ? operational : consented ?? operational ?? null;
       },
     },
+    "@/services/adminDeviceSessionsService": {
+      loadAdminAccountRecordedLocations: async (ids: string[]) => {
+        assert.equal(inTransaction, false, "optional account locations are read after the directory snapshot");
+        accountLocations.push(ids);
+        return ids.includes("fixture-021") ? new Map([["fixture-021", accountLocation]]) : new Map();
+      },
+    },
     "@/lib/adminViewerTimeZone.server": { getAdminViewerTimeZone: async () => "UTC" },
     "@/lib/adminLocalTime": { formatAdminTimeZoneLabel: () => "UTC" },
     "@/lib/auth-guards": { requireAdminSession: async () => { authorized += 1; return { user: { id: "fixture-admin" } }; } },
@@ -136,7 +145,7 @@ function fixture(size = 45, queryFailure = false) {
   new Function("require", "module", "exports", "Date", output)((name: string) => {
     assert.ok(Object.hasOwn(modules, name), "Unexpected route dependency: " + name); return modules[name];
   }, loaded, loaded.exports, FixedDate);
-  return { requests, hydrated, locations, transactionOptions,
+  return { requests, hydrated, locations, accountLocations, transactionOptions,
     authorized: () => authorized, populationReads: () => populationReads, error: () => caught,
     table: () => table!, toolbar: () => toolbar!,
     async render(params: Record<string, unknown> = {}) {
@@ -161,6 +170,10 @@ test("the real Users route reads twenty mixed identities in one snapshot and enr
   const selected = new Set(h.table().rows.map(row => row.record.id));
   assert.ok(h.hydrated.flatMap(read => read.ids).every(id => selected.has(id)));
   assert.deepEqual(h.locations, [h.table().rows.filter(row => row.kind === "guest").map(row => row.record.id)]);
+  const accounts = h.table().rows.filter(row => row.kind === "user");
+  assert.deepEqual(h.accountLocations, [accounts.map(row => row.record.id)]);
+  assert.deepEqual(accounts.find(row => row.record.id === "fixture-021")?.lastKnownLocation, accountLocation);
+  assert.equal(accounts.find(row => row.record.id === "fixture-024")?.lastKnownLocation, undefined);
   assert.equal(h.toolbar().registeredCount, 15);
   assert.equal(h.toolbar().guestCount, 30);
   assert.equal(new URL(h.table().pageHref, "https://fixture.invalid").searchParams.get("page"), "2");
@@ -179,6 +192,7 @@ test("all remaining identities are reachable on the last page and tab counts ret
   await guests.render({ tab: "GUEST", page: "2", date: "all" });
   assert.equal(guests.table().rows.length, 10);
   assert.equal(guests.table().rows.every(row => row.kind === "guest"), true);
+  assert.deepEqual(guests.accountLocations, [[]]);
   assert.equal(guests.toolbar().registeredCount, 15);
   assert.equal(guests.toolbar().guestCount, 30);
 });
@@ -197,6 +211,7 @@ test("out-of-range pages redirect to the last matching page with the exact filte
   assert.equal(h.requests[0].offset, 1980);
   assert.deepEqual(h.hydrated, []);
   assert.deepEqual(h.locations, []);
+  assert.deepEqual(h.accountLocations, []);
   assert.equal(h.populationReads(), 0);
 });
 
@@ -214,6 +229,7 @@ test("invalid page syntax is normalized without broadening filters and Today sta
       return true;
     });
     assert.equal(h.requests.length, 0);
+    assert.deepEqual(h.accountLocations, []);
   }
   const h = fixture();
   await h.render();
@@ -246,6 +262,7 @@ test("legacy drawer bookmarks preserve long Unicode filters and the requested pa
     return true;
   });
   assert.equal(h.requests.length, 0);
+  assert.deepEqual(h.accountLocations, []);
 });
 
 test("empty or role-incompatible cohorts stay genuinely empty while database failures stay unavailable", async () => {
@@ -264,4 +281,5 @@ test("empty or role-incompatible cohorts stay genuinely empty while database fai
   assert.doesNotMatch(html, /0 matching identities/);
   assert.deepEqual(failed.hydrated, []);
   assert.deepEqual(failed.locations, []);
+  assert.deepEqual(failed.accountLocations, []);
 });

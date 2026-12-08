@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { AdminEmptyState, AdminPageShell } from "@/components/admin/AdminPageShell";
 import { AdminIdentityReference } from "@/components/admin/AdminIdentityReference";
+import { AdminNetworkLocationValue } from "@/components/admin/AdminNetworkLocationValue";
 import { JourneyEventHistory } from "@/components/admin/JourneyEventHistory";
 import { SearchWorkspaceBackLink } from "@/components/admin/SearchWorkspaceBackLink";
 import { getAdminViewerTimeZone } from "@/lib/adminViewerTimeZone.server";
@@ -33,6 +34,7 @@ async function AdminJourneyDetailPage({ params, searchParams }: { params: Promis
   if (result.status === "not_found") notFound();
   const data = result.status === "ok" ? result.data : null;
   const searchJourney = data && "searchJourney" in data ? data.searchJourney : null;
+  const location = data && "location" in data ? data.location : null;
   const sessionJourney = data && "journey" in data ? data.journey : null;
   const journey = searchJourney ?? sessionJourney;
   const identity = journey?.identity;
@@ -58,6 +60,8 @@ async function AdminJourneyDetailPage({ params, searchParams }: { params: Promis
                   className="text-[#004BB8] hover:underline">{searchJourney.id}</Link>} />
                 <Field label="Original identity" value={searchJourney.originalIdentity === "guest" ? "Search originally recorded as guest" : "Registered"} />
                 <Field label="Search date" value={formatViewerTimestamp(searchJourney.searchedAt, timeZone)} />
+                <Field label="Location" value={<AdminNetworkLocationValue observation={location?.observation}
+                  countryCode={location?.countryCode} timeZone={timeZone} />} />
                 <Field label="Product" value={searchJourney.product} />
                 {searchJourney.route ? <Field label="Route or destination" value={searchJourney.route} /> : null}
                 <Field label={searchJourney.sessionJourneyIds.length === 1 ? "Session journey ID" : "Session journey IDs"}
@@ -76,7 +80,8 @@ async function AdminJourneyDetailPage({ params, searchParams }: { params: Promis
               <Field label="Environment" value={result.data.scope.environment} />
             </dl>
           </section>
-          <JourneyEventHistory events={result.data.events} timeZone={timeZone} />
+          <JourneyEventHistory events={result.data.events} environment={result.data.scope.environment} timeZone={timeZone}
+            showSearchLocation={!searchJourney} />
           {result.data.nextCursor ? <div className="flex justify-end"><Link href={cursorHref(id, raw, result.data.nextCursor)} className="inline-flex h-9 items-center rounded-lg border border-[#D8E1EC] bg-white px-3 text-[13px] font-medium text-[#004BB8] hover:bg-[#F8FAFC]">Next events</Link></div> : null}
         </div>
       ) : (

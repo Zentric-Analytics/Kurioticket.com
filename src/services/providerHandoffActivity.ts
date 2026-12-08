@@ -2,12 +2,15 @@ import { trackAnalyticsEvent } from "@/services/analyticsService";
 import { readOperationalSearchSession, operationalSessionMetadata } from "@/lib/operationalSearchSession";
 import { applicationMetadata, type ApplicationSource } from "@/lib/application-source";
 import { operationalGuestDeviceObservation, webHandoffDeviceObservation } from "@/lib/operationalGuestDeviceObservation";
+import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
+import { getNetworkLocationEvidence, networkLocationCanEnrich, resolveNetworkLocation } from "@/lib/networkLocationResolution";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
+import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 import { journeyEventKey, recordJourneyEvent } from "@/services/searchJourneyService";
 import { kayakHotelSnapshot, resolveHotelOperationalBinding } from "@/services/travel/hotelOperationalBinding";
 import { resolveRecordedHotelSnapshotRequest } from "@/services/travel/hotelHandoffSnapshotEvidence";
-import { recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
+import { enrichRecordedHandoffLocation, recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
 import { verifyHandoffSearchBinding, type HandoffSearchBinding, type HandoffCorrelationReason } from "./handoffSearchBinding";
 import { acceptTravelResult, captureTravelResultProvenance, type TravelResultProvenance, type TravelResultSelection } from "./travelResultProvenance";
 import { canIssueResultHandoffAuthorization, verifyResultHandoffAuthorization } from "./resultHandoffAuthorization";
@@ -51,6 +54,7 @@ const dependencies: ActivityDependencies = {
   hotelBinding: resolveHotelOperationalBinding,
   hotelSnapshotSearch: resolveRecordedHotelSnapshotRequest,
 };
+const locationProviders = { allowMaxMind: true, allowIpinfo: true };
 
 function handoffIdentity(request: Request, resolve: ActivityDependencies["identity"], beforeVisitor?: Promise<void>) {
   return resolve(request, undefined, beforeVisitor)
@@ -83,7 +87,9 @@ export async function recordProviderHandoffActivity(
   input: ProviderHandoffActivity,
   record: ActivityDependencies = dependencies,
   evidence?: PreparedSearchEvidence,
+  schedule?: (work: () => Promise<void>) => void,
 ) {
+  const locationTime = new Date(evidence?.acceptedAt ?? Date.now());
   const prepared = evidence?.prepared ?? (evidence && prepareProviderHandoffEvidence(request, input, evidence, record.identity).prepared);
   prepared?.startOptionalVisitor();
   const identity = await (prepared?.identity ?? handoffIdentity(request, record.identity));
@@ -166,6 +172,8 @@ export async function recordProviderHandoffActivity(
   const handoffDevice = verifiedTransport === "web" && attribution.applicationSource === "WEB"
     ? webHandoffDeviceObservation(request) : undefined;
   const guestTransferSessionExpiresAtMs = verifiedSearch?.owner === "guest-to-registered" ? verificationSession?.expiresAt.getTime() : undefined;
+  const locationEvidence = process.env.ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED === "true"
+    ? getNetworkLocationEvidence(request, locationTime) : null;
   const redirect = await record.redirect({ ...input, ...attribution,
     ...(verifiedSearch ? { verifiedSearch, requestedAt: evidence?.requestedAt } : {}),
     ...(acceptedSearchResult ? { acceptedSearchResult } : {}),
@@ -174,6 +182,7 @@ export async function recordProviderHandoffActivity(
     ...(currentOperationalSession ? operationalSessionMetadata(currentOperationalSession, request) : {}),
     ...(originatingGuestSessionId ? { originatingGuestSessionId } : {}),
     ...(guestTransferSessionExpiresAtMs ? { guestTransferSessionExpiresAtMs } : {}),
+    ...(locationEvidence?.observation ? { networkLocation: locationEvidence.observation } : {}),
     ...(guestAccess ? { guestAccess } : {}),
     ...(handoffDevice ? { handoffDevice } : {}) }).catch(() => null);
   // A rejected/reused key or unavailable durable write must not create a
@@ -182,6 +191,28 @@ export async function recordProviderHandoffActivity(
     ? redirect as HandoffReceipt : null;
   if (evidence?.requireDurable && receipt?.correlation !== "linked" && receipt?.correlation !== "pending") return false;
   if (redirect === null) return;
+  if (receipt?.created && locationEvidence) {
+    const platform = handoffDevice?.platform ?? guestAccess?.platform ?? attribution.applicationSource;
+    const environment = getPublicEnvironment();
+    recordNetworkLocationAvailability("handoff", platform, locationEvidence.observation);
+    if (schedule && networkLocationCanEnrich(locationEvidence, locationProviders)) {
+      try {
+        schedule(async () => {
+          try {
+            const previous = locationEvidence.observation;
+            const resolved = await resolveNetworkLocation(locationEvidence, locationProviders);
+            if (!resolved || resolved.source === "edge") return;
+            const changed = await enrichRecordedHandoffLocation(receipt, environment, previous, resolved);
+            recordNetworkLocationAvailability("handoff", platform, resolved, changed ? "observed" : "write-conflict");
+          } catch {
+            // Location enrichment is optional after the handoff has completed.
+          }
+        });
+      } catch {
+        // No post-response scheduler is available outside the route context.
+      }
+    }
+  }
   const optionalAttribution = receipt ? { userId: receipt.userId, visitorId: receipt.visitorId }
     : { userId: identity.userId, visitorId: identity.visitorId };
   // The operational redirect is complete; only a consented visitor may produce optional events.

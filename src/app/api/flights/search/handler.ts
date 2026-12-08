@@ -70,7 +70,8 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
     : resolveRequestActivityIdentity(request, undefined, operationalSession);
   const handoffSearchBinding = operationalSession && operationalSearchTransport(request) ? createHandoffSearchBinding({ requestId,
     originProduct: "flight", identity: await activityIdentity(), session: operationalSession, request }) : undefined;
-  const operationalQuery = { ...parsed.data, ...searchNetworkObservation(request),
+  const network = nearby ? {} : searchNetworkObservation(request);
+  const operationalQuery = { ...parsed.data,
     ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...handoffSearchHistoryMetadata(handoffSearchBinding) };
   const aggregate = await withSearchDiagnosticContext("flight", requestId, () => searchFlights(parsed.data, {
@@ -148,7 +149,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
       await Promise.all([
         ...providerLogs,
         logSearchHistory({
-          ...application, userId, visitorId, requestId, type: "FLIGHT",
+          ...application, ...network, userId, visitorId, requestId, type: "FLIGHT",
           origin: parsed.data.origin,
           destination: parsed.data.destination,
           query: { ...operationalQuery, ...searchCrawlerMetadata(crawler) },

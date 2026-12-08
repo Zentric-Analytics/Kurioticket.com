@@ -1,4 +1,6 @@
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
+import { readNetworkLocationObservation } from "@/lib/networkLocationObservation";
+import { recordedSearchGeography } from "@/lib/searchNetworkObservation";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { isFlightDetailsRouteOpening, isJourneySourcePath, journeySourcePath, safeJourneySearchEditFields } from "@/lib/search-journey";
 import { toAdminPageView } from "@/lib/adminPageView";
@@ -64,6 +66,7 @@ type EventRecord = {
   searchStatus: "SUCCESS" | "PARTIAL" | "FAILED" | null; resultCount: number | null; latencyMs: number | null;
   redirectLogId: string | null; redirectProduct: AdminJourneyProduct | null;
   redirectProvider: string | null; route: string | null; destinationUrl: string | null;
+  handoffLocation?: unknown;
 };
 type TrackedSearchRecord = {
   id: string; visitorId: string; userId: string | null; searchUserId: string | null;
@@ -71,6 +74,7 @@ type TrackedSearchRecord = {
   product: AdminJourneyProduct; origin: string | null; destination: string | null;
   sessionJourneyIds: string[]; providers: string[]; providerCount: Count; eventCount: Count;
   stages: Partial<Record<AdminJourneyEventType, number>>;
+  searchQuery?: unknown;
 };
 type TrackedSearchSummaryRecord = {
   searches: Count; events: Count; resultsViewed: Count; offersSelected: Count;
@@ -123,7 +127,8 @@ function eligibleEvents(scope: AdminJourneyScope, selection: { journeyId?: strin
         j."visitorId", v."currentUserId" AS "userId", j."startedAt",
         s."id" AS "searchHistoryId", s."requestId", s."type"::text AS "searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."query" AS "searchQuery", s."status"::text AS "searchStatus", s."resultCount", s."latencyMs",
-        r."id" AS "redirectLogId", r."type"::text AS "redirectProduct", r."provider" AS "redirectProvider", r."route", r."destinationUrl"
+        r."id" AS "redirectLogId", r."type"::text AS "redirectProduct", r."provider" AS "redirectProvider", r."route", r."destinationUrl",
+        CASE WHEN r."metadata"->>'environment' = ${scope.environment} THEN r."metadata"->'networkLocation' END AS "handoffLocation"
         ${tracked ? Prisma.sql`, s."createdAt" AS "searchedAt", s."userId" AS "searchUserId"` : Prisma.empty}
       FROM "JourneyEvent" e
       JOIN "SearchJourney" j ON j."id" = e."journeyId"
@@ -255,7 +260,7 @@ function timelineEvents(scope: AdminJourneyScope, tracked = false) {
         s."visitorId", s."userId", s."startedAt",
         s."searchHistoryId", s."requestId", s."searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."searchQuery", s."searchStatus", s."resultCount", s."latencyMs",
-        NULL, NULL, NULL, NULL, NULL ${tracked ? Prisma.sql`, s."searchedAt", s."searchUserId"` : Prisma.empty},
+        NULL, NULL, NULL, NULL, NULL, NULL::jsonb ${tracked ? Prisma.sql`, s."searchedAt", s."searchUserId"` : Prisma.empty},
         a."metadata", a."userId"
       FROM "AnalyticsEvent" a
       JOIN exact_searches s ON s."visitorId" = a."visitorId"
@@ -322,7 +327,9 @@ function trackedSearchListSql(query: AdminJourneyQuery, searchId?: string) {
       SELECT e."type", count(*) FROM matching_events e WHERE e."searchHistoryId" = p."id" GROUP BY e."type"
     ) stages
   ) AS "stages"
-  FROM page p ORDER BY p."lastEventAt" DESC, p."id" DESC`;
+  ${searchId ? Prisma.sql`, search."query" AS "searchQuery"` : Prisma.empty}
+  FROM page p ${searchId ? Prisma.sql`JOIN "SearchHistory" search ON search."id" = p."id"` : Prisma.empty}
+  ORDER BY p."lastEventAt" DESC, p."id" DESC`;
 }
 
 function trackedSearchSummarySql(scope: AdminJourneyScope) {
@@ -551,10 +558,13 @@ function eventDto(row: EventRecord): AdminJourneyEvent {
       status: row.searchStatus, resultCount: count(row.resultCount ?? 0), latencyMs: row.latencyMs,
       ...(row.searchProduct === "HOTEL" ? { hotelPropertyCount: recordedHotelPropertyCount(row.searchProduct, row.searchQuery, row.resultCount) } : {}),
       details: safeAdminJourneySearchDetails(row.searchProduct, row.searchQuery),
+      ...(row.type === "SEARCH_COMPLETED" || row.type === "PROVIDER_HANDOFF_STARTED"
+        ? { location: recordedSearchGeography(row.searchQuery) } : {}),
     } : null,
     handoff: row.redirectLogId ? {
       id: row.redirectLogId, provider: text(row.redirectProvider, 100) ?? "Unknown provider", route: text(row.route),
       destinationDomain: safeDomain(row.destinationUrl), searchCorrelation: row.searchHistoryId ? "exact" : "unavailable",
+      location: readNetworkLocationObservation(row.handoffLocation),
     } : null,
   };
 }
@@ -659,7 +669,7 @@ export function createAdminJourneyService(dependencies: Dependencies) {
         const page = records.slice(0, query.limit);
         const last = page.at(-1);
         return { status: "ok", data: {
-          scope: query.scope, searchJourney: trackedSearchDto(search), events: page.map(eventDto),
+          scope: query.scope, searchJourney: trackedSearchDto(search), location: recordedSearchGeography(search.searchQuery), events: page.map(eventDto),
           nextCursor: records.length > query.limit && last ? encodeAdminJourneyCursor({
             version: 1, kind: "search-detail", journeyId: id, at: last.createdAt.toISOString(), id: last.id, scope: query.scope,
           }) : null,

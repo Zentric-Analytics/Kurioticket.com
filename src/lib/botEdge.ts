@@ -52,6 +52,40 @@ const nextBindHosts = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::]", "[::
 const cloudflareWorkerAddress = new BlockList();
 cloudflareWorkerAddress.addAddress("2a06:98c0:3600::103", "ipv6");
 
+/** Validate a Cloudflare address after the caller has established trusted ingress. */
+export function publicCloudflareVisitorIp(value: string | null): string | null {
+  const ip = publicVisitorIp(value);
+  return ip && !(isIP(ip) === 6 && cloudflareWorkerAddress.check(ip, "ipv6")) ? ip : null;
+}
+
+function decodeEdgeGeography(value: string | null) {
+  try { return value && value.length <= 960 ? decodeURIComponent(value) : null; }
+  catch { return null; }
+}
+
+/** Read authenticated visitor geography and, independently, a public address when provided. */
+export function trustedNetworkLocationEdge(request: Request, { allowLegacyCountry = false } = {}) {
+  // The signing Worker rejects upstream Worker address evidence before adding
+  // its own v1 assertion. A legacy assertion cannot distinguish those hops.
+  const version = request.headers.get("x-kurioticket-edge-version");
+  const legacy = version === null && allowLegacyCountry && !request.headers.has("cf-worker");
+  if (version !== "1" && !legacy) return null;
+  const edge = trustedBotEdge(request);
+  if (!edge) return null;
+  const publicIp = publicCloudflareVisitorIp(edge.ip);
+  // Older Workers minted no separate geography proof. Their country is
+  // eligible only when they also provided a validated public visitor address.
+  if (!publicIp && (legacy || request.headers.has("x-kurioticket-edge-ip") ||
+      request.headers.get("x-kurioticket-edge-geo-version") !== "1")) return null;
+  return {
+    publicIp,
+    countryCode: edge.country,
+    city: legacy ? null : decodeEdgeGeography(request.headers.get("x-kurioticket-edge-city")),
+    subdivisionCode: legacy ? null : request.headers.get("x-kurioticket-edge-subdivision-code"),
+    subdivisionName: legacy ? null : decodeEdgeGeography(request.headers.get("x-kurioticket-edge-subdivision-name")),
+  };
+}
+
 function canonicalStagingUrl(value: string | undefined) {
   try {
     const url = new URL(value ?? "");
@@ -88,8 +122,8 @@ export function trustedRenderWorkspaceIngress(request: Request) {
   if (!trace || !/^[a-zA-Z0-9_-]{1,128}$/.test(trace)) return null;
   const raw = request.headers.get("cf-connecting-ip")?.trim() ?? "";
   if (!isIP(raw)) return null;
-  const ip = publicVisitorIp(raw);
-  if (!ip || (isIP(ip) === 6 && cloudflareWorkerAddress.check(ip, "ipv6"))) return null;
+  const ip = publicCloudflareVisitorIp(raw);
+  if (!ip) return null;
   const country = normalizeCountryCode(request.headers.get("cf-ipcountry"));
   return {
     ip, country: country && isIsoCountryCode(country) ? country : null,

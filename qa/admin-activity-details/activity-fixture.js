@@ -2,8 +2,10 @@
 // Never use this as production data or cite a generated screenshot as a staging result.
 import { ACTIVITY_OVERVIEW_LIMIT, activityWindow, allowedActivityStages, encodeActivityCursor, decodeActivityCursor } from "@/lib/adminIdentityActivity";
 import { mergeUnifiedActivityPage } from "@/lib/adminUnifiedActivityPage";
+import { registeredAccountId, registeredLocationEvidence } from "./network-location-fixture.js";
 
 const time = minute => new Date("2026-10-22T17:" + String(minute).padStart(2, "0") + ":00.000Z");
+const registeredLastSeenAt = new Date(+registeredLocationEvidence().observedAt + 1_000);
 const journey = (id, startedAt, props) => ({ journeyId: id, journeyStartedAt: startedAt, ...props });
 export const recorded = [
   // Four separately recorded identical-looking selections, each retaining its own ID/time.
@@ -50,6 +52,9 @@ const operationalRecorded = [
     detail: "FLIGHT · ATL → MCO · Example provider", stage: "PROVIDER_HANDOFF_STARTED", product: "FLIGHT",
     provider: "Example provider", redirectLogId: "qa-operational-handoff" },
 ];
+const operationalGuestIds = new Set([
+  "qa-operational-guest-0001", "12345678-1234-4123-8123-123456789abc", "42345678-1234-4123-8123-123456789abc",
+]);
 const completeHistory = Array.from({ length: 1005 }, (_, index) => ({
   id: "s-qa-complete-" + String(index).padStart(4, "0"),
   at: new Date(Date.parse("2026-10-22T18:00:00Z") - index * 60000),
@@ -86,7 +91,7 @@ export async function loadAdminIdentityActivity(kind, id, filters, cursor, readM
     && (!fromBound || row.at >= fromBound)
     && (!toBound || row.at < toBound)
     && (!pageHistory || pageHistory.platform === "all" || row.pageView?.platform === ({ios:"iOS app",android:"Android app",mobile:"Mobile web",desktop:"Desktop web"})[pageHistory.platform]);
-  const sourceRows = id === "qa-operational-guest-0001" || id === "12345678-1234-4123-8123-123456789abc" ? operationalRecorded
+  const sourceRows = operationalGuestIds.has(id) ? operationalRecorded
     : id === "qa-complete-history-0001" ? completeHistory
     : id === "qa-page-history-0001" ? pageVisitHistory
     : id === "qa-lagos-midnight-0001" ? localCalendarHistory
@@ -132,8 +137,9 @@ export async function loadAdminIdentityActivity(kind, id, filters, cursor, readM
     email: kind === "guest" ? null : id === "qa-realistic-identity-0001" ? "alexandria.adekunle@zentricexample.invalid" : id === "qa-protected-admin-0001" ? "protected.qa@example.invalid" : id === "qa-long-identity-0001" ? "alexandria.olufunmilayo.adekunle-wellington@example.invalid" : "customer.qa@example.invalid",
     role: kind === "guest" ? null : "USER",
     status: kind === "guest" ? "Anonymous" : "ACTIVE",
-    firstSeenAt: time(39), lastSeenAt: time(48), environment: "staging",
-    source: kind === "guest" ? (id === "qa-operational-guest-0001" || id === "12345678-1234-4123-8123-123456789abc" ? "operational" : "visitor") : "account",
+    firstSeenAt: time(39), lastSeenAt: id === registeredAccountId ? registeredLastSeenAt
+      : time(id === "42345678-1234-4123-8123-123456789abc" ? 51 : 48), environment: "staging",
+    source: kind === "guest" ? (operationalGuestIds.has(id) ? "operational" : "visitor") : "account",
     events: rows,
     summary,
     nextCursor,

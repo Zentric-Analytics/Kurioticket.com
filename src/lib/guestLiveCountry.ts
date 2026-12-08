@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
-import { trustedBotEdge } from "./botEdge";
+import { publicCloudflareVisitorIp, trustedNetworkLocationEdge } from "./botEdge";
 import { publicVisitorIp, resolveIpinfoLiteCountryContext } from "./geo/ipinfo";
 import { isIsoCountryCode, normalizeCountryCode } from "./geo/context";
 import type { PublicEnvironment } from "./stagingSafety";
@@ -17,7 +17,7 @@ export function safeGuestLiveCountry(value: string | null | undefined): string |
  * are not evidence of the customer's current country. */
 export function guestLiveCountryObservation(request: Request, environment: PublicEnvironment): string | null {
   if (!guestLiveCountryEnabled(environment)) return null;
-  return safeGuestLiveCountry(trustedBotEdge(request)?.country);
+  return safeGuestLiveCountry(trustedNetworkLocationEdge(request, { allowLegacyCountry: true })?.countryCode);
 }
 
 type CountryLookup = (ip: string) => Promise<string | null>;
@@ -76,8 +76,7 @@ export function renderGuestCountryIp(request: Request): string | null {
     if (host !== publicHost && host !== renderHost && !nextInternalHosts.has(host)) return null;
   } catch { return null; }
   if (request.headers.has("cf-worker")) return null;
-  const ip = publicVisitorIp(request.headers.get("cf-connecting-ip"));
-  return ip && ip.toLowerCase() !== "2a06:98c0:3600::103" ? ip : null;
+  return publicCloudflareVisitorIp(request.headers.get("cf-connecting-ip"));
 }
 
 const defaultLookup: CountryLookup = async ip => {
@@ -94,15 +93,17 @@ export function createGuestCountryResolver(lookup: CountryLookup = defaultLookup
   const pending = new Map<string,Promise<string|null>>();
   return async (request: Request, environment: PublicEnvironment): Promise<string | null> => {
     if (!guestLiveCountryEnabled(environment)) return null;
-    const edge = trustedBotEdge(request);
-    const country = safeGuestLiveCountry(edge?.country);
+    const edge = trustedNetworkLocationEdge(request, { allowLegacyCountry: true });
+    const country = safeGuestLiveCountry(edge?.countryCode);
     if (country) {
       reportGuestCountryDiagnostic(environment, "edge_country");
       return country;
     }
-    const ip = edge ? publicVisitorIp(edge.ip) : renderGuestCountryIp(request);
-    if (!ip || ip.toLowerCase() === "2a06:98c0:3600::103") {
-      reportGuestCountryDiagnostic(environment, !edge && process.env.RENDER === "true" &&
+    // Do not downgrade an incomplete or invalid edge assertion to proxy data.
+    const hasEdgeAssertion = [...request.headers.keys()].some(name => name.startsWith("x-kurioticket-edge-"));
+    const ip = edge?.publicIp ?? (hasEdgeAssertion ? null : renderGuestCountryIp(request));
+    if (!ip) {
+      reportGuestCountryDiagnostic(environment, !hasEdgeAssertion && process.env.RENDER === "true" &&
         process.env.GUEST_LIVE_RENDER_INGRESS_VERIFIED !== "true"
         ? "render_ingress_not_verified" : "no_trusted_public_ip");
       return null;

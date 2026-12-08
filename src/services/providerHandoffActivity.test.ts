@@ -19,6 +19,57 @@ const request = new Request("https://kurioticket.com/api/redirect", {
   headers: { cookie: `kt_visitor=${"s".repeat(43)}` },
 });
 
+test("handoff geography is independently gated, excludes IP, and enriches only a newly created record", async () => {
+  const secret = "fixture-edge-secret-for-handoff-tests-only";
+  const config = { BOT_EDGE_SECRET: secret, ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED: "false",
+    ADMIN_NETWORK_LOCATION_MAXMIND_ENABLED: "true", MAXMIND_GEOIP_ENABLED: "true", MAXMIND_ACCOUNT_ID: "fixture",
+    MAXMIND_LICENSE_KEY: "fixture", GEOIP_PROVIDER: "maxmind" };
+  const previous = Object.keys(config).map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, config);
+  const incoming = new Request(request.url, { headers: {
+    "x-kurioticket-edge-auth": secret,
+    "x-kurioticket-edge-version": "1",
+    "x-kurioticket-edge-ip": "2606:4700:4700::1111",
+    "x-kurioticket-edge-country": "NG",
+    "x-kurioticket-edge-city": "Abuja",
+  } });
+  const at = new Date("2026-12-08T10:00:00.000Z");
+  const writes: AttributedHandoff[] = [];
+  const jobs: Array<() => Promise<void>> = [];
+  let created = true;
+  const deps = {
+    identity: async () => ({ userId: "fixture-account", visitorId: null, applicationSource: "IOS" as const }),
+    redirect: async (input: AttributedHandoff) => {
+      writes.push(input);
+      return { id: "fixture-handoff", created, userId: input.userId, visitorId: null, correlation: "unavailable" };
+    },
+    event: async () => {},
+  };
+  const record = () => recordProviderHandoffActivity(incoming, handoff, deps,
+    { references: [], requestedAt: +at, acceptedAt: +at }, work => { jobs.push(work); });
+  try {
+    await record();
+    assert.equal(writes[0].networkLocation, undefined);
+    assert.equal(jobs.length, 0);
+
+    process.env.ADMIN_HANDOFF_NETWORK_LOCATION_ENABLED = "true";
+    await record();
+    assert.equal(writes[1].networkLocation?.city, "Abuja");
+    assert.equal(writes[1].networkLocation?.observedAt, at.toISOString());
+    assert.ok(!JSON.stringify(writes).includes("2606:4700:4700::1111"));
+    assert.equal(jobs.length, 1);
+
+    created = false;
+    await record();
+    assert.equal(jobs.length, 1);
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("guest handoffs persist the same visitor identity in the canonical log and analytics event", async () => {
   let redirect: unknown;
   let event: unknown;

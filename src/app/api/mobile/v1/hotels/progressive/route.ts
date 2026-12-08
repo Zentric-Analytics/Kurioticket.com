@@ -133,7 +133,11 @@ export async function POST(request: Request) {
     const bound = await rememberHotelOperationalBinding(snapshot, trackId, eligibleFirstSession.reference, owner.userId);
     return { bound };
   })() : undefined;
-  const recordedSearch = (userId: string | null) => ({ ...search, ...searchNetworkObservation(request),
+  const network = {
+    ...searchNetworkObservation(request, new Date(receivedAt)),
+    ...(state ? { progressiveContinuationStartedAt: startedAt } : {}),
+  };
+  const recordedSearch = (userId: string | null) => ({ ...search,
     ...(operationalSession ? operationalSessionMetadata(operationalSession.reference, request) : {}),
     ...handoffSearchHistoryMetadata(handoffSearchBinding),
     ...(operationalHotelSnapshotId ? { operationalHotelSnapshotId, operationalHotelSnapshotOwner: userId ? "registered" : "guest" } : {}),
@@ -150,7 +154,7 @@ export async function POST(request: Request) {
       after(async () => {
         const { userId, visitorId, ...application } = await resolveSearchIdentity();
         await Promise.all([
-          logSearchHistory({ ...application, userId, visitorId, requestId: trackId, progressive: true, type: "HOTEL", destination: search.destination,
+          logSearchHistory({ ...application, ...network, userId, visitorId, requestId: trackId, progressive: true, type: "HOTEL", destination: search.destination,
             checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
             query: { ...recordedSearch(userId), hotelResultAccounting: countHotelInventory([]) }, resultCount: 0, latencyMs: Date.now() - startedAt, status: "FAILED" }),
           ...(visitorId ? [trackAnalyticsEvent({ ...application, userId, visitorId, type: "SEARCH",
@@ -201,7 +205,7 @@ export async function POST(request: Request) {
       const { userId, visitorId, ...application } = await resolveSearchIdentity();
       // Persist each displayed batch under the signed cursor's stable request ID.
       // Early result/offer events can then resolve ownership before the last page.
-      await logSearchHistory({ ...application, userId, visitorId, requestId: trackId, progressive: true,
+      await logSearchHistory({ ...application, ...network, userId, visitorId, requestId: trackId, progressive: true,
         completed: nextCursor === null, type: "HOTEL", destination: search.destination,
         checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
         query: { ...recordedSearch(userId), hotelResultAccounting }, resultCount: returnedCumulative.length, latencyMs: Date.now() - startedAt,
@@ -229,7 +233,7 @@ export async function POST(request: Request) {
     after(async () => {
       const { userId, visitorId, ...application } = await resolveSearchIdentity();
       await Promise.all([
-        logSearchHistory({ ...application, userId, visitorId, requestId: trackId, progressive: true, type: "HOTEL", destination: search.destination,
+        logSearchHistory({ ...application, ...network, userId, visitorId, requestId: trackId, progressive: true, type: "HOTEL", destination: search.destination,
           checkIn: new Date(search.checkIn), checkOut: new Date(search.checkOut),
           query: { ...recordedSearch(userId), hotelResultAccounting: countHotelInventory([]) }, resultCount: 0, latencyMs: Date.now() - startedAt, status: "FAILED" }),
         ...(visitorId ? [trackAnalyticsEvent({ ...application, userId, visitorId, type: "SEARCH",

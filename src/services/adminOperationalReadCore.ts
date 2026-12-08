@@ -1,6 +1,7 @@
 import { readPackageSearchRecord } from "@/lib/deals/packageSearchRecord";
 import { recordedHotelPropertyCount } from "@/lib/hotels/hotelResultAccounting";
-import { recordedSearchNetwork } from "@/lib/searchNetworkObservation";
+import { recordedPackageStageLocation, recordedSearchGeography } from "@/lib/searchNetworkObservation";
+import { readNetworkLocationObservation, type NetworkLocationObservation } from "@/lib/networkLocationObservation";
 import { applicationMetadata } from "@/lib/application-source";
 import { handoffCorrelationReason, handoffEvidenceDetailSql, handoffEvidenceListSql, handoffOperationalSessionId, type HandoffCorrelationEvidence, type HandoffEvidenceRow } from "./adminHandoffEvidence";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
@@ -22,6 +23,7 @@ import {
   parseAdminSupportQuery,
   type AdminDeletionListItem,
   type AdminDeletionScope,
+  type AdminHandoffDetail,
   type AdminHandoffRead,
   type AdminHandoffScope,
   type AdminOperationalIdentity,
@@ -31,6 +33,7 @@ import {
   type AdminSearchActivityRead,
   type AdminSearchActivityScope,
   type AdminSearchDetail,
+  type AdminSearchLocation,
   type AdminSearchDiagnostic,
   type AdminSearchProviderDiagnostic,
   type AdminSearchRead,
@@ -55,6 +58,22 @@ const recordedVisitorSelect = {
   consentStatus: true, trackingDisabledAt: true, currentUserId: true,
   identityLinks: { select: { userId: true }, take: 2 },
 } satisfies Prisma.VisitorSelect;
+
+function packageStageGeography(stage: NetworkLocationObservation | null, child: AdminSearchLocation): AdminSearchLocation {
+  if (!stage) return child;
+  const other = child.observation;
+  // The same stage can finish enrichment in either record first. Keep one
+  // whole observation and accept finer child evidence only when it agrees.
+  if (other && other.observedAt === stage.observedAt && other.countryCode === stage.countryCode &&
+      (!other.city || !stage.city || other.city === stage.city) &&
+      (!other.subdivisionCode || !stage.subdivisionCode || other.subdivisionCode === stage.subdivisionCode) &&
+      (!other.subdivisionName || !stage.subdivisionName || other.subdivisionName === stage.subdivisionName)) {
+    const displayPrecision = (value: NetworkLocationObservation) => (value.city ? 2 : 0) + (value.subdivisionName ? 1 : 0);
+    if (displayPrecision(other) > displayPrecision(stage)) return child;
+  }
+  return { observation: stage, countryCode: stage.countryCode };
+}
+
 const searchSelect = {
   id: true, requestId: true, userId: true, visitorId: true, type: true, origin: true, destination: true,
   checkIn: true, checkOut: true, query: true, resultCount: true, latencyMs: true, status: true, createdAt: true,
@@ -894,17 +913,25 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           // The Users activity reader is scoped to this deployment's environment.
           const activityInCurrentEnvironment = env.data === dependencies.environment();
           const search = toRead(searchDto(row, env.data, providers, activityInCurrentEnvironment), row);
-          const packageRequests = search.packageSearch?.components.flatMap(part => part.requestId ? [part.requestId] : []) ?? [];
+          const packageRequests = search.packageSearch?.staged
+            ? search.packageSearch.components.flatMap(part => part.requestId ? [part.requestId] : []) : [];
           const packageRecords = packageRequests.length && row.requestId
-            ? await db.$queryRaw<Array<{ id: string; requestId: string }>>(Prisma.sql`
-              SELECT child."id", child."requestId" FROM "SearchHistory" child
+            ? await db.$queryRaw<Array<{ id: string; requestId: string; product: string; query: Prisma.JsonValue }>>(Prisma.sql`
+              SELECT child."id", child."requestId", child."type"::text AS "product", child."query" FROM "SearchHistory" child
               WHERE child."requestId" IN (${Prisma.join(packageRequests)})
                 AND child."countAsSearch" = FALSE
                 AND child."query"->>'environment' = ${env.data}
+                AND child."userId" IS NOT DISTINCT FROM ${row.userId}
                 AND child."query"->'packageComponent'->>'parentSearchHistoryId' = ${row.id}
                 AND child."query"->'packageComponent'->>'parentRequestId' = ${row.requestId}
                 AND child."type"::text = upper(child."query"->'packageComponent'->>'stage')
             `) : [];
+          const packageStageLocations = Object.fromEntries(search.packageSearch?.components.flatMap(part => {
+            if (!search.packageSearch?.staged || part.outcome === "not_run") return [];
+            const child = packageRecords.find(record => record.requestId === part.requestId && record.product === part.product.toUpperCase());
+            const location = packageStageGeography(recordedPackageStageLocation(row.query, part.product), recordedSearchGeography(child?.query));
+            return location.countryCode ? [[part.product, location]] : [];
+          }) ?? []);
           const { userId } = search.identity;
           const account = userId
             ? await db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } })
@@ -919,8 +946,9 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
             data: toDetail({
               ...search,
               ...(packageRecords.length ? { packageComponentRecordIds: Object.fromEntries(packageRecords.map(record => [record.requestId, record.id])) } : {}),
+              ...(Object.keys(packageStageLocations).length ? { packageStageLocations } : {}),
               diagnostic: exactSearchDiagnostic(row, providers),
-              network: recordedSearchNetwork(row.query),
+              network: recordedSearchGeography(row.query),
               crawler: recordedSearchCrawler(row.query),
               searcher,
             }, row, activityInCurrentEnvironment),
@@ -1014,8 +1042,8 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           } };
         });
       },
-      detail(id: string, params: URLSearchParams): Promise<AdminOperationalResult<AdminHandoffRead>> {
-        return authorized<AdminHandoffRead>(async db => {
+      detail(id: string, params: URLSearchParams): Promise<AdminOperationalResult<AdminHandoffDetail>> {
+        return authorized<AdminHandoffDetail>(async db => {
           const parsedId = parseAdminOperationalId(id);
           if (parsedId.status !== "ok") return parsedId;
           const env = parseAdminOperationalEnvironment(params, dependencies.environment());
@@ -1023,7 +1051,20 @@ export function createAdminOperationalReadService(dependencies: Dependencies) {
           const row = await db.redirectLog.findFirst({ where: { id: parsedId.data, metadata: { path: ["environment"], equals: env.data } }, select: handoffSelect });
           if (!row) return { status: "not_found" };
           const matches = await db.$queryRaw<HandoffCorrelationEvidence[]>(handoffEvidenceDetailSql(row.id, env.data));
-          return { status: "ok", data: handoffDto(row, env.data, matches[0], env.data === dependencies.environment()) };
+          const handoff = handoffDto(row, env.data, matches[0], env.data === dependencies.environment());
+          const search = handoff.searchCorrelation.kind === "exact"
+            ? await db.searchHistory.findFirst({
+                where: { id: handoff.searchCorrelation.searchHistoryId, query: { path: ["environment"], equals: env.data } },
+                select: { query: true },
+              })
+            : null;
+          return {
+            status: "ok", data: {
+              ...handoff,
+              location: readNetworkLocationObservation(jsonRecord(row.metadata).networkLocation),
+              associatedSearchLocation: search ? recordedSearchGeography(search.query) : null,
+            },
+          };
         });
       },
     },

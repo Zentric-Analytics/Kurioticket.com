@@ -1,5 +1,6 @@
 import { renderGuestCountryIp } from "./guestLiveCountry";
-import { searchNetworkObservation } from "./searchNetworkObservation";
+import { isIsoCountryCode, normalizeCountryCode } from "./geo/context";
+import { publicVisitorIp } from "./geo/ipinfo";
 import { confirmedOperatorNetwork } from "./operatorCrawlerNetwork";
 import type { PublicEnvironment } from "./stagingSafety";
 
@@ -10,9 +11,9 @@ export function botReportNetwork(request: Request, environment: PublicEnvironmen
   if (environment !== "staging") return {};
   const ip = renderGuestCountryIp(request);
   if (!ip) return {};
-  const observed = searchNetworkObservation(request, true).searchNetwork;
-  if (!observed || observed.ipAddress !== ip) return {};
-  return { reportedIp: ip, reportedCountry: observed.countryCode };
+  if (publicVisitorIp(request.headers.get("cf-connecting-ip")) !== ip) return {};
+  const country = normalizeCountryCode(request.headers.get("cf-ipcountry"));
+  return { reportedIp: ip, reportedCountry: isIsoCountryCode(country) ? country : null };
 }
 
 /** Positive network evidence for the exact reported address. This is never

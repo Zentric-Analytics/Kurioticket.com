@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import type { Prisma } from "@/generated/prisma/client";
+import { after, NextResponse } from "next/server";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { customerObservedPlatform, customerPageProvenance, optionalAnalyticsPurpose } from "@/lib/activityTrackingContract";
 import { matchesInteractionSearch } from "@/lib/verifiedInteractionSearch";
 import { z } from "zod";
@@ -11,6 +11,9 @@ import { customerNativeSectionHost, customerWebSectionHost, isPageViewKey, pageV
 import { getPublicEnvironment, withEnvironmentMetadata } from "@/lib/stagingSafety";
 import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
 import { consentedGuestAccessObservation } from "@/lib/guestAccessObservation";
+import { pageViewDevicePlatform } from "@/lib/adminDevicePlatform";
+import { recordNetworkLocationAvailability } from "@/lib/networkLocationDiagnostics";
+import { getNetworkLocationEvidence, networkLocationCanEnrich, resolveNetworkLocation, type NetworkLocationEvidence } from "@/lib/networkLocationResolution";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
 
 export const runtime = "nodejs";
@@ -24,10 +27,47 @@ const json = (body: unknown, status = 202) => NextResponse.json(body, {
   status, headers: { "Cache-Control": "private, no-store" },
 });
 
+function guestPageLocationProviders() {
+  return { allowMaxMind: true, allowIpinfo: process.env.ADMIN_ACCESS_IPINFO_ENABLED === "true" };
+}
+
+function enrichGuestPageLocation(db: PrismaClient, id: string, visitorId: string, platform: string, evidence: NetworkLocationEvidence) {
+  const providers = guestPageLocationProviders();
+  if (!networkLocationCanEnrich(evidence, providers)) return;
+  try {
+    after(async () => {
+      try {
+        const eligible = await db.$transaction(tx => lockConsentedVisitor(tx, visitorId, null, { requireExclusiveLink: true }));
+        if (!eligible) return;
+        const location = await resolveNetworkLocation(evidence, providers);
+        if (!location?.resolvedAt) return;
+        const updated = await db.$transaction(async tx => {
+          if (!await lockConsentedVisitor(tx, visitorId, null, { requireExclusiveLink: true })) return 0;
+          // Update just this occurrence and preserve a concurrent verified search link.
+          return tx.$executeRaw`
+            UPDATE "AnalyticsEvent"
+            SET "metadata" = jsonb_set("metadata", '{guestAccess,networkLocation}', ${JSON.stringify(location)}::jsonb)
+            WHERE "id" = ${id} AND "visitorId" = ${visitorId} AND "userId" IS NULL
+              AND "type" = 'PAGE_VIEW' AND "name" = 'page_viewed'
+              AND "metadata"->>'environment' = 'staging'
+              AND "metadata" #> '{guestAccess,networkLocation}' = ${JSON.stringify(evidence.observation)}::jsonb
+          `;
+        });
+        recordNetworkLocationAvailability("guest-page", platform, location, updated ? "observed" : "write-conflict");
+      } catch {
+        // Existing edge evidence and the accepted page event remain usable.
+      }
+    });
+  } catch {
+    // Skip deferred enrichment if the host does not supply an after context.
+  }
+}
+
 /** Optional first-party navigation observations, never operational tracking.
  * Route names come from a closed catalogue. No URL parameters or user IDs.
  */
 export async function POST(request: Request) {
+  const observedAt = new Date();
   if (!isSameOriginRequest(request)) return json({ accepted: false }, 403);
   const limit = checkRateLimit("page-view:" + getClientIp(request), 90, 60_000);
   if (!limit.allowed) {
@@ -54,17 +94,18 @@ export async function POST(request: Request) {
     }
   }
   const identity = await resolveObservedActivityIdentity(request);
-  if (!identity.visitorId) return json({ accepted: false });
+  const visitorId = identity.visitorId;
+  if (!visitorId) return json({ accepted: false });
   const platform = customerObservedPlatform(request, native, identity.applicationSource);
   try {
     const db = getOptionalPrisma();
     if (!db) return json({ accepted: false }, 503);
-    const accepted = await db.$transaction(async tx => {
+    const { enrichment, ...accepted } = await db.$transaction(async tx => {
       // The existing visitor row lock serializes duplicate event IDs and
       // rechecks account ownership and consent against concurrent withdrawal.
       // Page readers require an exclusively linked Visitor for registered
       // events. Normal clients confirm the link before enabling capture.
-      if (!await lockConsentedVisitor(tx, identity.visitorId!, identity.userId, { requireExclusiveLink: true })) {
+      if (!await lockConsentedVisitor(tx, visitorId, identity.userId, { requireExclusiveLink: true })) {
         return { accepted: false, retryable: false };
       }
       // Match the existing expression index while keeping lookup scoped to the
@@ -72,7 +113,7 @@ export async function POST(request: Request) {
       const [existing] = await tx.$queryRaw<Array<{ id: string; userId: string | null; metadata: unknown }>>`
         SELECT "id", "userId", "metadata" FROM "AnalyticsEvent"
         WHERE "metadata"->>'eventId' = ${parsed.data.eventId}
-          AND "visitorId" = ${identity.visitorId} AND "type" = 'PAGE_VIEW'
+          AND "visitorId" = ${visitorId} AND "type" = 'PAGE_VIEW'
           AND "metadata"->>'environment' = ${getPublicEnvironment()}
       `;
       const meta = existing?.metadata && typeof existing.metadata === "object" && !Array.isArray(existing.metadata)
@@ -93,7 +134,7 @@ export async function POST(request: Request) {
         else if (matchesInteractionSearch(search, identity, page.product, getPublicEnvironment(), new Date())) {
           const candidates = await tx.journeyEvent.findMany({
             where: { type: "SEARCH_COMPLETED", searchHistoryId: search.id,
-              journey: { visitorId: identity.visitorId! },
+              journey: { visitorId },
               metadata: { path: ["environment"], equals: getPublicEnvironment() } },
             select: { journeyId: true }, distinct: ["journeyId"], take: 2,
           });
@@ -108,13 +149,18 @@ export async function POST(request: Request) {
         });
         return { accepted: true, retryable: linkPending };
       }
-      // Optional device evidence is captured only for a newly accepted, consented guest visit.
-      // It does not create a new event, credential, or authenticated session.
-      // New optional descriptive fields are staging-only until the privacy/retention review.
-      const guestAccess = !identity.userId && getPublicEnvironment() === "staging"
+      // Optional device and network evidence use the same consented staging
+      // event. Missing device headers do not invalidate trusted geography.
+      const canRecordGuestAccess = !identity.userId && getPublicEnvironment() === "staging";
+      const guestDevice = canRecordGuestAccess
         ? consentedGuestAccessObservation(request, platform, native ? "native" : "web") : undefined;
-      await tx.analyticsEvent.create({ data: {
-        type: "PAGE_VIEW", name: "page_viewed", userId: identity.userId, visitorId: identity.visitorId,
+      const evidence = canRecordGuestAccess ? getNetworkLocationEvidence(request, observedAt) : null;
+      const hasGeography = evidence && (evidence.observation || networkLocationCanEnrich(evidence, guestPageLocationProviders()));
+      const guestAccess = guestDevice || hasGeography
+        ? { ...(guestDevice ?? { version: 1 }), networkLocation: evidence?.observation ?? null }
+        : undefined;
+      const event = await tx.analyticsEvent.create({ data: {
+        type: "PAGE_VIEW", name: "page_viewed", userId: identity.userId, visitorId,
         metadata: withEnvironmentMetadata({
           recordPurpose: optionalAnalyticsPurpose,
           ...customerPageProvenance(identity.userId),
@@ -125,9 +171,14 @@ export async function POST(request: Request) {
           ...(page.product ? { product: page.product } : {}),
           ...(verifiedLink ?? {}),
         }) as Prisma.InputJsonValue,
-      } });
-      return { accepted: true, retryable: linkPending };
+      }, select: { id: true } });
+      return { accepted: true, retryable: linkPending, enrichment: guestAccess && evidence && { id: event.id, evidence } };
     });
+    if (enrichment) {
+      const recordedPlatform = pageViewDevicePlatform(platform, native ? "native" : "web");
+      recordNetworkLocationAvailability("guest-page", recordedPlatform, enrichment.evidence.observation);
+      enrichGuestPageLocation(db, enrichment.id, visitorId, recordedPlatform, enrichment.evidence);
+    }
     return json(accepted);
   } catch (error) {
     // The existing unique expression index also rejects collisions outside the

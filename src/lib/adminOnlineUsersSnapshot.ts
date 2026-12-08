@@ -1,5 +1,8 @@
 import { onlinePresenceWindowSeconds, type OnlinePresencePlatformCounts } from "@/lib/onlinePresence";
 import { liveGuestCountryName, safeLiveGuestAccess, safeLiveGuestReference, type LiveGuestAccess } from "./guestFirstAccessObservation";
+import { formatNetworkLocation } from "./networkLocationObservation";
+import { projectAccountSessionLocation } from "./accountSessionNetworkLocation";
+import { readPresenceNetworkLocation, presenceLocationRetentionMs } from "./presenceNetworkLocation";
 
 export type OnlineIdentityRow = {
   id: string;
@@ -9,6 +12,7 @@ export type OnlineIdentityRow = {
   role: "USER" | "SUPPORT" | "ADMIN" | null;
   /** Latest verified approximate access location, for an account or live guest. */
   locationLabel: string | null;
+  locationObservedAt?: string | null;
   platforms: Array<"desktop_web" | "mobile_web" | "ios" | "android" | "unclassified">;
   lastSeenAt: string;
   liveReference?: string;
@@ -25,8 +29,13 @@ export type RawPresenceRow = {
   sourceId: string; platform: string | null; accountSessionId: string | null;
   userId: string | null; name: string | null; email: string | null; role: string | null;
   locationLabel: string | null; lastSeenAt: Date;
-  /** Independently verified country on this exact guest heartbeat; server-only. */
+  networkLocation?: unknown;
+  networkLocationEpochStartedAt?: Date | null;
+  lastKnownNetworkLocation?: unknown;
+  lastKnownNetworkLocationObservedAt?: Date | null;
+  /** Country and its original observation time in the verified guest source. */
   liveCountryCode?: string | null;
+  liveCountryObservedAt?: Date | null;
   liveReference?: string;
   liveAccess?: LiveGuestAccess;
 };
@@ -36,23 +45,34 @@ function normalizePlatform(value: string | null): Platform {
 }
 const roles = new Set(["USER", "SUPPORT", "ADMIN"]);
 
-/** Display only the location label recorded by the trusted session observation.
- * An unverified or invalid label stays unavailable; never infer from locale. */
-function safeLocation(label: string | null): string | null {
-  const trimmed = label?.trim() ?? "";
-  if (!trimmed || trimmed.length > 160 || [...trimmed].some(char => char.charCodeAt(0) < 32)) return null;
-  return trimmed;
+type LocationFields = Pick<OnlineIdentityRow, "locationLabel" | "locationObservedAt">;
+
+function accountLocation(row: RawPresenceRow): LocationFields {
+  const observed = readPresenceNetworkLocation(row.networkLocation, "registered", row.lastSeenAt, row.networkLocationEpochStartedAt ?? undefined);
+  const lastKnown = projectAccountSessionLocation({
+    locationLabel: row.locationLabel,
+    networkLocation: row.lastKnownNetworkLocation,
+    networkLocationObservedAt: row.lastKnownNetworkLocationObservedAt,
+  });
+  const historicalAt = lastKnown.locationObservedAt;
+  const sameSessionHistory = lastKnown.locationLabel && (!historicalAt || +historicalAt <= +row.lastSeenAt);
+  if (observed && (!historicalAt || !sameSessionHistory || Date.parse(observed.observedAt) >= +historicalAt)) {
+    return { locationLabel: formatNetworkLocation(observed), locationObservedAt: observed.observedAt };
+  }
+  return { locationLabel: sameSessionHistory ? lastKnown.locationLabel : null,
+    locationObservedAt: sameSessionHistory ? historicalAt?.toISOString() ?? null : null };
 }
 
 export function buildAdminOnlineUsersSnapshot(
   observations: RawPresenceRow[], now: Date,
 ): Extract<AdminOnlineUsersSnapshot, { status: "ok" }> {
   const cutoff = now.getTime() - onlinePresenceWindowSeconds * 1000;
+  const oldestLocation = +now - presenceLocationRetentionMs;
   const accounts = new Map<string, {
     row: OnlineIdentityRow;
     platforms: Set<Platform>;
   }>();
-  const guests = new Map<string, { platforms: Set<Platform>; lastSeenAt: Date; liveReference: string | null; liveAccess: LiveGuestAccess | null; countryLabel: string | null }>();
+  const guests = new Map<string, { platforms: Set<Platform>; lastSeenAt: Date; liveReference: string | null; liveAccess: LiveGuestAccess | null; location: LocationFields }>();
   for (const observation of observations) {
     const at = observation.lastSeenAt.getTime();
     if (!Number.isFinite(at) || at <= cutoff || at > now.getTime()) continue;
@@ -62,7 +82,15 @@ export function buildAdminOnlineUsersSnapshot(
       // NOT a linked visitor ID; never reveal it or invent a customer identity.
       const reference = safeLiveGuestReference(observation.liveReference);
       const access = safeLiveGuestAccess(observation.liveAccess, observation.lastSeenAt);
-      const countryLabel = reference ? liveGuestCountryName(observation.liveCountryCode) : null;
+      const countryAt = observation.liveCountryObservedAt ?? observation.lastSeenAt;
+      const epochTime = observation.networkLocationEpochStartedAt ?? observation.lastSeenAt;
+      const countryLabel = reference && +countryAt <= at && +countryAt >= +epochTime && +countryAt > oldestLocation
+        ? liveGuestCountryName(observation.liveCountryCode) : null;
+      const fine = reference ? readPresenceNetworkLocation(observation.networkLocation, "guest", observation.lastSeenAt,
+        epochTime) : null;
+      const location = fine && Date.parse(fine.observedAt) > oldestLocation && (!countryLabel || Date.parse(fine.observedAt) >= +countryAt)
+        ? { locationLabel: formatNetworkLocation(fine), locationObservedAt: fine.observedAt }
+        : { locationLabel: countryLabel, locationObservedAt: countryLabel ? countryAt.toISOString() : null };
       const verifiedAccess = reference && access?.reference === reference
         ? safeLiveGuestAccess({...access, countryCode:countryLabel ? observation.liveCountryCode ?? null : null}, observation.lastSeenAt) : null;
       const prior = guests.get(observation.sourceId);
@@ -72,10 +100,10 @@ export function buildAdminOnlineUsersSnapshot(
           prior.lastSeenAt = observation.lastSeenAt;
           prior.liveReference = reference;
           prior.liveAccess = verifiedAccess;
-          prior.countryLabel = countryLabel;
+          prior.location = location;
         }
       } else guests.set(observation.sourceId, { platforms: new Set([platform]), lastSeenAt: observation.lastSeenAt,
-        liveReference: reference, liveAccess: verifiedAccess, countryLabel });
+        liveReference: reference, liveAccess: verifiedAccess, location });
       continue;
     }
     // Missing or invalid session joins must not count as guests or users.
@@ -84,9 +112,7 @@ export function buildAdminOnlineUsersSnapshot(
     if (existing) {
       existing.platforms.add(platform);
       if (at > Date.parse(existing.row.lastSeenAt)) {
-        existing.row.lastSeenAt = observation.lastSeenAt.toISOString();
-        // A different, older device's location is not necessarily current.
-        existing.row.locationLabel = safeLocation(observation.locationLabel);
+        existing.row = { ...existing.row, lastSeenAt: observation.lastSeenAt.toISOString(), ...accountLocation(observation) };
       }
     } else {
       accounts.set(observation.userId, {
@@ -94,7 +120,7 @@ export function buildAdminOnlineUsersSnapshot(
           id: observation.userId, kind: "registered",
           name: observation.name?.trim() || "Unnamed user",
           email: observation.email, role: observation.role as "USER" | "SUPPORT" | "ADMIN",
-          locationLabel: safeLocation(observation.locationLabel),
+          ...accountLocation(observation),
           platforms: [], lastSeenAt: observation.lastSeenAt.toISOString(),
         },
         platforms: new Set([platform]),
@@ -109,7 +135,7 @@ export function buildAdminOnlineUsersSnapshot(
     // This is only a per-snapshot display key; never a stable anonymous identifier.
     id: "guest-" + (index + 1),
     kind: "guest", name: "Guest session", email: null, role: null,
-    locationLabel: guest.countryLabel,
+    ...guest.location,
     ...(guest.liveReference ? { liveReference: guest.liveReference } : {}),
     ...(guest.liveAccess ? { liveAccess: guest.liveAccess } : {}),
     platforms: [...guest.platforms].sort(), lastSeenAt: guest.lastSeenAt.toISOString(),

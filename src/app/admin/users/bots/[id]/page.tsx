@@ -154,10 +154,7 @@ async function BotDetailsPage({ params, searchParams }: {
                       ["Request ID", event.id], ["Recorded path", event.endpoint], ["HTTP method", event.method],
                       ["Request timestamp (UTC)", botTime(event.timestamp)], ["Bot reference ID", bot.id],
                       ["IP address", event.ip], ["Country", event.country], ["Declared bot identity", event.declaredName],
-                      ...(event.search ? [
-                        ["IP address (linked search)", event.search.network.ipAddress],
-                        ["Country (linked search)", event.search.network.countryCode],
-                      ] as [string, ReactNode][] : []),
+                      ["Country (linked search)", event.search?.countryCode],
                       ["Network ASN", event.networkAsn ? "AS" + event.networkAsn : null], ["Network organization", event.networkOrganization],
                       ["Network evidence source", event.networkSource ? botLabel(event.networkSource) : null], ["Cloudflare Ray ID", event.edgeRay],
                       ["Render request ID", event.renderRequestId],

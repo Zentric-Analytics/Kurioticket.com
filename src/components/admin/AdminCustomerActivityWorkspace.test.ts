@@ -13,11 +13,13 @@ const summary={searches:3,resultsViewed:0,offersSelected:2,providerHandoffs:1,jo
 const render=(props:ComponentProps<typeof AdminCustomerActivityWorkspace>) => new JSDOM(renderToStaticMarkup(createElement(AdminCustomerActivityWorkspace,props))).window.document;
 
 test("recorded identities show the six retained counts and keep their existing shortcuts",()=>{
+  const locationAt = new Date("2026-11-26T11:45:00Z");
   const document=render({...common,title:"QA customer",badge:"Registered account",accountStatus:"Account enabled",firstLabel:"Identity created",firstSeenAt:at,eventCount:11,
     summary:{...summary,searchProducts:{flights:1,hotels:0,cars:0,packages:2,other:0}},
     cookiePreferences:createElement("section",{"aria-label":"Cookie preferences"},"Saved choices"),
     accessContext:createElement(AdminActivityAccessSummary,{
-      access:{at,location:"Lagos, Nigeria",platform:"Desktop web",device:"Computer",os:"Windows",browser:"Chrome"},
+      access:{at,platform:"Desktop web",device:"Computer",os:"Windows",browser:"Chrome"},
+      location:{label:"Lagos, Lagos State, Nigeria",observedAt:locationAt},
       timeZone:"UTC",href:"/admin/users/user/qa-account/devices",
     }),
     metricLinks:{searches:"/admin/users/user/qa-account/activity/all?range=all&tab=searches&stage=SEARCH_COMPLETED",pagesVisited:"/admin/users/user/qa-account/pages?range=all"}});
@@ -38,10 +40,11 @@ test("recorded identities show the six retained counts and keep their existing s
   const access=identityRow.nextElementSibling!;
   assert.equal(access.querySelector("h2")?.textContent,"Latest recorded access");
   assert.deepEqual(Array.from(access.querySelectorAll("dt, dd"),node=>node.textContent),[
-    "Location","Lagos, Nigeria","Platform","Desktop web","Device","Computer","Operating system","Windows","Browser","Chrome",
+    "Location","Lagos, Lagos State, NigeriaObserved Nov 26, 2026, 11:45 AM","Platform","Desktop web","Device","Computer","Operating system","Windows","Browser","Chrome",
     "Recorded at","26 Nov 2026, 12:00",
   ]);
-  assert.equal(access.querySelector("time")?.dateTime,at.toISOString());
+  assert.deepEqual(Array.from(access.querySelectorAll("time"), time => time.dateTime), [locationAt.toISOString(), at.toISOString()]);
+  assert.doesNotMatch(access.textContent ?? "", /current location|last known location|last recorded location/i);
   assert.equal(access.querySelector("a")?.getAttribute("href"),"/admin/users/user/qa-account/devices");
   assert.match(document.body.textContent ?? "",/Reporting period:? Today/);
   assert.ok(overview.compareDocumentPosition(document.querySelector('[data-testid="activity-page-card"] > p')!) & 4);
@@ -62,7 +65,13 @@ test("essential guests retain measurable actions and clearly mark unsupported me
 });
 
 test("temporary live sessions show available context without empty metrics or invented history",()=>{
-  const document=render({...common,title:"Guest session",badge:"Live session",coverage:"live",firstLabel:"First observed",firstSeenAt:null,eventCount:null,summary:null});
+  const observedAt = new Date("2026-11-26T11:59:30Z");
+  const document=render({...common,title:"Guest session",badge:"Live session",coverage:"live",firstLabel:"First observed",firstSeenAt:null,eventCount:null,summary:null,
+    accessContext:createElement(AdminActivityAccessSummary,{
+      access:{at,label:"Latest live observation",detail:"Mobile web"},
+      location:{label:"Nigeria",observedAt},
+      timeZone:"UTC",
+    })});
   assert.equal(document.querySelectorAll('[data-testid="activity-metric-value"]').length,0);
   assert.equal(document.querySelectorAll('[aria-label="Unavailable"]').length,1);
   assert.equal(document.querySelectorAll('[data-testid="activity-metric"][href]').length,0);
@@ -70,4 +79,24 @@ test("temporary live sessions show available context without empty metrics or in
   assert.equal(document.querySelector('[aria-label="Searches by product"]'),null);
   assert.match(document.querySelector('[role="status"]')?.textContent ?? "",/Recorded activity history is unavailable for this temporary guest session/);
   assert.doesNotMatch(document.body.textContent ?? "",/Copy guest ID|Manage account|Manage guest/);
+  const location = document.querySelector('[data-testid="live-guest-location"]')!;
+  assert.match(location.textContent ?? "", /^Location: NigeriaObserved/);
+  assert.equal(location.querySelector("time")?.dateTime, observedAt.toISOString());
+  assert.doesNotMatch(location.textContent ?? "", /current location|last known location|last recorded location/i);
+});
+
+test("a separate historical access remains dated inside the same Location field", () => {
+  const observedAt = new Date("2026-11-25T12:00:00Z");
+  const html = renderToStaticMarkup(createElement(AdminActivityAccessSummary, {
+    access: { at, platform: "Android" },
+    location: { label: "Nigeria", observedAt, independentAccess: true },
+    timeZone: "UTC",
+  }));
+  const document = new JSDOM(html).window.document;
+  const locationFields = [...document.querySelectorAll("dt")].filter(field => field.textContent === "Location");
+  assert.equal(locationFields.length, 1);
+  const location = locationFields[0].nextElementSibling!;
+  assert.match(location.textContent ?? "", /^NigeriaObserved.*Separate access$/);
+  assert.equal(location.querySelector("time")?.dateTime, observedAt.toISOString());
+  assert.equal(document.querySelector('dt:last-of-type + dd time[datetime="2026-11-26T12:00:00.000Z"]')?.getAttribute("datetime"), at.toISOString());
 });

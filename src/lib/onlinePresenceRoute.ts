@@ -7,6 +7,8 @@ import type { OnlinePresencePlatform } from "./onlinePresence";
 import { sessionDeviceObservation, type SessionDeviceObservation } from "./sessionDeviceObservation";
 import { guestFirstAccessObservation, guestFirstAccessPreviewEnabled, type GuestAccessObservation } from "./guestFirstAccessObservation";
 import { guestLiveCountryEnabled, reportGuestCountryDiagnostic, resolveGuestLiveCountry, safeGuestLiveCountry } from "./guestLiveCountry";
+import { getNetworkLocationEvidence, type NetworkLocationEvidence } from "./networkLocationResolution";
+import { fineLiveGuestLocationEnabled } from "./presenceNetworkLocation";
 import type { GuestPresenceActivityIdentity } from "./guestPresenceActivityIdentity";
 import {
   equalPresenceSignatures,
@@ -30,6 +32,8 @@ export type OnlinePresenceHeartbeat = {
   guestActivity?: GuestPresenceActivityIdentity | null;
 };
 
+export type AcceptedOnlinePresence = { guestActivity: GuestPresenceActivityIdentity | null };
+
 type Dependencies = {
   environment: () => PublicEnvironment;
   secret: () => string | undefined;
@@ -40,7 +44,9 @@ type Dependencies = {
   admit?: (request: Request, sourceId: string, newSource: boolean) => boolean;
   resolveGuestCountry?: typeof resolveGuestLiveCountry;
   resolveGuestActivity?: (request: Request, platform: OnlinePresencePlatform, environment: PublicEnvironment, now: Date) => Promise<GuestPresenceActivityIdentity | null>;
-  record: (heartbeat: OnlinePresenceHeartbeat) => Promise<void>;
+  record: (heartbeat: OnlinePresenceHeartbeat) => Promise<AcceptedOnlinePresence | boolean | void>;
+  recordNetworkLocation?: (heartbeat: OnlinePresenceHeartbeat, evidence: NetworkLocationEvidence) => Promise<void>;
+  deferLocation?: (task: () => Promise<void>) => void;
   onFailure?: (environment: PublicEnvironment) => void;
 };
 
@@ -155,7 +161,7 @@ export function createOnlinePresenceHandler(transport: PresenceTransport, depend
             reportGuestCountryDiagnostic(environment, country ? "heartbeat_country" : "heartbeat_country_unavailable", verifiedPlatform);
           }
         }
-        await dependencies.record({
+        const heartbeat: OnlinePresenceHeartbeat = {
           environment,
           sourceId: credential.sourceId,
           platform: verifiedPlatform,
@@ -167,7 +173,25 @@ export function createOnlinePresenceHandler(transport: PresenceTransport, depend
           ...(country !== undefined ? { guestLiveCountryCode: country } : {}),
           ...(environment === "staging" ? { guestActivity } : {}),
           now,
-        });
+        };
+        const accepted = await dependencies.record(heartbeat);
+        if (accepted !== false && dependencies.deferLocation && dependencies.recordNetworkLocation &&
+          (account || fineLiveGuestLocationEnabled(environment))) {
+          try {
+            const evidence = getNetworkLocationEvidence(request, now);
+            const publish = dependencies.recordNetworkLocation;
+            const recorded = typeof accepted === "object" ? { ...heartbeat, guestActivity: accepted.guestActivity } : heartbeat;
+            dependencies.deferLocation(async () => {
+              try {
+                await publish(recorded, evidence);
+              } catch {
+                // Optional observation work stays isolated from accepted presence.
+              }
+            });
+          } catch {
+            // Optional observation scheduling must never affect a heartbeat.
+          }
+        }
       }
 
       if (credential.renewed) {

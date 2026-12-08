@@ -75,7 +75,10 @@ test("filters, cursor navigation and inline details retain only a single product
   assert.match(panelSource, /value: "PARTIAL"/);
   assert.match(panelSource, /value: "FAILED"/);
   assert.match(panelSource, /role="alert"/);
-  assert.doesNotMatch(panelSource, /router\.push|router\.replace|\/admin\/searches|\/admin\/journeys/);
+  assert.doesNotMatch(panelSource, /router\.push|router\.replace|\/admin\/journeys/);
+  assert.equal((panelSource.match(/\/admin\/searches\//g) ?? []).length, 1);
+  assert.match(panelSource, /data\.data\?\.search\?\.id !== selectedId/);
+  assert.match(panelSource, /<Link href=\{"\/admin\/searches\/" \+ encodeURIComponent\(detail\.data\.search\.id\)/);
 });
 
 test("both new Providers API endpoints independently authorize requests and restrict query scope", () => {

@@ -16,6 +16,7 @@ import { AdminActivityAccessSummary } from "./AdminActivityAccessSummary";
 import { AdminIdentityReference } from "./AdminIdentityReference";
 import { adminUsersActivityReturn, safeAdminUsersReturnHref } from "@/lib/adminUsersNavigation";
 import { activityHref } from "@/lib/adminIdentityActivity";
+import { AdminNetworkLocation } from "./AdminNetworkLocation";
 
 const platformNames = {desktop_web:"Desktop web",mobile_web:"Mobile web",ios:"iOS app",android:"Android app",unclassified:"Unknown"};
 const linkClass = "focus-ring inline-flex items-center gap-1.5 text-[13px] font-medium text-[#004BB8] hover:underline";
@@ -51,6 +52,7 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
     at: new Date(row.lastSeenAt), label: "Latest live observation",
     detail: [platforms, row.liveAccess?.deviceLabel, row.liveAccess?.os, row.liveAccess?.browser].filter(Boolean).join(" · "),
   } : null;
+  const location = row ? { label: row.locationLabel, observedAt: row.locationObservedAt } : null;
 
   if (full) {
     // Only these two categories have evidence. Reject unsupported filters or
@@ -66,7 +68,9 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
       identityType={row ? "Live session" : "Unavailable"} prefetch={false}
       identityDetails={row && valid ? <div className="mt-1 space-y-1">
         <AdminIdentityReference kind="guest" id={null} />
-        <p data-testid="live-guest-location" className="text-[12px] text-[#475569]">Current location: {row.locationLabel ?? "Unavailable"}</p>
+        <p data-testid="live-guest-location" className="min-w-0 break-words text-[12px] text-[#475569]">
+          <AdminNetworkLocation caption="Location" label={location?.label} observedAt={location?.observedAt} timeZone={timeZone}/>
+        </p>
       </div> : null}
       journeyAction={{label:"View journey history",unavailableReason:historyUnavailable}}
       filters={{timeZone,now:now.toISOString(),path:path + "/all",directory:directory ?? "",usersReturn:usersReturn ?? undefined,
@@ -92,8 +96,7 @@ export async function AdminLiveGuestActivity({ reference, full = false, input = 
     lastSeenAt={row ? new Date(row.lastSeenAt) : null} lastSeenAvailable={Boolean(row)}
     eventCount={null} summary={null} timeZone={timeZone} periodLabel="History unavailable"
     identityDetails={row ? <div className="mt-1.5"><AdminIdentityReference kind="guest" id={null} /></div> : null}
-    accessContext={row ? <AdminActivityAccessSummary access={access} timeZone={timeZone}
-      location={<p data-testid="live-guest-location" className="text-[12px] text-[#64748B]">Current location: {row.locationLabel ?? "Unavailable"}</p>}/> : null}>
+    accessContext={row ? <AdminActivityAccessSummary access={access} timeZone={timeZone} location={location}/> : null}>
     {!row ? <p role="status" className="text-[13px] text-[#64748B]">{unavailable}</p> : null}
   </AdminCustomerActivityWorkspace>;
 }

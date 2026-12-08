@@ -1,4 +1,7 @@
 import type { PackageSearchRecord } from "@/lib/deals/packageSearchRecord";
+import type { DealsProduct } from "@/lib/deals/dealsSearchParams";
+import type { NetworkLocationObservation } from "@/lib/networkLocationObservation";
+import type { RecordedSearchGeography } from "@/lib/searchNetworkObservation";
 import { applicationSources, type ApplicationSource } from "@/lib/application-source";
 import type { PublicEnvironment } from "@/lib/stagingSafety";
 import type { HandoffCorrelationReason } from "./handoffSearchBinding";
@@ -155,10 +158,13 @@ export type AdminSearchDiagnostic = {
   providers: AdminSearchProviderDiagnostic[];
 };
 
+export type AdminSearchLocation = RecordedSearchGeography;
+
 export type AdminSearchDetail = AdminSearchRead & {
   packageComponentRecordIds?: Record<string, string>;
+  packageStageLocations?: Partial<Record<DealsProduct, AdminSearchLocation>>;
   /** Trusted ingress observation recorded with this exact search, when available. */
-  network?: { ipAddress: string | null; countryCode: string | null };
+  network?: AdminSearchLocation;
   /** Bot identity belongs to the recorded search, never to a fabricated guest/user. */
   crawler: { name: string | null; evidence: "VERIFIED_DNS" | "VERIFIED_IP_RANGE" | "DECLARED_USER_AGENT" | null } | null;
   diagnostic: AdminSearchDiagnostic;
@@ -194,6 +200,11 @@ export type AdminHandoffRead = {
     | { kind: "exact"; searchHistoryId: string }
     | { kind: "unavailable"; searchHistoryId: null; reason: AdminHandoffCorrelationReason };
   createdAt: string;
+};
+
+export type AdminHandoffDetail = AdminHandoffRead & {
+  location: NetworkLocationObservation | null;
+  associatedSearchLocation: AdminSearchLocation | null;
 };
 
 export type AdminSupportListItem = {
