@@ -15,6 +15,7 @@ import { router, useFocusEffect } from "expo-router";
 import { Bell, X } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  captureNativePriceAlertMutation,
   travelApi,
   TravelApiError,
   type HotelResult,
@@ -27,6 +28,7 @@ import { readSession } from "../../storage/sessionStorage";
 import { useFlightResultsTheme as useAppTheme, useFlightResultsUi } from "./FlightResultsPresentationContext";
 import { appFonts } from "../../theme/typography";
 import { signInHref } from "../auth/signInIntent";
+import { useNativePriceAlertSearch } from "../privacy/nativePriceAlertSearch";
 import { displayPrice, formatMarketCurrency, type ExchangeRates } from "../currency/displayCurrency";
 import {
   buildHotelPriceAlertPayload,
@@ -128,13 +130,16 @@ export function HotelPriceAlert({
   const alertKnown = reconciledPlanKey === planKey;
   const priceBasis = useMemo(
     () => {
-      if (!flight) return hotelAlertPriceBasis(hotelResults, displayCurrency, rates);
+      if (!flight) {
+        const basis = hotelAlertPriceBasis(hotelResults, displayCurrency, rates);
+        return basis && { ...basis, resultId: hotelId };
+      }
       const baseline = selectAutomaticFlightBaseline(flightResults, plan.payload.currency);
       if (!baseline) return null;
       const visible = displayPrice(baseline.price, baseline.currency, displayCurrency, rates);
-      return { amount: visible.amount, currency: visible.currency, providerAmount: baseline.price, providerCurrency: baseline.currency };
+      return { amount: visible.amount, currency: visible.currency, providerAmount: baseline.price, providerCurrency: baseline.currency, resultId: baseline.id };
     },
-    [flight, flightResults, plan.payload.currency, displayCurrency, hotelResults, rates],
+    [flight, flightResults, plan.payload.currency, displayCurrency, hotelResults, hotelId, rates],
   );
   const currentTotal = priceBasis?.amount ?? null;
   const visibleCurrency = priceBasis?.currency ?? displayCurrency.trim().toUpperCase();
@@ -163,6 +168,9 @@ export function HotelPriceAlert({
     && alertCurrency
     && !pending,
   );
+
+  const captureAlertSearch = useNativePriceAlertSearch(flight || hotelId ? journeyRequestId : undefined, priceBasis?.resultId);
+  const captureMutation = () => captureNativePriceAlertMutation(captureAlertSearch());
 
   const setCurrentMatchingAlert = useCallback((alert: MobilePriceAlert | undefined) => {
     setMatchingAlertState(alert ? { planKey, alert } : undefined);
@@ -259,19 +267,20 @@ export function HotelPriceAlert({
       return;
     }
     if (!matchingAlert || !isTracking) return;
+    const mutation = captureMutation();
     pendingRef.current = true;
     setPending(true);
     try {
       let paused: MobilePriceAlert | undefined;
       if (flight) {
-        const alerts = (await travelApi.priceAlerts()).alerts;
+        const alerts = (await travelApi.priceAlerts(mutation)).alerts;
         if (planRef.current.key !== planKey) return;
         const updated = await pauseActiveFlightPriceAlerts(alerts, plan, async (id) =>
-          (await travelApi.updatePriceAlertStatus(id, "PAUSED")).alert,
+          (await travelApi.updatePriceAlertStatus(id, "PAUSED", mutation)).alert,
         );
         paused = matchingFlightPriceAlert(updated, plan);
       } else {
-        paused = (await travelApi.updatePriceAlertStatus(matchingAlert.id, "PAUSED")).alert;
+        paused = (await travelApi.updatePriceAlertStatus(matchingAlert.id, "PAUSED", mutation)).alert;
       }
       if (planRef.current.key !== planKey) return;
       setCurrentMatchingAlert(paused);
@@ -294,6 +303,7 @@ export function HotelPriceAlert({
 
   const createAlert = async () => {
     if (pendingRef.current || !readyToCreate || alertTarget === null || !alertCurrency) return;
+    const mutation = captureMutation();
     pendingRef.current = true;
     setPending(true);
     setError("");
@@ -303,7 +313,7 @@ export function HotelPriceAlert({
         requireSignIn();
         return;
       }
-      const alerts = (await travelApi.priceAlerts()).alerts;
+      const alerts = (await travelApi.priceAlerts(mutation)).alerts;
       if (planRef.current.key !== planKey) return;
       const preservedPausedAlert = preservedPausedTarget
         ? alerts.find((alert) =>
@@ -321,10 +331,10 @@ export function HotelPriceAlert({
         && matchAlert([alert], plan)?.id === alert.id,
       );
       const saved = samePausedTarget
-        ? await travelApi.updatePriceAlertStatus(samePausedTarget.id, "ACTIVE")
+        ? await travelApi.updatePriceAlertStatus(samePausedTarget.id, "ACTIVE", mutation)
         : await travelApi.createPriceAlert(flight
           ? buildFlightPriceAlertPayload(plan, alertTarget, alertCurrency)
-          : buildHotelPriceAlertPayload(plan, alertTarget, alertCurrency, hotel), journeyRequestId);
+          : buildHotelPriceAlertPayload(plan, alertTarget, alertCurrency, hotel), mutation);
       if (planRef.current.key !== planKey) return;
       setCurrentMatchingAlert(saved.alert);
       closeSheet();
@@ -337,7 +347,7 @@ export function HotelPriceAlert({
       } else if (cause instanceof TravelApiError && cause.status === 409) {
         if (flight) {
           try {
-            const alerts = (await travelApi.priceAlerts()).alerts;
+            const alerts = (await travelApi.priceAlerts(mutation)).alerts;
             if (planRef.current.key !== planKey) return;
             const duplicate = alerts.find((alert) => alert.mode === "TARGET"
               && (alert.status === "ACTIVE" || alert.status === "PAUSED")
@@ -346,7 +356,7 @@ export function HotelPriceAlert({
               && flightPriceAlertMatchesPlan(alert, plan));
             if (duplicate) {
               const saved = duplicate.status === "PAUSED"
-                ? (await travelApi.updatePriceAlertStatus(duplicate.id, "ACTIVE")).alert
+                ? (await travelApi.updatePriceAlertStatus(duplicate.id, "ACTIVE", mutation)).alert
                 : duplicate;
               if (planRef.current.key !== planKey) return;
               setCurrentMatchingAlert(saved); closeSheet(); onFeedback?.("active"); return;

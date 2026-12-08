@@ -124,7 +124,8 @@ test("desktop stay editing validates dates and retains the current hotel route",
   assert.match(stayEditor, /!start \|\| start < localToday\(\)/);
   assert.match(stayEditor, /!end \|\| end <= start/);
   assert.match(stayEditor, /new URL\(window\.location\.href\)/);
-  for (const field of ["checkIn", "checkOut", "guests", "rooms"]) assert.ok(stayEditor.includes(`url.searchParams.set("${field}"`), field);
+  for (const field of ["checkIn", "checkOut"]) assert.ok(stayEditor.includes(`url.searchParams.set("${field}"`), field);
+  assert.match(stayEditor, /writeHotelStayOccupancy\(url\.searchParams, draft\.guests, draft\.rooms\)/);
   assert.match(stayEditor, /window\.location\.assign\(`\$\{url\.pathname\}\$\{url\.search\}\$\{url\.hash\}`\)/);
   assert.doesNotMatch(stayEditor, /useRouter|router\.push/);
   assert.match(stayEditor, /parseHotelDetailsSearchCount\(context\?\.guests, 1, 12\)/);

@@ -9,6 +9,7 @@ import { changedJourneySearchFields } from "@/lib/journeySearchEdit";
 import { resultIdKey, VirtualResultsList } from "./VirtualResultsList";
 import { readHotelDestinationSelection } from "@/lib/hotels/destinationSelection";
 import { hotelOccupancy } from "@/lib/hotels/hotelOccupancy";
+import { hotelSearchRouteCriteriaParams, readHotelPetFriendlyParam, readHotelRoomCompositionParam, type HotelSearchRouteCriteria } from "@/lib/hotels/hotelSearchRouteCriteria";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
@@ -242,9 +243,8 @@ type HotelMobileSearchDraft = {
   rooms: number;
 };
 
-export type HotelResultsSearchInput = HotelMobileSearchDraft & {
+export type HotelResultsSearchInput = HotelMobileSearchDraft & HotelSearchRouteCriteria & {
   sort?: string;
-  petFriendly?: boolean;
   provider?: "kayak-sandbox";
 };
 
@@ -266,7 +266,8 @@ export function HotelResultsClient() {
       children: params.has("children") ? Number(params.get("children")) : undefined,
       rooms: Number(params.get("rooms")),
       sort: params.get("sort") || "cheapest",
-      petFriendly: params.get("petFriendly") === "true",
+      petFriendly: readHotelPetFriendlyParam(params.get("petFriendly")),
+      roomComposition: readHotelRoomCompositionParam(params.get("roomComposition")),
       provider:
         params.get("provider") === "kayak-sandbox"
           ? "kayak-sandbox"
@@ -372,7 +373,8 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       adults: searchInput.adults,
       children: searchInput.children,
       rooms: searchInput.rooms,
-      petFriendly: searchInput.petFriendly,
+      petFriendly: searchInput.petFriendly ?? false,
+      roomComposition: searchInput.roomComposition ?? undefined,
       sort: searchInput.sort || "cheapest",
     }),
     [searchInput],
@@ -388,11 +390,11 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
       ...(body.adults !== undefined ? { adults: String(body.adults) } : {}),
       ...(body.children !== undefined ? { children: String(body.children) } : {}),
       rooms: String(body.rooms),
-      ...(petFriendlyOnly ? { petFriendly: "true" } : {}),
+      ...hotelSearchRouteCriteriaParams(searchInput),
       ...(providerMode ? { provider: providerMode } : {}),
     }).toString();
-  }, [body.checkIn, body.checkOut, body.destination, body.destinationId, body.destinationLocation, body.guests, body.adults, body.children, body.rooms, petFriendlyOnly, providerMode]);
-  const bodySearchKey = [body.destinationId, body.destination, body.checkIn, body.checkOut, body.guests, hotelOccupancy(body).adults, hotelOccupancy(body).children, body.rooms, petFriendlyOnly ? "pets" : "", providerMode].join("-");
+  }, [body, providerMode, searchInput]);
+  const bodySearchKey = [body.destinationId, body.destination, body.checkIn, body.checkOut, body.guests, hotelOccupancy(body).adults, hotelOccupancy(body).children, body.rooms, petFriendlyOnly ? "pets" : "", providerMode, ...(body.roomComposition ? [JSON.stringify(body.roomComposition)] : [])].join("-");
   // A changed search must not display cards belonging to the previous request.
   const loading = inventoryLoading || completedSearchKey !== bodySearchKey || displayPending;
   useEffect(() => {
@@ -1545,7 +1547,7 @@ export function HotelResultsExperience({ searchInput, guided = false, buildDetai
   };
   const renderDesktopHotelSearch = (idPrefix: string) => (
     <HotelSearchBar
-      key={`${body.destination}-${body.checkIn}-${body.checkOut}-${body.guests}-${body.rooms}-${body.sort}`}
+      key={`${bodySearchKey}-${body.sort}`}
       initialDestination={activeDesktopHotelSearchDraft.destination}
       initialDestinationId={activeDesktopHotelSearchDraft.destinationId}
       initialCheckIn={activeDesktopHotelSearchDraft.checkIn}

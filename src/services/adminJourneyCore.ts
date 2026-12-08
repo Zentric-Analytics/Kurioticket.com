@@ -7,6 +7,7 @@ import { safeObservedResult } from "@/lib/adminObservedResult";
 import { providerHandoffSourcePage } from "@/lib/providerHandoffSourcePage";
 import { safeJourneyFilterSelections } from "@/lib/journeyFilterEvidence";
 import { journeyActivityLabels, sharedJourneyActionLabels } from "@/lib/adminIdentityJourney";
+import { isPriceAlertJourneyStage, priceAlertActionPlatform } from "@/lib/adminPriceAlertActivity";
 import { safeAdminJourneySearchDetails } from "./adminJourneySearchDetails";
 import { verifiedHandoffSearchJoin } from "./adminHandoffEvidence";
 import {
@@ -52,6 +53,7 @@ type EventRecord = {
   action: string | null; resultReference: string | null; filterGroup: string | null; sortMode: string | null; sortChoice?: string | null; filterSelections?: unknown;
   editFields?: unknown;
   alertMode?: string | null; alertCurrency?: string | null; alertTargetPrice?: string | null; alertBaselinePrice?: string | null;
+  alertApplicationSource?: string | null; alertPlatform?: string | null;
   observedResult?: unknown;
   flightDetailsRouteOpened?: unknown;
   pageViewMetadata?: unknown;
@@ -116,7 +118,9 @@ function eligibleEvents(scope: AdminJourneyScope, selection: { journeyId?: strin
         e."metadata"->>'filterGroup' AS "filterGroup", e."metadata"->'filterSelections' AS "filterSelections", e."metadata"->>'sortMode' AS "sortMode", e."metadata"->>'sortChoice' AS "sortChoice",
         e."metadata"->'editFields' AS "editFields",
         e."metadata"->>'alertMode' AS "alertMode", e."metadata"->>'alertCurrency' AS "alertCurrency",
-        e."metadata"->>'alertTargetPrice' AS "alertTargetPrice", e."metadata"->>'alertBaselinePrice' AS "alertBaselinePrice", j."visitorId", v."currentUserId" AS "userId", j."startedAt",
+        e."metadata"->>'alertTargetPrice' AS "alertTargetPrice", e."metadata"->>'alertBaselinePrice' AS "alertBaselinePrice",
+        e."metadata"->>'applicationSource' AS "alertApplicationSource", e."metadata"->>'platform' AS "alertPlatform",
+        j."visitorId", v."currentUserId" AS "userId", j."startedAt",
         s."id" AS "searchHistoryId", s."requestId", s."type"::text AS "searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."query" AS "searchQuery", s."status"::text AS "searchStatus", s."resultCount", s."latencyMs",
         r."id" AS "redirectLogId", r."type"::text AS "redirectProduct", r."provider" AS "redirectProvider", r."route", r."destinationUrl"
@@ -167,7 +171,7 @@ function eligibleEvents(scope: AdminJourneyScope, selection: { journeyId?: strin
           `}
         ))
         AND (
-          (e."type" IN ('SEARCH_COMPLETED', 'RESULTS_VIEWED', 'FLIGHT_DETAILS_VIEWED', 'OFFER_SELECTED', 'PROVIDER_DEAL_SELECTED', 'RESULT_SAVED', 'RESULT_UNSAVED', 'RESULT_SHARED', 'PRICE_ALERT_CREATED', 'SEARCH_EDIT_APPLIED', 'SEARCH_FILTER_APPLIED', 'SEARCH_SORT_CHANGED', 'RESULT_DETAILS_OPENED', 'RATE_DETAILS_OPENED') AND s."id" IS NOT NULL AND e."redirectLogId" IS NULL)
+          (e."type" IN ('SEARCH_COMPLETED', 'RESULTS_VIEWED', 'FLIGHT_DETAILS_VIEWED', 'OFFER_SELECTED', 'PROVIDER_DEAL_SELECTED', 'RESULT_SAVED', 'RESULT_UNSAVED', 'RESULT_SHARED', 'PRICE_ALERT_CREATED', 'PRICE_ALERT_PAUSED', 'PRICE_ALERT_REACTIVATED', 'PRICE_ALERT_DELETED', 'SEARCH_EDIT_APPLIED', 'SEARCH_FILTER_APPLIED', 'SEARCH_SORT_CHANGED', 'RESULT_DETAILS_OPENED', 'RATE_DETAILS_OPENED') AND s."id" IS NOT NULL AND e."redirectLogId" IS NULL)
           OR (e."type" = 'PROVIDER_HANDOFF_STARTED' AND r."id" IS NOT NULL)
         )
         ${identity}
@@ -247,7 +251,7 @@ function timelineEvents(scope: AdminJourneyScope, tracked = false) {
       UNION ALL
       SELECT 'pv-' || a."id", s."journeyId", 'PAGE_VIEW', s."product", NULL, a."createdAt",
         NULL, NULL, NULL, NULL::jsonb, NULL::jsonb, NULL, NULL::jsonb, NULL, NULL, NULL::jsonb AS "editFields",
-        NULL, NULL, NULL, NULL,
+        NULL, NULL, NULL, NULL, NULL, NULL,
         s."visitorId", s."userId", s."startedAt",
         s."searchHistoryId", s."requestId", s."searchProduct", s."origin", s."destination",
         s."checkIn", s."checkOut", s."searchQuery", s."searchStatus", s."resultCount", s."latencyMs",
@@ -509,6 +513,10 @@ function trackedSearchDto(row: TrackedSearchRecord): AdminTrackedSearchJourney {
 }
 function eventDto(row: EventRecord): AdminJourneyEvent {
   const page = row.type === "PAGE_VIEW" ? toAdminPageView({ id: row.id, createdAt: row.createdAt, metadata: row.pageViewMetadata, userId: row.pageViewUserId }, (row.pageViewMetadata as { environment?: string } | null)?.environment === "staging" ? "staging" : "production") : null;
+  const alertEvent = isPriceAlertJourneyStage(row.type);
+  const alertActionPlatform = alertEvent ? priceAlertActionPlatform({
+    applicationSource: row.alertApplicationSource, platform: row.alertPlatform,
+  }) : undefined;
   return {
     id: row.id, type: row.type, createdAt: row.createdAt.toISOString(), product: row.product,
     ...(page?.pageView ? { pageView: { ...page.pageView, label: page.label } } : {}),
@@ -520,7 +528,8 @@ function eventDto(row: EventRecord): AdminJourneyEvent {
     ...(row.type === "SEARCH_EDIT_APPLIED" ? { editFields: safeJourneySearchEditFields(row.editFields, row.product ?? row.searchProduct) } : {}),
     filterSelections: row.type === "SEARCH_FILTER_APPLIED"
       ? safeJourneyFilterSelections(row.filterSelections, row.product ?? row.searchProduct) ?? null : null,
-    ...(row.type === "PRICE_ALERT_CREATED" && /^(TARGET|AUTOMATIC)$/.test(row.alertMode ?? "")
+    ...(alertActionPlatform ? { alertActionPlatform } : {}),
+    ...(alertEvent && /^(TARGET|AUTOMATIC)$/.test(row.alertMode ?? "")
       && /^[A-Z]{3}$/.test(row.alertCurrency ?? "")
       ? { alertDetails: {
           mode: row.alertMode as "TARGET" | "AUTOMATIC", currency: row.alertCurrency!,

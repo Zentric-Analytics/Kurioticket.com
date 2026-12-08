@@ -15,8 +15,10 @@ import {
 import type { PublicHotelResult } from "@/lib/types";
 
 test("Hotel alert payload preserves the chosen property and complete stay context", () => {
-  const payload = buildHotelPriceAlertPayload({ destination: "Paris", checkIn: "2030-04-01", checkOut: "2030-04-03", guests: 2, rooms: 1 }, 450, "usd", { id: "hotel-42", name: "Hotel Paris" });
-  assert.deepEqual(payload.query, { destination: "Paris", checkIn: "2030-04-01", checkOut: "2030-04-03", guests: 2, rooms: 1, hotelId: "hotel-42", hotelName: "Hotel Paris" });
+  const search = { destination: "Paris", checkIn: "2030-04-01", checkOut: "2030-04-03", guests: 4, adults: 3, children: 1, rooms: 2, petFriendly: false,
+    roomComposition: [{ adults: 1, children: 1 }, { adults: 2, children: 0 }] };
+  const payload = buildHotelPriceAlertPayload(search, 450, "usd", { id: "hotel-42", name: "Hotel Paris" });
+  assert.deepEqual(payload.query, { ...search, hotelId: "hotel-42", hotelName: "Hotel Paris" });
   assert.equal(payload.currency, "USD");
 });
 
@@ -25,6 +27,21 @@ test("Hotel duplicate identity distinguishes hotels at the same destination and 
   assert.equal(hotelPriceAlertDuplicateKey(base), hotelPriceAlertDuplicateKey({ ...base, destination: " paris " }));
   assert.notEqual(hotelPriceAlertDuplicateKey(base), hotelPriceAlertDuplicateKey({ ...base, query: { ...base.query, rooms: 2 } }));
   assert.notEqual(hotelPriceAlertDuplicateKey(base), hotelPriceAlertDuplicateKey({ ...base, query: { ...base.query, hotelId: "hotel-99" } }));
+});
+
+test("Hotel alert identity cannot reuse a paused alert for a different pet or family-room selection", () => {
+  const basic = { destination: "Paris", checkIn: "2030-04-01", checkOut: "2030-04-03", guests: 4, rooms: 2 };
+  const roomComposition = [{ adults: 1, children: 1 }, { adults: 2, children: 0 }];
+  const exact = { ...basic, adults: 3, children: 1, petFriendly: true, roomComposition };
+  const alert = { id: "alert-1", type: "HOTEL" as const, destination: "Paris", targetPrice: "600", currency: "USD", status: "PAUSED" as const,
+    query: { ...exact, hotelId: "hotel-42" } };
+  assert.equal(hotelPriceAlertMatchesSearch(alert, exact, "hotel-42"), true);
+  const originalKey = hotelPriceAlertDuplicateKey(alert);
+  assert.ok(originalKey);
+  for (const changed of [basic, { ...exact, petFriendly: false }, { ...exact, roomComposition: [...roomComposition].reverse() }, { ...exact, roomComposition: undefined }]) {
+    assert.equal(hotelPriceAlertMatchesSearch(alert, changed, "hotel-42"), false);
+    assert.notEqual(originalKey, hotelPriceAlertDuplicateKey({ ...alert, query: { ...changed, hotelId: "hotel-42" } }));
+  }
 });
 
 

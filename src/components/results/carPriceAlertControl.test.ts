@@ -20,6 +20,7 @@ function alertBrowserBundle() {
   modules["lucide-react"] = "const React=require('react');module.exports=new Proxy({}, {get:()=>props=>React.createElement('svg',{'aria-hidden':true,width:props.size||24,height:props.size||24})});";
   modules["next/link"] = "module.exports={__esModule:true,default:props=>require('react').createElement('a',props,props.children)};";
   modules["next/navigation"] = "exports.useRouter=()=>({push:url=>window.redirects.push(url)});";
+  modules["next-auth/react"] = "exports.useSession=()=>({status:'authenticated',data:{user:{id:'fixture-legacy-account'}}});";
   modules["@/components/layout/LocaleProvider"] = "exports.useLocale=()=>({t:{}});";
   function add(name: string, file: string) {
     if (Object.hasOwn(modules, name)) return;
@@ -129,7 +130,8 @@ test("Cars tracking appears only inside Rate details on phone and desktop", () =
   assert.match(source, /data-cars-price-alert/);
   assert.match(source, /\{t\("carsResults\.priceTracking\.title"\)\}<\/span>/);
   assert.equal((source.match(/role="switch"/g) ?? []).length, 1);
-  assert.equal((source.match(/fetch\("\/api\/price-alerts"/g) ?? []).length, 2);
+  assert.equal((source.match(/fetch\("\/api\/price-alerts"/g) ?? []).length, 1);
+  assert.match(source, /requestPriceAlertMutation\(\{ method: "POST", alert \}, accountSessionId, intent\)/);
 });
 
 test("Cars rate-details toggle preserves the accessible 44px touch target and 24px track", () => {
@@ -139,7 +141,7 @@ test("Cars rate-details toggle preserves the accessible 44px touch target and 24
   assert.match(source, /translate-x-\[23px\] rtl:-translate-x-\[23px\]/);
   assert.match(source, /translate-x-\[3px\] rtl:-translate-x-\[3px\]/);
   assert.match(source, /aria-checked=\{tracking\} aria-busy=\{pending\} disabled=\{disabled\}/);
-  assert.match(source, /onClick=\{\(\) => void toggle\(!tracking\)\}/);
+  assert.match(source, /onClick=\{\(\) => void toggle\(!tracking, beginAlert\(\)\)\}/);
 });
 
 test("mobile web and desktop restore one softly tinted offer-rate tracking bar", () => {

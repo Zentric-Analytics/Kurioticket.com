@@ -46,6 +46,7 @@ function InteractionDetails({ event }: { event: SearchScopedEvent }) {
       {result.totalAmount ? <p className="text-[#64748B]">Displayed total {amountLabel(result.totalAmount, result.currency)}</p> : null}
     </> : event.provider ? <p>{event.provider}</p> : null}
     {event.detail ? <p>{event.detail}</p> : null}
+    {event.alertActionPlatform ? <p className="mt-0.5 text-[#64748B]">Platform · {event.alertActionPlatform}</p> : null}
     {event.offerReference ? <p className="mt-0.5 text-[11px] text-[#64748B]">Result reference {event.offerReference}</p> : null}
   </>;
 }

@@ -18,6 +18,19 @@ export function isValidHotelOccupancy(guests: number, rooms: number) {
   );
 }
 export const firstParam = (value: RouteValue) => (Array.isArray(value) ? value[0] : value) ?? "";
+
+/** Expo merges route parameters. Explicit empty values clear superseded occupancy. */
+export function hotelSearchOccupancyRoutePatch(params: Record<string, RouteValue>) {
+  return {
+    adults: firstParam(params.adults), children: firstParam(params.children),
+    petFriendly: firstParam(params.petFriendly), roomComposition: firstParam(params.roomComposition),
+  };
+}
+
+export function hotelSearchOccupancyParams(params: Record<string, RouteValue>) {
+  return Object.fromEntries(Object.entries(hotelSearchOccupancyRoutePatch(params)).filter(([, value]) => value !== ""));
+}
+
 export const defaultHotelDates = (today = new Date()) => {
   const todayIso = localIsoDate(today);
   return { checkIn: addCalendarDays(todayIso, 14), checkOut: addCalendarDays(todayIso, 17) };
@@ -48,8 +61,10 @@ export function initializeHotelForm(params: Record<string, RouteValue>, today = 
       }
     } catch { /* Invalid saved input cannot become provider criteria. */ }
   }
+  const adults = integer(params.adults);
+  const children = integer(params.children);
   return {
-    form: { destination: firstParam(params.destination), ...(roomComposition ? { roomComposition } : {}), ...(integer(params.adults)!==undefined?{adults:integer(params.adults),children:integer(params.children)??0}:{}), ...(firstParam(params.petFriendly)?{petFriendly:firstParam(params.petFriendly)==="true"}:{}), ...(destinationLocation ? { destinationLocation } : {}), ...(validDates ? { checkIn: incomingCheckIn, checkOut: incomingCheckOut } : defaults), guests: validCounts ? guests! : 2, rooms: validCounts ? rooms! : 1 },
+    form: { destination: firstParam(params.destination), ...(roomComposition ? { roomComposition } : {}), ...(adults === undefined ? {} : { adults }), ...(children === undefined ? {} : { children }), ...(firstParam(params.petFriendly)?{petFriendly:firstParam(params.petFriendly)==="true"}:{}), ...(destinationLocation ? { destinationLocation } : {}), ...(validDates ? { checkIn: incomingCheckIn, checkOut: incomingCheckOut } : defaults), guests: validCounts ? guests! : 2, rooms: validCounts ? rooms! : 1 },
     notice: hadInvalid ? "Some search details were invalid, so safe defaults were used." : undefined,
   };
 }
@@ -72,11 +87,44 @@ export const changeGuests = (form: HotelForm, delta: number): HotelForm => {
 };
 export const changeRooms = (form: HotelForm, delta: number): HotelForm => ({ ...form, rooms: Math.max(HOTEL_LIMITS.rooms.min, Math.min(HOTEL_LIMITS.rooms.max, form.rooms + delta)) });
 export const countLabel = (count: number, singular: string) => `${count} ${singular}${count === 1 ? "" : "s"}`;
-export const hotelSearchParams = (form: HotelForm) => ({ destination: form.destination.trim(), ...(form.destinationLocation ? { destinationLocation: form.destinationLocation } : {}), checkIn: form.checkIn, checkOut: form.checkOut, guests: String(form.guests), rooms: String(form.rooms), ...(form.adults!==undefined?{adults:String(form.adults),children:String(form.children??0)}:{}), ...(form.petFriendly!==undefined?{petFriendly:String(form.petFriendly)}:{}), ...(form.roomComposition?{roomComposition:JSON.stringify(form.roomComposition)}:{}) });
+export const hotelSearchParams = (form: HotelForm) => ({ destination: form.destination.trim(), ...(form.destinationLocation ? { destinationLocation: form.destinationLocation } : {}), checkIn: form.checkIn, checkOut: form.checkOut, guests: String(form.guests), rooms: String(form.rooms), ...(form.adults === undefined ? {} : { adults: String(form.adults) }), ...(form.children === undefined ? {} : { children: String(form.children) }), ...(form.petFriendly!==undefined?{petFriendly:String(form.petFriendly)}:{}), ...(form.roomComposition?{roomComposition:JSON.stringify(form.roomComposition)}:{}) });
+
+export function hotelFormPartyCounts(form: HotelForm) {
+  const children = form.children ?? (form.adults === undefined
+    ? form.roomComposition?.reduce((sum, room) => sum + room.children, 0) ?? 0
+    : form.guests - form.adults);
+  return { adults: form.adults ?? form.guests - children, children };
+}
+
+export function updateHotelFormOccupancy(form: HotelForm, draft: { adults: number; children: number; rooms: number; petFriendly: boolean }): HotelForm {
+  const party = hotelFormPartyCounts(form);
+  const composition = form.roomComposition;
+  const roomComposition = composition?.length === draft.rooms
+    && composition.reduce((sum, room) => sum + room.adults, 0) === draft.adults
+    && composition.reduce((sum, room) => sum + room.children, 0) === draft.children ? composition : undefined;
+  return {
+    ...form,
+    guests: draft.adults + draft.children,
+    rooms: draft.rooms,
+    ...(party.adults === draft.adults && party.children === draft.children ? {} : { adults: draft.adults, children: draft.children }),
+    ...((form.petFriendly ?? false) === draft.petFriendly ? {} : { petFriendly: draft.petFriendly }),
+    roomComposition,
+  };
+}
+
+export function editedHotelStayParams(next: Pick<HotelForm, "destination" | "checkIn" | "checkOut" | "guests" | "rooms">,
+  original: Pick<HotelForm, "guests" | "rooms">, params: Record<string, RouteValue>) {
+  const { petFriendly, ...party } = hotelSearchOccupancyParams(params);
+  return {
+    ...hotelSearchParams(next),
+    ...(next.guests === original.guests && next.rooms === original.rooms ? party : {}),
+    ...(petFriendly ? { petFriendly } : {}),
+  };
+}
 
 /** Clear stale provider destination IDs when replacing an edited Hotel Results search in place. */
 export function hotelSearchRouteParamPatch(next: Record<string, string | undefined>): Record<string, string | undefined> {
-  return { ...next, destinationId: undefined, destinationLocation: next.destinationLocation || undefined };
+  return { ...next, ...hotelSearchOccupancyRoutePatch(next), destinationId: undefined, destinationLocation: next.destinationLocation || undefined };
 }
 
 /** Keep the provider binding server-authenticated while carrying the selected place through native navigation. */

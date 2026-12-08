@@ -75,12 +75,13 @@ export function buildSearchPlan(product: Product, params: Record<string, string 
     const checkIn = text(params.checkIn); const checkOut = text(params.checkOut);
     const guestsValue = text(params.guests); const roomsValue = text(params.rooms);
     const guests = integer(guestsValue, 2); const rooms = integer(roomsValue, 1);
+    const adults = text(params.adults); const children = text(params.children);
     if (!destination) return { error: "Enter a hotel destination." };
     if (!checkIn || !checkOut || !guestsValue || !roomsValue) return { error: "Complete your stay dates, guests, and rooms." };
     const minimumLocalIso = localIsoDate(now);
     if (!isHotelTodayOrFutureLocalDate(checkIn, minimumLocalIso) || !isHotelTodayOrFutureLocalDate(checkOut, minimumLocalIso) || checkOut <= checkIn) return { error: "Choose valid check-in and check-out dates." };
     if (!isValidHotelOccupancy(guests, rooms)) return { error: "Choose valid guest and room counts." };
-    const payload = { ...(destinationId ? { destinationId } : {}), ...(destinationLocation ? { destinationLocation } : {}), destination, checkIn, checkOut, guests, rooms, ...(text(params.adults) ? {adults:integer(text(params.adults),guests),children:integer(text(params.children),0)}:{}), ...(text(params.petFriendly) ? {petFriendly:text(params.petFriendly)==="true"}:{}), ...(text(params.roomComposition) ? {roomComposition}: {}) };
+    const payload = { ...(destinationId ? { destinationId } : {}), ...(destinationLocation ? { destinationLocation } : {}), destination, checkIn, checkOut, guests, rooms, ...(adults ? { adults: integer(adults, guests) } : {}), ...(children ? { children: integer(children, 0) } : {}), ...(text(params.petFriendly) ? {petFriendly:text(params.petFriendly)==="true"}:{}), ...(text(params.roomComposition) ? {roomComposition}: {}) };
     return { plan: { payload, key: JSON.stringify(["hotel", ...Object.values(payload)]), summary: `${destination} · ${checkIn} – ${checkOut}` } };
   }
   const pickupLocation = text(params.pickupLocation); const dropoffLocation = text(params.dropoffLocation) || pickupLocation;

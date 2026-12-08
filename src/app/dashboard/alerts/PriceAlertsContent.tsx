@@ -2,7 +2,9 @@
 
 import { AccountDetailShell } from "@/components/dashboard/AccountDetailShell";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { useLocale } from "@/components/layout/LocaleProvider";
+import { requestPriceAlertMutation } from "@/lib/price-alerts/priceAlertMutationClient";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronDown, LineChart, Mail, Search, Settings2 } from "lucide-react";
 
@@ -109,6 +111,8 @@ type PriceAlertsContentProps = { showAccountLink?: boolean };
 
 export function PriceAlertsContent({ showAccountLink = false }: PriceAlertsContentProps) {
   const { t } = useLocale();
+  const { data: session, status: sessionStatus } = useSession();
+  const accountSessionId = sessionStatus === "authenticated" ? session?.user?.accountSessionId : undefined;
   const [selectedTab, setSelectedTab] = useState<(typeof tabs)[number]["id"]>(tabs[0].id);
   const [selectedSort, setSelectedSort] = useState<(typeof sortOptions)[number]["id"]>(sortOptions[0].id);
   const [isSortOpen, setIsSortOpen] = useState(false);
@@ -137,11 +141,8 @@ export function PriceAlertsContent({ showAccountLink = false }: PriceAlertsConte
     setUpdatingAlertId(alert.id);
     setFailedAlertId(null);
     try {
-      const response = await fetch(`/api/price-alerts/${encodeURIComponent(alert.id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: alert.status === "ACTIVE" ? "PAUSED" : "ACTIVE" }),
-      });
+      const response = await requestPriceAlertMutation({ method: "PATCH", alertId: alert.id,
+        status: alert.status === "ACTIVE" ? "PAUSED" : "ACTIVE" }, accountSessionId);
       if (!response.ok) throw new Error("Alert update failed");
       const body = await response.json() as { alert?: AccountPriceAlert };
       const updatedAlert = body.alert;

@@ -2,9 +2,11 @@
 
 import { createPortal } from "react-dom";
 import { useJourneyEvents } from "@/components/privacy/JourneyEventsProvider";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, X } from "lucide-react";
+import { useSession } from "next-auth/react";
+import { usePriceAlertSearchIntent } from "@/components/results/usePriceAlertSearchIntent";
 
 import { useCurrencyRates } from "@/components/currency/CurrencyRatesProvider";
 import { useLocale } from "@/components/layout/LocaleProvider";
@@ -22,6 +24,8 @@ import {
   matchingHotelPriceAlert,
   type HotelPriceAlertRecord,
 } from "@/lib/price-alerts/hotelPriceAlerts";
+import { requestPriceAlertMutation, type PriceAlertSearchIntent } from "@/lib/price-alerts/priceAlertMutationClient";
+import { hotelPriceAlertCriteriaKey } from "@/shared/hotelPriceAlertCriteria";
 import { translations as en } from "@/lib/i18n/en";
 import type { HotelSearchParams, PublicHotelResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -41,13 +45,17 @@ function formatDropPercent(value: number) {
 export function HotelPriceAlertControl({
   search,
   hotel,
+  selectionId,
   compactDesktop = false,
 }: {
   search: HotelSearchParams;
   hotel: PublicHotelResult;
+  selectionId?: string;
   compactDesktop?: boolean;
 }) {
   const router = useRouter();
+  const { data: session, status: sessionStatus } = useSession();
+  const accountSessionId = sessionStatus === "authenticated" ? session?.user?.accountSessionId : undefined;
   const journeyEvents = useJourneyEvents();
   const { t: dictionary } = useLocale();
   const { selectedOption } = useRegion();
@@ -82,6 +90,7 @@ export function HotelPriceAlertControl({
   const [preservedPausedTarget, setPreservedPausedTarget] =
     useState<PreservedPausedTarget | null>(null);
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
   const [status, setStatus] = useState<Status>("idle");
   const desktopDialogRef = useRef<HTMLDialogElement>(null);
   const desktopTriggerRef = useRef<HTMLButtonElement>(null);
@@ -96,7 +105,15 @@ export function HotelPriceAlertControl({
     [alerts, search, hotel.id],
   );
   const isTracking = matchingAlert?.status === "ACTIVE";
-  const lookupKey = JSON.stringify([hotel.id, search.checkIn, search.checkOut, search.destination, search.guests, search.rooms]);
+  const stayCriteria = hotelPriceAlertCriteriaKey(search);
+  const lookupKey = JSON.stringify([accountSessionId, hotel.id, selectionId, stayCriteria]);
+  const beginAlert = usePriceAlertSearchIntent({ product: "HOTEL", contextKey: lookupKey, resultId: hotel.id, accountSessionId,
+    searchReference: selectionId && stayCriteria !== null ? () => journeyEvents.interactionRequestId("hotel", selectionId) : null });
+  const liveLookup = useRef(lookupKey);
+  useLayoutEffect(() => {
+    liveLookup.current = lookupKey;
+    return () => { liveLookup.current = ""; };
+  }, [lookupKey]);
   const [previousLookupKey, setPreviousLookupKey] = useState(lookupKey);
   if (previousLookupKey !== lookupKey) {
     setPreviousLookupKey(lookupKey);
@@ -135,14 +152,7 @@ export function HotelPriceAlertControl({
         }
       });
     return () => controller.abort();
-  }, [
-    hotel.id,
-    search.checkIn,
-    search.checkOut,
-    search.destination,
-    search.guests,
-    search.rooms,
-  ]);
+  }, [lookupKey]);
 
   useEffect(() => {
     if (!desktopDialogVisible) return;
@@ -178,15 +188,10 @@ export function HotelPriceAlertControl({
   const updateStatus = async (
     alert: HotelPriceAlertRecord,
     nextStatus: "ACTIVE" | "PAUSED",
+    intent?: PriceAlertSearchIntent,
   ) => {
-    const response = await fetch(
-      `/api/price-alerts/${encodeURIComponent(alert.id)}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
-      },
-    );
+    const response = await requestPriceAlertMutation({ method: "PATCH", alertId: alert.id, status: nextStatus }, accountSessionId, intent);
+    if (liveLookup.current !== lookupKey) return null;
     if (response.status === 401) {
       setAuthenticated(false);
       requireSignIn();
@@ -194,6 +199,7 @@ export function HotelPriceAlertControl({
     }
     if (!response.ok) throw new Error("update failed");
     const body = (await response.json()) as { alert: HotelPriceAlertRecord };
+    if (liveLookup.current !== lookupKey) return null;
     setAlerts((current) => replaceAlert(current, body.alert));
     return body.alert;
   };
@@ -289,16 +295,18 @@ export function HotelPriceAlertControl({
     desiredTotal === null ? 0 : Math.max(0, currentTotal - desiredTotal);
 
   const saveTarget = async (close: () => void) => {
+    if (pendingRef.current || !alertKnown) return;
     if (
       alertTarget === null ||
       !Number.isFinite(alertTarget) ||
-      alertTarget <= 0 ||
-      pending
+      alertTarget <= 0
     ) {
       setStatus("error");
       return;
     }
 
+    const intent = beginAlert();
+    pendingRef.current = true;
     setPending(true);
     setStatus("saving");
     try {
@@ -322,25 +330,16 @@ export function HotelPriceAlertControl({
         );
 
       if (samePausedTarget) {
-        const activated = await updateStatus(samePausedTarget, "ACTIVE");
+        const activated = await updateStatus(samePausedTarget, "ACTIVE", intent);
         if (!activated) return;
         setStatus("saved");
         close();
         return;
       }
 
-      const response = await fetch("/api/price-alerts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          { ...buildHotelPriceAlertPayload(
-            search,
-            alertTarget,
-            providerCurrency,
-            { id: hotel.id, name: hotel.name },
-          ), ...(journeyEvents.interactionRequestId("hotel", hotel.id) ? { journeyRequestId: journeyEvents.interactionRequestId("hotel", hotel.id) } : {}) },
-        ),
-      });
+      const alert = buildHotelPriceAlertPayload(search, alertTarget, providerCurrency, { id: hotel.id, name: hotel.name });
+      const response = await requestPriceAlertMutation({ method: "POST", alert }, accountSessionId, intent);
+      if (liveLookup.current !== lookupKey) return;
       if (response.status === 401) {
         setAuthenticated(false);
         requireSignIn();
@@ -349,6 +348,7 @@ export function HotelPriceAlertControl({
       const body = (await response.json().catch(() => ({}))) as {
         alert?: HotelPriceAlertRecord;
       };
+      if (liveLookup.current !== lookupKey) return;
       if (response.status === 409) {
         if (body.alert) {
           setAlerts((current) => replaceAlert(current, body.alert!));
@@ -364,8 +364,9 @@ export function HotelPriceAlertControl({
       setStatus("saved");
       close();
     } catch {
-      setStatus("error");
+      if (liveLookup.current === lookupKey) setStatus("error");
     } finally {
+      pendingRef.current = false;
       setPending(false);
     }
   };
@@ -374,7 +375,7 @@ export function HotelPriceAlertControl({
     next: boolean,
     surface: "mobile" | "desktop",
   ) => {
-    if (pending || !alertKnown) return;
+    if (pendingRef.current || !alertKnown) return;
     setStatus("idle");
 
     if (next) {
@@ -384,12 +385,15 @@ export function HotelPriceAlertControl({
     }
 
     if (!matchingAlert || matchingAlert.status !== "ACTIVE") return;
+    const intent = beginAlert();
+    pendingRef.current = true;
     setPending(true);
     try {
-      await updateStatus(matchingAlert, "PAUSED");
+      await updateStatus(matchingAlert, "PAUSED", intent);
     } catch {
-      setStatus("error");
+      if (liveLookup.current === lookupKey) setStatus("error");
     } finally {
+      pendingRef.current = false;
       setPending(false);
     }
   };

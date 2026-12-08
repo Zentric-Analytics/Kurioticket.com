@@ -1,8 +1,9 @@
 import type { HotelAmenityPresentationItem } from "@/components/results/hotelAmenityPresentation";
 import { getHotelPriceDetails } from "@/lib/hotels/hotelResultAvailability";
+import { hotelSearchRouteCriteriaParams, type HotelSearchRouteCriteria } from "@/lib/hotels/hotelSearchRouteCriteria";
 import type { PublicHotelResult } from "@/lib/types";
 
-export type HotelDetailsSearchContext = {
+export type HotelDetailsSearchContext = HotelSearchRouteCriteria & {
   destinationId?: string;
   destination?: string;
   checkIn?: string;
@@ -114,8 +115,9 @@ export function buildHotelDetailsResultsHref(searchContext?: HotelDetailsSearchC
     guests: String(guestCount),
       ...(searchContext?.adults !== undefined ? { adults: searchContext.adults } : {}),
       ...(searchContext?.children !== undefined ? { children: searchContext.children } : {}),
-      ...(searchContext?.destinationLocation ? { destinationLocation: searchContext.destinationLocation } : {}),
+    ...(searchContext?.destinationLocation ? { destinationLocation: searchContext.destinationLocation } : {}),
     rooms: String(roomCount),
+    ...hotelSearchRouteCriteriaParams(searchContext ?? {}),
     ...(searchContext?.provider === "kayak-sandbox"
       ? { provider: "kayak-sandbox" }
       : {}),

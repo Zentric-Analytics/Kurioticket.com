@@ -7,7 +7,7 @@ import { matchesInteractionSearch } from "@/lib/verifiedInteractionSearch";
 import { hasSavedFlightDetailsPublication } from "@/services/savedFlightResultPublication";
 import { savedMutationReceiptMatchesSearch } from "@/services/savedMutationSearchScope";
 import { hasSavedSearchResultPublication, hasUnfinishedSavedSearchResultPublication, savedSearchResultPublicationVertical } from "@/services/savedSearchResultPublication";
-import { lockConsentedVisitor } from "@/services/visitorActivityIdentity";
+import { lockConsentedVisitor, readRegisteredActivityWitness } from "@/services/visitorActivityIdentity";
 
 const receiptLifetimeMs = 5 * 60_000;
 const pendingLimit = 16;
@@ -65,31 +65,6 @@ type Audit = NonNullable<Awaited<ReturnType<typeof readAudit>>>;
 
 function authorizationDeadline(audit: Audit, sessionExpiresAt: Date) {
   return new Date(Math.min(sessionExpiresAt.getTime(), audit.commandExpiresAt.getTime(), audit.occurredAt.getTime() + receiptLifetimeMs));
-}
-
-/** Called only after taking the usual account then Visitor locks. Session
- * revocation and expiry cannot be replaced with a different valid login. */
-async function consentWitness(tx: Prisma.TransactionClient, actor: Actor, audit: Audit, clock: () => Date) {
-  const sessions = await tx.$queryRaw<Array<{ client: "WEB" | "MOBILE"; expiresAt: Date; consentRevision: number }>>`
-    SELECT session."client"::text AS client, session."expiresAt", account."analyticsConsentRevision" AS "consentRevision"
-    FROM "AccountSession" AS session JOIN "User" AS account ON account."id" = session."userId"
-    WHERE session."id" = ${actor.accountSessionId} AND session."userId" = ${actor.userId}
-      AND session."revokedAt" IS NULL AND session."expiresAt" > clock_timestamp()
-      AND session."createdAt" <= ${audit.occurredAt} AND session."sessionVersion" = account."sessionVersion"
-      AND (session."assuranceLevel" != 'PRIMARY' OR NOT EXISTS (
-        SELECT 1 FROM "UserSecuritySettings" AS security
-        WHERE security."userId" = session."userId" AND security."twoFactorEnabled"
-      ))
-    FOR SHARE OF session
-  `;
-  const session = sessions[0];
-  if (!session || session.expiresAt <= clock()) return null;
-  const link = await tx.visitorIdentityLink.findUnique({ where: { visitorId_userId: { visitorId: actor.visitorId, userId: actor.userId } }, select: { linkedAt: true } });
-  if (!link || link.linkedAt > audit.occurredAt) return null;
-  const grant = await tx.visitorConsent.findFirst({ where: { visitorId: actor.visitorId, purpose: "ANALYTICS" },
-    orderBy: [{ recordedAt: "desc" }, { id: "desc" }], select: { id: true, status: true, recordedAt: true } });
-  if (!grant || grant.status !== "GRANTED" || grant.recordedAt > audit.occurredAt) return null;
-  return { ...session, consentGrantId: grant.id };
 }
 
 function observe(input: ConfirmedInteraction, audit: Audit, client: "WEB" | "MOBILE"): Observed | null {
@@ -182,7 +157,7 @@ export async function recordConfirmedSavedInteraction(db: Database, actor: Actor
     const now = clock();
     const audit = await readAudit(tx, input.mutationReceipt, actor, input.requestId, environment, now);
     if (!audit || audit.action !== input.action || audit.product !== input.product || audit.resultId !== input.resultId) return false;
-    const witness = await consentWitness(tx, actor, audit, clock);
+    const witness = await readRegisteredActivityWitness(tx, actor, audit.occurredAt, clock);
     if (!witness) return false;
     const observation = observe(input, audit, witness.client);
     if (!observation) return false;
@@ -260,7 +235,7 @@ export async function drainPendingSavedInteractions(db: Database, completion: Co
       const audit = await readAudit(tx, item.auditId, actor, requestId, environment, now);
       let outcome: LinkOutcome = "rejected";
       if (audit && audit.product === product) {
-        const witness = await consentWitness(tx, actor, audit, clock);
+        const witness = await readRegisteredActivityWitness(tx, actor, audit.occurredAt, clock);
         if (witness?.consentRevision === item.consentRevision && witness.consentGrantId === item.consentGrantId
           && await existingLink(tx, actor, audit, item.eventId, requestId, environment) === null) {
           const deadline = authorizationDeadline(audit, witness.expiresAt);

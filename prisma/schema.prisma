@@ -169,6 +169,9 @@ enum JourneyEventType {
   RESULT_UNSAVED
   RESULT_SHARED
   PRICE_ALERT_CREATED
+  PRICE_ALERT_PAUSED
+  PRICE_ALERT_REACTIVATED
+  PRICE_ALERT_DELETED
   SEARCH_EDIT_APPLIED
   SEARCH_FILTER_APPLIED
   SEARCH_SORT_CHANGED
@@ -269,6 +272,8 @@ model User {
   savedSearches            SavedSearch[]
   savedMutationCommands    SavedMutationCommand[]
   savedActivityPending     SavedActivityPending[]
+  priceAlertMutationCommands PriceAlertMutationCommand[]
+  priceAlertActivityPending PriceAlertActivityPending[]
   recentSearches           RecentSearch[]
   searchHistory            SearchHistory[]
   priceAlerts              PriceAlert[]
@@ -341,6 +346,7 @@ model AccountSession {
   securityEvents      SecurityEvent[]
   onlinePresence      OnlinePresenceSession[]
   savedActivityPending SavedActivityPending[]
+  priceAlertActivityPending PriceAlertActivityPending[]
 
   @@index([userId, revokedAt, expiresAt])
   @@index([userId, lastSeenAt])
@@ -1235,6 +1241,7 @@ model Visitor {
   journeys           SearchJourney[]
   redirectLogs       RedirectLog[]
   savedActivityPending SavedActivityPending[]
+  priceAlertActivityPending PriceAlertActivityPending[]
 
   // Canonical guest owner; independent of the optional Analytics Visitor credential.
   guestIdentityId String?
@@ -1319,6 +1326,7 @@ model AnalyticsEvent {
   user      User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   visitor   Visitor?           @relation(fields: [visitorId], references: [id], onDelete: SetNull)
   savedActivityPending SavedActivityPending?
+  priceAlertActivityPending PriceAlertActivityPending?
 
   @@index([userId])
   @@index([visitorId])
@@ -1367,6 +1375,52 @@ model SavedActivityPending {
   @@unique([visitorId, eventId])
   @@index([environment, requestId, expiresAt])
   @@index([expiresAt])
+  @@index([userId, visitorId, expiresAt])
+  @@index([accountSessionId])
+}
+
+/// Account-scoped price alert replay outcome with short-lived optional proof inputs.
+model PriceAlertMutationCommand {
+  userId            String
+  environment       String
+  key               String
+  accountSessionId  String
+  fingerprint       String
+  alertId           String?
+  auditId           String?   @unique
+  outcome           String
+  evidence          Json?
+  evidenceExpiresAt DateTime?
+  expiresAt         DateTime
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, environment, key])
+  @@index([environment, expiresAt])
+  @@index([environment, evidenceExpiresAt])
+}
+
+/// Short-lived, consented claim waiting for its own exact search to complete.
+model PriceAlertActivityPending {
+  auditId           String         @id
+  userId            String
+  visitorId         String
+  accountSessionId  String
+  eventId           String
+  requestId         String
+  resultId          String?
+  environment       String
+  consentRevision   Int
+  consentGrantId    String
+  createdAt         DateTime       @default(now())
+  expiresAt         DateTime
+  audit             AnalyticsEvent @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visitor           Visitor        @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  accountSession    AccountSession @relation(fields: [accountSessionId], references: [id], onDelete: Cascade)
+
+  @@unique([visitorId, eventId])
+  @@index([environment, requestId, expiresAt])
+  @@index([environment, expiresAt])
   @@index([userId, visitorId, expiresAt])
   @@index([accountSessionId])
 }

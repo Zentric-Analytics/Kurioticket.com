@@ -212,6 +212,28 @@ test("verified recorded interactions include details and workflow actions with t
   for (const event of properties.slice(0, -1)) assert.match(query, new RegExp(event.type));
 });
 
+test("exact search activity labels every recorded price alert transition and its action device", async () => {
+  const stages = ["PRICE_ALERT_CREATED", "PRICE_ALERT_PAUSED", "PRICE_ALERT_REACTIVATED", "PRICE_ALERT_DELETED"];
+  const sources = ["WEB", "ANDROID", "IOS", "UNKNOWN"];
+  const search = searchRow({ type: "HOTEL", userId: "account_00001",
+    visitor: { consentStatus: "GRANTED", trackingDisabledAt: null, currentUserId: "account_00001" } });
+  const instance = reader({ search, events: stages.map((type, index) => eventRow({
+    type, id: "event_alert_" + index, product: "HOTEL", metadata: {
+      environment: env, applicationSource: sources[index], platform: "Desktop web (reported)", alertId: "private-alert-reference",
+    },
+  })) });
+  const result = await instance.read(searchId, urlParams());
+  assert.equal(result.status, "ok");
+  if (result.status !== "ok") return;
+  assert.deepEqual(result.data.events.map(event => event.label), [
+    "Price alert created", "Price alert paused", "Price alert resumed", "Price alert deleted",
+  ]);
+  assert.deepEqual(result.data.events.map(event => event.alertActionPlatform), ["Desktop web (reported)", "Android app", "iOS app", undefined]);
+  assert.doesNotMatch(JSON.stringify(result), /private-alert-reference/);
+  const query = JSON.stringify(instance.inspected().eventQueries[0].where);
+  for (const stage of stages) assert.match(query, new RegExp(stage));
+});
+
 test("a different action, product or external URL cannot become a selected fare reference", async () => {
   const instance = reader({
     events: [

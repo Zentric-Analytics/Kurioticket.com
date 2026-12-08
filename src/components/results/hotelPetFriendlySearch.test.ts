@@ -23,7 +23,7 @@ test("Hotel search persists the pet-friendly toggle in the results URL", () => {
 });
 
 test("Hotel Results restores pet-friendly search as the canonical facility filter", () => {
-  assert.match(results, /petFriendly: params\.get\("petFriendly"\) === "true"/);
+  assert.match(results, /petFriendly: readHotelPetFriendlyParam\(params\.get\("petFriendly"\)\)/);
   assert.match(results, /const petFriendlyOnly = searchInput\.petFriendly === true/);
   assert.match(
     results,
@@ -36,7 +36,7 @@ test("Hotel Results restores pet-friendly search as the canonical facility filte
 });
 
 test("pet-friendly context survives Hotel Results search identity and details links", () => {
-  assert.match(results, /\.\.\.\(petFriendlyOnly \? \{ petFriendly: "true" \} : \{\}\)/);
+  assert.match(results, /\.\.\.hotelSearchRouteCriteriaParams\(searchInput\)/);
   assert.match(
     results,
     /petFriendlyOnly \? "pets" : ""/,

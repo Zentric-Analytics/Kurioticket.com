@@ -3,6 +3,7 @@
 import { CalendarDays, Minus, Plus, Search, UserRound } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { HotelDesktopPopover } from "@/components/search/HotelDesktopPopover";
+import { writeHotelStayOccupancy } from "@/lib/hotels/hotelSearchRouteCriteria";
 import { parseHotelDetailsSearchCount, parseHotelDetailsSearchDate, type HotelDetailsSearchContext } from "./hotelDetailsPresentation";
 import styles from "./DesktopHotelStayEditor.module.css";
 
@@ -222,8 +223,7 @@ function StayEditor({ context, onSearch }: StayEditorProps) {
     const url = new URL(window.location.href);
     url.searchParams.set("checkIn", draft.checkIn);
     url.searchParams.set("checkOut", draft.checkOut);
-    url.searchParams.set("guests", String(draft.guests));
-    url.searchParams.set("rooms", String(draft.rooms));
+    writeHotelStayOccupancy(url.searchParams, draft.guests, draft.rooms);
     onSearch?.(url.searchParams);
     // A changed stay must discard the previous detail session and reload its inventory.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination

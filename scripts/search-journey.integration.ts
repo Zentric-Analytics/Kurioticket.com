@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import test, { after, before, type TestContext } from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { NextResponse } from "next/server";
 import { Client } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { createJiti } from "jiti";
 
 import { PrismaClient } from "../src/generated/prisma/client";
 import { createSearchJourneyService } from "../src/services/searchJourneyService";
@@ -31,8 +36,21 @@ import { dealsPackageModes } from "../src/lib/deals/dealsSearchParams";
 import { consumePackageHandoffExchange, pruneExpiredPackageHandoffExchanges } from "../src/lib/deals/packageHandoffTransfer";
 import { createSavedItemInputSchema, createSavedItemReceiptRemover, createSavedItemReceiptWriter, SavedMutationConflictError } from "../src/services/savedRecentService";
 import { drainReadySavedActivity, recordConfirmedSavedInteraction } from "../src/services/savedActivityCorrelationService";
-import { pruneSavedActivityEvidence } from "../src/services/savedActivityMaintenance";
+import { prunePriceAlertActivityEvidence, pruneSavedActivityEvidence } from "../src/services/savedActivityMaintenance";
 import { parseSavedMutationCommandKey, savedMutationCommandKey } from "../src/shared/savedMutationProtocol";
+import { createPriceAlertMutationService, DuplicatePriceAlertError, InvalidPriceAlertTransitionError, PriceAlertUnavailableError } from "../src/services/priceTrackingService";
+import { drainPendingPriceAlertActivity, drainReadyPriceAlertActivity, recordConfirmedPriceAlertActivity } from "../src/services/priceAlertJourneyLinkService";
+import { createAdminJourneyService } from "../src/services/adminJourneyCore";
+import {
+  parsePriceAlertMutationCommandKey, priceAlertMutationCapability, priceAlertMutationCapabilityHeader, priceAlertMutationCommandHeader,
+  priceAlertMutationCommandKey, priceAlertMutationResultHeader, priceAlertMutationSearchHeader, priceAlertMutationSessionHeader,
+  type PriceAlertAction, type PriceAlertMutationScope,
+} from "../src/shared/priceAlertMutationProtocol";
+import { writeSavedSearchResultPublication } from "../src/services/savedSearchResultPublication";
+import * as alertRequestCommand from "../src/services/priceAlertMutationCommand";
+import { hotelSearchSchema, priceAlertSchema } from "../src/lib/validation";
+import { buildHotelPriceAlertPayload as buildWebHotelPriceAlertPayload } from "../src/lib/price-alerts/hotelPriceAlerts";
+import { hotelSearchRouteCriteriaParams, readHotelPetFriendlyParam, readHotelRoomCompositionParam } from "../src/lib/hotels/hotelSearchRouteCriteria";
 
 // This suite creates its own disposable database and refuses every remote target.
 const target = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -163,6 +181,559 @@ function savedSigningFixture(t: TestContext) {
     else process.env.AUTH_SECRET = oldSecret;
   });
 }
+
+const alertWrites = createPriceAlertMutationService(() => db, async () => true);
+const alertPlatform = { applicationSource: "ANDROID", platform: "Android app" } as const;
+const alertCommand = (accountSessionId: string, scope?: PriceAlertMutationScope) => {
+  const command = parsePriceAlertMutationCommandKey(priceAlertMutationCommandKey(randomUUID()));
+  assert.ok(command);
+  return { ...command, accountSessionId, scope };
+};
+
+function alertInteraction(action: PriceAlertAction, requestId: string, mutationReceipt: string, resultId?: string) {
+  return { eventId: randomUUID(), action, requestId, mutationReceipt, resultId };
+}
+
+async function flightAlertFixture() {
+  const f = await savedFixture("flight-alert-" + randomUUID(), "FLIGHT");
+  const query = {
+    origin: "LHR", destination: "JFK", departureDate: "2026-12-16", tripType: "one-way",
+    adults: 1, children: 0, infants: 0, travelers: 1, cabinClass: "economy", currency: "USD",
+  };
+  const alert = {
+    userId: f.actor.userId, type: "FLIGHT" as const, origin: query.origin, destination: query.destination,
+    currency: query.currency, mode: "TARGET" as const, targetPrice: 250, baselinePrice: 320, query,
+  };
+  const searchInput = { ...f.searchInput, origin: query.origin, destination: query.destination, query };
+  return { ...f, alert, searchInput };
+}
+
+test("price-alert receipts retain the exact action and recover a Flight search completed after the acknowledgement", async t => {
+  savedSigningFixture(t);
+  const f = await flightAlertFixture();
+  const requestId = f.interaction.requestId;
+  const resultId = f.interaction.resultId;
+  const creating = alertCommand(f.actor.accountSessionId, { requestId, resultId });
+  const created = await alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform, creating);
+  assert.ok(created.mutationReceipt);
+  assert.deepEqual(await alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform, creating), created);
+  const creation = alertInteraction("price_alert_created", requestId, created.mutationReceipt, resultId);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor, creation), true);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor, creation), true);
+  assert.equal(await db.priceAlertActivityPending.count({ where: { auditId: created.mutationReceipt } }), 1);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${created.mutationReceipt}` } }), 0);
+  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: created.mutationReceipt } });
+  const later = () => new Date(audit.createdAt.getTime() + 75_000);
+  const initial = await createSearchJourneyService(() => db, later).recordSearchHistory(f.searchInput);
+  assert.ok(initial);
+  const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: `price-alert:${audit.id}` } });
+  assert.equal(linked.type, "PRICE_ALERT_CREATED");
+  assert.equal(linked.searchHistoryId, initial.id);
+  assert.equal(linked.createdAt.toISOString(), audit.createdAt.toISOString());
+  assert.deepEqual((await db.analyticsEvent.findUniqueOrThrow({ where: { id: audit.id } })).metadata, audit.metadata);
+
+  // Each results action captures the current eligible search independently.
+  const otherRequest = randomUUID();
+  const otherSearch = await journey.recordSearchHistory({
+    ...f.searchInput, requestId: otherRequest, savedResultPublication: savedPublication("later-" + resultId),
+  });
+  assert.ok(otherSearch);
+  const change = { userId: f.actor.userId, id: created.alert.id };
+  const pauseCommand = alertCommand(f.actor.accountSessionId, { requestId: otherRequest });
+  const paused = await alertWrites.updateUserPriceAlertStatusWithReceipt({ ...change, status: "PAUSED" }, alertPlatform, pauseCommand);
+  assert.ok(paused.mutationReceipt);
+  await assert.rejects(alertWrites.updateUserPriceAlertStatusWithReceipt({ ...change, status: "PAUSED" }, alertPlatform,
+    alertCommand(f.actor.accountSessionId)), InvalidPriceAlertTransitionError);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+    alertInteraction("price_alert_paused", requestId, paused.mutationReceipt)), false);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+    alertInteraction("price_alert_paused", otherRequest, paused.mutationReceipt)), true);
+  const resumed = await alertWrites.updateUserPriceAlertStatusWithReceipt({ ...change, status: "ACTIVE" }, alertPlatform,
+    alertCommand(f.actor.accountSessionId, { requestId: otherRequest }));
+  assert.ok(resumed.mutationReceipt);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+    alertInteraction("price_alert_reactivated", otherRequest, resumed.mutationReceipt)), true);
+  assert.deepEqual((await db.journeyEvent.findMany({ where: { searchHistoryId: otherSearch.id, type: { in: ["PRICE_ALERT_PAUSED", "PRICE_ALERT_REACTIVATED"] } },
+    orderBy: { createdAt: "asc" }, select: { type: true } })).map(event => event.type), ["PRICE_ALERT_PAUSED", "PRICE_ALERT_REACTIVATED"]);
+
+  const removalCommand = alertCommand(f.actor.accountSessionId);
+  const removed = await alertWrites.deleteUserPriceAlertWithReceipt(change, alertPlatform, removalCommand);
+  assert.ok(removed.mutationReceipt);
+  assert.deepEqual(await alertWrites.deleteUserPriceAlertWithReceipt(change, alertPlatform, removalCommand), removed);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+    alertInteraction("price_alert_deleted", otherRequest, removed.mutationReceipt)), false);
+  const audits = await db.analyticsEvent.findMany({ where: { userId: f.actor.userId, type: "ALERT_CREATED" }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(audits.map(row => row.name), ["price_alert_created", "price_alert_paused", "price_alert_reactivated", "price_alert_deleted"]);
+  for (const row of audits) {
+    assert.equal(row.visitorId, null);
+    assert.equal((row.metadata as Record<string, unknown>).applicationSource, "ANDROID");
+    assert.equal((row.metadata as Record<string, unknown>).platform, "Android app");
+  }
+});
+
+test("the bounded price-alert sweep recovers proof when the completion drain did not run", async t => {
+  savedSigningFixture(t);
+  const f = await flightAlertFixture();
+  const requestId = f.interaction.requestId;
+  const created = await alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform,
+    alertCommand(f.actor.accountSessionId, { requestId }));
+  assert.ok(created.mutationReceipt);
+  const event = alertInteraction("price_alert_created", requestId, created.mutationReceipt);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor, event), true);
+  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: created.mutationReceipt } });
+  const lateTime = () => new Date(audit.createdAt.getTime() + 90_000);
+  const writer = createSearchJourneyService(() => db, lateTime);
+  const search = await writer.recordSearchHistory(f.searchInput, () => undefined);
+  assert.ok(search);
+  const environment = getPublicEnvironment();
+  assert.equal(await db.$transaction(tx => writeSavedSearchResultPublication(tx, {
+    searchHistoryId: search.id, requestId, product: "FLIGHT", userId: f.actor.userId, visitorId: f.actor.visitorId, environment,
+  }, f.searchInput.savedResultPublication, { initialize: true, completed: true, now: lateTime() })), true);
+  assert.ok(await writer.recordJourneyEvent({ visitorId: f.actor.visitorId, userId: f.actor.userId,
+    type: "SEARCH_COMPLETED", product: "FLIGHT", searchHistoryId: search.id, eventKey: `search:${search.id}`, metadata: { requestId } }));
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${audit.id}` } }), 0);
+  await drainReadyPriceAlertActivity(db, lateTime());
+  await drainReadyPriceAlertActivity(db, lateTime());
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${audit.id}`, searchHistoryId: search.id } }), 1);
+  assert.equal(await db.priceAlertActivityPending.count({ where: { auditId: audit.id } }), 0);
+});
+
+test("price-alert attribution rollback preserves every essential operation and reads existing enum-backed activity", async t => {
+  savedSigningFixture(t);
+  const previousMode = process.env.PRICE_ALERT_OPTIONAL_ACTIVITY_MODE;
+  t.after(() => {
+    if (previousMode === undefined) delete process.env.PRICE_ALERT_OPTIONAL_ACTIVITY_MODE;
+    else process.env.PRICE_ALERT_OPTIONAL_ACTIVITY_MODE = previousMode;
+  });
+  const actions = ["price_alert_created", "price_alert_paused", "price_alert_reactivated", "price_alert_deleted"] as const;
+  const stages = ["PRICE_ALERT_CREATED", "PRICE_ALERT_PAUSED", "PRICE_ALERT_REACTIVATED", "PRICE_ALERT_DELETED"] as const;
+  const recorded = await flightAlertFixture();
+  const paused = await flightAlertFixture();
+  const disabled = await flightAlertFixture();
+  const exercised = async (f: Awaited<ReturnType<typeof flightAlertFixture>>, expectedOptional: boolean) => {
+    const { requestId } = f.interaction;
+    const newCommand = () => alertCommand(f.actor.accountSessionId, { requestId });
+    const created = await alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform, newCommand());
+    const target = { userId: f.actor.userId, id: created.alert.id };
+    const pause = await alertWrites.updateUserPriceAlertStatusWithReceipt({ ...target, status: "PAUSED" }, alertPlatform, newCommand());
+    const resume = await alertWrites.updateUserPriceAlertStatusWithReceipt({ ...target, status: "ACTIVE" }, alertPlatform, newCommand());
+    const deleteCommand = newCommand();
+    const remove = await alertWrites.deleteUserPriceAlertWithReceipt(target, alertPlatform, deleteCommand);
+    assert.deepEqual([created.alert.status, pause.alert.status, resume.alert.status, remove.deleted], ["ACTIVE", "PAUSED", "ACTIVE", true]);
+    const references = [];
+    for (const [index, outcome] of [created, pause, resume, remove].entries()) {
+      const { mutationReceipt } = outcome;
+      assert.ok(mutationReceipt);
+      const input = alertInteraction(actions[index], requestId, mutationReceipt);
+      references.push(input);
+      const command = await db.priceAlertMutationCommand.findUniqueOrThrow({ where: { auditId: mutationReceipt } });
+      assert.equal(command.evidence !== null, expectedOptional);
+      assert.equal(command.evidenceExpiresAt !== null, expectedOptional);
+      assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor, input), expectedOptional);
+      const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: mutationReceipt } });
+      assert.equal(audit.name, actions[index]);
+      assert.equal(audit.userId, f.actor.userId);
+      assert.equal(audit.visitorId, null);
+      assert.equal((audit.metadata as Record<string, unknown>).recordPurpose, "essential_account_audit");
+      assert.equal((audit.metadata as Record<string, unknown>).platform, "Android app");
+    }
+    return { references, replayDelete: () => alertWrites.deleteUserPriceAlertWithReceipt(target, alertPlatform, deleteCommand), remove };
+  };
+
+  process.env.PRICE_ALERT_OPTIONAL_ACTIVITY_MODE = "record";
+  const existingSearch = await journey.recordSearchHistory(recorded.searchInput);
+  assert.ok(existingSearch);
+  const existing = await exercised(recorded, true);
+  const oldCommand = alertCommand(paused.actor.accountSessionId, { requestId: paused.interaction.requestId });
+  const oldMutation = await alertWrites.createPriceAlertWithReceipt(paused.alert, alertPlatform, oldCommand);
+  assert.ok(oldMutation.mutationReceipt);
+  const oldObservation = alertInteraction("price_alert_created", paused.interaction.requestId, oldMutation.mutationReceipt);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, paused.actor, oldObservation), true);
+  assert.equal(await db.priceAlertActivityPending.count({ where: { auditId: oldMutation.mutationReceipt } }), 1);
+
+  process.env.PRICE_ALERT_OPTIONAL_ACTIVITY_MODE = "off";
+  assert.deepEqual(await alertWrites.createPriceAlertWithReceipt(paused.alert, alertPlatform, oldCommand), oldMutation,
+    "The same command remains compatible with its original fingerprint and receipt");
+  const completed = await journey.recordSearchHistory(paused.searchInput);
+  assert.ok(completed);
+  await drainPendingPriceAlertActivity(db, { requestId: oldObservation.requestId, searchHistoryId: completed.id,
+    userId: paused.actor.userId, visitorId: paused.actor.visitorId, product: "FLIGHT" });
+  await drainReadyPriceAlertActivity(db);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${oldMutation.mutationReceipt}` } }), 0);
+  assert.equal(await db.priceAlertActivityPending.count({ where: { auditId: oldMutation.mutationReceipt } }), 1);
+
+  assert.ok(await journey.recordSearchHistory(disabled.searchInput));
+  const disabledReceipts = await exercised(disabled, false);
+  const recordedKeys = existing.references.map(input => "price-alert:" + input.mutationReceipt);
+  const disabledKeys = disabledReceipts.references.map(input => "price-alert:" + input.mutationReceipt);
+  const canonical = await db.journeyEvent.findMany({ where: { eventKey: { in: [...recordedKeys, ...disabledKeys] } } });
+  assert.deepEqual(recordedKeys.map(key => canonical.find(row => row.eventKey === key)?.type), [...stages]);
+  assert.equal(canonical.length, stages.length);
+  assert.equal(await db.priceAlertActivityPending.count({ where: { userId: disabled.actor.userId } }), 0);
+  const environment = getPublicEnvironment();
+  const viewerNow = new Date(Date.now() + 1000);
+  const admin = createAdminJourneyService({ authorize: async () => true, database: () => db, environment: () => environment, now: () => viewerNow });
+  const scope = { environment, identity: "registered", userId: recorded.actor.userId,
+    from: new Date(+viewerNow - 60_000).toISOString(), to: viewerNow.toISOString() };
+  const detail = await admin.searchJourneyDetail(existingSearch.id, scope);
+  assert.ok(detail.status === "ok", JSON.stringify(detail));
+  const details = detail.data.events.filter(row => stages.some(stage => stage === row.type));
+  assert.equal(details.length, stages.length);
+  assert.ok(details.every(row => row.alertActionPlatform === "Android app" && row.search?.id === existingSearch.id));
+
+  process.env.PRICE_ALERT_OPTIONAL_ACTIVITY_MODE = "record";
+  assert.deepEqual(await disabledReceipts.replayDelete(), disabledReceipts.remove);
+  for (const input of disabledReceipts.references) assert.equal(await recordConfirmedPriceAlertActivity(db, disabled.actor, input), false);
+  await drainReadyPriceAlertActivity(db);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: { in: disabledKeys } } }), 0);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${oldMutation.mutationReceipt}` } }), 1,
+    "A previously accepted observation remains recoverable only while its original evidence is valid");
+});
+
+test("concurrent devices cannot create duplicate price alerts or confirm two copies of one pause", async () => {
+  const f = await flightAlertFixture();
+  const other = await savedSession(f.actor.userId);
+  const thirdParty = await account();
+  const first = await Promise.allSettled([f.actor.accountSessionId, other.id].map(accountSessionId =>
+    alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform, alertCommand(accountSessionId))));
+  const success = first.find(result => result.status === "fulfilled");
+  assert.equal(first.filter(result => result.status === "fulfilled").length, 1);
+  assert.ok(first.some(result => result.status === "rejected" && result.reason instanceof DuplicatePriceAlertError));
+  assert.ok(success?.value.mutationReceipt);
+  const alertId = success.value.alert.id;
+  await assert.rejects(alertWrites.deleteUserPriceAlertWithReceipt({ userId: thirdParty.id, id: alertId }));
+  const pauseCommands = [f.actor.accountSessionId, other.id].map(accountSessionId => alertCommand(accountSessionId));
+  const pauses = await Promise.allSettled(pauseCommands.map(command =>
+    alertWrites.updateUserPriceAlertStatusWithReceipt({ userId: f.actor.userId, id: alertId, status: "PAUSED" },
+      alertPlatform, command)));
+  assert.equal(pauses.filter(result => result.status === "fulfilled").length, 1);
+  const rejectedIndex = pauses.findIndex(result => result.status === "rejected" && result.reason instanceof InvalidPriceAlertTransitionError);
+  assert.notEqual(rejectedIndex, -1);
+  await alertWrites.updateUserPriceAlertStatusWithReceipt({ userId: f.actor.userId, id: alertId, status: "ACTIVE" },
+    alertPlatform, alertCommand(f.actor.accountSessionId));
+  await assert.rejects(alertWrites.updateUserPriceAlertStatusWithReceipt({ userId: f.actor.userId, id: alertId, status: "PAUSED" },
+    alertPlatform, pauseCommands[rejectedIndex]), InvalidPriceAlertTransitionError);
+  assert.equal(await db.analyticsEvent.count({ where: { userId: f.actor.userId, type: "ALERT_CREATED" } }), 3);
+});
+
+test("price-alert activity rejects another itinerary, future or expired publication, and a switched account", async t => {
+  savedSigningFixture(t);
+  for (const invalidation of ["itinerary", "future", "expiry", "account"] as const) {
+    const f = await flightAlertFixture();
+    const requestId = f.interaction.requestId;
+    const created = await alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform,
+      alertCommand(f.actor.accountSessionId, { requestId }));
+    assert.ok(created.mutationReceipt);
+    const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: created.mutationReceipt } });
+    const now = () => new Date(audit.createdAt.getTime() + (invalidation === "expiry" ? 5 * 60_000 : 1_000));
+    const searchInput = invalidation === "itinerary" ? {
+      ...f.searchInput, query: { ...f.searchInput.query, cabinClass: "business" },
+    } : invalidation === "future" ? {
+      ...f.searchInput, savedResultPublication: savedPublication(f.interaction.resultId, now()),
+    } : f.searchInput;
+    assert.ok(await createSearchJourneyService(() => db, now).recordSearchHistory(searchInput));
+    const actor = invalidation === "account" ? (await flightAlertFixture()).actor : f.actor;
+    assert.equal(await recordConfirmedPriceAlertActivity(db, actor,
+      alertInteraction("price_alert_created", requestId, created.mutationReceipt), now), false, invalidation);
+    assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${audit.id}` } }), 0);
+    assert.equal(await db.priceAlertActivityPending.count({ where: { auditId: audit.id } }), 0);
+    assert.equal(await db.analyticsEvent.count({ where: { id: audit.id, visitorId: null } }), 1);
+  }
+});
+
+test("withdrawal discards a pending price-alert claim and evidence expiry preserves its essential receipt", async t => {
+  savedSigningFixture(t);
+  const f = await flightAlertFixture();
+  const requestId = f.interaction.requestId;
+  const created = await alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform,
+    alertCommand(f.actor.accountSessionId, { requestId }));
+  assert.ok(created.mutationReceipt);
+  const event = alertInteraction("price_alert_created", requestId, created.mutationReceipt);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor, event), true);
+  await identity.withdrawAnalyticsConsent(f.registered.token);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor, event), false);
+  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: created.mutationReceipt } });
+  const expiry = new Date(audit.createdAt.getTime() + 5 * 60_000);
+  await db.$transaction(tx => prunePriceAlertActivityEvidence(tx, expiry));
+  await drainReadyPriceAlertActivity(db, expiry);
+  assert.equal(await db.priceAlertActivityPending.count({ where: { auditId: audit.id } }), 0);
+  const command = await db.priceAlertMutationCommand.findUniqueOrThrow({ where: { auditId: audit.id } });
+  assert.equal(command.evidence, null);
+  assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${audit.id}` } }), 0);
+  assert.equal(await db.priceAlert.count({ where: { id: created.alert.id, userId: f.actor.userId } }), 1);
+});
+
+test("refusing Analytics preserves price-alert mutations and verified source", async t => {
+  savedSigningFixture(t);
+  const f = await flightAlertFixture();
+  const requestId = f.interaction.requestId;
+  assert.ok(await journey.recordSearchHistory(f.searchInput));
+  assert.equal((await preferences.setAccountAnalyticsPreference(f.actor.userId, 1, "declined")).status, "ok");
+  const deniedCommand = { ...alertCommand(f.actor.accountSessionId, { requestId }), searchScopeAllowed: false };
+  const created = await alertWrites.createPriceAlertWithReceipt(f.alert, alertPlatform, deniedCommand);
+  assert.ok(created.mutationReceipt);
+  const command = await db.priceAlertMutationCommand.findUniqueOrThrow({ where: { auditId: created.mutationReceipt } });
+  assert.equal(command.evidence, null);
+  assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+    alertInteraction("price_alert_created", requestId, created.mutationReceipt)), false);
+  const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: created.mutationReceipt } });
+  assert.equal(audit.visitorId, null);
+  assert.equal((audit.metadata as Record<string, unknown>).applicationSource, "ANDROID");
+});
+
+test("Hotel and Car price-alert attribution requires exact selected inventory in the original search", async t => {
+  savedSigningFixture(t);
+  for (const product of ["HOTEL", "CAR"] as const) {
+    const f = await savedFixture(`${product.toLowerCase()}-alert-${randomUUID()}`, product);
+    const requestId = f.interaction.requestId;
+    const resultId = f.interaction.resultId;
+    const destination = "Fixture City";
+    const origin = product === "HOTEL" ? undefined : destination;
+    const hotelCriteria = { destination, checkIn: "2026-12-16", checkOut: "2026-12-17", guests: 1, rooms: 1 };
+    const carCriteria = { pickupLocation: destination, dropoffLocation: destination, pickupDate: "2026-12-16",
+      dropoffDate: "2026-12-17", pickupTime: "10:00", dropoffTime: "10:00", driverAge: "30" };
+    const bindingId = randomUUID();
+    const offer = { resultId, offerId: "the-offer", providerName: "Fixture Seller" };
+    if (product === "CAR") {
+      await db.providerResultCache.create({ data: {
+        cacheKey: "car:" + resultId,
+        vertical: "car",
+        resultId,
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+        normalizedResult: { id: resultId, offers: [{ id: offer.offerId, bookingProviderName: offer.providerName }] },
+        searchContext: { handoffSearchBinding: {
+          requestId, bindingId, originProduct: "car", userId: f.actor.userId, sessionId: randomUUID(),
+          transport: "android", environment: getPublicEnvironment(), expiresAt: Date.now() + 30 * 60_000,
+        } },
+      } });
+    }
+    const criteria = product === "HOTEL" ? hotelCriteria : { ...carCriteria, handoffBindingId: bindingId };
+    const history = await journey.recordSearchHistory({
+      ...f.searchInput, origin, destination, query: criteria, savedResultPublication: savedPublication(resultId),
+    });
+    assert.ok(history);
+    for (const exact of [false, true]) {
+      const query = product === "HOTEL" ? { ...hotelCriteria, hotelId: exact ? resultId : "wrong-rate" }
+        : { ...carCriteria, offer: { ...offer, offerId: exact ? offer.offerId : "wrong-rate" } };
+      const alert = {
+        userId: f.actor.userId, type: product, origin, destination, currency: "USD", query,
+        targetPrice: 220, baselinePrice: 320, mode: "TARGET" as const,
+      };
+      const created = await alertWrites.createPriceAlertWithReceipt(alert, alertPlatform,
+        alertCommand(f.actor.accountSessionId, { requestId, resultId }));
+      assert.ok(created.mutationReceipt);
+      assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor, alertInteraction(
+        "price_alert_created", requestId, created.mutationReceipt, resultId)), exact);
+      assert.equal(await db.journeyEvent.count({ where: { eventKey: `price-alert:${created.mutationReceipt}`, searchHistoryId: history.id } }),
+        exact ? 1 : 0);
+      if (exact) {
+        const removed = await alertWrites.deleteUserPriceAlertWithReceipt({ userId: f.actor.userId, id: created.alert.id }, alertPlatform,
+          alertCommand(f.actor.accountSessionId, { requestId, resultId }));
+        assert.ok(removed.mutationReceipt);
+        assert.equal((await db.priceAlert.findUniqueOrThrow({ where: { id: created.alert.id } })).status, "DELETED");
+        assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+          alertInteraction("price_alert_deleted", requestId, removed.mutationReceipt, resultId)), true);
+        const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: `price-alert:${removed.mutationReceipt}` } });
+        assert.equal(linked.type, "PRICE_ALERT_DELETED");
+        assert.equal(linked.searchHistoryId, history.id);
+      }
+    }
+  }
+});
+
+type HotelAlertSurface = "web" | "native";
+type HotelAlertCriteria = ReturnType<typeof hotelSearchSchema.parse>;
+type HotelRouteParams = Record<string, string | undefined>;
+type HotelAlertPlan = { payload: Record<string, unknown> };
+const requireHotelAlertModel = createJiti(path.resolve("scripts/search-journey.integration.ts"));
+const { buildHotelPriceAlertPayload: buildNativeHotelPriceAlertPayload } = requireHotelAlertModel(
+  "../apps/mobile/src/features/flow/hotelPriceAlertModel.ts",
+) as { buildHotelPriceAlertPayload(plan: HotelAlertPlan, price: number, currency: string, hotel: { id: string; name: string }): object };
+const { hotelSearchOccupancyParams } = requireHotelAlertModel("../apps/mobile/src/features/flow/hotelSearchModel.ts") as {
+  hotelSearchOccupancyParams(params: HotelRouteParams): HotelRouteParams;
+};
+const { buildSearchPlan } = requireHotelAlertModel("../apps/mobile/src/features/flow/travelSearchModel.ts") as {
+  buildSearchPlan(product: "hotel", params: HotelRouteParams): { plan?: HotelAlertPlan; error?: string };
+};
+const hotelAlertSurfaces = [
+  { surface: "web", client: "WEB", applicationSource: "WEB", platform: "Desktop web (reported)", mobileHint: "?0" },
+  { surface: "web", client: "WEB", applicationSource: "WEB", platform: "Mobile web (reported)", mobileHint: "?1" },
+  { surface: "native", client: "MOBILE", applicationSource: "IOS", platform: "iOS app", sessionPlatform: "ios" },
+  { surface: "native", client: "MOBILE", applicationSource: "ANDROID", platform: "Android app", sessionPlatform: "android" },
+] as const;
+
+async function hotelAlertRoute(surface: HotelAlertSurface, sessionId: string) {
+  const session = await db.accountSession.findUniqueOrThrow({ where: { id: sessionId }, include: { user: true } });
+  const filename = new URL(surface === "web" ? "../src/app/api/price-alerts/route.ts" : "../src/app/api/mobile/v1/price-alerts/route.ts", import.meta.url);
+  const compiled = ts.transpileModule(readFileSync(filename, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  const imports: Record<string, unknown> = {
+    "next/server": { NextResponse },
+    "@/lib/web-api-auth": { requireWebApiSession: async () => ({ session: { user: session.user }, accountSession: session }) },
+    "@/lib/mobile-auth": { getMobileSession: async () => session },
+    "@/lib/validation": { priceAlertSchema },
+    "@/services/priceAlertMutationCommand": alertRequestCommand,
+    "@/shared/priceAlertMutationProtocol": { priceAlertMutationCapability, priceAlertMutationCapabilityHeader },
+    "@/services/priceTrackingService": { createPriceAlertWithReceipt: alertWrites.createPriceAlertWithReceipt,
+      DuplicatePriceAlertError, PriceAlertUnavailableError },
+  };
+  const route: { POST?: (request: Request) => Promise<Response> } = {};
+  runInNewContext(compiled, { exports: route, Response, require(name: string) {
+    assert.ok(Object.hasOwn(imports, name), `Unhandled route import ${name}`);
+    return imports[name];
+  } });
+  assert.ok(route.POST);
+  return route.POST;
+}
+
+function hotelAlertPayload(surface: HotelAlertSurface, criteria: HotelAlertCriteria, price: number, resultId: string) {
+  const hotel = { id: resultId, name: "Alert Fixture Hotel" };
+  if (surface === "web") {
+    const params = new URLSearchParams(hotelSearchRouteCriteriaParams(criteria));
+    const roomComposition = readHotelRoomCompositionParam(params.get("roomComposition"));
+    const petFriendly = readHotelPetFriendlyParam(params.get("petFriendly"));
+    if (roomComposition === null || petFriendly === null) assert.fail("Expected valid serialized hotel alert criteria");
+    return buildWebHotelPriceAlertPayload({ ...criteria, roomComposition, petFriendly }, price, "USD", hotel);
+  }
+  const { plan, error } = buildSearchPlan("hotel", {
+    destination: criteria.destination, checkIn: criteria.checkIn, checkOut: criteria.checkOut,
+    guests: String(criteria.guests), rooms: String(criteria.rooms),
+    ...hotelSearchOccupancyParams({
+      adults: criteria.adults === undefined ? undefined : String(criteria.adults),
+      children: criteria.children === undefined ? undefined : String(criteria.children),
+      petFriendly: criteria.petFriendly === undefined ? undefined : String(criteria.petFriendly),
+      roomComposition: criteria.roomComposition && JSON.stringify(criteria.roomComposition),
+    }),
+  });
+  assert.ok(plan, error);
+  return buildNativeHotelPriceAlertPayload(plan, price, "USD", hotel);
+}
+
+test("web and native Hotel alert payloads preserve exact criteria through the real API and PostgreSQL", async t => {
+  savedSigningFixture(t);
+  const base = {
+    destination: "Fixture City",
+    checkIn: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
+    checkOut: new Date(Date.now() + 9 * 86_400_000).toISOString().slice(0, 10),
+    guests: 4, rooms: 2,
+  };
+  const family = hotelSearchSchema.parse({ ...base, adults: 3, children: 1, petFriendly: true,
+    roomComposition: [{ adults: 1, children: 1 }, { adults: 2, children: 0 }] });
+  const legacy = hotelSearchSchema.parse({ ...base, guests: 2, rooms: 1 });
+  const defaultSearch = hotelSearchSchema.parse({ ...legacy, adults: 2, children: 0, petFriendly: false,
+    roomComposition: [{ adults: 2, children: 0 }] });
+  const variants = [
+    { description: "exact family and pet criteria", criteria: family, accepted: true },
+    { description: "different child mix", criteria: { ...family, adults: 4, children: 0,
+      roomComposition: [{ adults: 2, children: 0 }, { adults: 2, children: 0 }] }, accepted: false },
+    { description: "different allocation across rooms", criteria: { ...family,
+      roomComposition: [{ adults: 2, children: 1 }, { adults: 1, children: 0 }] }, accepted: false },
+    { description: "different pet requirement", criteria: { ...family, petFriendly: false }, accepted: false },
+    { description: "older payload with omitted dimensions", criteria: hotelSearchSchema.parse(base), accepted: false },
+    { description: "unpublished result", criteria: family, accepted: false, wrongResult: true },
+    { description: "legacy payload against the equivalent explicit default stay", criteria: legacy, accepted: true, legacy: true },
+  ];
+
+  for (const attribution of hotelAlertSurfaces) await t.test(attribution.platform, async () => {
+    const { surface, client, platform, applicationSource } = attribution;
+    const fixture = await savedFixture();
+    const actor = { ...fixture.actor,
+      accountSessionId: (await db.accountSession.create({ data: {
+        userId: fixture.actor.userId, client, authMethod: "PASSWORD", assuranceLevel: "PRIMARY",
+        ...("sessionPlatform" in attribution ? { platform: attribution.sessionPlatform, appVersion: "1.0.0" } : {}),
+        sessionVersion: 0, expiresAt: new Date(Date.now() + 3_600_000),
+      } })).id,
+    };
+    const post = await hotelAlertRoute(surface, actor.accountSessionId);
+    const record = (requestId: string, criteria: HotelAlertCriteria) => journey.recordSearchHistory({
+      ...fixture.searchInput, requestId, applicationSource, destination: criteria.destination,
+      checkIn: new Date(criteria.checkIn), checkOut: new Date(criteria.checkOut), query: criteria,
+    });
+    const richRequestId = fixture.interaction.requestId;
+    const legacyRequestId = randomUUID();
+    const richHistory = await record(richRequestId, family);
+    const legacyHistory = await record(legacyRequestId, defaultSearch);
+    assert.ok(richHistory && legacyHistory);
+    const publishedResultId = fixture.interaction.resultId;
+    const path = surface === "web" ? "https://example.test/api/price-alerts" : "https://example.test/api/mobile/v1/price-alerts";
+    const transportHeaders = new Headers({ "Content-Type": "application/json" });
+    if ("mobileHint" in attribution) transportHeaders.set("sec-ch-ua-mobile", attribution.mobileHint);
+    else {
+      transportHeaders.set("x-mobile-platform", attribution.sessionPlatform);
+      transportHeaders.set("x-kt-analytics-choice", "granted");
+    }
+    const submit = (payload: object, requestId: string, resultId: string) => post(new Request(path, {
+      method: "POST",
+      headers: {
+        ...Object.fromEntries(transportHeaders),
+        [priceAlertMutationCommandHeader]: priceAlertMutationCommandKey(randomUUID()),
+        [priceAlertMutationSearchHeader]: requestId,
+        [priceAlertMutationResultHeader]: resultId,
+        ...(surface === "web" ? { [priceAlertMutationSessionHeader]: actor.accountSessionId } : {}),
+      },
+      body: JSON.stringify(payload),
+    }));
+    const createdIds = new Set<string>();
+
+    for (const [index, variant] of variants.entries()) {
+      const requestId = variant.legacy ? legacyRequestId : richRequestId;
+      const resultId = variant.wrongResult ? "other-hotel-" + randomUUID() : publishedResultId;
+      const payload = hotelAlertPayload(surface, variant.criteria, 300, resultId);
+      const response = await submit(payload, requestId, resultId);
+      assert.equal(response.status, 201, variant.description);
+      const acknowledgement = await response.json() as { alert: { id: string }; mutationReceipt: string };
+      assert.ok(acknowledgement.mutationReceipt, variant.description);
+      assert.ok(!createdIds.has(acknowledgement.alert.id), `${variant.description} must be a separate alert at the same price`);
+      createdIds.add(acknowledgement.alert.id);
+      const stored = await db.priceAlert.findUniqueOrThrow({ where: { id: acknowledgement.alert.id } });
+      assert.equal(stored.userId, actor.userId, variant.description);
+      const storedQuery = stored.query as Record<string, unknown>;
+      assert.equal(storedQuery.hotelId, resultId, variant.description);
+      for (const field of ["adults", "children", "petFriendly", "roomComposition"] as const) {
+        if (variant.criteria[field] !== undefined) assert.deepEqual(storedQuery[field], variant.criteria[field], `${variant.description} ${field}`);
+        else assert.equal(Object.hasOwn(storedQuery, field), false, `${variant.description} omits ${field}`);
+      }
+      const receipt = acknowledgement.mutationReceipt;
+      const audit = await db.analyticsEvent.findUniqueOrThrow({ where: { id: receipt } });
+      const auditMetadata = audit.metadata as Record<string, unknown>;
+      assert.equal(auditMetadata.applicationSource, applicationSource);
+      assert.equal(auditMetadata.platform, platform);
+      const accepted = await recordConfirmedPriceAlertActivity(db, actor, alertInteraction("price_alert_created", requestId, receipt, resultId));
+      assert.equal(accepted, variant.accepted, variant.description);
+      const link = await db.journeyEvent.findUnique({ where: { eventKey: "price-alert:" + receipt } });
+      if (variant.accepted) {
+        assert.equal(link?.searchHistoryId, (variant.legacy ? legacyHistory : richHistory).id, variant.description);
+        assert.equal(link?.createdAt.toISOString(), audit.createdAt.toISOString(), variant.description);
+        const journeyMetadata = link?.metadata as Record<string, unknown>;
+        assert.equal(journeyMetadata.applicationSource, applicationSource);
+        assert.equal(journeyMetadata.platform, platform);
+      } else assert.equal(link, null, variant.description);
+      assert.equal(await db.priceAlertActivityPending.count({ where: { auditId: receipt } }), 0);
+      if (index === 0) {
+        const duplicate = await submit(payload, requestId, resultId);
+        assert.equal(duplicate.status, 409, "identical rich criteria and price return the existing alert");
+        const existing = await duplicate.json() as { duplicate: boolean; alert: { id: string; status: string }; mutationReceipt?: string };
+        assert.equal(existing.duplicate, true);
+        assert.equal(existing.alert.id, acknowledgement.alert.id);
+        assert.equal(existing.alert.status, "ACTIVE");
+        assert.equal(existing.mutationReceipt, undefined);
+        assert.equal(await db.analyticsEvent.count({ where: { userId: actor.userId, name: "price_alert_created",
+          metadata: { path: ["alertId"], equals: acknowledgement.alert.id } } }), 1);
+      }
+    }
+
+    const legacyResponse = await post(new Request(path, { method: "POST", headers: transportHeaders,
+      body: JSON.stringify(hotelAlertPayload(surface, legacy, 350, publishedResultId)) }));
+    assert.equal(legacyResponse.status, 201, "the older unkeyed client can still create a Hotel alert");
+    const legacyAcknowledgement = await legacyResponse.json() as { alert: { id: string }; mutationReceipt?: string };
+    assert.equal(legacyAcknowledgement.mutationReceipt, undefined);
+    const legacyAudit = await db.analyticsEvent.findFirstOrThrow({ where: { userId: actor.userId,
+      name: "price_alert_created", metadata: { path: ["alertId"], equals: legacyAcknowledgement.alert.id } } });
+    const legacyAuditMetadata = legacyAudit.metadata as Record<string, unknown>;
+    assert.equal(legacyAuditMetadata.applicationSource, applicationSource);
+    assert.equal(legacyAuditMetadata.platform, platform);
+    assert.equal(await db.journeyEvent.count({ where: { eventKey: "price-alert:" + legacyAudit.id } }), 0);
+  });
+});
 
 function hotelInventoryFixture(t: TestContext) {
   savedSigningFixture(t);
@@ -510,6 +1081,37 @@ test("all four Package modes keep exact component Saves in account activity with
       mutationReceipt: resaved.mutationReceipt }), true, mode);
     const linked = await db.journeyEvent.findUniqueOrThrow({ where: { eventKey: "saved-audit:" + resaved.mutationReceipt } });
     assert.equal(linked.searchHistoryId, standalone.id);
+
+    const resultId = f.interaction.resultId;
+    const priceAlert = {
+      userId: f.actor.userId, type: f.searchInput.type, origin: "LHR", destination: "JFK", currency: "USD",
+      mode: "TARGET" as const, targetPrice: 99,
+      query: stage === "flight" ? {
+        tripType: "one-way", origin: "LHR", destination: "JFK", departureDate: "2026-12-16",
+        adults: 1, children: 0, infants: 0, cabinClass: "economy", currency: "USD",
+      } : stage === "hotel" ? {
+        destination: "JFK", checkIn: "2026-12-16", checkOut: "2026-12-17", guests: 1, rooms: 1, hotelId: resultId,
+      } : {
+        pickupLocation: "LHR", dropoffLocation: "JFK", pickupDate: "2026-12-16", dropoffDate: "2026-12-17",
+        pickupTime: "10:00", dropoffTime: "10:00", driverAge: "30",
+        offer: { resultId, offerId: "package-rate", providerName: "Fixture Seller" },
+      },
+    };
+    const createdAlert = await alertWrites.createPriceAlertWithReceipt(priceAlert, alertPlatform,
+      alertCommand(f.actor.accountSessionId, { requestId: childId, resultId }));
+    assert.ok(createdAlert.mutationReceipt);
+    const alertAudit = await db.priceAlertMutationCommand.findUniqueOrThrow({ where: { auditId: createdAlert.mutationReceipt } });
+    assert.ok(alertAudit.evidence, mode);
+    assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+      alertInteraction("price_alert_created", childId, createdAlert.mutationReceipt, resultId)), false, mode);
+    const pausedAlert = await alertWrites.updateUserPriceAlertStatusWithReceipt({ userId: f.actor.userId, id: createdAlert.alert.id, status: "PAUSED" },
+      alertPlatform, alertCommand(f.actor.accountSessionId, { requestId: parentId, resultId }));
+    assert.ok(pausedAlert.mutationReceipt);
+    assert.equal(await recordConfirmedPriceAlertActivity(db, f.actor,
+      alertInteraction("price_alert_paused", parentId, pausedAlert.mutationReceipt, resultId)), false, mode);
+    assert.equal(await db.priceAlertActivityPending.count({
+      where: { auditId: { in: [createdAlert.mutationReceipt, pausedAlert.mutationReceipt] } },
+    }), 0, mode);
     const packageActivity = await db.journeyEvent.findMany({ where: { searchHistoryId: { in: [parent.id, child.id] } }, select: { type: true } });
     assert.deepEqual(packageActivity, [{ type: "SEARCH_COMPLETED" }], mode);
   }

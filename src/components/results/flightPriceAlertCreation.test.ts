@@ -8,7 +8,8 @@ const hotel = readFileSync("src/components/results/HotelPriceAlertControl.tsx", 
 
 test("Flight Results passes unfiltered provider inventory into its one alert control", () => {
   assert.equal(results.match(/<FlightPriceAlertControl/g)?.length, 1);
-  assert.match(results, /<FlightPriceAlertControl query=\{mobileFlightPriceAlertQuery\} results=\{providerResults\} desktopPortalTarget=\{desktopFlightPriceAlertTarget\} searchRequestId=\{visibleJourneyRequestId\}/);
+  assert.match(results, /<FlightPriceAlertControl query=\{mobileFlightPriceAlertQuery\} results=\{providerResults\} desktopPortalTarget=\{desktopFlightPriceAlertTarget\} searchRequestId=\{priceAlertSearchRequestId\}/);
+  assert.match(results, /const priceAlertSearchRequestId = visibleJourneyRequestId && body && mobileFlightPriceAlertQuery\s+&& sameFlightPriceAlertSearch/);
   assert.doesNotMatch(results, /results=\{filtered|results=\{sortedResults/);
 });
 
@@ -39,13 +40,13 @@ test("Flight target save preserves canonical query and provider currency", () =>
 test("Flight target records are preferred while active legacy automatic records remain pausable", () => {
   assert.match(control, /matchingTargetFlightPriceAlert\(alerts, alertQuery\)/);
   assert.match(control, /matchingFlightPriceAlertForControl\(alerts, alertQuery\)/);
-  assert.match(control, /patchStatus\(activeAlert, "PAUSED"\)/);
+  assert.match(control, /patchStatus\(activeAlert, "PAUSED", intent\)/);
   assert.match(control, /preservedPausedTarget/);
 });
 
 test("duplicate target creation reconciles authoritative active or paused records", () => {
   assert.match(control, /response\.status === 409 && body\.alert && targetFlightPriceAlertMatchesQuery/);
-  assert.match(control, /body\.alert\.status === "PAUSED" \? await patchStatus\(body\.alert, "ACTIVE"\) : body\.alert/);
+  assert.match(control, /body\.alert\.status === "PAUSED" \? await patchStatus\(body\.alert, "ACTIVE", intent\) : body\.alert/);
 });
 
 test("authoritative failures leave tracking unchanged and authentication preserves Results URL", () => {

@@ -12,6 +12,13 @@ type SavedAction = "saved_item_confirmed" | "saved_item_removed";
 type Product = "FLIGHT" | "HOTEL" | "CAR";
 export const beginCustomerInteraction = getConfirmedBrowserAnalyticsSignal;
 
+export function customerResultReference(resultId: string) {
+  if (!resultId || resultId.length > 4096) return null;
+  if (/^[a-zA-Z0-9._:-]{1,128}$/.test(resultId)) return resultId;
+  return window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(resultId)).then(hash =>
+    Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join(""));
+}
+
 type ResultInteraction = { product: Product; resultId: string; observedResult?: JourneyObservedResult };
 type SavedResultInteraction = ResultInteraction & { action: SavedAction; mutationReceipt?: string };
 
@@ -74,15 +81,13 @@ function recordResultInteraction(consent: AbortSignal | null, input: ResultInter
 }, isCurrentSearch?: () => boolean): void {
   if (!consent || consent.aborted || consent !== getConfirmedBrowserAnalyticsSignal()) return;
   try {
-    if (!input.resultId || input.resultId.length > 4096) return;
+    const reference = customerResultReference(input.resultId);
+    if (!reference) return;
     const eventId = window.crypto.randomUUID();
     // Provider result IDs may contain opaque punctuation or exceed the API's
     // public reference limit. Hash those rather than transmitting raw payloads.
-    const safe = /^[a-zA-Z0-9._:-]{1,128}$/.test(input.resultId);
     void (async () => {
-      const resultId = safe ? input.resultId : Array.from(new Uint8Array(
-        await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(input.resultId)),
-      ), byte => byte.toString(16).padStart(2, "0")).join("");
+      const resultId = typeof reference === "string" ? reference : await reference;
       if (consent.aborted || consent !== getConfirmedBrowserAnalyticsSignal() || (isCurrentSearch && !isCurrentSearch())) return;
       const requestId = journeyRequestId(input.requestId);
       const payload = { action: input.action, product: input.product, resultId, eventId,

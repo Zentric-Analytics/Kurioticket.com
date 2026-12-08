@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Easing, I18nManager, Pressable, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { Bell, CircleCheck } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { travelApi, TravelApiError, type MobilePriceAlert } from "../../api/travelApi";
+import { captureNativePriceAlertMutation, travelApi, TravelApiError, type MobilePriceAlert } from "../../api/travelApi";
 import type { CarOffer } from "../../../../../src/lib/cars/types";
 import type { CarPriceAlertOfferScope } from "../flow/carPriceAlertModel";
 import { readSession } from "../../storage/sessionStorage";
 import { useAppTheme } from "../../theme/AppTheme";
 import { appFonts } from "../../theme/typography";
 import { signInHref } from "../auth/signInIntent";
+import { useNativePriceAlertSearch } from "../privacy/nativePriceAlertSearch";
 import { buildAutomaticCarPriceAlertPayload, matchingCarPriceAlert } from "../flow/carPriceAlertModel";
 import type { SearchPlan } from "../flow/travelSearchModel";
 
@@ -31,9 +32,16 @@ export function NativeCarPriceAlert({ plan, resultId, offer, available, journeyR
   const planRef = useRef(plan);
   planRef.current = plan;
   const planKey = plan?.key;
-  const scopeKey = planKey ? [planKey, scope.resultId, scope.offerId, scope.providerName].join("|") : undefined;
+  const scopeKey = planKey ? JSON.stringify([planKey, scope.resultId, scope.offerId, scope.providerName]) : undefined;
+  const selectedOrigin = JSON.stringify([scopeKey, journeyRequestId]);
+  const currentOrigin = useRef<string | null>(selectedOrigin);
+  useLayoutEffect(() => {
+    currentOrigin.current = selectedOrigin;
+    return () => { currentOrigin.current = null; };
+  }, [selectedOrigin]);
   const matchingAlert = matchingAlertState && matchingAlertState.planKey === scopeKey ? matchingAlertState.alert : undefined;
   const alertKnown = Boolean(scopeKey) && reconciledPlanKey === scopeKey;
+  const captureAlertSearch = useNativePriceAlertSearch(journeyRequestId, resultId);
 
   const showFeedback = useCallback((feedback: Exclude<CarPriceAlertFeedback, null>) => {
     onFeedback?.(feedback);
@@ -68,35 +76,40 @@ export function NativeCarPriceAlert({ plan, resultId, offer, available, journeyR
   useFocusEffect(useCallback(() => { void reconcile(); }, [reconcile]));
 
   const toggle = async (next: boolean) => {
-    if (!plan || !baseline || pendingRef.current || !alertKnown || (!available && next)) return;
+    if (!plan || !baseline || pendingRef.current || !alertKnown || (!available && next) || currentOrigin.current !== selectedOrigin) return;
     if (next && matchingAlert?.status === "ACTIVE") return;
     if (!next && matchingAlert?.status !== "ACTIVE") return;
+    const mutation = captureNativePriceAlertMutation(captureAlertSearch());
     pendingRef.current = true;
     ++reconciliationRef.current;
     setPending(true);
     setOptimisticTracking(next);
     try {
       if (next && !await readSession().catch(() => null)) { signIn(); return; }
+      if (currentOrigin.current !== selectedOrigin) return;
       let saved: MobilePriceAlert;
       try {
         if (next && matchingAlert?.status === "PAUSED") {
-          saved = (await travelApi.updatePriceAlertStatus(matchingAlert.id, "ACTIVE")).alert;
+          saved = (await travelApi.updatePriceAlertStatus(matchingAlert.id, "ACTIVE", mutation)).alert;
         } else if (next) {
-          saved = (await travelApi.createPriceAlert(buildAutomaticCarPriceAlertPayload(plan, baseline.totalPrice, baseline.currency, scope), journeyRequestId)).alert;
+          saved = (await travelApi.createPriceAlert(buildAutomaticCarPriceAlertPayload(plan, baseline.totalPrice, baseline.currency, scope), mutation)).alert;
         } else {
-          saved = (await travelApi.updatePriceAlertStatus(matchingAlert!.id, "PAUSED")).alert;
+          saved = (await travelApi.updatePriceAlertStatus(matchingAlert!.id, "PAUSED", mutation)).alert;
         }
       } catch (cause) {
         if (!(next && cause instanceof TravelApiError && cause.status === 409)) throw cause;
-        const { alerts } = await travelApi.priceAlerts();
+        const { alerts } = await travelApi.priceAlerts(mutation);
+        if (currentOrigin.current !== selectedOrigin) return;
         const canonical = matchingCarPriceAlert(alerts, plan, scope);
         if (!canonical) { showFailure(true); return; }
-        saved = canonical.status === "PAUSED" ? (await travelApi.updatePriceAlertStatus(canonical.id, "ACTIVE")).alert : canonical;
+        saved = canonical.status === "PAUSED" ? (await travelApi.updatePriceAlertStatus(canonical.id, "ACTIVE", mutation)).alert : canonical;
       }
+      if (currentOrigin.current !== selectedOrigin) return;
       setCurrentMatchingAlert(saved);
       setReconciledPlanKey(scopeKey);
       showFeedback(next ? "active" : "paused");
     } catch (cause) {
+      if (currentOrigin.current !== selectedOrigin) return;
       if (cause instanceof TravelApiError && cause.status === 401) {
         setCurrentMatchingAlert(undefined); setReconciledPlanKey(scopeKey); signIn();
       } else showFailure(next);

@@ -15,6 +15,7 @@ import { createAdminBehavioralPolicy } from "../src/services/adminBehavioralPoli
 import { historyDirectorySql } from "../src/lib/adminHistoryDirectorySql";
 import { adminIdentityPageSql } from "../src/lib/adminIdentityDirectory";
 import { createAdminJourneyHttpHandlers } from "../src/services/adminJourneyHttp";
+import type { AdminJourneyEvent } from "../src/services/adminJourneyContract";
 import { createAdminOperationalReadService } from "../src/services/adminOperationalReadCore";
 import { handoffAttributionGroupsSql, handoffEvidenceForActivitySql, handoffEvidenceForSearchSql } from "../src/services/adminHandoffEvidence";
 import { createReferralAttributionService } from "../src/services/referralAttributionService";
@@ -1043,6 +1044,7 @@ test("PostgreSQL Essential account audits remain exactly once after canonical jo
   const at = time(17);
   const j = await journey(linked.id, at);
   const ownSearch = await search(linked.id, at, { userId: owner.id });
+  const anchor = await event(j.id, at, "SEARCH_COMPLETED", { searchHistoryId: ownSearch.id });
   const foreignSearch = await search(foreignVisitor.id, at, { userId: other.id });
   const actions = [
     { type: "SAVE", name: "saved_item_confirmed", stage: "RESULT_SAVED", prefix: "saved-audit:" },
@@ -1073,25 +1075,75 @@ test("PostgreSQL Essential account audits remain exactly once after canonical jo
       if (cohort.eligible) { audits.push(audit.id); canonical.push(linkedEvent.id); }
     }
   }
+  const verifiedAlerts: { id: string; stage: AdminJourneyEvent["type"]; platform: AdminJourneyEvent["alertActionPlatform"] }[] = [];
+  for (const [name, stage, applicationSource, platform] of [
+    ["price_alert_created", "PRICE_ALERT_CREATED", "ANDROID", "Android app"],
+    ["price_alert_paused", "PRICE_ALERT_PAUSED", "IOS", "iOS app"],
+    ["price_alert_reactivated", "PRICE_ALERT_REACTIVATED", "WEB", "Desktop web (reported)"],
+    ["price_alert_deleted", "PRICE_ALERT_DELETED", "WEB", "Mobile web (reported)"],
+  ] as const) {
+    const alertId = "exact-alert";
+    const audit = await db.analyticsEvent.create({ data: {
+      id: randomUUID(), userId: owner.id, type: "ALERT_CREATED", name, createdAt: at,
+      metadata: { environment: "staging", alertId, product: "HOTEL", mode: "TARGET", applicationSource, platform,
+        recordPurpose: "essential_account_audit", outcome: "confirmed" },
+    } });
+    const linkedEvent = await event(j.id, at, stage, {
+      searchHistoryId: ownSearch.id, eventKey: "price-alert:" + audit.id,
+      metadata: { environment: "staging", alertId, auditEventId: audit.id, action: name, requestId: ownSearch.requestId,
+        recordPurpose: "optional_analytics", interface: "customer", originalIdentity: "registered", applicationSource, platform },
+    });
+    audits.push(audit.id);
+    canonical.push(linkedEvent.id);
+    verifiedAlerts.push({ id: linkedEvent.id, stage, platform });
+  }
+  const independent = await db.analyticsEvent.create({ data: {
+    id: randomUUID(), userId: owner.id, type: "ALERT_CREATED", name: "price_alert_paused", createdAt: at,
+    metadata: { environment: "staging", alertId: "independent-alert", product: "HOTEL", mode: "TARGET",
+      applicationSource: "ANDROID", platform: "Android app", recordPurpose: "essential_account_audit", outcome: "confirmed" },
+  } });
+  const journeyScope = { ...window(17), environment: "staging", identity: "registered", userId: owner.id } as const;
+  for (const { events } of [
+    ok(await service.detail(j.id, journeyScope)), ok(await service.searchJourneyDetail(ownSearch.id, journeyScope)),
+  ]) {
+    for (const { id, stage, platform } of verifiedAlerts) {
+      const matches: AdminJourneyEvent[] = events.filter(row => row.id === id);
+      assert.equal(matches.length, 1);
+      assert.equal(matches[0].type, stage);
+      assert.equal(matches[0].alertActionPlatform, platform);
+      assert.equal(matches[0].search?.id, ownSearch.id);
+    }
+    assert.ok(events.every(row => row.id !== independent.id));
+  }
   const filters: ActivityFilters = { tab: "all", stage: "all", product: "HOTEL", ...window(17), q: "", order: "newest" };
   for (const withdrawn of [false, true]) {
     if (withdrawn) await db.$transaction([
       db.visitor.update({ where: { id: linked.id }, data: { consentStatus: "WITHDRAWN", trackingDisabledAt: at, currentUserId: null } }),
       db.visitorIdentityLink.deleteMany({ where: { visitorId: linked.id } }),
     ]);
-    const expected = ["s-" + ownSearch.id, ...(withdrawn ? audits.map(id => "e-" + id) : canonical.map(id => "j-" + id))].sort();
+    const expected = [withdrawn ? "s-" + ownSearch.id : "j-" + anchor.id, "e-" + independent.id,
+      ...(withdrawn ? audits.map(id => "e-" + id) : canonical.map(id => "j-" + id))].sort();
     for (const mode of ["all", "page", "summary"] as const) {
       const result = await loadAdminIdentityActivity("user", owner.id, filters, undefined, mode);
       assert.equal(result.status, "ok", mode + " withdrawn=" + withdrawn);
       if (result.status !== "ok") throw new Error("Essential activity integration read was unavailable");
-      assert.deepEqual(result.data.events.map(row => row.id), expected, "Stable equal-time ordering and exact ownership");
-      assert.equal(result.data.summary.recordedActions, 4);
+      assert.deepEqual(result.data.events.map(row => row.id), mode === "summary" ? expected.slice(0, 5) : expected,
+        "Stable equal-time ordering and exact ownership");
+      assert.equal(result.data.summary.recordedActions, expected.length);
       assert.equal(result.data.summary.searches, 1);
       assert.equal(result.data.nextCursor, null);
-      assert.equal(result.data.events.filter(row => row.stage === "ACCOUNT_ACTIVITY").length, withdrawn ? 3 : 0);
+      if (mode !== "summary") {
+        assert.equal(result.data.events.filter(row => row.stage === "ACCOUNT_ACTIVITY").length, withdrawn ? audits.length + 1 : 1);
+        const standalone = result.data.events.filter(row => row.id === "e-" + independent.id);
+        assert.equal(standalone.length, 1);
+        assert.equal(standalone[0].searchHistoryId, undefined);
+        assert.equal(standalone[0].platform, "ANDROID");
+      }
     }
   }
-  assert.equal(await db.analyticsEvent.count({ where: { id: { in: audits }, userId: owner.id, visitorId: null } }), 3,
+  assert.equal((await service.detail(j.id, journeyScope)).status, "not_found");
+  assert.equal((await service.searchJourneyDetail(ownSearch.id, journeyScope)).status, "not_found");
+  assert.equal(await db.analyticsEvent.count({ where: { id: { in: [...audits, independent.id] }, userId: owner.id, visitorId: null } }), audits.length + 1,
     "Withdrawal retains each original source-owned Essential account audit");
 });
 
