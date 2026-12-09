@@ -11,8 +11,8 @@ import test, { type TestContext } from "node:test";
 import ts from "typescript";
 import { attachOperationalSearchSession, operationalSessionMetadata, type PreparedOperationalSession } from "@/lib/operationalSearchSession";
 import * as handoffSearchBinding from "@/services/handoffSearchBinding";
-import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 
 const requestId = "78e1de9e-6dfe-494f-9fdb-83726d83bf64";
 const query = {
@@ -21,7 +21,7 @@ const query = {
   dropoffDate: "2099-05-02", dropoffTime: "10:00", driverAge: "30",
 };
 
-function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "available" | "unavailable"; consent?: boolean; registered?: true; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location"; updatedClient?: boolean; committedExpiry?: number } = {}) {
+function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "available" | "unavailable"; consent?: boolean; registered?: true; failingLog?: boolean; failingProviderLog?: boolean; session?: boolean; applicationSource?: "WEB" | "IOS" | "ANDROID"; agent?: string; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; unsupported?: "unsupported_search" | "unsupported_location"; updatedClient?: boolean; committedExpiry?: number; committedResultIds?: string[]; withAdditionalResult?: boolean; resultAuthorizationEnabled?: boolean } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const histories: Array<Record<string, unknown>> = [];
   const analytics: Array<Record<string, unknown>> = [];
@@ -43,7 +43,8 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
   let providerLogCalls = 0;
   const request = new Request("https://staging.kurioticket.com/api/cars/search", {
     method: "POST", headers: { "content-type": "application/json", "x-search-request-id": requestId,
-      ...(options.updatedClient ? { "x-mobile-platform": "ios", [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}),
+      ...(options.updatedClient ? { "x-mobile-platform": "ios", "x-kt-search-protocol": "v2",
+        [resultHandoffProtocolHeader]: resultHandoffProtocol } : {}),
       ...(options.agent ? { "user-agent": options.agent } : {}), ...(options.verifiedCrawler ? { "user-agent": options.verifiedCrawler } : {}) },
     body: JSON.stringify(query),
   });
@@ -53,9 +54,14 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
   };
   const provider = { provider: "fixture-provider", status: options.unsupported ? "skipped" : options.status === "unavailable" ? "failed" : "success", latencyMs: 12, ...(options.unsupported ? { errorReason: options.unsupported, error: "private provider diagnostic" } : {}) };
   const fakeSearch = {
-    results: options.unsupported || options.status === "unavailable" ? [] : [{ id: "car-offer" }, ...(options.registered ? [{ id: "provider-only" }] : [])],
+    results: options.unsupported || options.status === "unavailable" ? [] : [
+      { id: "car-offer" },
+      ...(options.withAdditionalResult ? [{ id: "additional-car-offer" }] : []),
+      ...(options.registered ? [{ id: "provider-only" }] : []),
+    ],
     status: options.unsupported ? "unavailable" : options.status ?? "available", warnings: [], providerStatuses: [provider], unsupported: Boolean(options.unsupported),
     handoffAuthorizationExpiresAt: options.committedExpiry,
+    handoffPublishedResultIds: options.committedExpiry === undefined ? undefined : new Set(options.committedResultIds ?? ["car-offer"]),
   };
   const dependencies: Record<string, unknown> = {
     "@/lib/search/diagnosticContext": { withSearchDiagnosticContext },
@@ -97,7 +103,7 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
       },
     },
     "@/services/handoffSearchBinding": handoffSearchBinding,
-    "@/services/resultHandoffAuthorization": { issueResultHandoffAuthorization },
+    "@/services/resultHandoffAuthorization": makeResultHandoffAuthorizationFixture(() => options.resultAuthorizationEnabled === true),
     "@/lib/search-journey": { resolveSearchRequestId: (value: string | null) => {
       check(value === requestId, "use the incoming request ID");
       return requestId;
@@ -167,15 +173,11 @@ function fixture(t: TestContext, options: { rateAllowed?: boolean; status?: "ava
 }
 
 test("Car search issues result authorization only for enabled clients and committed exact inventory", async t => {
-  const config = {
-    TRAVEL_PROVIDER_MODE: "staging", AUTH_SECRET: "synthetic-legacy-car-key-used-only-in-fixture",
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "synthetic-result-car-key-used-only-in-fixture",
-  };
-  const keys = [...Object.keys(config), "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE"];
+  const config = { TRAVEL_PROVIDER_MODE: "staging", AUTH_SECRET: "synthetic-car-signing-key-used-only-in-fixture" };
+  const keys = Object.keys(config);
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   t.after(() => { for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; });
   Object.assign(process.env, config);
-  delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
   const committedExpiry = Date.now() + 60_000;
 
   const disabled = await fixture(t, { updatedClient: true, committedExpiry, consent: false }).post();
@@ -184,14 +186,24 @@ test("Car search issues result authorization only for enabled clients and commit
   assert.equal(disabledBody.resultHandoffAuthorization, undefined);
   assert.equal(typeof disabledBody.correlationProof, "string");
 
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
-  const noCommit = await fixture(t, { updatedClient: true, consent: false }).post();
+  const noCommit = await fixture(t, { updatedClient: true, consent: false, resultAuthorizationEnabled: true }).post();
   const noCommitBody = await noCommit.json();
   assert.equal(noCommit.status, 200);
   assert.equal(noCommitBody.resultHandoffAuthorization, undefined);
   assert.equal(typeof noCommitBody.correlationProof, "string");
 
-  const enabled = await fixture(t, { updatedClient: true, committedExpiry, consent: false }).post();
+  for (const committedResultIds of [[], ["car-offer"]]) {
+    const partial = await fixture(t, { updatedClient: true, committedExpiry, committedResultIds, withAdditionalResult: true,
+      consent: false, resultAuthorizationEnabled: true }).post();
+    assert.equal(partial.status, 200);
+    const partialBody = await partial.json();
+    assert.deepEqual(partialBody.results, [{ id: "car-offer" }, { id: "additional-car-offer" }]);
+    assert.equal(partialBody.resultHandoffAuthorization, undefined);
+    assert.equal(partialBody.resultHandoffAuthorizationExpiresAt, undefined);
+    assert.equal(typeof partialBody.correlationProof, "string");
+  }
+
+  const enabled = await fixture(t, { updatedClient: true, committedExpiry, consent: false, resultAuthorizationEnabled: true }).post();
   const enabledBody = await enabled.json();
   assert.equal(enabled.status, 200);
   assert.match(enabledBody.resultHandoffAuthorization, /^v2\./);
@@ -199,6 +211,7 @@ test("Car search issues result authorization only for enabled clients and commit
   assert.equal(typeof enabledBody.correlationProof, "string");
   assert.deepEqual(enabledBody.results, [{ id: "car-offer" }]);
   assert.equal(enabledBody.handoffAuthorizationExpiresAt, undefined);
+  assert.equal(enabledBody.handoffPublishedResultIds, undefined);
 });
 
 test("ordinary car admission denial returns retry guidance before preparation or provider dispatch", async (t) => {

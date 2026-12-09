@@ -25,6 +25,7 @@ test("critical enabled state expires while noncritical transient availability is
   offline = true; time = 10_001;
   assert.equal(await evaluator.evaluate("FLIGHT_SEARCH_ENABLED", "STAGING"), false);
   assert.equal(await evaluator.evaluate("PRICE_ALERT_PROCESSING_ENABLED", "STAGING"), false);
+  assert.equal(await evaluator.evaluate("TRAVEL_RESULT_HANDOFF_V2_ENABLED", "STAGING"), false);
   assert.equal(await evaluator.evaluate("HOTEL_SEARCH_ENABLED", "STAGING"), true);
   assert.equal(await evaluator.evaluate("DEALS_ENABLED", "STAGING"), true);
   time = 60_001;
@@ -44,11 +45,13 @@ test("multiple instances converge after TTL without a shared process cache", asy
   let time = 0; let enabled = true;
   const read = async () => enabled;
   const a = createFeatureControlEvaluator(read, () => time), b = createFeatureControlEvaluator(read, () => time);
-  await a.evaluate("FLIGHT_SEARCH_ENABLED", "PRODUCTION"); await b.evaluate("FLIGHT_SEARCH_ENABLED", "PRODUCTION");
-  enabled = false; a.remember("FLIGHT_SEARCH_ENABLED", "PRODUCTION", false);
-  assert.equal(await a.evaluate("FLIGHT_SEARCH_ENABLED", "PRODUCTION"), false);
+  const key = "TRAVEL_RESULT_HANDOFF_V2_ENABLED";
+  await a.evaluate(key, "STAGING"); await b.evaluate(key, "STAGING");
+  enabled = false; a.remember(key, "STAGING", false);
+  assert.equal(await a.evaluate(key, "STAGING"), false);
+  assert.equal(await b.evaluate(key, "STAGING"), true);
   time = 10_001;
-  assert.equal(await b.evaluate("FLIGHT_SEARCH_ENABLED", "PRODUCTION"), false);
+  assert.equal(await b.evaluate(key, "STAGING"), false);
 });
 test("an in-flight old read cannot undo a committed shutdown or cache reset", async () => {
   let release!: (value: boolean) => void;

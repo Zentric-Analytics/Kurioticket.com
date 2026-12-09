@@ -4,6 +4,12 @@ export const featureControlRegistry = {
   HOTEL_SEARCH_ENABLED: control("Hotel Search", "Controls hotel search without affecting flights or cars.", "Travel Search", "High", true, "product"),
   CAR_SEARCH_ENABLED: control("Car Search", "Controls car search without affecting flights or hotels.", "Travel Search", "High", true, "product"),
   DEALS_ENABLED: control("Packages", "Controls Packages entry points; underlying search products retain their own controls.", "Travel Search", "Medium", true, "product"),
+  TRAVEL_RESULT_HANDOFF_V2_ENABLED: {
+    name: "Result-bound Search Verification",
+    description: "Issues result-bound handoff authorization to supported staging desktop web, mobile web, and iOS clients.",
+    category: "Travel Search", risk: "Critical", defaultStaging: false, defaultProduction: false,
+    clientExposed: false, productionReasonRequired: true, kind: "product", stagingOnly: true,
+  },
   PRICE_ALERTS_ENABLED: control("Price Alerts", "Controls automatic and target alert creation and reactivation; existing alerts and history remain available.", "Travel Automation", "High", true, "product"),
   PRICE_ALERT_PROCESSING_ENABLED: control("Price Alert Processing", "Pauses automatic price checks, events and email while preserving alert state.", "Travel Automation", "Critical", false, "processor"),
 } as const;
@@ -17,3 +23,7 @@ export type FeatureControlEnvironment = "STAGING" | "PRODUCTION";
 export const featureControlKeys = Object.freeze(Object.keys(featureControlRegistry) as FeatureControlKey[]);
 export function isFeatureControlKey(value: unknown): value is FeatureControlKey { return typeof value === "string" && Object.hasOwn(featureControlRegistry, value); }
 export function isFeatureControlEnvironment(value: unknown): value is FeatureControlEnvironment { return value === "STAGING" || value === "PRODUCTION"; }
+
+export function isFeatureControlAvailable(key: FeatureControlKey, environment: FeatureControlEnvironment) {
+  return environment === "STAGING" || !("stagingOnly" in featureControlRegistry[key]);
+}

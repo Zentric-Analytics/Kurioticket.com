@@ -19,7 +19,7 @@ import { nativePackageProtocol, nativePackageProtocolHeader, resultHandoffProtoc
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { createProviderHandoffStore, handoffTrackingId, type AttributedHandoff, type HandoffReceipt } from "@/services/providerHandoffStore";
-import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 import { revalidateFlightRedirectHandoff } from "@/services/travel/flightRedirectHandoff";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
 import { isProviderHotelResult } from "@/services/travel/hotelInventorySource";
@@ -279,8 +279,6 @@ test("a negotiated guest Flight handoff uses a refreshed generation after v1 exp
   const previous = {
     AUTH_SECRET: process.env.AUTH_SECRET,
     TRAVEL_PROVIDER_MODE: process.env.TRAVEL_PROVIDER_MODE,
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE,
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET,
   };
   t.after(() => {
     for (const [name, value] of Object.entries(previous)) {
@@ -290,8 +288,6 @@ test("a negotiated guest Flight handoff uses a refreshed generation after v1 exp
   });
   process.env.AUTH_SECRET = "synthetic-test-secret-for-search-correlation-only";
   process.env.TRAVEL_PROVIDER_MODE = "staging";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-result-redirect-fixture-key";
 
   const guestHeaders = new Headers(headers);
   guestHeaders.delete("authorization");
@@ -310,9 +306,12 @@ test("a negotiated guest Flight handoff uses a refreshed generation after v1 exp
   let now = binding.expiresAt - 15_000;
   t.mock.method(Date, "now", () => now);
   // This route fixture represents a descendant already published by an authorized refresh.
-  const { resultHandoffAuthorization } = issueResultHandoffAuthorization(binding, scope, expiresAt, searchRequest);
+  let resultAuthorizationEnabled = true;
+  const authorizationFixture = makeResultHandoffAuthorizationFixture(() => resultAuthorizationEnabled);
+  const { resultHandoffAuthorization } = await authorizationFixture.issueResultHandoffAuthorization(binding, scope, expiresAt, searchRequest);
   assert.ok(resultHandoffAuthorization);
-  delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+  resultAuthorizationEnabled = false;
+  assert.equal(await authorizationFixture.canIssueResultHandoffAuthorization(searchRequest), false);
   now = requested;
   const offer = {
     id: selectedResult, provider: "KAYAK sandbox", providerExpiresAt: expiresAt,

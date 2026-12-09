@@ -27,6 +27,7 @@ import { deleteExpiredHandoffSearchClaims } from "../src/lib/cacheMaintenance";
 import { createOperationalHandoffProofClient } from "../src/lib/operationalHandoffProofClient";
 import { operationalSessionCookieName, operationalSessionMetadata, prepareOperationalSearchSession, readOperationalSearchSession } from "../src/lib/operationalSearchSession";
 import { getPrisma } from "../src/lib/prisma";
+import { mutateFeatureControl } from "../src/lib/feature-controls/service";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "../src/lib/resultHandoffAuthorizationWire";
 import { getFlightHandoffFromCache, rememberFlights } from "../src/lib/searchCache";
 import { getPublicEnvironment } from "../src/lib/stagingSafety";
@@ -86,6 +87,10 @@ function ok<T>(result: { status: "ok"; data: T } | { status: string }): T {
 }
 async function account(data: Partial<Prisma.UserCreateInput> = {}) {
   return db.user.create({ data: { email: `${randomUUID()}@admin-journey.test`, emailVerified: time(1), status: "ACTIVE", ...data } });
+}
+function setResultHandoffActivation(enabled: boolean) {
+  return mutateFeatureControl({ key: "TRAVEL_RESULT_HANDOFF_V2_ENABLED", environment: "STAGING", enabled,
+    reason: "Isolated PostgreSQL acceptance fixture", actor: { id: "fixture-admin", email: "admin@admin-journey.test" } });
 }
 async function visitor(userId: string | null = null) {
   return db.visitor.create({ data: {
@@ -1609,8 +1614,6 @@ for (const { replacement, webPlatform, agent } of [
   test(`December Package incident: real post-expiry component routes and Admin attribution (${webPlatform}, ${replacement ? "replacement session" : "no current session"})`, async t => {
     const settings = {
       AUTH_SECRET: "integration-only-operational-session-key-4a0000",
-      TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "integration-only-independent-result-key-4a0001",
-      TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
       TRAVEL_PROVIDER_MODE: "staging",
       NEXT_PUBLIC_APP_URL: "https://phase4a.test",
     };
@@ -1724,11 +1727,21 @@ for (const { replacement, webPlatform, agent } of [
       { product: "car", resultId: car.id, binding: carBinding, expiresAt: carExpiresAt, historyId: null,
         href: `/cars/details/${encodeURIComponent(car.id)}?${new URLSearchParams(carQuery)}` },
     ] as const;
-    const grants = components.map(({ binding, expiresAt }) => {
-      const grant = issueResultHandoffAuthorization(binding, "search", expiresAt, searchRequest).resultHandoffAuthorization;
+    assert.deepEqual(await issueResultHandoffAuthorization(flightBinding, "search", flightCache.expiresAt, searchRequest), {});
+    const activation = await setResultHandoffActivation(true);
+    assert.equal(activation.changed, true);
+    t.after(async () => { await setResultHandoffActivation(false); });
+    const grants = await Promise.all(components.map(async ({ binding, expiresAt }) => {
+      const { resultHandoffAuthorization: grant } = await issueResultHandoffAuthorization(binding, "search", expiresAt, searchRequest);
       assert.ok(grant, "only the opted-in isolated fixture should issue V2");
       return grant;
-    });
+    }));
+    assert.equal((await setResultHandoffActivation(false)).changed, true);
+    assert.deepEqual(await issueResultHandoffAuthorization(flightBinding, "search", flightCache.expiresAt, searchRequest), {},
+      "rollback stops new issuance while the existing grants are exercised below");
+    const changes = await db.adminAuditLog.findMany({ where: { targetId: activation.state.id, action: "FEATURE_CONTROL_UPDATED" },
+      orderBy: { createdAt: "desc" }, take: 2 });
+    assert.deepEqual(changes.map(change => (change.metadata as { nextEnabled: boolean }).nextEnabled), [false, true]);
     t.mock.method(Date, "now", () => clock);
 
     // Adapt signed-out Next request context only. The observed identity,
@@ -1884,7 +1897,6 @@ for (const { replacement, webPlatform, agent } of [
 
     // V1's signed proof still carries essential origin in a tab that already
     // has that proof. No opener-free transfer or new V1 capability is implied.
-    delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
     const v1 = handoffSearchProof(flightBinding).correlationProof;
     assert.ok(v1);
     const legacy = await redirectRoute.POST(request("/api/redirect", handoffHeaders,
@@ -1907,8 +1919,6 @@ test("canonical Guest Activity and Directory agree on verified handoff ownership
     NEXT_PUBLIC_APP_URL: site,
     TRAVEL_PROVIDER_MODE: "staging",
     AUTH_SECRET: "canonical-guest-fixture-operational-key",
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "canonical-guest-fixture-result-key",
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
   };
   const previous = Object.entries(testEnv).map(([key]) => [key, process.env[key]] as const);
   Object.assign(process.env, testEnv);
@@ -1918,6 +1928,8 @@ test("canonical Guest Activity and Directory agree on verified handoff ownership
       else process.env[key] = value;
     }
   });
+  assert.equal((await setResultHandoffActivation(true)).changed, true);
+  t.after(async () => { await setResultHandoffActivation(false); });
 
   const { loadAdminGuestCanonicalVisitor, loadAdminGuestCookiePreferences } =
     loadHandoffSource<typeof import("../src/services/adminGuestCookiePreferences")>("src/services/adminGuestCookiePreferences.ts", {
@@ -2014,7 +2026,7 @@ test("canonical Guest Activity and Directory agree on verified handoff ownership
             const resultId = randomUUID();
             const signed = protocol === "V1"
               ? { proof: handoffSearchProof(binding).correlationProof }
-              : { resultHandoffAuthorization: issueResultHandoffAuthorization(binding, "search", expiresAt, searchRequest).resultHandoffAuthorization,
+              : { resultHandoffAuthorization: (await issueResultHandoffAuthorization(binding, "search", expiresAt, searchRequest)).resultHandoffAuthorization,
                 authorizationScope: "search" };
             assert.ok(("proof" in signed ? signed.proof : signed.resultHandoffAuthorization), `${protocol} proof issued`);
             assert.notEqual(await recordProviderHandoffActivity(handoffRequest, {

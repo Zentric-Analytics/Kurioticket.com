@@ -13,9 +13,9 @@ import ts from "typescript";
 import type { OperationalSessionReference } from "@/lib/operationalSearchSession";
 import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
 import { prepareProviderHandoffEvidence, recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
-import { createHandoffSearchBinding, handoffSearchHistoryMetadata, verifyHandoffSearchBinding, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
-import { issueResultHandoffAuthorization, verifyResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof, verifyHandoffSearchBinding, type HandoffSearchBinding } from "@/services/handoffSearchBinding";
 import { resultHandoffProtocolHeader, resultHandoffProtocol } from "@/lib/resultHandoffAuthorizationWire";
+import { makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 import { countHotelInventory, readHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 import { isProviderHotelResult } from "./hotelInventorySource";
 import { createHotelOperationalBindingStore, kayakHotelSnapshot, returnedKayakHotelSnapshot } from "./hotelOperationalBinding";
@@ -270,18 +270,17 @@ test("actual redirect captures the selected hotel rate and binding before deferr
     assert.equal(records.length, 3);
     assert.deepEqual(readIds, [offer.id, offer.id, offer.id]);
 
-    const keys = ["TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET"] as const;
-    const previous = keys.map(key => process.env[key]);
-    t.after(() => keys.forEach((key, index) => {
-      if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index];
-    }));
-    process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
-    process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-hotel-certified-result-grant-test";
+    const previousSecret = process.env.AUTH_SECRET;
+    t.after(() => {
+      if (previousSecret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = previousSecret;
+    });
+    process.env.AUTH_SECRET = "synthetic-auth-hotel-certified-result-grant";
+    const { issueResultHandoffAuthorization } = makeResultHandoffAuthorizationFixture(() => true);
     const headers = { "sec-fetch-site": "same-origin", [resultHandoffProtocolHeader]: resultHandoffProtocol };
     const makeRequest = (proof?: string) => new Request("https://fixture.example/api/redirect", {
       method: "POST", headers, body: JSON.stringify({ type: "hotel", id: offer.id, resultHandoffAuthorization: proof }),
     });
-    const proof = issueResultHandoffAuthorization(binding, "search", expiresAt, makeRequest()).resultHandoffAuthorization;
+    const { resultHandoffAuthorization: proof } = await issueResultHandoffAuthorization(binding, "search", expiresAt, makeRequest());
     assert.ok(proof);
     // The legacy read is fault-injected. The modern miss must not pick up
     // customer identity or block the existing provider URL.
@@ -317,21 +316,22 @@ test("actual redirect captures the selected hotel rate and binding before deferr
   }
 });
 
-test("Android progressive route authorizes a later publication only for the original owner and cursor", async (t) => {
-  const keys = ["TRAVEL_PROVIDER_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET"] as const;
+test("Android progressive Hotel retains the original owner, cursor and V1 evidence outside controlled V2 issuance", async (t) => {
+  const keys = ["TRAVEL_PROVIDER_MODE", "AUTH_SECRET"] as const;
   const previous = keys.map(key => process.env[key]);
   t.after(() => keys.forEach((key, index) => {
     if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index];
   }));
   process.env.TRAVEL_PROVIDER_MODE = "staging";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-hotel-result-protocol-v2-authorization-test";
+  process.env.AUTH_SECRET = "synthetic-auth-hotel-progressive-compatibility";
+  const authorization = makeResultHandoffAuthorizationFixture(() => assert.fail("Android must not reach the V2 Feature Control"));
   const source = readFileSync("src/app/api/mobile/v1/hotels/progressive/route.ts", "utf8");
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exported: { POST?: (request: Request) => Promise<Response> } = {};
   const { store, session, now, advance, rows } = fixture(Date.now());
   const tasks: Array<() => Promise<unknown>> = [];
   const histories: Array<{ requestId: string; query: Record<string, unknown> }> = [];
+  const publicationExpiries: number[] = [];
   let providerCalls = 0;
   const stubs: Record<string, unknown> = {
     "@/shared/search/diagnostics": { createSearchDiagnostics },
@@ -347,8 +347,10 @@ test("Android progressive route authorizes a later publication only for the orig
         const first = { ...result(snapshotId, "1:1"), propertyGroupId: "same-property" }, second = { ...result(snapshotId, "1:2"), propertyGroupId: "same-property" };
         const origin = await options.bindSnapshot(snapshotId, !checkpoint);
         assert.ok(origin, "the supplier publication needs the original bound snapshot");
+        const expiresAt = now() + 30 * 60_000;
+        publicationExpiries.push(expiresAt);
         return { supported: true, results: checkpoint ? [second] : [first], cumulative: checkpoint ? [first, second] : [first],
-          hotelHandoffPublication: { snapshot: snapshotId, ...origin, expiresAt: now() + 30 * 60_000 },
+          hotelHandoffPublication: { snapshot: snapshotId, ...origin, expiresAt },
           batch: { providerRows: 2, checkpoint: checkpoint ? null : { nextPage: 1, total: 2, pageHashes: ["a".repeat(43)] } } };
       },
     },
@@ -385,9 +387,8 @@ test("Android progressive route authorizes a later publication only for the orig
         return bound ? { binding, legacyExpiresAt } : undefined;
       },
     },
-    "@/services/resultHandoffAuthorization": { issueResultHandoffAuthorization },
-    "@/services/handoffSearchBinding": { createHandoffSearchBinding, handoffSearchHistoryMetadata,
-      handoffSearchProof: (binding: HandoffSearchBinding | undefined) => binding ? { correlationProof: binding.bindingId } : {} },
+    "@/services/resultHandoffAuthorization": authorization,
+    "@/services/handoffSearchBinding": { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof },
     "@/lib/hotels/hotelResultAccounting": { countHotelInventory },
     "@/services/travel/hotelInventorySource": { isProviderHotelResult },
   };
@@ -405,18 +406,19 @@ test("Android progressive route authorizes a later publication only for the orig
   const first = await post({ search });
   assert.equal(first.status, 200);
   const page = await first.json() as { nextCursor: string; requestId: string; correlationProof: string;
-    resultHandoffAuthorization: string; resultHandoffAuthorizationExpiresAt: number };
+    resultHandoffAuthorization?: string; resultHandoffAuthorizationExpiresAt?: number };
   assert.ok(page.nextCursor);
   assert.ok(page.correlationProof);
-  assert.match(page.resultHandoffAuthorization, /^v2\./);
-  assert.equal(page.resultHandoffAuthorizationExpiresAt, now() + 30 * 60_000);
+  assert.equal(page.resultHandoffAuthorization, undefined);
+  assert.equal(page.resultHandoffAuthorizationExpiresAt, undefined);
+  assert.deepEqual(publicationExpiries, [now() + 30 * 60_000]);
   assert.equal(first.headers.get("cache-control"), "private, no-store");
   await tasks.shift()!();
   assert.equal(providerCalls, 1);
   assert.equal(histories.length, 1);
   assert.equal(histories[0].requestId, page.requestId);
   assert.ok(histories[0].query.operationalHotelSnapshotId);
-  assert.equal(histories[0].query.handoffBindingId, page.correlationProof);
+  assert.ok(histories[0].query.handoffBindingId);
   assert.deepEqual(readHotelResultAccounting(histories[0].query, 1), { version: 1, offerCount: 1, propertyCount: 1 });
   assert.equal((await post({ cursor: page.nextCursor }, "account-b")).status, 400);
   assert.equal((await post({ cursor: page.nextCursor }, "account-a", "changed")).status, 400);
@@ -429,23 +431,20 @@ test("Android progressive route authorizes a later publication only for the orig
   const lastPage = await final.json();
   assert.equal(lastPage.nextCursor, null);
   assert.equal(lastPage.correlationProof, page.correlationProof);
-  assert.notEqual(lastPage.resultHandoffAuthorization, page.resultHandoffAuthorization);
-  assert.equal(lastPage.resultHandoffAuthorizationExpiresAt, page.resultHandoffAuthorizationExpiresAt + 45_000);
+  assert.equal(lastPage.resultHandoffAuthorization, undefined);
+  assert.equal(lastPage.resultHandoffAuthorizationExpiresAt, undefined);
+  assert.equal(publicationExpiries[1], publicationExpiries[0] + 45_000);
   assert.equal([...rows.values()][0].expiresAt.getTime(), firstPrivateCutoff, "a continuation cannot extend v1 retention");
   const binding = (await store.resolveProgressive(String(histories[0].query.operationalHotelSnapshotId), session, "account-a"))?.handoffSearchBinding;
   assert.ok(binding);
-  const reread = (proof: string) => verifyResultHandoffAuthorization({
+  const reread = verifyHandoffSearchBinding({
     request: new Request("https://fixture.example/api/redirect", { headers: {
       "x-mobile-platform": "android", [resultHandoffProtocolHeader]: resultHandoffProtocol,
     } }),
-    binding, scope: "search", proof, resultExpiresAt: lastPage.resultHandoffAuthorizationExpiresAt,
-    userId: "account-a", session: null, references: [page.requestId], now: page.resultHandoffAuthorizationExpiresAt,
+    binding, product: "hotel", proof: lastPage.correlationProof,
+    userId: "account-a", session: null, references: [page.requestId], now: publicationExpiries[0],
   });
-  assert.deepEqual(reread(page.resultHandoffAuthorization), { reason: "expired_result_reference" });
-  assert.deepEqual(reread(lastPage.resultHandoffAuthorization), {
-    verified: { requestId: page.requestId, bindingId: binding.bindingId, owner: "registered" },
-    authorizationExpiresAt: lastPage.resultHandoffAuthorizationExpiresAt,
-  });
+  assert.deepEqual(reread, { verified: { requestId: page.requestId, bindingId: binding.bindingId, owner: "registered" } });
   await tasks.shift()!();
   assert.equal(histories.length, 2);
   assert.equal(histories[1].requestId, page.requestId);

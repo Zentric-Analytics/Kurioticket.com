@@ -177,7 +177,7 @@ export async function POST(request: Request) {
   const publication = aggregate.hotelHandoffPublication;
   const authorization = publication && publication.snapshot === operationalHotelSnapshotId
     && publication.binding.bindingId === binding?.bindingId
-    ? issueResultHandoffAuthorization(binding, "search", publication.expiresAt, request) : {};
+    ? await issueResultHandoffAuthorization(binding, "search", publication.expiresAt, request) : {};
   console.info("[hotel-search-summary]", {
     requestId,
     searchFingerprint: createHash("sha256").update(JSON.stringify(providerSearch)).digest("hex"),

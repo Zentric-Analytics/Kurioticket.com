@@ -21,6 +21,7 @@ const controlRowSummaries: Record<FeatureControlKey, string> = {
   HOTEL_SEARCH_ENABLED: "Allow hotel searches.",
   CAR_SEARCH_ENABLED: "Allow car searches.",
   DEALS_ENABLED: "Show or hide Packages.",
+  TRAVEL_RESULT_HANDOFF_V2_ENABLED: "Use exact result validity for supported staging desktop web, mobile web, and iOS handoffs.",
   PRICE_ALERTS_ENABLED: "Allow new and reactivated price alerts.",
   PRICE_ALERT_PROCESSING_ENABLED: "Run automatic price checks and send alerts.",
 };
@@ -42,6 +43,10 @@ const controlChangeDescriptions: Record<FeatureControlKey, { enable: string; dis
   DEALS_ENABLED: {
     enable: "Packages will become available again. Flight, hotel and car searches keep their own controls.",
     disable: "Packages will be hidden. Flight, hotel and car searches keep their own controls.",
+  },
+  TRAVEL_RESULT_HANDOFF_V2_ENABLED: {
+    enable: "Start issuing result-bound handoff authorizations on staging desktop web, mobile web, and iOS.",
+    disable: "Stop issuing new result-bound authorizations and pause account recovery. Previously issued authorizations can verify through their result deadlines.",
   },
   PRICE_ALERTS_ENABLED: {
     enable: "Visitors will be able to create and reactivate price alerts again.",

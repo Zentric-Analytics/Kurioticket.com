@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
-import { featureControlKeys, featureControlRegistry, isFeatureControlKey, type FeatureControlEnvironment, type FeatureControlKey } from "./registry";
+import { featureControlKeys, featureControlRegistry, isFeatureControlAvailable, isFeatureControlKey, type FeatureControlEnvironment, type FeatureControlKey } from "./registry";
 import { bootstrapFeatureControls } from "./bootstrap";
 import { createFeatureControlEvaluator } from "./evaluation";
 
@@ -30,15 +30,17 @@ export async function isFeatureEnabled(key: FeatureControlKey): Promise<boolean>
 }
 export async function isFeatureEnabledInEnvironment(key: FeatureControlKey, environment: FeatureControlEnvironment): Promise<boolean> {
   if (!isFeatureControlKey(key)) throw new UnknownFeatureControlError();
+  if (!isFeatureControlAvailable(key, environment)) return false;
   return evaluator.evaluate(key, environment);
 }
 
 export async function listFeatureControls() {
   const environment = getRuntimeFeatureEnvironment();
+  const availableKeys = featureControlKeys.filter((key) => isFeatureControlAvailable(key, environment));
   let rows: Array<{ id: string; key: string; enabled: boolean; updatedAt: Date }> = [];
   let dataAvailable = true;
-  try { await ensureInitialized(); rows = await getPrisma().featureFlag.findMany({ where: { environment, key: { in: [...featureControlKeys] } }, select: { id: true, key: true, enabled: true, updatedAt: true } }); } catch { dataAvailable = false; /* registry defaults keep the read-only display safe */ }
-  return { environment, dataAvailable, controls: featureControlKeys.map((key) => { const row = rows.find((candidate) => candidate.key === key); return { key, ...featureControlRegistry[key], state: { enabled: row?.enabled ?? (environment === "STAGING" ? featureControlRegistry[key].defaultStaging : featureControlRegistry[key].defaultProduction), updatedAt: row?.updatedAt?.toISOString() ?? null } }; }) };
+  try { await ensureInitialized(); rows = await getPrisma().featureFlag.findMany({ where: { environment, key: { in: availableKeys } }, select: { id: true, key: true, enabled: true, updatedAt: true } }); } catch { dataAvailable = false; /* registry defaults keep the read-only display safe */ }
+  return { environment, dataAvailable, controls: availableKeys.map((key) => { const row = rows.find((candidate) => candidate.key === key); return { key, ...featureControlRegistry[key], state: { enabled: row?.enabled ?? (environment === "STAGING" ? featureControlRegistry[key].defaultStaging : featureControlRegistry[key].defaultProduction), updatedAt: row?.updatedAt?.toISOString() ?? null } }; }) };
 }
 
 export async function getPublicFeatureAvailability() {
@@ -48,6 +50,7 @@ export async function getPublicFeatureAvailability() {
 
 export type FeatureMutationActor = { id: string; email: string; ipAddress?: string; userAgent?: string };
 export async function mutateFeatureControl(input: { key: FeatureControlKey; environment: FeatureControlEnvironment; enabled: boolean; reason?: string; actor: FeatureMutationActor }) {
+  if (!isFeatureControlAvailable(input.key, input.environment)) throw new Error("Feature control is unavailable in this environment.");
   const definition = featureControlRegistry[input.key];
   const result = await getPrisma().$transaction(async (tx) => {
     // Preserve the transaction lock without asking Prisma to decode PostgreSQL void.

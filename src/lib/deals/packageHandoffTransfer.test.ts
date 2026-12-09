@@ -5,17 +5,18 @@ import { buildCarDetailsHref } from "@/lib/cars/carResults";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import type { HandoffSearchBinding } from "@/services/handoffSearchBinding";
-import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 import type { DealsProduct } from "./dealsSearchParams";
 import { createPackageHandoffTransferHandler } from "./packageHandoffTransfer";
 
 const url = "https://staging.kurioticket.com/api/packages/handoff-transfer";
 
 test("Package opener-free transfer authorizes a selected result once without widening its expiry or destination", async () => {
-  const before = { mode: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE, key: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET };
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "independent-fixture-package-result-handoff-secret";
+  const settings = { AUTH_SECRET: "isolated-fixture-package-signing-root", TRAVEL_PROVIDER_MODE: "staging", NEXT_PUBLIC_APP_URL: new URL(url).origin };
+  const before = Object.entries(settings).map(([key]) => [key, process.env[key]] as const);
+  Object.assign(process.env, settings);
   try {
+    const { issueResultHandoffAuthorization } = makeResultHandoffAuthorizationFixture(() => true);
     const expiresAt = Date.now() + 60_000;
     const carSearch = {
       pickupLocation: "CDG", dropoffLocation: "Paris Gare de Lyon", pickupDate: "2027-01-01", pickupTime: "10:00",
@@ -40,13 +41,16 @@ test("Package opener-free transfer authorizes a selected result once without wid
       hotel: { binding: makeBinding("hotel"), expiresAt: expiresAt - 3000, scope: "search" },
       car: { binding: makeBinding("car"), expiresAt: Date.now() - 1, scope: "search", carDetailsPath: carHref },
     };
-    const grants = Object.fromEntries(Object.entries(cache).map(([product, entry]) => [product, issueResultHandoffAuthorization(entry.binding, entry.scope, expiresAt, new Request(url, {
-      headers: { "sec-fetch-site": "same-origin", [resultHandoffProtocolHeader]: "v2" },
-    })).resultHandoffAuthorization!]));
-    assert.ok(Object.values(grants).every(Boolean));
-    delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+    const grants = Object.fromEntries(await Promise.all(Object.entries(cache).map(async ([product, entry]) => {
+      const { resultHandoffAuthorization } = await issueResultHandoffAuthorization(entry.binding, entry.scope, expiresAt, new Request(url, {
+        headers: { "sec-fetch-site": "same-origin", [resultHandoffProtocolHeader]: "v2" },
+      }));
+      assert.ok(resultHandoffAuthorization);
+      return [product, resultHandoffAuthorization] as const;
+    })));
     const consumed = new Set<string>();
     let scheduledCleanup = 0;
+    let exchangeUnavailable = false;
     let currentUser: { userId: string } | null = null;
     const post = createPackageHandoffTransferHandler({
       selectedResult: async (product, id) => id === `selected-${product}` ? cache[product] : undefined,
@@ -54,16 +58,22 @@ test("Package opener-free transfer authorizes a selected result once without wid
       consume: async (digest, expiry) => {
         assert.match(digest, /^[0-9a-f]{64}$/);
         assert.equal(expiry, expiresAt, "retain replay protection through the signed grant even when inventory expires sooner");
+        if (exchangeUnavailable) return null;
         if (consumed.has(digest)) return false;
         consumed.add(digest);
         return true;
       },
     }, () => { scheduledCleanup++; });
-    const request = (product: DealsProduct, href: string, options: { attempt?: string; site?: string | null; authorization?: string; id?: string } = {}) => new Request(url, {
-      method: "POST", headers: { origin: "null", ...(options.site === null ? {} : { "sec-fetch-site": options.site ?? "same-origin" }),
+    const request = (product: DealsProduct, href: string, options: { attempt?: string; site?: string | null; origin?: string; authorization?: string; id?: string } = {}) => new Request(url, {
+      method: "POST", headers: { origin: options.origin ?? "null", ...(options.site === null ? {} : { "sec-fetch-site": options.site ?? "same-origin" }),
         "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ product, id: options.id ?? `selected-${product}`, href, authorization: options.authorization ?? grants[product], attempt: options.attempt ?? randomUUID() }),
     });
+    const assertRejected = async (candidate: Request, expectedStatus: number) => {
+      const response = await post(candidate);
+      assert.equal(response.status, expectedStatus);
+      assert.equal(response.headers.get("location"), null, "a failed V2 exchange cannot start a fallback provider action");
+    };
 
     const attempt = randomUUID();
     const first = await post(request("flight", "https://untrusted.example/", { attempt }));
@@ -82,9 +92,7 @@ test("Package opener-free transfer authorizes a selected result once without wid
     assert.equal((await post(request("hotel", "/hotels/details/%E0%A4%A"))).status, 400);
     assert.equal((await post(request("hotel", "/hotels/details/other-hotel"))).status, 400);
 
-    const expiredCar = await post(request("car", carHref));
-    assert.equal(expiredCar.status, 303, "expired recording evidence does not block the existing details action");
-    assert.equal(expiredCar.headers.get("location"), carHref);
+    await assertRejected(request("car", carHref), 409);
     cache.car.expiresAt = expiresAt;
     const carAttempt = randomUUID();
     for (const href of [
@@ -104,21 +112,25 @@ test("Package opener-free transfer authorizes a selected result once without wid
     assert.equal(car.status, 200, "refused paths must not consume the exact valid attempt");
     assert.ok((await car.text()).includes(`location.replace(${JSON.stringify(carHref)})`));
     assert.equal((await post(request("car", carHref, { attempt: carAttempt }))).status, 409);
-    assert.equal((await post(request("flight", "", { site: "cross-site" }))).status, 403);
-    const olderBrowser = await post(request("flight", "", { site: null }));
-    assert.equal(olderBrowser.status, 303);
-    assert.equal(olderBrowser.headers.get("location"), "/redirect?id=selected-flight&type=flight");
-    assert.equal(await olderBrowser.text(), "");
-    assert.equal((await post(request("flight", "", { authorization: grants.hotel }))).status, 303);
-    assert.equal((await post(request("flight", "", { id: "unrelated-flight" }))).status, 303);
+    await assertRejected(request("flight", "", { site: "cross-site" }), 403);
+    await assertRejected(request("flight", "", { site: null }), 403);
+    await assertRejected(request("flight", "", { site: null, origin: "https://other.example" }), 403);
+    assert.equal((await post(request("flight", "", { site: null, origin: new URL(url).origin }))).status, 200,
+      "same-origin browsers without Fetch Metadata can still exchange an exact grant");
+    await assertRejected(request("flight", "", { authorization: grants.hotel }), 409);
+    await assertRejected(request("flight", "", { authorization: "malformed" }), 400);
+    await assertRejected(request("flight", "", { id: "unrelated-flight" }), 409);
+    exchangeUnavailable = true;
+    await assertRejected(request("flight", ""), 503);
+    exchangeUnavailable = false;
     currentUser = { userId: "other-account" };
-    assert.equal((await post(request("flight", ""))).status, 303, "post-expiry sign-in does not inherit the guest authorization");
-    assert.equal(consumed.size, 3);
-    assert.equal(scheduledCleanup, 3, "schedule cleanup only for successful first exchanges");
+    await assertRejected(request("flight", ""), 409);
+    assert.equal(consumed.size, 4);
+    assert.equal(scheduledCleanup, 4, "schedule cleanup only for successful first exchanges");
   } finally {
-    if (before.mode === undefined) delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
-    else process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = before.mode;
-    if (before.key === undefined) delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET;
-    else process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = before.key;
+    for (const [key, value] of before) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

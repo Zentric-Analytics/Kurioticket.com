@@ -10,9 +10,9 @@ import { createHandoffSearchBinding, handoffSearchProof, readStoredHandoffSearch
 import { recordProviderHandoffActivity } from "@/services/providerHandoffActivity";
 import { handoffTrackingId, type AttributedHandoff } from "@/services/providerHandoffStore";
 import { sandboxBookingUrl } from "@/services/travel/kayakSandboxPublic";
-import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import { nativePackageProtocol, nativePackageProtocolHeader, resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
 import * as nativePackageStaging from "@/lib/deals/nativePackageStagingHandoff";
+import { makeLegacyResultHandoffAuthorizationFixture, makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 
 const route = readFileSync(new URL("./route.ts", import.meta.url), "utf8");
 
@@ -190,12 +190,7 @@ const settings = {
   NEXTAUTH_URL: "https://staging.kurioticket.com",
   AUTH_SECRET: "synthetic-car-handoff-signing-key-for-fixtures",
 };
-function stagingFixture(t: TestContext, issueResultAuthorization = false) {
-  const fixtureSettings = {
-    ...settings,
-    ...(issueResultAuthorization ? { TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
-      TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "synthetic-car-v2-key-distinct-from-session-key" } : {}),
-  };
+function stagingFixture(t: TestContext, fixtureSettings: Record<string, string> = settings) {
   const before = Object.fromEntries(Object.keys(fixtureSettings).map(key => [key, process.env[key]]));
   Object.assign(process.env, fixtureSettings);
   t.after(() => {
@@ -316,8 +311,10 @@ test("a Car rate that expires before acceptance only retains legacy recording be
   assert.equal(recorded[0].acceptedSearchResult, undefined);
 });
 
-test("result-bound Car authorization verifies the exact live rate after operational session expiration", async t => {
-  stagingFixture(t, true);
+test("result-bound Car authorization verifies exact live rates for activated iOS and existing Android grants", async t => {
+  const legacyKey = "synthetic-previous-car-v2-signing-key-used-only-in-fixtures";
+  stagingFixture(t, { ...settings, TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: legacyKey });
+  const authorizationFixture = makeResultHandoffAuthorizationFixture(() => true);
   for (const platform of ["ios", "android"] as const) {
     const enteredAt = Date.now();
     const expiresAt = enteredAt + 30_000;
@@ -331,7 +328,9 @@ test("result-bound Car authorization verifies the exact live rate after operatio
     const unrelated = createHandoffSearchBinding({ requestId: secondRequestId, originProduct: "car", identity: { userId: null },
       session, request, now: enteredAt - 10_000 });
     assert.ok(binding && unrelated);
-    const { resultHandoffAuthorization: authorization } = issueResultHandoffAuthorization(binding, "search", expiresAt, request);
+    const { resultHandoffAuthorization: issued } = await authorizationFixture.issueResultHandoffAuthorization(binding, "search", expiresAt, request);
+    if (platform === "android") assert.equal(issued, undefined);
+    const authorization = platform === "ios" ? issued : makeLegacyResultHandoffAuthorizationFixture(binding, "search", expiresAt, legacyKey);
     assert.ok(authorization);
     const { correlationProof: legacy } = handoffSearchProof(binding);
     assert.ok(legacy);

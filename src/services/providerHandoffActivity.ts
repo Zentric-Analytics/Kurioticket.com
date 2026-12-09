@@ -13,6 +13,7 @@ import { resolveRecordedHotelSnapshotRequest } from "@/services/travel/hotelHand
 import { enrichRecordedHandoffLocation, recordProviderRedirect, type AttributedHandoff, type HandoffReceipt, type ProviderHandoffActivity } from "./providerHandoffStore";
 import { verifyHandoffSearchBinding, type HandoffSearchBinding, type HandoffCorrelationReason } from "./handoffSearchBinding";
 import { acceptTravelResult, captureTravelResultProvenance, type TravelResultProvenance, type TravelResultSelection } from "./travelResultProvenance";
+import { supportsStagingResultHandoff } from "./resultHandoffActivation";
 import { canIssueResultHandoffAuthorization, verifyResultHandoffAuthorization } from "./resultHandoffAuthorization";
 
 export type { ProviderHandoffActivity } from "./providerHandoffStore";
@@ -70,7 +71,7 @@ export function prepareProviderHandoffEvidence(
 ): PreparedSearchEvidence {
   const independentAuthorization = evidence.resultHandoffAuthorization !== undefined || Boolean(evidence.binding?.userId
     && evidence.authorizationScope && evidence.selection?.generation && evidence.proof === undefined
-    && canIssueResultHandoffAuthorization(request));
+    && supportsStagingResultHandoff(request));
   const provenance = evidence.acceptedAt === undefined || (!independentAuthorization && evidence.authorizationExpiresAt !== undefined
     && (!Number.isSafeInteger(evidence.authorizationExpiresAt) || evidence.authorizationExpiresAt <= evidence.acceptedAt)) ? undefined
     : captureTravelResultProvenance(evidence.binding, evidence.selection, input.type, input.resultId, evidence.acceptedAt);
@@ -94,9 +95,11 @@ export async function recordProviderHandoffActivity(
   prepared?.startOptionalVisitor();
   const identity = await (prepared?.identity ?? handoffIdentity(request, record.identity));
   const acceptedAt = evidence?.acceptedAt;
-  const useResultAuthorization = evidence?.resultHandoffAuthorization !== undefined || Boolean(prepared?.provenance.selection.generation
+  const hasResultProof = evidence?.resultHandoffAuthorization !== undefined;
+  const allowAccountRecovery = !hasResultProof && Boolean(prepared?.provenance.selection.generation
     && evidence?.authorizationScope && evidence.binding?.userId && evidence.binding.userId === identity.userId
-    && evidence.proof === undefined && canIssueResultHandoffAuthorization(request));
+    && evidence.proof === undefined && await canIssueResultHandoffAuthorization(request));
+  const useResultAuthorization = hasResultProof || allowAccountRecovery;
   const currentOperationalSession = readOperationalSearchSession(request, acceptedAt ?? evidence?.requestedAt);
   const verificationSession = useResultAuthorization || acceptedAt === undefined || acceptedAt === evidence?.requestedAt
     ? currentOperationalSession : readOperationalSearchSession(request, evidence?.requestedAt);
@@ -107,7 +110,7 @@ export async function recordProviderHandoffActivity(
     ? verifyResultHandoffAuthorization({
       request, binding: evidence.binding, scope: evidence.authorizationScope, proof: evidence.resultHandoffAuthorization,
       product: input.type, resultExpiresAt: prepared.provenance.selection.expiresAt, userId: identity.userId,
-      session: currentOperationalSession, references: evidence.references, trustedTransport, now: acceptedAt,
+      session: currentOperationalSession, references: evidence.references, trustedTransport, allowAccountRecovery, now: acceptedAt,
     }) : undefined;
   const legacyPrivateExpired = evidence?.authorizationExpiresAt !== undefined
     && (!Number.isSafeInteger(evidence.authorizationExpiresAt) || evidence.authorizationExpiresAt <= evidence.requestedAt);
@@ -117,7 +120,8 @@ export async function recordProviderHandoffActivity(
     product: input.type, userId: identity.userId, session: verificationSession, now: evidence.requestedAt,
   }) : undefined;
   const legacyAcceptance = prepared && evidence?.binding && legacyVerification && "verified" in legacyVerification
-    && acceptedAt !== undefined ? verifyHandoffSearchBinding({
+    && acceptedAt !== undefined && (evidence.authorizationExpiresAt === undefined || evidence.authorizationExpiresAt > acceptedAt)
+    ? verifyHandoffSearchBinding({
     request, binding: evidence.binding, proof: evidence.proof, references: evidence.references, product: input.type,
     userId: identity.userId, session: currentOperationalSession, now: acceptedAt,
   }) : undefined;

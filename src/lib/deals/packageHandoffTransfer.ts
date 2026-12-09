@@ -108,7 +108,8 @@ export function createPackageHandoffTransferHandler(deps: typeof dependencies = 
     if (headers.get("origin") === "null") headers.delete("origin");
     headers.set(resultHandoffProtocolHeader, resultHandoffProtocol);
     const request = new Request(originalRequest.url, { method: "POST", headers });
-    if (!isSameOriginRequest(request) || !/^application\/x-www-form-urlencoded(?:\s*;|$)/.test(headers.get("content-type") ?? "")) {
+    if ((!headers.has("origin") && fetchSite !== "same-origin") || !isSameOriginRequest(request) ||
+        !/^application\/x-www-form-urlencoded(?:\s*;|$)/.test(headers.get("content-type") ?? "")) {
       return new Response(null, { status: 403, headers: noStore });
     }
     const params = await readBoundedTextBody(originalRequest, 18 * 1024).then(value => new URLSearchParams(value), () => null);
@@ -119,23 +120,22 @@ export function createPackageHandoffTransferHandler(deps: typeof dependencies = 
     }
     const location = internalTarget(product, id, params?.get("href") ?? null);
     if (!location) return new Response(null, { status: 400, headers: noStore });
-    const fallback = () => new Response(null, { status: 303, headers: { ...noStore, Location: location } });
-    // Some browsers omit Fetch Metadata. Retain their existing navigation
-    // without reading or transferring attribution evidence in that request.
-    if (fetchSite === null) return fallback();
     const allowed = checkRateLimit(`package-handoff-transfer:ip:${getClientIp(request)}`, 30, 60_000).allowed &&
       checkRateLimit("package-handoff-transfer:global", 1_000, 60_000).allowed;
-    if (!allowed) return fallback();
+    if (!allowed) return new Response(null, { status: 429, headers: noStore });
     const [selected, identity] = await Promise.all([
       deps.selectedResult(product, id, Date.now()).catch(() => undefined), deps.identity().catch(() => undefined),
     ]);
-    if (identity === undefined || !selected || selected.binding.packageComponent?.stage !== product) return fallback();
+    if (identity === undefined) return new Response(null, { status: 503, headers: noStore });
+    if (!selected || selected.binding.packageComponent?.stage !== product) return new Response(null, { status: 409, headers: noStore });
     const now = Date.now();
     const verified = verifyResultHandoffAuthorization({
       request, binding: selected.binding, scope: selected.scope, proof, product, resultExpiresAt: selected.expiresAt,
       userId: identity?.userId ?? null, session: readOperationalSearchSession(request, now), references: [], now,
     });
-    if (!("verified" in verified)) return fallback();
+    // A plain redirect would discard explicit V2 evidence and allow an
+    // independent V1 verification on the destination page.
+    if (!("verified" in verified)) return new Response(null, { status: 409, headers: noStore });
     if (product === "car" && selected.carDetailsPath !== location) return new Response(null, { status: 400, headers: noStore });
 
     const expiry = Math.min(verified.authorizationExpiresAt, selected.expiresAt);
@@ -143,15 +143,14 @@ export function createPackageHandoffTransferHandler(deps: typeof dependencies = 
     // A search grant can outlive the selected generation's current deadline.
     // Retain the nonce through that grant so republishing cannot reopen it.
     const firstUse = await deps.consume(digest, verified.authorizationExpiresAt);
-    if (firstUse === null) return fallback();
-    if (!firstUse) return new Response(null, { status: 409, headers: noStore });
-    if (expiry <= Date.now()) return fallback();
+    if (firstUse === null) return new Response(null, { status: 503, headers: noStore });
+    if (!firstUse || expiry <= Date.now()) return new Response(null, { status: 409, headers: noStore });
     try { afterExchange?.(); } catch { /* Cleanup must not block continuation. */ }
 
     const nonce = randomBytes(18).toString("base64url");
     const js = (value: string) => JSON.stringify(value).replaceAll("<", "\\u003c");
     const entry = JSON.stringify({ product, resultIds: [id], resultHandoffAuthorization: proof, resultHandoffAuthorizationExpiresAt: verified.authorizationExpiresAt });
-    return new Response(`<!doctype html><meta charset="utf-8"><title>Opening trip option</title><script nonce="${nonce}">try{sessionStorage.setItem(${js(resultHandoffTransferStorageKey)},${js(entry)})}catch{}location.replace(${js(location)})</script>`, {
+    return new Response(`<!doctype html><meta charset="utf-8"><title>Opening trip option</title><p id="transfer-error" hidden>Could not open this trip option. Return to your Package and try again.</p><script nonce="${nonce}">try{sessionStorage.setItem(${js(resultHandoffTransferStorageKey)},${js(entry)});location.replace(${js(location)})}catch{document.getElementById("transfer-error").hidden=false}</script>`, {
       headers: { ...noStore, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` },
     });
   };

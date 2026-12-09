@@ -5,6 +5,8 @@ import {
 } from "@/lib/resultHandoffAuthorizationWire";
 import { getPublicEnvironment } from "@/lib/stagingSafety";
 import { verifyHandoffSearchOwnership, type HandoffCorrelationReason, type HandoffSearchBinding, type VerifiedHandoffSearch } from "./handoffSearchBinding";
+import { isResultHandoffActivationEnabled, supportsStagingResultHandoff } from "./resultHandoffActivation";
+import { deriveStagingResultHandoffSigningKey, readLegacyResultHandoffSigningKey } from "./resultHandoffSigningKey";
 
 const scopePattern = /^[a-zA-Z0-9:_-]{1,200}$/;
 const deadlinePattern = /^[0-9]{13}$/;
@@ -13,22 +15,16 @@ function validScope(scope: unknown): scope is string {
   return typeof scope === "string" && scopePattern.test(scope);
 }
 
-function signingKey() {
-  const key = process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET;
-  if (!key || key.length < 32 || key === process.env.AUTH_SECRET || key === process.env.NEXTAUTH_SECRET) return;
-  return key;
-}
-
 function supportsResultAuthorization(request: Request) {
   return request.headers.get(resultHandoffProtocolHeader) === resultHandoffProtocol;
 }
 
-export function canIssueResultHandoffAuthorization(request: Request) {
-  return process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE === "issue"
-    && supportsResultAuthorization(request) && Boolean(signingKey());
+export async function canIssueResultHandoffAuthorization(request: Request) {
+  return supportsStagingResultHandoff(request) && Boolean(deriveStagingResultHandoffSigningKey(getPublicEnvironment()))
+    && await isResultHandoffActivationEnabled(request);
 }
 
-function signedAuthority(binding: HandoffSearchBinding, scope: string, expiresAt: number, key: string) {
+function signedAuthority(binding: HandoffSearchBinding, scope: string, expiresAt: number, key: string | Buffer) {
   return createHmac("sha256", key).update(JSON.stringify([
     "travel-result-handoff-v2", binding.requestId, binding.bindingId, binding.originProduct,
     binding.userId, binding.sessionId, binding.transport, binding.environment,
@@ -37,14 +33,15 @@ function signedAuthority(binding: HandoffSearchBinding, scope: string, expiresAt
 }
 
 /** Only call after a trusted search or an authorized refresh has published this exact scope. */
-export function issueResultHandoffAuthorization(
+export async function issueResultHandoffAuthorization(
   binding: HandoffSearchBinding | undefined, scope: string, expiresAt: number, request: Request,
-): ResultHandoffAuthorizationResponse {
-  const key = signingKey();
-  if (!binding || !key || !canIssueResultHandoffAuthorization(request)
-    || binding.environment !== getPublicEnvironment() || binding.transport !== operationalSearchTransport(request)
+): Promise<ResultHandoffAuthorizationResponse> {
+  if (!binding || !supportsStagingResultHandoff(request) || binding.environment !== getPublicEnvironment()
+    || binding.transport !== operationalSearchTransport(request)
     || !validScope(scope) || !Number.isSafeInteger(expiresAt) || !deadlinePattern.test(String(expiresAt))
     || expiresAt <= Date.now()) return {};
+  const key = deriveStagingResultHandoffSigningKey(binding.environment);
+  if (!key || !await isResultHandoffActivationEnabled(request) || expiresAt <= Date.now()) return {};
   return {
     resultHandoffAuthorization: `v2.${expiresAt}.${signedAuthority(binding, scope, expiresAt, key)}`,
     resultHandoffAuthorizationExpiresAt: expiresAt,
@@ -57,7 +54,7 @@ type AuthorizationDecision = { verified: VerifiedHandoffSearch; authorizationExp
 /** Scope and selected expiry must come from the exact published result read by the caller. */
 export function verifyResultHandoffAuthorization({
   request, binding, scope, proof, resultExpiresAt, product = binding.originProduct, userId, session, references,
-  trustedTransport, now = Date.now(),
+  trustedTransport, allowAccountRecovery, now = Date.now(),
 }: {
   request: Request;
   binding: HandoffSearchBinding;
@@ -69,6 +66,7 @@ export function verifyResultHandoffAuthorization({
   session: OperationalSessionReference | null;
   references: readonly unknown[];
   trustedTransport?: HandoffSearchBinding["transport"];
+  allowAccountRecovery?: boolean;
   now?: number;
 }): AuthorizationDecision {
   if (binding.environment !== getPublicEnvironment() || binding.transport !== operationalSearchTransport(request)
@@ -83,16 +81,22 @@ export function verifyResultHandoffAuthorization({
   if (proof === undefined) {
     // An updated client may recover its authenticated account's exact result.
     // Guest ownership and account transfers always need the supplied grant.
-    if (!canIssueResultHandoffAuthorization(request) || !binding.userId) return { reason: "missing_search_reference" };
+    if (!allowAccountRecovery || !supportsStagingResultHandoff(request) || !binding.userId) {
+      return { reason: "missing_search_reference" };
+    }
     const owner = verifyHandoffSearchOwnership({ request, binding, userId, session, proofPresent: false, now });
     return "verified" in owner ? { ...owner, authorizationExpiresAt: resultExpiresAt } : owner;
   }
   const parsed = typeof proof === "string" && resultHandoffAuthorizationPattern.test(proof) ? proof.split(".") : undefined;
-  const key = signingKey();
-  if (!parsed || !key) return { reason: "invalid_result_reference" };
+  if (!parsed) return { reason: "invalid_result_reference" };
   const expiresAt = Number(parsed[1]);
-  const expected = signedAuthority(binding, scope, expiresAt, key);
-  if (!timingSafeEqual(Buffer.from(parsed[2]), Buffer.from(expected))) return { reason: "invalid_result_reference" };
+  const derivedKey = supportsStagingResultHandoff(request) ? deriveStagingResultHandoffSigningKey(binding.environment) : undefined;
+  const legacyKey = readLegacyResultHandoffSigningKey();
+  const received = Buffer.from(parsed[2]);
+  if (![derivedKey, legacyKey].some(key => key &&
+    timingSafeEqual(received, Buffer.from(signedAuthority(binding, scope, expiresAt, key))))) {
+    return { reason: "invalid_result_reference" };
+  }
   if (expiresAt <= now) return { reason: "expired_result_reference" };
   const owner = verifyHandoffSearchOwnership({ request, binding, userId, session, proofPresent: true, now });
   return "verified" in owner ? { ...owner, authorizationExpiresAt: expiresAt } : owner;

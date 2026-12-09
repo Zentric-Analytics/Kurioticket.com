@@ -9,8 +9,8 @@ import { issueBrowserActivityConfirmation } from "@/lib/visitor-identity";
 import { analyticsConfirmationHeader, analyticsConfirmationVersion, visitorDenialCookieName } from "@/lib/visitor-consent-constants";
 import { networkLocationRecordedIp } from "@/lib/networkLocationObservation";
 import { resolveObservedActivityIdentity } from "@/services/requestActivityIdentity";
-import { issueResultHandoffAuthorization } from "./resultHandoffAuthorization";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { makeLegacyResultHandoffAuthorizationFixture, makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 
 const handoff: ProviderHandoffActivity = {
   type: "hotel", provider: "Test provider", route: "Lagos", price: 120, currency: "USD",
@@ -368,26 +368,30 @@ test("supplementary evidence requires live original guest transfer authorization
 });
 
 test("replacement verification records authoritative acceptance after legacy evidence expires and never downgrades conflicting proofs", async t => {
-  const names = ["TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET", "TRAVEL_PROVIDER_MODE"] as const;
+  const names = ["AUTH_SECRET", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET", "TRAVEL_PROVIDER_MODE"] as const;
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
   t.after(() => {
     for (const name of names) {
       if (previous[name] === undefined) delete process.env[name]; else process.env[name] = previous[name];
     }
   });
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-replacement-recording-only-secret";
+  const legacyKey = "synthetic-prior-v2-replacement-recording-key";
+  process.env.AUTH_SECRET = "synthetic-auth-replacement-recording-fixture";
+  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = legacyKey;
   process.env.TRAVEL_PROVIDER_MODE = "staging";
+  const { issueResultHandoffAuthorization } = makeResultHandoffAuthorizationFixture(() => true);
   const acceptedAt = 1_800_000_000_000;
   t.mock.method(Date, "now", () => acceptedAt);
   for (const transport of ["ios", "android"] as const) {
     const incoming = new Request("https://staging.kurioticket.com/api/redirect", { headers: {
-      "x-mobile-platform": transport, [resultHandoffProtocolHeader]: resultHandoffProtocol,
+      "x-mobile-platform": transport, "x-kt-search-protocol": "v2", [resultHandoffProtocolHeader]: resultHandoffProtocol,
     } });
     const binding = { requestId: randomUUID(), bindingId: randomUUID(), sessionId: randomUUID(),
       originProduct: "hotel", transport, environment: "staging", userId: null, expiresAt: acceptedAt - 100 } as const;
     const scope = randomUUID();
-    const resultHandoffAuthorization = issueResultHandoffAuthorization(binding, scope, acceptedAt + 2000, incoming).resultHandoffAuthorization;
+    const resultHandoffAuthorization = transport === "android"
+      ? makeLegacyResultHandoffAuthorizationFixture(binding, scope, acceptedAt + 2000, legacyKey)
+      : (await issueResultHandoffAuthorization(binding, scope, acceptedAt + 2000, incoming)).resultHandoffAuthorization;
     assert.ok(resultHandoffAuthorization);
     const evidence = { binding, references: [binding.requestId], requestedAt: acceptedAt - 10, acceptedAt,
       authorizationExpiresAt: acceptedAt - 20, authorizationScope: scope, resultHandoffAuthorization,
@@ -414,11 +418,20 @@ test("replacement verification records authoritative acceptance after legacy evi
       ["invalid_result_reference", "invalid_result_reference", "expired_result_reference", "conflicting_evidence"]);
     assert.ok(recorded.slice(1).every(row => !row.verifiedSearch && !row.acceptedSearchResult
       && !row.originatingGuestSessionId && row.applicationSource === "UNKNOWN"));
+
+    const liveLegacy = { ...evidence, binding: { ...binding, expiresAt: acceptedAt + 1000 }, authorizationExpiresAt: acceptedAt + 1000 };
+    const { correlationProof } = handoffSearchProof(liveLegacy.binding);
+    assert.ok(correlationProof);
+    await recordProviderHandoffActivity(incoming, handoff, deps, { ...liveLegacy, proof: correlationProof, resultHandoffAuthorization: null });
+    assert.equal(recorded.at(-1)?.correlationReason, "invalid_result_reference");
+    assert.equal(recorded.at(-1)?.verifiedSearch, undefined);
+    await recordProviderHandoffActivity(incoming, handoff, deps, { ...liveLegacy, proof: correlationProof, resultHandoffAuthorization: undefined });
+    assert.equal(recorded.at(-1)?.verifiedSearch?.requestId, binding.requestId);
   }
 });
 
 test("valid V1 retains the original guest independently of current Web session and device", async t => {
-  const names = ["AUTH_SECRET", "TRAVEL_PROVIDER_MODE", "TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE", "NEXT_PUBLIC_APP_URL"] as const;
+  const names = ["AUTH_SECRET", "TRAVEL_PROVIDER_MODE", "NEXT_PUBLIC_APP_URL"] as const;
   const before = Object.fromEntries(names.map(name => [name, process.env[name]]));
   t.after(() => {
     for (const name of names) {
@@ -428,7 +441,6 @@ test("valid V1 retains the original guest independently of current Web session a
   process.env.AUTH_SECRET = "synthetic-web-device-original-search-secret";
   process.env.TRAVEL_PROVIDER_MODE = "staging";
   process.env.NEXT_PUBLIC_APP_URL = "https://staging.kurioticket.com";
-  delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
   const origin = process.env.NEXT_PUBLIC_APP_URL;
   const startedAt = 1_800_000_000_000;
   const acceptedAt = startedAt + 31 * 60_000;

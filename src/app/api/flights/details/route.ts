@@ -17,10 +17,10 @@ import {
 
 type CachedFlightDetails = NonNullable<Awaited<ReturnType<typeof getFlightDetailsCacheContext>>>;
 
-function flightDetailsAuthorization(request: Request, cached: CachedFlightDetails) {
+async function flightDetailsAuthorization(request: Request, cached: CachedFlightDetails) {
   const binding = cached.binding;
   if (!binding || cached.flight.provider.trim().toLowerCase() !== "duffel"
-    || !cached.authorizations.has(cached.flight.id) || !canIssueResultHandoffAuthorization(request)) return;
+    || !cached.authorizations.has(cached.flight.id) || !await canIssueResultHandoffAuthorization(request)) return;
   const transport = operationalSearchTransport(request);
   if (!transport || binding.transport !== transport) return;
   const proof = request.headers.get(resultHandoffAuthorizationHeader) ?? undefined;
@@ -48,7 +48,7 @@ function flightDetailsAuthorization(request: Request, cached: CachedFlightDetail
         const parent = cached.authorizations.get(parentId);
         if (parent && "verified" in verifyResultHandoffAuthorization({
           request, binding, scope: parent.scope, proof, resultExpiresAt: parent.expiresAt,
-          userId, session, references: [], trustedTransport, now,
+          userId, session, references: [], trustedTransport, allowAccountRecovery: true, now,
         })) authorized.add(parentId);
       }
       return authorized;
@@ -88,7 +88,7 @@ export async function GET(request: Request) {
     handoffSearchBinding: cached.binding,
     cachedGenerations: cached.generations,
     savedDetailsParents: cached.savedDetailsParents,
-    resultAuthorization: flightDetailsAuthorization(request, cached),
+    resultAuthorization: await flightDetailsAuthorization(request, cached),
   });
   return NextResponse.json(details, {
     status: details.status === "available" ? 200 : 409,

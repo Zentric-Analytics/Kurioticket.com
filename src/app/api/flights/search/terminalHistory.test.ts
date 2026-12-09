@@ -15,8 +15,9 @@ import { operationalSearchTransport, operationalSessionMetadata, type Operationa
 import * as providerSearchOutcome from "@/services/travel/providerSearchOutcome";
 import { returnedKayakHotelSnapshot } from "@/services/travel/hotelOperationalBinding";
 import * as handoffSearchBinding from "@/services/handoffSearchBinding";
-import * as resultHandoffAuthorization from "@/services/resultHandoffAuthorization";
+import { verifyResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import { resultHandoffProtocol, resultHandoffProtocolHeader } from "@/lib/resultHandoffAuthorizationWire";
+import { makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 import { countHotelInventory, readHotelResultAccounting } from "@/lib/hotels/hotelResultAccounting";
 import { hasDisplayOnlyInventory } from "@/shared/presentation/sandboxInventory";
 
@@ -26,7 +27,7 @@ const hotelSnapshot = "11111111-1111-4111-8111-111111111111";
 type History = { requestId: string; type: string; status: string; userId: string | null; visitorId: string | null; resultCount: number; query: unknown; latencyMs: number;
   savedResultPublication?: { results: Array<{ id: string }>; publishedAt: Date } };
 
-function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolean; operationalGuest?: boolean; loggingFails?: boolean; available?: boolean; providerFailed?: boolean; currency?: string; withOffers?: boolean; withDisplayOnlyFlight?: boolean; scopedHotelOffers?: boolean; rejectedHotelOffer?: boolean; bindingUnavailable?: boolean; rateLimited?: boolean; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; declaredCrawler?: string; applicationSource?: "WEB" | "IOS" | "ANDROID" | "UNKNOWN"; flightDeadlines?: { first: number; last: number }; hotelPublicationExpiresAt?: number } = {}) {
+function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolean; operationalGuest?: boolean; loggingFails?: boolean; available?: boolean; providerFailed?: boolean; currency?: string; withOffers?: boolean; withDisplayOnlyFlight?: boolean; scopedHotelOffers?: boolean; rejectedHotelOffer?: boolean; bindingUnavailable?: boolean; rateLimited?: boolean; verifiedCrawler?: "GOOGLEBOT" | "BINGBOT"; declaredCrawler?: string; applicationSource?: "WEB" | "IOS" | "ANDROID" | "UNKNOWN"; flightDeadlines?: { first: number; last: number }; hotelPublicationExpiresAt?: number; resultAuthorizationEnabled?: () => boolean } = {}) {
   const deferred: Array<() => Promise<unknown>> = [];
   const histories: History[] = [];
   const providerCalls: Array<{ metadata: Record<string, unknown>; status: string; errorMessage?:string }> = [];
@@ -89,7 +90,7 @@ function routeFixture(product: "flight" | "hotel", options: { anonymous?: boolea
     },
     "@/services/analyticsService": { trackAnalyticsEvent: async (input: unknown) => { analyticsEvents.push(input); } },
     "@/services/handoffSearchBinding": handoffSearchBinding,
-    "@/services/resultHandoffAuthorization": resultHandoffAuthorization,
+    "@/services/resultHandoffAuthorization": makeResultHandoffAuthorizationFixture(options.resultAuthorizationEnabled ?? (() => false)),
     "@/services/travel/flightAggregator": { searchFlights: async (_criteria: unknown, searchOptions: typeof flightSearchOptions[number]) => {
       flightSearchOptions.push(searchOptions);
       return aggregate;
@@ -225,8 +226,7 @@ function withResultAuthorizationEnvironment(t: TestContext, origin: string) {
   const previous = {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     AUTH_SECRET: process.env.AUTH_SECRET,
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE,
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET,
+    TRAVEL_PROVIDER_MODE: process.env.TRAVEL_PROVIDER_MODE,
   };
   t.after(() => {
     for (const [name, value] of Object.entries(previous)) {
@@ -235,8 +235,8 @@ function withResultAuthorizationEnvironment(t: TestContext, origin: string) {
     }
   });
   process.env.NEXT_PUBLIC_APP_URL = origin;
-  process.env.AUTH_SECRET = "synthetic-legacy-flight-route-fixture";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "synthetic-result-flight-route-fixture";
+  process.env.AUTH_SECRET = "synthetic-signing-secret-for-flight-route-fixture";
+  process.env.TRAVEL_PROVIDER_MODE = "staging";
 }
 
 test("Flight search issues result authorization only to opted-in clients and uses the last certified offer deadline", async t => {
@@ -246,11 +246,12 @@ test("Flight search issues result authorization only to opted-in clients and use
   const capableHeaders = { ...requestHeaders, [resultHandoffProtocolHeader]: resultHandoffProtocol };
   const now = Date.now();
   const flightDeadlines = { first: now + 60_000, last: now + 120_000 };
-  const fixture = routeFixture("flight", { available: true, withOffers: true, operationalGuest: true, anonymous: true, flightDeadlines });
-  delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+  let resultAuthorizationEnabled = false;
+  const fixture = routeFixture("flight", { available: true, withOffers: true, operationalGuest: true, anonymous: true,
+    flightDeadlines, resultAuthorizationEnabled: () => resultAuthorizationEnabled });
   const disabled = await fixture.post(capableHeaders);
   assert.equal((await disabled.json()).resultHandoffAuthorization, undefined);
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
+  resultAuthorizationEnabled = true;
   const legacy = await fixture.post(requestHeaders);
   assert.equal((await legacy.json()).resultHandoffAuthorization, undefined);
   const enabled = await fixture.post(capableHeaders);
@@ -262,11 +263,11 @@ test("Flight search issues result authorization only to opted-in clients and use
   const binding = fixture.flightSearchOptions[2]?.handoffSearchBinding;
   assert.ok(binding);
   const request = new Request(origin, { headers: capableHeaders });
-  assert.deepEqual(resultHandoffAuthorization.verifyResultHandoffAuthorization({
+  assert.deepEqual(verifyResultHandoffAuthorization({
     request, binding, scope: "search", proof: published.resultHandoffAuthorization,
     resultExpiresAt: flightDeadlines.last, userId: null, session: null, references: [requestId], now: flightDeadlines.first,
   }), { verified: { requestId, bindingId: binding.bindingId, owner: "guest" }, authorizationExpiresAt: flightDeadlines.last });
-  assert.deepEqual(resultHandoffAuthorization.verifyResultHandoffAuthorization({
+  assert.deepEqual(verifyResultHandoffAuthorization({
     request, binding, scope: "search", proof: published.resultHandoffAuthorization,
     resultExpiresAt: flightDeadlines.first, userId: null, session: null, references: [requestId], now: flightDeadlines.first,
   }), { reason: "expired_result_reference" });
@@ -275,9 +276,9 @@ test("Flight search issues result authorization only to opted-in clients and use
 test("Hotel search issues result authorization only for an exact certified snapshot with private origin", async t => {
   const origin = "https://staging.kurioticket.com";
   withResultAuthorizationEnvironment(t, origin);
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
   const expiresAt = Date.now() + 30 * 60_000;
-  const options = { available: true, scopedHotelOffers: true, operationalGuest: true, anonymous: true, hotelPublicationExpiresAt: expiresAt };
+  const options = { available: true, scopedHotelOffers: true, operationalGuest: true, anonymous: true,
+    hotelPublicationExpiresAt: expiresAt, resultAuthorizationEnabled: () => true };
   const headers = { origin, "sec-fetch-site": "same-origin", [resultHandoffProtocolHeader]: resultHandoffProtocol };
   const missing = routeFixture("hotel", { ...options, bindingUnavailable: true });
   const missingResponse = await missing.post(headers);

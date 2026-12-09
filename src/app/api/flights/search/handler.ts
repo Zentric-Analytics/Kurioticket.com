@@ -205,7 +205,7 @@ export async function handleFlightSearch(request: Request, purpose: "customer" |
     ...classifyFlights(publicResults, parsed.data, aggregate.warnings, requestId),
     ...(publicResults.length ? handoffSearchProof(handoffSearchBinding) : {}),
     ...(handoffSearchBinding && aggregate.handoffAuthorizationExpiresAt
-      ? issueResultHandoffAuthorization(handoffSearchBinding, "search", aggregate.handoffAuthorizationExpiresAt, request)
+      ? await issueResultHandoffAuthorization(handoffSearchBinding, "search", aggregate.handoffAuthorizationExpiresAt, request)
       : {}),
     resultsCacheValidForMs: aggregate.resultsCacheValidForMs,
     resultsCacheValidUntil: aggregate.resultsCacheValidUntil,

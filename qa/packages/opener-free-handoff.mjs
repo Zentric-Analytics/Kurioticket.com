@@ -22,7 +22,7 @@ const { buildDealsJourneyUrl } = jiti("@/lib/deals/dealsJourneyRoutes");
 const { buildDealsCarInternalDetailsPath } = jiti("@/lib/deals/dealsCarDetails");
 const { buildDealsSearchFingerprint, createDealsTripPlan, updateDealsTripPlan } = jiti("@/lib/deals/dealsTripPlan");
 const { buildStaticCarResults } = jiti("@/services/travel/staticCarResults");
-const { issueResultHandoffAuthorization } = jiti("@/services/resultHandoffAuthorization");
+const { makeResultHandoffAuthorizationFixture } = jiti("@/test-support/resultHandoffAuthorizationFixture");
 const { resolveFlightHandoff } = jiti("@/services/travel/flightHandoff");
 const { resolveObservedActivityIdentity } = jiti("@/services/requestActivityIdentity");
 const { prepareProviderHandoffEvidence, recordProviderHandoffActivity } = jiti("@/services/providerHandoffActivity");
@@ -102,7 +102,8 @@ const contexts = [
   ["Mobile web", { ...devices["Pixel 7"], defaultBrowserType: undefined }],
 ];
 
-function createFixture(origin, mode) {
+async function createFixture(origin, mode) {
+  const { issueResultHandoffAuthorization } = makeResultHandoffAuthorizationFixture(() => true);
   const minuteZero = Date.now() - 31 * minute;
   const searchedAt = minuteZero + 29 * minute;
   const requestHeaders = { origin, "sec-fetch-site": "same-origin", "x-kt-result-handoff-protocol": "v2" };
@@ -131,17 +132,17 @@ function createFixture(origin, mode) {
   const carSearch = { pickupLocation: "LHR", dropoffLocation: "Victoria Station", pickupDate: dates.begin, pickupTime: "09:30",
     dropoffDate: dates.end, dropoffTime: "16:30", driverAge: "30", pickupLocationTarget: pickup, dropoffLocationTarget: dropoff };
   Object.assign(search, { carPickupLinked: false, carDatesLinked: false, carPickupSelection: JSON.stringify(pickup), carReturnSelection: JSON.stringify(dropoff) });
-  const entries = Object.fromEntries(modes[mode].map((product) => {
+  const entries = Object.fromEntries(await Promise.all(modes[mode].map(async product => {
     const generation = { id: randomUUID() };
     const id = `kayak-sandbox:${generation.id}:${product}-fixture`;
     const binding = { requestId: randomUUID(), bindingId: randomUUID(), originProduct: product, userId: null,
       sessionId: original.reference.id, transport: "web", environment: "staging", expiresAt: searchedAt + hour,
       packageComponent: { parentRequestId, stage: product } };
     const expiresAt = searchedAt + ({ hotel: 30, flight: 18, car: 12 })[product] * minute;
-    const authorization = issueResultHandoffAuthorization(binding, "search", expiresAt, packageSearch);
+    const authorization = await issueResultHandoffAuthorization(binding, "search", expiresAt, packageSearch);
     assert.ok(authorization.resultHandoffAuthorization);
     return [product, { id, binding, generation, expiresAt, authorization }];
-  }));
+  })));
   const plan = updateDealsTripPlan(createDealsTripPlan({ mode, searchFingerprint: buildDealsSearchFingerprint(search),
     resultsPath: "/packages/results" }, searchedAt), Object.fromEntries(modes[mode].map(product => {
     const common = { id: entries[product].id, provider: "KAYAK sandbox", sourcePrice: 180, sourceCurrency: "USD", resultReceivedAt: searchedAt };
@@ -183,7 +184,6 @@ function pageHtml(page, fixture) {
 test("December 5 Package continuation", async t => {
   process.env.AUTH_SECRET = "local-package-browser-only-operational-signing-key";
   process.env.TRAVEL_PROVIDER_MODE = "staging";
-  process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET = "local-package-browser-only-result-signing-key";
   const consumed = new Set();
   const accepted = [];
   const transfers = [];
@@ -327,9 +327,7 @@ test("December 5 Package continuation", async t => {
       for (const [mode, products] of Object.entries(modes)) {
         for (const replacement of mode === "hotel-flight-car" ? [false, true] : [false]) {
           await t.test(`${platform}, ${mode}, ${replacement ? "live replacement cookie" : "no operational cookie"}`, async scenario => {
-            process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE = "issue";
-            fixture = createFixture(origin, mode);
-            delete process.env.TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE;
+            fixture = await createFixture(origin, mode);
             const context = await browser.newContext({ ...options, serviceWorkers: "block" });
             context.setDefaultTimeout(12000);
             const beforeUnexpected = unexpected.length;
@@ -439,6 +437,31 @@ test("December 5 Package continuation", async t => {
       }
     }
     assert.equal(consumed.size, accepted.length);
+    await t.test("unavailable transfer storage stops provider navigation", async () => {
+      fixture = await createFixture(origin, "hotel-flight");
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      try {
+        await context.route(/^(?:https?:\/\/)(?!127\.0\.0\.1:)/, route => route.abort());
+        await context.addInitScript(key => {
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (name, value) {
+            if (name === key) throw new DOMException("Fixture blocks transfer storage", "QuotaExceededError");
+            return set.call(this, name, value);
+          };
+        }, transferKey);
+        const previousAccepted = accepted.length;
+        const source = await context.newPage();
+        await source.goto(origin + buildDealsJourneyUrl("review", fixture.search));
+        await expect(source.locator("body")).toHaveAttribute("data-review-seeded", "true");
+        await source.getByRole("link", { name: "Continue", exact: true }).click();
+        const [destination] = await Promise.all([context.waitForEvent("page"), source.locator("#provider-step-flight-action").click()]);
+        await expect(destination.locator("#transfer-error")).toBeVisible();
+        await expect(destination).toHaveURL(origin + transferPath);
+        assert.equal(accepted.length, previousAccepted);
+      } finally {
+        await context.close();
+      }
+    });
   } finally {
     await browser.close();
     await new Promise(resolve => local.close(resolve));

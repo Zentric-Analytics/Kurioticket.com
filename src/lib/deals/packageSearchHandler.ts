@@ -1,7 +1,7 @@
 import { productionSandboxHost, withProductionSandboxRequest } from "@/lib/productionSandboxPolicy";
 import { createHandoffSearchBinding, handoffSearchHistoryMetadata, handoffSearchProof } from "@/services/handoffSearchBinding";
 import { returnedKayakHotelSnapshot, rememberHotelOperationalBinding, rememberHotelSnapshotHandoffOrigin } from "@/services/travel/hotelOperationalBinding";
-import { canIssueResultHandoffAuthorization, issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { issueResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import type { CanonicalPackageSearchResponse, PackageComponent } from "@/services/travel/packageOrchestrator";
 import { withBotSearch } from "@/lib/botSecurity";
 import {
@@ -133,13 +133,14 @@ export function createPackageSearchHandler(isFeatureEnabled = resolveFeatureEnab
       if (publishedBinding) {
         const component = result.components[publishedBinding.originProduct];
         if (component?.results.length) {
-          Object.assign(component, handoffSearchProof(publishedBinding), authorizationExpiresAt === undefined ? {} :
-            issueResultHandoffAuthorization(publishedBinding, "search", authorizationExpiresAt, request));
-          if (!continuity && authorizationExpiresAt !== undefined && (guidedOwner?.applicationSource === "WEB" || nativeSession) &&
-              stageProduct === getGuidedDealsFirstProduct(query.mode) && canIssueResultHandoffAuthorization(request)) {
+          const authorization = authorizationExpiresAt === undefined ? {} :
+            await issueResultHandoffAuthorization(publishedBinding, "search", authorizationExpiresAt, request);
+          Object.assign(component, handoffSearchProof(publishedBinding), authorization);
+          if (!continuity && authorization.resultHandoffAuthorizationExpiresAt !== undefined &&
+              (guidedOwner?.applicationSource === "WEB" || nativeSession) && stageProduct === getGuidedDealsFirstProduct(query.mode)) {
             // The first selection can start the existing plan any time before
             // the original component's final authorized result expires.
-            invitationExpiry = authorizationExpiresAt + DEALS_TRIP_PLAN_TTL_MS;
+            invitationExpiry = authorization.resultHandoffAuthorizationExpiresAt + DEALS_TRIP_PLAN_TTL_MS;
           }
         }
       }

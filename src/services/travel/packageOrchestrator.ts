@@ -131,7 +131,10 @@ export async function searchPackage(
     const response = classifyCars(aggregate.results, buildCarApiPayload(query), componentId("car"), aggregate.warnings);
     if (response.status === "unavailable") return failed("car", "provider_unavailable");
     if (response.status === "partial") observeFailure?.("car", "incomplete_results");
-    if (response.results.length && aggregate.handoffAuthorizationExpiresAt) handoff?.published("car", aggregate.handoffAuthorizationExpiresAt);
+    if (response.results.length && aggregate.handoffAuthorizationExpiresAt &&
+        response.results.every(result => aggregate.handoffPublishedResultIds?.has(result.id))) {
+      handoff?.published("car", aggregate.handoffAuthorizationExpiresAt);
+    }
     const nativeStagingHandoffs = handoff?.nativeStaging && aggregate.handoffPublishedResultIds
       ? response.results.filter(result => aggregate.handoffPublishedResultIds?.has(result.id)).flatMap(nativePackageStagingCar) : undefined;
     return { status: response.results.length ? "success" : "empty", results: response.results, warnings: response.warnings, source: response.source, requestId: response.requestId,

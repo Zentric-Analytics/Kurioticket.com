@@ -111,7 +111,7 @@ export async function POST(request: Request) {
     handoffSearchBinding = operationalSession && operationalSearchTransport(request) ? createHandoffSearchBinding({ requestId, originProduct: "car",
       identity: await requestActivityIdentity(), session: operationalSession, request }) : undefined;
     const reference = operationalSession?.reference;
-    const { results, status, warnings, providerStatuses, unsupported, handoffAuthorizationExpiresAt } = await withSearchDiagnosticContext("car", requestId, () => searchCars(search, {
+    const { results, status, warnings, providerStatuses, unsupported, handoffAuthorizationExpiresAt, handoffPublishedResultIds } = await withSearchDiagnosticContext("car", requestId, () => searchCars(search, {
       requestId,
       ...(handoffSearchBinding ? { handoffSearchBinding } : {}),
       ...(reference?.nativePlatform ? {
@@ -186,8 +186,11 @@ export async function POST(request: Request) {
         // Provider diagnostics are optional and must not affect the search response.
       }
     });
+    // Clients associate the grant with the entire response. A partial cache
+    // write cannot certify every result carried by that grant.
     const authorization = handoffSearchBinding && handoffAuthorizationExpiresAt !== undefined && response.results.length
-      ? issueResultHandoffAuthorization(handoffSearchBinding, "search", handoffAuthorizationExpiresAt, request) : {};
+      && response.results.every(result => handoffPublishedResultIds?.has(result.id))
+      ? await issueResultHandoffAuthorization(handoffSearchBinding, "search", handoffAuthorizationExpiresAt, request) : {};
     return attachOperationalSearchSession(diagnosticSearchResponse("car", requestId, {
       ...response, ...(results.length ? handoffSearchProof(handoffSearchBinding) : {}), ...authorization,
     }, { headers: noStore }), operationalSession);

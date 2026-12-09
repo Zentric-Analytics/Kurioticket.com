@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createJiti } from "jiti";
 
 import type { NormalizedFlightResult } from "@/lib/types";
 import { flightDetailsAuthorizedResultIds, type FlightDetailsSuccess } from "@/lib/flights/flightDetailsContract";
@@ -9,13 +10,16 @@ import {
 } from "@/lib/resultHandoffAuthorizationWire";
 import {
   createMemoryFlightCacheBackend,
+  getFlightDetailsCacheContext,
   getFlightHandoffFromCache,
   rememberFlights,
   setFlightResultCacheBackendForTests,
 } from "@/lib/searchCache";
 import { createHandoffSearchBinding, handoffSearchProof, verifyHandoffSearchBinding } from "@/services/handoffSearchBinding";
-import { issueResultHandoffAuthorization, verifyResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
+import { verifyResultHandoffAuthorization } from "@/services/resultHandoffAuthorization";
 import { normalizeFlightResult } from "@/services/travel/normalizeFlightResult";
+import { loadIsolatedModule } from "@/test-support/loadIsolatedModule";
+import { makeResultHandoffAuthorizationFixture } from "@/test-support/resultHandoffAuthorizationFixture";
 import { GET } from "./route";
 
 const cached = (): NormalizedFlightResult => ({
@@ -118,14 +122,13 @@ test("Flight Details renews exact authorized descendants beyond v1 and denies re
   let now = startedAt;
   t.mock.method(Date, "now", () => now);
   const settings = {
-    AUTH_SECRET: "synthetic-flight-v1-signing-key-long-only-for-tests",
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_SECRET: "synthetic-flight-v2-signing-key-long-only-for-tests",
-    TRAVEL_RESULT_HANDOFF_AUTHORIZATION_MODE: "issue",
+    AUTH_SECRET: "synthetic-flight-signing-key-long-only-for-tests",
     DUFFEL_API_KEY: "synthetic-flight-provider-fixture",
-    DUFFEL_API_MODE: "live",
-    TRAVEL_PROVIDER_MODE: "production",
-    NEXT_PUBLIC_APP_URL: "https://kurioticket.test",
-    NEXTAUTH_URL: "https://kurioticket.test",
+    DUFFEL_API_MODE: "test",
+    ALLOW_SANDBOX_PROVIDERS: "true",
+    TRAVEL_PROVIDER_MODE: "staging",
+    NEXT_PUBLIC_APP_URL: "https://staging.kurioticket.com",
+    NEXTAUTH_URL: "https://staging.kurioticket.com",
   };
   const previous = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
   Object.assign(process.env, settings);
@@ -134,6 +137,17 @@ test("Flight Details renews exact authorized descendants beyond v1 and denies re
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  });
+  let resultAuthorizationEnabled = true;
+  const authorizationFixture = makeResultHandoffAuthorizationFixture(() => resultAuthorizationEnabled);
+  const jiti = createJiti(import.meta.url);
+  const { GET: getDetails } = loadIsolatedModule<{ GET: typeof GET }>("src/app/api/flights/details/route.ts", {
+    ...Object.fromEntries([
+      "next/server", "@/lib/mobile-auth", "@/lib/operationalSearchSession", "@/lib/resultHandoffAuthorizationWire",
+      "@/lib/web-api-auth", "@/services/travel/standaloneFlightDetails",
+    ].map(name => [name, jiti(name)])),
+    "@/lib/searchCache": { getFlightDetailsCacheContext },
+    "@/services/resultHandoffAuthorization": authorizationFixture,
   });
   setFlightResultCacheBackendForTests(createMemoryFlightCacheBackend());
   const search = { tripType: "one-way", origin: "ORD", destination: "LAS", departureDate: "2027-02-10",
@@ -170,7 +184,7 @@ test("Flight Details renews exact authorized descendants beyond v1 and denies re
     return Response.json({ data: returned });
   });
   const native = (id: string, proof?: string, originalSession?: string) => new Request(
-    `https://kurioticket.test/api/flights/details?id=${encodeURIComponent(id)}`, {
+    `https://staging.kurioticket.com/api/flights/details?id=${encodeURIComponent(id)}`, {
       headers: {
         "x-mobile-platform": "ios", "x-kt-search-protocol": "v2", [resultHandoffProtocolHeader]: resultHandoffProtocol,
         ...(proof !== undefined ? { [resultHandoffAuthorizationHeader]: proof } : {}),
@@ -187,7 +201,7 @@ test("Flight Details renews exact authorized descendants beyond v1 and denies re
   assert.equal(initialWrite.validForMs, 29.5 * 60_000);
   assert.equal(initialWrite.handoffAuthorizationExpiresAt, startedAt + 30 * 60_000);
   assert.ok(initialWrite.handoffAuthorizationExpiresAt);
-  const originalGrant = readResultHandoffAuthorization(issueResultHandoffAuthorization(binding, "search",
+  const originalGrant = readResultHandoffAuthorization(await authorizationFixture.issueResultHandoffAuthorization(binding, "search",
     initialWrite.handoffAuthorizationExpiresAt, native(initial.id)));
   const v1Proof = handoffSearchProof(binding).correlationProof;
   assert.ok(originalGrant && v1Proof);
@@ -195,7 +209,7 @@ test("Flight Details renews exact authorized descendants beyond v1 and denies re
   now = startedAt + 29 * 60_000;
   assert.equal(readOperationalSearchSession(native(initial.id, undefined, session.credential), now), null);
   const publicDetails = async (request: Request) => {
-    const response = await GET(request);
+    const response = await getDetails(request);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     return await response.json() as FlightDetailsSuccess;
@@ -220,7 +234,7 @@ test("Flight Details renews exact authorized descendants beyond v1 and denies re
   assert.equal(invalid.resultHandoffAuthorization, undefined);
 
   now = startedAt + 30.5 * 60_000;
-  assert.equal((await GET(native(flexId, firstGrant.proof))).status, 404);
+  assert.equal((await getDetails(native(flexId, firstGrant.proof))).status, 404);
   assert.ok(await getFlightHandoffFromCache(first.flight.id, now));
 
   now = startedAt + 58 * 60_000;
@@ -248,6 +262,11 @@ test("Flight Details renews exact authorized descendants beyond v1 and denies re
   assert.equal(accepted.verified.requestId, binding.requestId);
   assert.equal(accepted.verified.owner, "guest");
 
+  resultAuthorizationEnabled = false;
+  const rolledBack = await publicDetails(native(second.flight.id, renewedGrant.proof));
+  assert.equal(rolledBack.resultHandoffAuthorization, undefined);
+  assert.deepEqual(verify(renewedGrant.proof), accepted);
+
   now = selected.expiresAt;
-  assert.equal((await GET(native(second.flight.id, renewedGrant.proof))).status, 404);
+  assert.equal((await getDetails(native(second.flight.id, renewedGrant.proof))).status, 404);
 });

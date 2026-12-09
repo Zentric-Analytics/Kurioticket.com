@@ -187,7 +187,7 @@ export async function POST(request: Request) {
     const publication = outcome.hotelHandoffPublication;
     const authorization = publication && publication.snapshot === operationalHotelSnapshotId
       && publication.binding.bindingId === handoffSearchBinding?.bindingId
-      ? issueResultHandoffAuthorization(handoffSearchBinding, "search", publication.expiresAt, request) : {};
+      ? await issueResultHandoffAuthorization(handoffSearchBinding, "search", publication.expiresAt, request) : {};
     const classified = classifyHotels(results.map(toPublicHotel), [], trackId);
     // Match the canonical classifier's inventory admission rule for all pages.
     const returnedCumulative = cumulative.filter(isProviderHotelResult);

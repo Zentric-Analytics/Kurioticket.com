@@ -363,7 +363,7 @@ export async function buildStandaloneFlightDetails({
   savedDetailsParents?: ReadonlySet<string>;
   resultAuthorization?: {
     verifyParents: (parentIds: readonly string[]) => Promise<ReadonlySet<string>>;
-    issue: (scope: string, expiresAt: number) => ResultHandoffAuthorizationResponse;
+    issue: (scope: string, expiresAt: number) => ResultHandoffAuthorizationResponse | Promise<ResultHandoffAuthorizationResponse>;
   };
   now?: number;
   refresh?: RefreshExactFlightOffer;
@@ -465,7 +465,7 @@ export async function buildStandaloneFlightDetails({
     handoffSearchBinding?.requestId, handoffSearchBinding, { parents: refreshParents, authorization, savedDetailsResultIds });
   if (handoffSearchBinding && !publication.persisted) return { status: "unavailable", error: unavailableMessage };
   const grant = authorization && publication.handoffAuthorizationExpiresAt
-    ? resultAuthorization?.issue(authorization.scope, publication.handoffAuthorizationExpiresAt) : undefined;
+    ? await resultAuthorization?.issue(authorization.scope, publication.handoffAuthorizationExpiresAt) : undefined;
   console.info("[flight-details:fare-discovery]", {
     selectedRefreshMs: Math.round(selectedRefreshMs),
     upsellDiscoveryMs: Math.round(upsellDiscoveryMs),

@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@/generated/prisma/client";
-import { featureControlKeys, featureControlRegistry, type FeatureControlEnvironment } from "./registry";
+import { featureControlKeys, featureControlRegistry, isFeatureControlAvailable, type FeatureControlEnvironment } from "./registry";
 
 type BootstrapDb = Pick<PrismaClient, "$transaction">;
 
@@ -9,7 +9,7 @@ export async function bootstrapFeatureControls(db: BootstrapDb, environment: Fea
     // PostgreSQL returns void for this lock; do not deserialize it as a row.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('feature-controls-bootstrap'))`;
     await tx.featureFlag.updateMany({ where: { environment: "LEGACY" }, data: { environment } });
-    for (const key of featureControlKeys) {
+    for (const key of featureControlKeys.filter((key) => isFeatureControlAvailable(key, environment))) {
       const definition = featureControlRegistry[key];
       await tx.featureFlag.upsert({
         where: { key_environment: { key, environment } },
